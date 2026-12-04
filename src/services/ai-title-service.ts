@@ -11,7 +11,11 @@ import type { ChatMessage } from "../types/chat";
 import { stripContextBlocks } from "../resolvers/deriveTabLabel";
 import { parseLeadingTitle } from "../utils/titleMarker";
 import { decideAiRenameStart } from "../resolvers/ai-rename-start";
-import type { WakeOutcome } from "../types/session";
+import {
+	resolveClosesSessions,
+	type ClosesSessionsInput,
+} from "../resolvers/closes-sessions";
+import type { AgentCapabilities, WakeOutcome } from "../types/session";
 
 /** Default cap on the excerpt sent to the side session. */
 export const DEFAULT_EXCERPT_CHARS = 4000;
@@ -186,6 +190,59 @@ export interface AiRenameDeps {
 	wake: () => Promise<WakeOutcome>;
 	port: SideTitlePort;
 	cwd: () => string;
+}
+
+/** The slice of `AcpClient` Rename with AI reads (test seam). */
+export interface AiRenameClientPort extends SideTitlePort {
+	isInitialized(): boolean;
+	getInitializeResult(): {
+		capabilities: Pick<AgentCapabilities, "closesSessions">;
+	} | null;
+}
+
+/**
+ * Build the Rename with AI dependencies the way ChatPanel registers them
+ * (I387): once, from an effect, so every value is read through a function or
+ * a ref at call time. Shared by ChatPanel and its test so the shipped wiring
+ * is the tested wiring.
+ */
+export function buildAiRenameDeps(args: {
+	client: AiRenameClientPort;
+	messagesRef: { current: ChatMessage[] };
+	wakeNowRef: {
+		current: ((processUp: () => boolean) => Promise<WakeOutcome>) | null;
+	};
+	isAcquisitionPendingRef: { current: () => boolean };
+	agentIdRef: { current: string };
+	/** `settings.agentCapabilityCache`, read at call time. */
+	getLaunchCache: () => ClosesSessionsInput["launchCache"];
+	/** `resolveAgentLaunchKey(snapshot, agentId)`. */
+	resolveLaunchKey: (agentId: string) => string | null;
+	cwd: () => string;
+}): AiRenameDeps {
+	const { client } = args;
+	const closesSessions = () =>
+		resolveClosesSessions({
+			initCaps: client.isInitialized()
+				? (client.getInitializeResult()?.capabilities ?? null)
+				: null,
+			launchCache: args.getLaunchCache(),
+			nextLaunchKey: args.agentIdRef.current
+				? args.resolveLaunchKey(args.agentIdRef.current)
+				: null,
+		});
+	return {
+		messages: () => args.messagesRef.current,
+		closesSessions,
+		connected: () =>
+			client.isInitialized() && !args.isAcquisitionPendingRef.current(),
+		wake: () =>
+			args.wakeNowRef.current
+				? args.wakeNowRef.current(() => client.isInitialized())
+				: Promise.resolve("failed"),
+		port: client,
+		cwd: args.cwd,
+	};
 }
 
 /**

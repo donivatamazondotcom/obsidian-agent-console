@@ -108,11 +108,11 @@ import { reconnectExistingSession } from "../hooks/loadExistingSessionFlow";
 // Adapter imports
 import type { AcpClient } from "../acp/acp-client";
 import {
+	buildAiRenameDeps,
 	runAiRename,
 	type AiTitleResult,
 } from "../services/ai-title-service";
 import { resolveAgentLaunchKey } from "../services/session-helpers";
-import { resolveClosesSessions } from "../resolvers/closes-sessions";
 
 // Context imports
 import { useChatContext } from "./ChatContext";
@@ -2962,21 +2962,20 @@ export function ChatPanel({
 	}, [isSending, errorInfo, queue.dispatch]);
 
 	useEffect(() => {
-		// I387: whether the launch this tab would use can close a side session,
-		// from the running process or the launch-keyed cache (I260/I270).
-		const readClosesSessions = () =>
-			resolveClosesSessions({
-				initCaps: acpClient.isInitialized()
-					? (acpClient.getInitializeResult()?.capabilities ?? null)
-					: null,
-				launchCache: plugin.settingsService.getSnapshot().agentCapabilityCache,
-				nextLaunchKey: tabAgentIdRef.current
-					? resolveAgentLaunchKey(
-							plugin.settingsService.getSnapshot(),
-							tabAgentIdRef.current,
-						)
-					: null,
-			});
+		// I387: built once here, read at call time (refs and functions), so the
+		// click sees current values after the wake's await.
+		const aiRenameDeps = buildAiRenameDeps({
+			client: acpClient,
+			messagesRef,
+			wakeNowRef: lazyWakeNowRef,
+			isAcquisitionPendingRef: lazyIsAcquisitionPendingRef,
+			agentIdRef: tabAgentIdRef,
+			getLaunchCache: () =>
+				plugin.settingsService.getSnapshot().agentCapabilityCache,
+			resolveLaunchKey: (agentId) =>
+				resolveAgentLaunchKey(plugin.settingsService.getSnapshot(), agentId),
+			cwd: () => agentCwd,
+		});
 		onRegisterCallbacks?.({
 			snapshotUnsentDiscard: () =>
 				retirementRef.current?.snapshot() ?? KEEP_NO_OWNER,
@@ -3082,25 +3081,11 @@ export function ChatPanel({
 				readSessionModes(promptTargetSessionRef.current)?.current.id ?? "",
 			getKiroEngine: () => keptKiroEngineRef.current ?? "",
 			openHistory: () => handleOpenHistoryRef.current(),
-			// I387: an asleep tab wakes through the lazy owner, then asks. Every
-			// read below is synchronous, so it is current after the wake's await.
-			requestAiTitle: () =>
-				runAiRename({
-					messages: () => messagesRef.current,
-					closesSessions: readClosesSessions,
-					connected: () =>
-						acpClient.isInitialized() &&
-						!lazyIsAcquisitionPendingRef.current(),
-					wake: () =>
-						lazyWakeNowRef.current
-							? lazyWakeNowRef.current(() => acpClient.isInitialized())
-							: Promise.resolve("failed"),
-					port: acpClient,
-					cwd: () => agentCwd,
-				}),
+			// I387: an asleep tab wakes through the lazy owner, then asks.
+			requestAiTitle: () => runAiRename(aiRenameDeps),
 			getAiRenameAffordance: (inFlight) =>
 				deriveAiRenameAffordance({
-					closesSessions: readClosesSessions(),
+					closesSessions: aiRenameDeps.closesSessions(),
 					inFlight,
 				}),
 		});

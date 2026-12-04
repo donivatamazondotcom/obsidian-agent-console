@@ -3,10 +3,10 @@
  * owner, then asks for the title.
  *
  * Seam: the real `useLazySession` (with the real `useTabSessionState`
- * machine) composed with the production `runAiRename`, wired the way
- * ChatPanel wires them: every dependency is a synchronous read of the fake
- * client or the hook's latest API, and the callbacks object is captured ONCE
- * (as ChatPanel registers it from an effect) and called after later renders.
+ * machine) composed with the production `runAiRename` and the production
+ * `buildAiRenameDeps` ChatPanel calls, so the shipped wiring is the tested
+ * wiring. The deps are built ONCE (as ChatPanel builds them in an effect)
+ * and called after later renders.
  * Faked: only the ACP boundary — the session callbacks and the side-title
  * port (R2, R4). The assertions sit on that boundary: what reaches
  * `requestSideTitle`, and which session calls ran (R3). Expected values are
@@ -22,11 +22,11 @@ import {
 	type UseLazySessionOptions,
 } from "../useLazySession";
 import {
+	buildAiRenameDeps,
 	buildTitleExcerpt,
 	runAiRename,
 	type AiRenameDeps,
 } from "../../services/ai-title-service";
-import { resolveClosesSessions } from "../../resolvers/closes-sessions";
 import type { ChatMessage } from "../../types/chat";
 
 function msg(role: "user" | "assistant", text: string): ChatMessage {
@@ -55,6 +55,9 @@ function makeClient(closesSessions: boolean) {
 		stop() {
 			client.up = false;
 		},
+		isInitialized: () => client.up,
+		getInitializeResult: () =>
+			client.caps ? { capabilities: client.caps } : null,
 		requestSideTitle: vi.fn(async () => ({
 			sessionId: "side-1",
 			text: "Q3 offsite agenda",
@@ -84,8 +87,8 @@ function makeOptions(
 }
 
 /**
- * Build the deps the way ChatPanel does, once. `lazy` is read through a ref
- * object updated on every render (ChatPanel's lazy*Ref pattern).
+ * Build the deps with the production builder ChatPanel uses, once, with the
+ * lazy owner read through refs (ChatPanel's lazy*Ref pattern).
  */
 function wireDeps(
 	client: Client,
@@ -93,19 +96,25 @@ function wireDeps(
 	messages: ChatMessage[],
 	launchCache: Record<string, { capabilities: { closesSessions: boolean } }> = {},
 ): AiRenameDeps {
-	return {
-		messages: () => messages,
-		closesSessions: () =>
-			resolveClosesSessions({
-				initCaps: client.up ? client.caps : null,
-				launchCache,
-				nextLaunchKey: "agent-launch",
-			}),
-		connected: () => client.up && !lazyRef.current.isAcquisitionPending(),
-		wake: () => lazyRef.current.wakeNow(() => client.up),
-		port: client,
+	return buildAiRenameDeps({
+		client,
+		messagesRef: { current: messages },
+		wakeNowRef: {
+			get current() {
+				return lazyRef.current.wakeNow;
+			},
+		},
+		isAcquisitionPendingRef: {
+			get current() {
+				return lazyRef.current.isAcquisitionPending;
+			},
+		},
+		agentIdRef: { current: "agent-1" },
+		getLaunchCache: () => launchCache,
+		resolveLaunchKey: (agentId) =>
+			agentId === "agent-1" ? "agent-launch" : null,
 		cwd: () => "/vault",
-	};
+	});
 }
 
 function mount(options: UseLazySessionOptions) {

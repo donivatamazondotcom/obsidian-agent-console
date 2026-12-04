@@ -878,7 +878,11 @@ export function useLazySession(
 	const runBoundReload = useCallback(
 		async (
 			run: () => Promise<SessionAcquisitionResult>,
-		): Promise<ReloadNowOutcome> => {
+		): Promise<{ outcome: ReloadNowOutcome; wake: WakeOutcome }> => {
+			const superseded = {
+				outcome: { kind: "reloaded", superseded: true } as const,
+				wake: "superseded" as const,
+			};
 			isAcquiringRef.current = true;
 			const generation = acquisitionGenerationRef.current;
 			// I318: the id this reload resumes. Kept through the reload when
@@ -911,7 +915,7 @@ export function useLazySession(
 			} catch (error) {
 				// A reset superseded it: no failure to report (I251 L-a).
 				if (generation !== acquisitionGenerationRef.current) {
-					return { kind: "reloaded", superseded: true };
+					return superseded;
 				}
 				unbindAfterFailure();
 				throw error;
@@ -919,7 +923,7 @@ export function useLazySession(
 
 			// Superseded mid-flight (reset / agent swap): discard (I175).
 			if (generation !== acquisitionGenerationRef.current) {
-				return { kind: "reloaded", superseded: true };
+				return superseded;
 			}
 
 			if (result.ok) {
@@ -939,10 +943,16 @@ export function useLazySession(
 				setSessionId(result.sessionId);
 				tabStateRef.current.connectSucceeded();
 				isAcquiringRef.current = false;
-				return { kind: "reloaded", superseded: false };
+				return {
+					outcome: { kind: "reloaded", superseded: false },
+					wake: "ready",
+				};
 			}
 			unbindAfterFailure();
-			return { kind: "reloaded", superseded: false };
+			return {
+				outcome: { kind: "reloaded", superseded: false },
+				wake: "failed",
+			};
 		},
 		[setKeptId],
 	);
@@ -979,16 +989,11 @@ export function useLazySession(
 			// caller's run() result (I387).
 			publishInFlight(
 				bound.then(
-					(outcome) =>
-						outcome.kind === "reloaded" && outcome.superseded
-							? "superseded"
-							: sessionIdRef.current !== null
-								? "ready"
-								: "failed",
+					(r) => r.wake,
 					() => "failed" as const,
 				),
 			);
-			return bound;
+			return bound.then((r) => r.outcome);
 		},
 		[fireAcquisition, publishInFlight, runBoundReload],
 	);
