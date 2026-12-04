@@ -441,8 +441,10 @@ export const en = {
 	"notices.chatLinkPanelFailed": "Couldn't open the chat panel. Try the link again.",
 	"notices.aiRenameNothingYet":
 		"[Agent Console] Nothing to name yet — send a message first",
-	"notices.aiRenameNotReady":
-		"[Agent Console] The agent is still starting — try again in a moment",
+	"notices.aiRenameStartFailed":
+		"[Agent Console] Couldn't connect to the agent, so the tab wasn't renamed.",
+	"notices.aiRenameAgentStopped":
+		"[Agent Console] The agent stopped. Reload the chat to start it again, then rename.",
 	"notices.aiRenameUnsupported":
 		"[Agent Console] Rename with AI isn't available for this agent. It would keep a second copy of the agent's tools running until you close the tab.",
 	"notices.aiRenameFailed":

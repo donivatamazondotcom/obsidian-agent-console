@@ -125,7 +125,8 @@ Get a fresh title for where the conversation is now — not just where it starte
   <img src="/images/tab-ai-rename-menu.webp" alt="Agent Console tab right-click menu with Rename with AI listed below Rename" />
 </p>
 
-- The request runs off to the side — your conversation and its saved history are not changed, and you can keep chatting while it runs.
+- The request runs off to the side, so the conversation itself is not changed, and you can keep chatting while it runs.
+- It works on an asleep tab too (the moon icon): the tab starts its agent first, then asks for the title. If the agent can't pick up the chat where it left off, you'll see the usual notice that it's continuing from the saved transcript.
 - If you rename the tab yourself before the title comes back, your name wins.
 - If another open tab already has that name, the new title gets a number, like `Fix scroll jitter (2)`.
 - The title is saved to session history, the same as a manual rename.

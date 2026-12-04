@@ -10,6 +10,8 @@
 import type { ChatMessage } from "../types/chat";
 import { stripContextBlocks } from "../resolvers/deriveTabLabel";
 import { parseLeadingTitle } from "../utils/titleMarker";
+import { decideAiRenameStart } from "../resolvers/ai-rename-start";
+import type { WakeOutcome } from "../types/session";
 
 /** Default cap on the excerpt sent to the side session. */
 export const DEFAULT_EXCERPT_CHARS = 4000;
@@ -134,10 +136,14 @@ export type AiTitleResult =
 	| { kind: "title"; title: string; sideSessionId: string }
 	| { kind: "no-title"; sideSessionId: string }
 	| { kind: "no-content" }
-	/** The tab's agent connection isn't up yet (eager init still running). */
-	| { kind: "not-ready" }
 	/** The agent can't close the side session, so it would leak (I210). */
 	| { kind: "unsupported" }
+	/** Waking the tab didn't connect: launch failed or the load was rejected (I387). */
+	| { kind: "start-failed" }
+	/** A session is bound but its agent process exited (I387). */
+	| { kind: "agent-stopped" }
+	/** A reset (new chat, agent switch, restart) replaced the wake (I387). */
+	| { kind: "superseded" }
 	| { kind: "failed"; error: unknown };
 
 /**
@@ -163,4 +169,60 @@ export async function requestAiTitle(args: {
 	} catch (error) {
 		return { kind: "failed", error };
 	}
+}
+
+/**
+ * What a Rename with AI click needs (I387). Every read is a synchronous
+ * function so the handler sees current values after an `await`, even though
+ * it is registered from an effect with a stale closure.
+ */
+export interface AiRenameDeps {
+	messages: () => ChatMessage[];
+	/** `resolveClosesSessions` for this tab, read now. */
+	closesSessions: () => boolean | null;
+	/** Process initialized and no acquisition in flight or pending. */
+	connected: () => boolean;
+	/** Start the agent through the lazy owner. */
+	wake: () => Promise<WakeOutcome>;
+	port: SideTitlePort;
+	cwd: () => string;
+}
+
+/**
+ * Run one Rename with AI request (I387): ask now, or wake the tab through the
+ * lazy owner first and then ask. The decision is read again after the wake
+ * with fresh synchronous reads, so a first-ever Kiro V2 launch (capabilities
+ * learned at that initialize) is refused before any side session opens.
+ * Never throws; never loops.
+ */
+export async function runAiRename(deps: AiRenameDeps): Promise<AiTitleResult> {
+	const decide = () =>
+		decideAiRenameStart({
+			hasContent: buildTitleExcerpt(deps.messages()) !== null,
+			closesSessions: deps.closesSessions(),
+			connected: deps.connected(),
+		}).kind;
+	const ask = () =>
+		requestAiTitle({
+			messages: deps.messages(),
+			port: deps.port,
+			cwd: deps.cwd(),
+		});
+
+	const first = decide();
+	if (first === "no-content") return { kind: "no-content" };
+	if (first === "unsupported") return { kind: "unsupported" };
+	if (first === "request") return ask();
+
+	const woke = await deps.wake();
+	if (woke === "superseded") return { kind: "superseded" };
+	if (woke === "agent-stopped") return { kind: "agent-stopped" };
+	if (woke === "failed") return { kind: "start-failed" };
+
+	const after = decide();
+	if (after === "request") return ask();
+	if (after === "unsupported") return { kind: "unsupported" };
+	if (after === "no-content") return { kind: "no-content" };
+	// Woke but still not connected: report it, don't wake again.
+	return { kind: "start-failed" };
 }

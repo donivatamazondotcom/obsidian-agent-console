@@ -125,7 +125,7 @@ src/
 │       └── context-validator.bench.ts  # context-validator throughput benchmark
 ├── hooks/                       # React custom hooks (state + logic)
 │   ├── useAgent.ts              # Facade: composes useAgentSession + useAgentMessages
-│   ├── useLazySession.ts        # Typing-as-intent session lifecycle (debounce + queued send)
+│   ├── useLazySession.ts        # Typing-as-intent session lifecycle (debounce + queued send); wakeNow starts the agent for an explicit intent such as Rename with AI on an asleep tab (I387)
 │   ├── useQueueOrchestration.ts # #82 React adapter over queueOrchestrationReducer: owns the pending slot, runs effects (acquire / flushDispatch=raw / clearComposer)
 │   ├── useTabPersistence.ts     # Save/restore per-leaf tab state across restarts
 │   ├── useTabSessionState.ts    # Six-state per-tab session state machine
@@ -233,7 +233,9 @@ src/
 │   ├── a2ui-dispatch.ts            # deriveA2uiTabDispatch — pure tab-level resolver for what activating an interactive-surface control does (sendNow / acquireAndSend / refuse+reason); read by BOTH the surface renderer (via deriveSurfaceActionAffordance) and SessionDispatchPort so an enabled button always has a dispatchable port; gates on intent, not connection state (A2UI-I08)
 │   ├── a2ui-surface-refusal.ts     # deriveSurfaceScopedRefusal — answered / pending / superseded / streaming, checked before any tab state; shared by deriveSurfaceActionAffordance and A2uiSurfaceHost (which skips subscribing to turn state when it refuses) (I376)
 │   ├── ai-title-apply.ts           # decideAiTitleApply — F15: apply an AI title only if the user didn't rename meanwhile; suffix on collision
-│   ├── ai-rename-affordance.ts     # deriveAiRenameAffordance — I210: Rename with AI is disabled when the agent can't close the side session
+│   ├── ai-rename-affordance.ts     # deriveAiRenameAffordance — I210: Rename with AI is disabled when the agent can't close the side session (known from the running process or the launch-keyed cache, I387)
+│   ├── ai-rename-start.ts          # decideAiRenameStart — I387: a Rename with AI click asks now, wakes the tab first (through useLazySession.wakeNow), or reports no-content / unsupported; no lifecycle input
+│   ├── closes-sessions.ts          # resolveClosesSessions — I387: can the launch this tab would use close a side session (running process, else agentCapabilityCache by next launch key, else unknown)
 │   ├── agent-picker-options.ts     # deriveAgentPickerOptions — pure landing agent-picker resolver (detection-gated, default-first, shown only on a real choice)
 │   ├── attach-intake.ts            # deriveAttachIntake — may the composer take files now (hidden / open / locked while queued / full); one decision for the attach button, drop, file paste and remove × (I319); returns the tooltip halves
 │   ├── agent-switch.ts             # Switch a lazy tab's agent so the first message connects to the switched agent; decideSessionIntent's `retire` closes or respawns the old session on a same-process New chat (I210)

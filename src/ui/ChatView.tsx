@@ -1071,12 +1071,19 @@ function ChatComponent({
 			setAiRenamingTabIds(new Set(aiRenamingRef.current));
 			try {
 				const result = await handle.requestAiTitle();
+				// I387: the tab was closed while its agent was starting; say nothing.
+				if (!tabsRef.current.some((x) => x.tabId === tabId)) return;
+				if (result.kind === "superseded") return;
 				if (result.kind === "no-content") {
 					new Notice(t("notices.aiRenameNothingYet"));
 					return;
 				}
-				if (result.kind === "not-ready") {
-					new Notice(t("notices.aiRenameNotReady"));
+				if (result.kind === "start-failed") {
+					new Notice(t("notices.aiRenameStartFailed"));
+					return;
+				}
+				if (result.kind === "agent-stopped") {
+					new Notice(t("notices.aiRenameAgentStopped"));
 					return;
 				}
 				if (result.kind === "unsupported") {
@@ -1544,7 +1551,7 @@ function ChatComponent({
 				activeCallbacksRef.current?.flushSessionSave(),
 			requestAiTitle: async () =>
 				(await activeCallbacksRef.current?.requestAiTitle()) ?? {
-					kind: "not-ready",
+					kind: "start-failed",
 				},
 			getAiRenameAffordance: (inFlight) =>
 				activeCallbacksRef.current?.getAiRenameAffordance(inFlight) ?? {
