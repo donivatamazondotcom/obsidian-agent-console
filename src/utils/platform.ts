@@ -116,7 +116,8 @@ export function getFullWindowsPath(
 
 		cachedFullPath = paths.length > 0 ? paths.join(";") : null;
 	} catch {
-		cachedFullPath = null;
+		// Keep a good earlier read; remember the failure only if there is none.
+		if (typeof cachedFullPath !== "string") cachedFullPath = null;
 	}
 	return cachedFullPath;
 }
@@ -181,18 +182,25 @@ export function getEnhancedWindowsEnv(
 		return baseEnv;
 	}
 
-	const fullPath = getFullWindowsPath(options);
-	if (!fullPath) {
-		return baseEnv;
-	}
-
+	// One PATH key, even when the registry read fails, so later
+	// `env.PATH = …` writes (Node folder, overrides) can't shadow `Path`.
 	const env: NodeJS.ProcessEnv = { ...baseEnv };
 	const pathKeys = Object.keys(env).filter((k) => k.toLowerCase() === "path");
+	// The last key wins: launch spreads process.env (`Path`) before the
+	// agent's Environment variables, so a user's `PATH=` override comes last.
 	const existingPath =
-		pathKeys.map((k) => env[k]).find((v) => v !== undefined && v !== "") ??
-		"";
+		pathKeys
+			.map((k) => env[k])
+			.filter((v): v is string => v !== undefined && v !== "")
+			.pop() ?? "";
 	for (const k of pathKeys) {
 		delete env[k];
+	}
+
+	const fullPath = getFullWindowsPath(options);
+	if (!fullPath) {
+		if (existingPath) env.PATH = existingPath;
+		return env;
 	}
 
 	const combinedPaths = existingPath.split(";").filter((p) => p.length > 0);
@@ -204,6 +212,26 @@ export function getEnhancedWindowsEnv(
 
 	env.PATH = combinedPaths.join(";");
 	return env;
+}
+
+/**
+ * Set an env variable, matching an existing name case-insensitively on
+ * Windows (where `Path` and `PATH` are the same variable), so the new value
+ * replaces the old instead of sitting beside it under a second key.
+ */
+export function setEnvVar(
+	env: NodeJS.ProcessEnv,
+	name: string,
+	value: string,
+): void {
+	if (Platform.isWin) {
+		for (const k of Object.keys(env)) {
+			if (k !== name && k.toLowerCase() === name.toLowerCase()) {
+				delete env[k];
+			}
+		}
+	}
+	env[name] = value;
 }
 
 /**

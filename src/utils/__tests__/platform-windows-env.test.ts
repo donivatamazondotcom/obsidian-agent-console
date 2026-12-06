@@ -28,7 +28,11 @@ vi.mock("child_process", () => {
 	return { execSync, execFile, default: { execSync, execFile } };
 });
 
-import { clearWindowsPathCache, getEnhancedWindowsEnv } from "../platform";
+import {
+	clearWindowsPathCache,
+	getEnhancedWindowsEnv,
+	setEnvVar,
+} from "../platform";
 
 type Reg = { value: string; type?: "REG_SZ" | "REG_EXPAND_SZ" };
 
@@ -125,8 +129,59 @@ describe("I390: getEnhancedWindowsEnv on a Windows-shaped env", () => {
 		});
 		const base = { Path: "C:\\Windows" };
 
-		expect(getEnhancedWindowsEnv(base)).toBe(base);
-		expect(getEnhancedWindowsEnv(base)).toBe(base);
+		const first = getEnhancedWindowsEnv(base);
+		const second = getEnhancedWindowsEnv(base);
+
+		expect(first.PATH).toBe("C:\\Windows");
+		expect(pathKeys(second)).toEqual(["PATH"]);
 		expect(execSyncMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps an agent's PATH= override over Obsidian's inherited Path", () => {
+		registry({ value: "C:\\Windows\\system32" }, null);
+
+		// Launch order: { ...process.env, ...config.env }
+		const env = getEnhancedWindowsEnv({ Path: "C:\\Windows", PATH: "C:\\Override" });
+
+		expect(pathKeys(env)).toEqual(["PATH"]);
+		expect(env.PATH).toBe("C:\\Override;C:\\Windows\\system32");
+	});
+
+	it("keeps a good cached PATH when a later fresh read fails", () => {
+		registry({ value: "C:\\Windows" }, { value: "C:\\Users\\alice\\bin" });
+		expect(getEnhancedWindowsEnv({}).PATH).toBe("C:\\Windows;C:\\Users\\alice\\bin");
+
+		execSyncMock.mockImplementation(() => {
+			throw new Error("Access is denied.");
+		});
+
+		expect(getEnhancedWindowsEnv({}, { fresh: true }).PATH).toBe(
+			"C:\\Windows;C:\\Users\\alice\\bin",
+		);
+		expect(getEnhancedWindowsEnv({}).PATH).toBe("C:\\Windows;C:\\Users\\alice\\bin");
+	});
+
+	it("leaves one PATH key when the registry can't be read", () => {
+		execSyncMock.mockImplementation(() => {
+			throw new Error("Access is denied.");
+		});
+
+		const env = getEnhancedWindowsEnv({ Path: "C:\\Windows" });
+		env.PATH = `C:\\node;${env.PATH}`; // what launch does with an absolute nodePath
+
+		expect(pathKeys(env)).toEqual(["PATH"]);
+		expect(env.PATH).toBe("C:\\node;C:\\Windows");
+	});
+});
+
+describe("I390: setEnvVar on Windows", () => {
+	it("replaces a case-variant key instead of adding a second one", () => {
+		const env: NodeJS.ProcessEnv = { PATH: "C:\\Windows", FOO: "1" };
+
+		setEnvVar(env, "Path", "C:\\Agent");
+
+		expect(pathKeys(env)).toEqual(["Path"]);
+		expect(env.Path).toBe("C:\\Agent");
+		expect(env.FOO).toBe("1");
 	});
 });
