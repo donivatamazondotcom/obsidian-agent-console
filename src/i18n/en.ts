@@ -254,7 +254,7 @@ export const en = {
 	"settings.apiKey.desc4": "Optional Gemini API key, passed to Antigravity CLI as GEMINI_API_KEY. Leave empty to use your Antigravity sign-in. Select from Obsidian's Keychain or create a new secret.",
 	"settings.path.name7": "Path",
 	"settings.path.placeholder7": "agy",
-	"settings.path.desc7": "Command name or path to agy. Use just \"agy\" to let the login shell resolve it, or enter an absolute path (commonly /opt/homebrew/bin/agy).",
+	"settings.path.desc7": "Command name or path to agy. Use just \"agy\" or click Auto-detect. If agy isn't found, enter its full path: run \"which agy\" on macOS or Linux, or \"where.exe agy\" on Windows.",
 	"settings.arguments.name7": "Arguments",
 	"settings.arguments.placeholder7": "acp",
 	"settings.arguments.desc7": "Enter arguments separated by spaces or new lines. Quote an argument that contains spaces. Antigravity CLI requires the \"acp\" subcommand.",

@@ -157,6 +157,7 @@ import {
 } from "./services/import/registry";
 import type { ImportSource } from "./services/import/ImportSource";
 import { localDayStore } from "./services/local-day-store";
+import { clearWindowsPathCache } from "./utils/platform";
 
 // Re-export for backward compatibility
 export type { AgentEnvVar, CustomAgentSettings };
@@ -2148,6 +2149,9 @@ export default class AgentClientPlugin extends Plugin {
 	 */
 	clearAgentDetectionCache(): void {
 		this._agentDetectionCache.clear();
+		// Re-read the Windows registry PATH on the next probe too, so an agent
+		// installed while Obsidian runs is detected (I390). No-op elsewhere.
+		clearWindowsPathCache();
 	}
 
 	/**

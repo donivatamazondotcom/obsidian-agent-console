@@ -4,7 +4,12 @@ import { access, stat } from "fs/promises";
 import { constants } from "fs";
 import { join } from "path";
 import { homedir } from "os";
-import { buildWslShellWrapper, getLoginShell } from "./platform";
+import {
+	buildWslShellWrapper,
+	clearWindowsPathCache,
+	getEnhancedWindowsEnv,
+	getLoginShell,
+} from "./platform";
 
 /**
  * Sentinel markers wrapping the resolved path emitted by the interactive
@@ -72,9 +77,15 @@ async function findInKnownPaths(command: string): Promise<string | null> {
  * Runs asynchronously to avoid blocking the Electron main thread.
  *
  * @param command - Command name (e.g. "node", "claude") or absolute path
+ * @param options.refreshWindowsPath - Windows only: re-read the registry PATH
+ *   instead of using the cached copy. Pass it for user-started lookups
+ *   (Auto-detect), so an agent installed since the last lookup is found (I390).
  * @returns Absolute path string, or null if not found
  */
-export function resolveCommandPath(command: string): Promise<string | null> {
+export function resolveCommandPath(
+	command: string,
+	options: { refreshWindowsPath?: boolean } = {},
+): Promise<string | null> {
 	if (!command || command.trim().length === 0) return Promise.resolve(null);
 
 	const trimmed = command.trim();
@@ -85,10 +96,17 @@ export function resolveCommandPath(command: string): Promise<string | null> {
 
 	return new Promise((resolve) => {
 		if (Platform.isWin) {
+			if (options.refreshWindowsPath) clearWindowsPathCache();
+			// Merge the registry PATH (I390): Obsidian's own PATH is fixed at
+			// launch, so an agent installed while it runs is otherwise missed.
 			execFile(
 				"where",
 				[trimmed],
-				{ timeout: 5000, windowsHide: true },
+				{
+					timeout: 5000,
+					windowsHide: true,
+					env: getEnhancedWindowsEnv(process.env),
+				},
 				(err, stdout) => {
 					if (err) {
 						resolve(null);

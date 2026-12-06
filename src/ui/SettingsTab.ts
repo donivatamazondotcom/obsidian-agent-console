@@ -3107,7 +3107,9 @@ export class AgentClientSettingTab extends PluginSettingTab {
 	): void {
 		setting.addButton((btn) => {
 			const isWsl = Platform.isWin && this.plugin.settings.windowsWslMode;
-			const lookupCmd = Platform.isWin && !isWsl ? "where" : "which";
+			// "where.exe", not "where": in PowerShell "where" is Where-Object and
+			// prints nothing (I391).
+			const lookupCmd = Platform.isWin && !isWsl ? "where.exe" : "which";
 			btn.setButtonText(t("settings.environmentVariables.button5"))
 				.setTooltip(
 					t("settings.autoDetect.tooltip", {
@@ -3125,7 +3127,9 @@ export class AgentClientSettingTab extends PluginSettingTab {
 									this.plugin.settings
 										.windowsWslDistribution || undefined,
 								)
-							: await resolveCommandPath(commandName);
+							: await resolveCommandPath(commandName, {
+								refreshWindowsPath: true,
+							});
 						if (found) {
 							await onResolved(found);
 							this.rerender();

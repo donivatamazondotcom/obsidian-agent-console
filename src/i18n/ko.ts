@@ -226,7 +226,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.apiKey.name4": "API 키",
 	"settings.apiKey.desc4": "선택 사항인 Gemini API 키로, GEMINI_API_KEY로 Antigravity CLI에 전달됩니다. 비워 두면 Antigravity 로그인을 사용합니다. Obsidian 키체인에서 선택하거나 새 시크릿을 만드세요.",
 	"settings.path.name7": "경로",
-	"settings.path.desc7": "agy의 명령 이름 또는 경로입니다. \"agy\"만 입력하면 로그인 셸이 찾고, 절대 경로(보통 /opt/homebrew/bin/agy)를 입력할 수도 있습니다.",
+	"settings.path.desc7": "agy의 명령 이름 또는 경로입니다. \"agy\"만 입력하거나 자동 감지를 누르세요. agy를 찾지 못하면 전체 경로를 입력하세요. macOS나 Linux에서는 \"which agy\", Windows에서는 \"where.exe agy\"를 실행하면 됩니다.",
 	"settings.arguments.name7": "인수",
 	"settings.arguments.desc7": "인수를 공백이나 줄바꿈으로 구분해 입력하세요. 공백이 있는 인수는 따옴표로 감싸세요. Antigravity CLI에는 \"acp\" 하위 명령이 필요합니다.",
 	"settings.environmentVariables.name7": "환경 변수",

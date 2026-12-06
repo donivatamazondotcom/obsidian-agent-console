@@ -105,6 +105,21 @@ export function getFullWindowsPath(): string | null {
 }
 
 /**
+ * Expand `%VAR%` references the way Windows does for REG_EXPAND_SZ values
+ * (I390). Unknown variables are left as written. Lookup is case-insensitive,
+ * as Windows environment names are.
+ */
+function expandWindowsEnvVars(value: string): string {
+	return value.replace(/%([^%;]+)%/g, (whole, name: string) => {
+		const key = Object.keys(process.env).find(
+			(k) => k.toLowerCase() === name.toLowerCase(),
+		);
+		const v = key ? process.env[key] : undefined;
+		return v ?? whole;
+	});
+}
+
+/**
  * Parse the output of `reg query` command to extract the PATH value.
  */
 function parseRegQueryOutput(output: string): string | null {
@@ -119,7 +134,7 @@ function parseRegQueryOutput(output: string): string | null {
 			// Split by REG_SZ or REG_EXPAND_SZ and take the value part
 			const match = trimmed.match(/Path\s+REG_(?:EXPAND_)?SZ\s+(.+)/i);
 			if (match) {
-				return match[1].trim();
+				return expandWindowsEnvVars(match[1].trim());
 			}
 		}
 	}

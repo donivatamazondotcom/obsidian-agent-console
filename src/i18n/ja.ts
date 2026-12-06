@@ -230,7 +230,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.apiKey.name4": "API キー",
 	"settings.apiKey.desc4": "任意の Gemini API キー。GEMINI_API_KEY として Antigravity CLI に渡されます。空のままにすると Antigravity のサインインを使います。Obsidian のキーチェーンから選択するか、新しいシークレットを作成してください。",
 	"settings.path.name7": "パス",
-	"settings.path.desc7": "agy のコマンド名またはパス。「agy」だけを入力するとログインシェルで解決されます。絶対パス（通常は /opt/homebrew/bin/agy）も指定できます。",
+	"settings.path.desc7": "agy のコマンド名またはパス。「agy」だけを入力するか、自動検出をクリックします。agy が見つからない場合は完全なパスを入力してください。macOS や Linux では「which agy」、Windows では「where.exe agy」を実行します。",
 	"settings.arguments.name7": "引数",
 	"settings.arguments.desc7": "引数をスペースまたは改行で区切って入力します。スペースを含む引数は引用符で囲んでください。Antigravity CLI には「acp」サブコマンドが必要です。",
 	"settings.environmentVariables.name7": "環境変数",

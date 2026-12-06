@@ -8,11 +8,27 @@ Google's [ACP guide](https://antigravity.google/docs/ide/extensions/acp/) shows 
 
 ## Install and Configure
 
-1. Install Antigravity CLI by following [Google's instructions](https://antigravity.google/docs/cli/getting-started). On macOS with Homebrew:
+1. Install Antigravity CLI by following [Google's instructions](https://antigravity.google/docs/getting-started/?tab=cli). Use the installer for your system:
 
-```bash
+::: code-group
+
+```bash [macOS/Linux]
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+# Or on macOS with Homebrew:
 brew install --cask antigravity-cli
 ```
+
+```powershell [Windows (PowerShell)]
+irm https://antigravity.google/cli/install.ps1 | iex
+```
+
+```cmd [Windows (CMD)]
+curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd
+```
+
+:::
+
+On Windows the installer puts `agy.exe` in `C:\Users\<username>\AppData\Local\agy\bin`. Open a new terminal before the next step, so it picks up the updated PATH.
 
 2. Confirm your version includes ACP:
 
@@ -29,8 +45,9 @@ which agy
 # Example output: /opt/homebrew/bin/agy
 ```
 
-```cmd [Windows]
+```powershell [Windows]
 where.exe agy
+# Type where.exe, not where. In PowerShell, "where" is a different command and prints nothing.
 ```
 
 :::
@@ -87,7 +104,10 @@ Google's [ACP guide](https://antigravity.google/docs/ide/extensions/acp/) lists 
 ## Troubleshooting
 
 - **"Session Creation Failed … Authentication required"** – Antigravity CLI isn't signed in. Run `agy` once in a terminal to sign in, or set an API key (Option B), then try again.
-- **The agent doesn't start** – run `agy acp --help` in a terminal. If it works there but not in Agent Console, set **Path** to the full path from `which agy`.
+- **The agent doesn't start** – run `agy acp --help` in a terminal. If it works there but not in Agent Console, set **Path** to the full path from `which agy` (macOS/Linux) or `where.exe agy` (Windows).
+- **Auto-detect says Not found on Windows right after you install** – on older versions of Agent Console, Auto-detect can't see a folder added to PATH after Obsidian started. Quit and reopen Obsidian, or paste the full path from `where.exe agy`.
+- **No model picker in the chat** – Agent Console shows a picker only when Antigravity CLI offers more than one choice. When your account has a single model, you'll still see the **Thinking level** and **Mode** pickers.
+- **`/model` is sent as a message** – `/model` works only in Antigravity CLI's own terminal. Type `/` in the message box to see the commands Antigravity CLI offers in Agent Console.
 - **More detail** – Antigravity CLI writes logs to `~/.gemini/antigravity-cli/log/`.
 
 Having other issues? See [Troubleshooting](/help/troubleshooting).

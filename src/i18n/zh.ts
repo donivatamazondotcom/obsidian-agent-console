@@ -216,7 +216,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.apiKey.name4": "API 密钥",
 	"settings.apiKey.desc4": "可选的 Gemini API 密钥，会以 GEMINI_API_KEY 传给 Antigravity CLI。留空则使用你的 Antigravity 登录。从 Obsidian 钥匙串中选择或新建一个密钥。",
 	"settings.path.name7": "路径",
-	"settings.path.desc7": "agy 的命令名称或路径。只填 \"agy\" 会由登录 shell 解析，也可以填绝对路径（通常是 /opt/homebrew/bin/agy）。",
+	"settings.path.desc7": "agy 的命令名称或路径。只填 \"agy\"，或点击自动检测。如果找不到 agy，请填写完整路径：在 macOS 或 Linux 上运行 \"which agy\"，在 Windows 上运行 \"where.exe agy\"。",
 	"settings.arguments.name7": "参数",
 	"settings.arguments.desc7": "用空格或换行分隔参数。包含空格的参数请加引号。Antigravity CLI 需要 \"acp\" 子命令。",
 	"settings.environmentVariables.name7": "环境变量",
