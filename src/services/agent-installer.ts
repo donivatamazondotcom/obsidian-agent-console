@@ -91,7 +91,7 @@ export function summarizeInstallFailure(
 export async function buildInstallEnv(): Promise<NodeJS.ProcessEnv> {
 	let env: NodeJS.ProcessEnv = { ...process.env };
 	if (Platform.isWin) {
-		env = getEnhancedWindowsEnv(env);
+		env = getEnhancedWindowsEnv(env, { fresh: true });
 	} else {
 		const shellPath = await getShellPath();
 		if (shellPath) {

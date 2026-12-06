@@ -41,7 +41,7 @@ vi.mock("child_process", () => {
 import { resolveCommandPath } from "../paths";
 import { clearWindowsPathCache } from "../platform";
 
-const AGY_DIR = "C:\\Users\\vinod\\AppData\\Local\\agy\\bin";
+const AGY_DIR = "C:\\Users\\alice\\AppData\\Local\\agy\\bin";
 const AGY_EXE = `${AGY_DIR}\\agy.exe`;
 const STALE_PATH = "C:\\Windows\\system32;C:\\Windows";
 
@@ -82,7 +82,7 @@ describe("I390: Windows resolveCommandPath sees PATH added after launch", () => 
 		execSyncMock.mockReset();
 		clearWindowsPathCache();
 		process.env.PATH = STALE_PATH;
-		process.env.LOCALAPPDATA = "C:\\Users\\vinod\\AppData\\Local";
+		process.env.LOCALAPPDATA = "C:\\Users\\alice\\AppData\\Local";
 	});
 
 	afterEach(() => {
@@ -92,7 +92,7 @@ describe("I390: Windows resolveCommandPath sees PATH added after launch", () => 
 	});
 
 	it("finds an agent whose folder is only on the registry user PATH", async () => {
-		registryReturns(`${AGY_DIR};C:\\Users\\vinod\\.local\\bin`, "REG_SZ");
+		registryReturns(`${AGY_DIR};C:\\Users\\alice\\.local\\bin`, "REG_SZ");
 		whereFindsAgyOnItsPath();
 
 		await expect(resolveCommandPath("agy")).resolves.toBe(AGY_EXE);
@@ -107,12 +107,12 @@ describe("I390: Windows resolveCommandPath sees PATH added after launch", () => 
 
 	it("re-reads the registry when asked, after an install since the last lookup", async () => {
 		// First lookup caches the registry PATH from before the install.
-		registryReturns("C:\\Users\\vinod\\.local\\bin", "REG_SZ");
+		registryReturns("C:\\Users\\alice\\.local\\bin", "REG_SZ");
 		whereFindsAgyOnItsPath();
 		await expect(resolveCommandPath("agy")).resolves.toBeNull();
 
 		// The installer then adds agy's folder to the user PATH.
-		registryReturns(`${AGY_DIR};C:\\Users\\vinod\\.local\\bin`, "REG_SZ");
+		registryReturns(`${AGY_DIR};C:\\Users\\alice\\.local\\bin`, "REG_SZ");
 
 		await expect(resolveCommandPath("agy")).resolves.toBeNull();
 		await expect(
@@ -121,7 +121,7 @@ describe("I390: Windows resolveCommandPath sees PATH added after launch", () => 
 	});
 
 	it("still returns null when the agent is on neither PATH", async () => {
-		registryReturns("C:\\Users\\vinod\\.local\\bin", "REG_SZ");
+		registryReturns("C:\\Users\\alice\\.local\\bin", "REG_SZ");
 		whereFindsAgyOnItsPath();
 
 		await expect(resolveCommandPath("agy")).resolves.toBeNull();

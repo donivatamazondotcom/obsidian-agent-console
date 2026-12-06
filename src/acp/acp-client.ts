@@ -396,7 +396,8 @@ export class AcpClient {
 		// Electron apps launched from shortcuts don't inherit the full PATH,
 		// which causes executables like python, node, etc. to not be found.
 		if (Platform.isWin && !this.plugin.settings.windowsWslMode) {
-			baseEnv = getEnhancedWindowsEnv(baseEnv);
+			// fresh: an agent installed since the last read must be found (I390).
+			baseEnv = getEnhancedWindowsEnv(baseEnv, { fresh: true });
 		}
 
 		// On macOS/Linux, GUI-launched Obsidian inherits a reduced PATH that

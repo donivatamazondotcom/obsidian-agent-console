@@ -105,7 +105,7 @@ Google's [ACP guide](https://antigravity.google/docs/ide/extensions/acp/) lists 
 
 - **"Session Creation Failed … Authentication required"** – Antigravity CLI isn't signed in. Run `agy` once in a terminal to sign in, or set an API key (Option B), then try again.
 - **The agent doesn't start** – run `agy acp --help` in a terminal. If it works there but not in Agent Console, set **Path** to the full path from `which agy` (macOS/Linux) or `where.exe agy` (Windows).
-- **Auto-detect says Not found on Windows right after you install** – on older versions of Agent Console, Auto-detect can't see a folder added to PATH after Obsidian started. Quit and reopen Obsidian, or paste the full path from `where.exe agy`.
+- **Auto-detect says Not found on Windows right after you install** – in Agent Console 2.5.0 and earlier, Auto-detect and agent launch can't see a folder added to PATH after Obsidian started. Quit and reopen Obsidian, or paste the full path from `where.exe agy`.
 - **No model picker in the chat** – Agent Console shows a picker only when Antigravity CLI offers more than one choice. When your account has a single model, you'll still see the **Thinking level** and **Mode** pickers.
 - **`/model` is sent as a message** – `/model` works only in Antigravity CLI's own terminal. Type `/` in the message box to see the commands Antigravity CLI offers in Agent Console.
 - **More detail** – Antigravity CLI writes logs to `~/.gemini/antigravity-cli/log/`.

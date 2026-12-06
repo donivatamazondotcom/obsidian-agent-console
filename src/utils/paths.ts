@@ -6,7 +6,6 @@ import { join } from "path";
 import { homedir } from "os";
 import {
 	buildWslShellWrapper,
-	clearWindowsPathCache,
 	getEnhancedWindowsEnv,
 	getLoginShell,
 } from "./platform";
@@ -74,7 +73,8 @@ async function findInKnownPaths(command: string): Promise<string | null> {
 /**
  * Resolve the absolute path of a command using `which` (macOS/Linux) or `where` (Windows).
  * If the command is already an absolute path, returns it as-is.
- * Runs asynchronously to avoid blocking the Electron main thread.
+ * The lookup itself runs asynchronously. On Windows, building its env reads
+ * the registry PATH synchronously (cached unless `refreshWindowsPath`).
  *
  * @param command - Command name (e.g. "node", "claude") or absolute path
  * @param options.refreshWindowsPath - Windows only: re-read the registry PATH
@@ -96,16 +96,18 @@ export function resolveCommandPath(
 
 	return new Promise((resolve) => {
 		if (Platform.isWin) {
-			if (options.refreshWindowsPath) clearWindowsPathCache();
 			// Merge the registry PATH (I390): Obsidian's own PATH is fixed at
 			// launch, so an agent installed while it runs is otherwise missed.
+			// Same merge as agent launch, so detection and launch agree.
 			execFile(
 				"where",
 				[trimmed],
 				{
 					timeout: 5000,
 					windowsHide: true,
-					env: getEnhancedWindowsEnv(process.env),
+					env: getEnhancedWindowsEnv(process.env, {
+						fresh: options.refreshWindowsPath,
+					}),
 				},
 				(err, stdout) => {
 					if (err) {
