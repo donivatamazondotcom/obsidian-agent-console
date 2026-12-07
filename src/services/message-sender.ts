@@ -690,14 +690,15 @@ async function preparePromptWithContextNotes(
 	// legacy 10K `maxNoteLength` applies only to the legacy autoMention paths.
 	const gate = DEFAULT_HYDRATION_MAX_LENGTH;
 	const delivered = new Set<string>();
-	const mentionedNotes =
-		input.mentionPaths !== undefined
-			? input.mentionPaths.map((path) => ({
-					file: mentionService
-						.getAllFiles()
-						.find((f) => f.path === path),
-				}))
-			: extractMentionedNotes(input.message, mentionService);
+	let mentionedNotes: Array<{ file: ReturnType<IMentionService["getAllFiles"]>[number] | undefined }>;
+	if (input.mentionPaths !== undefined) {
+		const files = mentionService.getAllFiles();
+		mentionedNotes = input.mentionPaths.map((path) => ({
+			file: files.find((f) => f.path === path),
+		}));
+	} else {
+		mentionedNotes = extractMentionedNotes(input.message, mentionService);
+	}
 	const mentionBlocks: PromptContent[] = [];
 
 	for (const { file } of mentionedNotes) {
