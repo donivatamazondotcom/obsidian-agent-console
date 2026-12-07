@@ -123,6 +123,8 @@ export interface SendMessageOptions {
 	vaultRootPath?: string;
 	/** Crystallized context notes for this chat (activates the context-note path) */
 	contextNotes?: ContextNote[];
+	/** Referenced notes that attach this turn; Channel 3 inlines exactly these. */
+	mentionPaths?: readonly string[];
 	/** Raw selection from the last active markdown editor (0-based lines) */
 	selection?: { path: string; fromLine: number; toLine: number } | null;
 	/** Carry-over blocks from a prior agent's conversation (cross-agent portability). */
@@ -806,6 +808,7 @@ export function useAgentMessages(
 					workingDirectory: options.workingDirectory,
 					vaultRootPath: options.vaultRootPath,
 					contextNotes: options.contextNotes,
+					mentionPaths: options.mentionPaths,
 					selectionContext,
 				},
 				vaultAccess,

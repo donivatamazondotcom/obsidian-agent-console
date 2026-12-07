@@ -31,7 +31,7 @@ features:
     details: A pinned note goes to the agent in full with your first message, so it can start right away. After that it's sent as a link instead of being pasted again every turn, so a long chat uses 62–77% fewer context tokens than re-sending the note each time. That leaves more of the window for the work.
   - icon: 🧠
     title: Grounded in Your Notes
-    details: Agents work from the notes you've already written. @mention a note and the agent reads it, and it can follow the links to related notes, so answers fit your world instead of generic advice. Paste or attach images and files too.
+    details: Agents work from the notes you've already written. Link a note with `[[` or `@` and the agent reads it, and it can follow the links to related notes, so answers fit your world instead of generic advice. Paste or attach images and files too.
   - icon: 🌱
     title: Your Second Brain Pays You Back
     details: Agents can write back, too. Ask one to turn a meeting note into action items, capture a decision, or draft a page, and the result lands in your vault. Each project leaves your notes richer for the next.
