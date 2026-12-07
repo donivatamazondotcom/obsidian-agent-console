@@ -174,6 +174,8 @@ export function findNoteReferences(
  * fences of 3+ backticks or tildes, closed by a line of the same character at
  * least as long (an unclosed fence runs to the end), and code spans that end
  * at the next backtick run of the same length (an unmatched run is literal).
+ * Not handled (I393): indented code blocks and fences nested in list items or
+ * block quotes.
  */
 export function codeRanges(text: string): Array<[number, number]> {
 	const ranges: Array<[number, number]> = [];
@@ -184,7 +186,9 @@ export function codeRanges(text: string): Array<[number, number]> {
 
 	for (const line of lines) {
 		const lineEnd = offset + line.length;
-		const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+		// A backtick fence's info string can't contain backticks (CommonMark),
+		// so a line like ```js``` is an inline code span, not a fence.
+		const m = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line);
 		if (fence) {
 			const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
 			if (close && close[1][0] === fence.char && close[1].length >= fence.len) {

@@ -1,7 +1,7 @@
 import * as React from "react";
 import {
+	decideTabSend,
 	flushSendOptions,
-	heldSendMessage,
 	type TabSendOptions,
 } from "../resolvers/detached-send";
 import { deriveHeaderSegments } from "../resolvers/header-segments";
@@ -1965,21 +1965,26 @@ export function ChatPanel({
 			attachments?: AttachedFile[],
 			options?: TabSendOptions,
 		) => {
-			if (lazySession.state === "ready" && agent.session.sessionId) {
-				await handleSendMessage(content, attachments, {
-					attachReferences: options?.attachReferences,
-				});
-				return;
-			}
-			// Not ready (connecting/idle, or ready one render before the
-			// session id lands, I103): the reducer holds the one pending
-			// message and triggers acquisition; the connect-flush delivers on
-			// ready. A button send stays detached so the flush attaches nothing
-			// and leaves the composer draft alone.
-			queue.dispatch({
-				type: "sendWhilePreReady",
-				message: heldSendMessage(content, attachments, options),
+			const decision = decideTabSend({
+				ready: lazySession.state === "ready",
+				hasSessionId: Boolean(agent.session.sessionId),
+				content,
+				attachments,
+				options,
 			});
+			switch (decision.kind) {
+				case "send":
+					await handleSendMessage(content, attachments, decision.sendOptions);
+					return;
+				case "hold":
+					// Not ready (connecting/idle, or ready one render before the
+					// session id lands, I103): the reducer holds the one pending
+					// message and triggers acquisition; the connect-flush delivers
+					// on ready. A button send stays detached, so the flush attaches
+					// nothing and leaves the composer draft alone (I394).
+					queue.dispatch({ type: "sendWhilePreReady", message: decision.message });
+					return;
+			}
 		},
 		[
 			lazySession.state,

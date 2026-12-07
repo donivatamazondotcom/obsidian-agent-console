@@ -14,6 +14,35 @@ export interface TabSendOptions {
 	detachedSurfaceId?: string;
 }
 
+/** What `handleSendWithLazyAcquisition` does with a send. */
+export type TabSendDecision =
+	| { kind: "send"; sendOptions: { attachReferences?: boolean } }
+	| { kind: "hold"; message: QueuedMessage };
+
+/**
+ * Send now only when the tab is ready AND its session id is committed;
+ * otherwise hold the message for the connect-flush. Ready without a session
+ * id is the I103 one-render gap, which the button-dispatch resolver can't see.
+ */
+export function decideTabSend(input: {
+	ready: boolean;
+	hasSessionId: boolean;
+	content: string;
+	attachments: AttachedFile[] | undefined;
+	options: TabSendOptions | undefined;
+}): TabSendDecision {
+	if (input.ready && input.hasSessionId) {
+		return {
+			kind: "send",
+			sendOptions: { attachReferences: input.options?.attachReferences },
+		};
+	}
+	return {
+		kind: "hold",
+		message: heldSendMessage(input.content, input.attachments, input.options),
+	};
+}
+
 /** The queued message for a send that must wait for the session. */
 export function heldSendMessage(
 	content: string,

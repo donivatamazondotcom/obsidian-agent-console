@@ -148,9 +148,10 @@ function TextWithMentions({
 				</span>,
 			);
 		} else {
-			// No such note: the at-form keeps today's plain `@Name`; a bare
-			// link renders exactly as typed.
-			parts.push(ref.form === "at" ? `@${label}` : typed);
+			// No such note: the at-form keeps the plain `@Name#H|alias` it
+			// always showed (everything inside the brackets); a bare link
+			// renders exactly as typed.
+			parts.push(ref.form === "at" ? `@${typed.slice(3, -2)}` : typed);
 		}
 
 		lastIndex = ref.end;
