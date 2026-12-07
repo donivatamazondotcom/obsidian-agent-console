@@ -1,4 +1,8 @@
 import type { PermissionScopeChoice } from "../types/chat";
+import {
+	findNoteReferences,
+	resolveNoteReference,
+} from "../utils/mention-parser";
 import * as React from "react";
 const { useState, useCallback } = React;
 import { setIcon } from "obsidian";
@@ -42,13 +46,10 @@ function TextWithMentions({
 	plugin,
 	autoMentionContext,
 }: TextWithMentionsProps): React.ReactElement {
-	// Match @[[filename]] format only
-	const mentionRegex = /@\[\[([^\]]+)\]\]/g;
 	const parts: React.ReactNode[] = [];
 
-	// Resolve mentions relative to the active file so an ambiguous
-	// basename resolves deterministically, and pass it through as the
-	// link source for opening (C).
+	// The active file is the source for OPENING a link (C); resolution itself
+	// uses an empty source path (see below).
 	const sourcePath = plugin.app.workspace.getActiveFile()?.path ?? "";
 
 	// Add auto-mention badge first if provided
@@ -97,29 +98,22 @@ function TextWithMentions({
 	}
 
 	let lastIndex = 0;
-	let match;
 
-	while ((match = mentionRegex.exec(text)) !== null) {
-		// Add text before the mention
-		if (match.index > lastIndex) {
-			parts.push(text.slice(lastIndex, match.index));
+	// Both forms, outside code ([[Wikilink Note References in the Composer]]).
+	// Resolution uses an empty source path, the same as the pill and the
+	// inlined body, so the chip opens the note that was attached.
+	for (const ref of findNoteReferences(text)) {
+		if (ref.start > lastIndex) {
+			parts.push(text.slice(lastIndex, ref.start));
 		}
-
-		// Extract filename from [[brackets]]
-		const noteName = match[1];
-
-		// Resolve via Obsidian's link resolver (handles ambiguous
-		// basenames relative to the active file) instead of first-match.
-		const file = plugin.app.metadataCache.getFirstLinkpathDest(
-			noteName,
-			sourcePath,
-		);
+		const typed = text.slice(ref.start, ref.end);
+		const label = ref.alias ?? ref.linkpath;
+		const file = resolveNoteReference(plugin.app.metadataCache, ref.linkpath);
 
 		if (file) {
-			// File exists - render as clickable mention
 			parts.push(
 				<span
-					key={match.index}
+					key={ref.start}
 					className="agent-client-text-mention"
 					role="link"
 					tabIndex={0}
@@ -150,15 +144,16 @@ function TextWithMentions({
 						);
 					}}
 				>
-					@{noteName}
+					{ref.form === "at" ? `@${label}` : label}
 				</span>,
 			);
 		} else {
-			// File doesn't exist - render as plain text
-			parts.push(`@${noteName}`);
+			// No such note: the at-form keeps today's plain `@Name`; a bare
+			// link renders exactly as typed.
+			parts.push(ref.form === "at" ? `@${label}` : typed);
 		}
 
-		lastIndex = match.index + match[0].length;
+		lastIndex = ref.end;
 	}
 
 	// Add any remaining text

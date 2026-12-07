@@ -47,11 +47,14 @@ import {
 /**
  * The `@` mention source. `MentionContext` already carries `start` (the `@`
  * index, which the dismiss guard consults), `end`, and `query`. Items come
- * from an async vault search; selection rewrites the `@query` token into the
- * `@[[Note]]` form via `replaceMention`.
+ * from an async vault search; selection rewrites the trigger into
+ * `@[[Linktext]]` or `[[Linktext]]` via `replaceMention`. `linktextFor` gives
+ * the text Obsidian's own `[[` suggest would insert (filename when unique,
+ * else the path); it defaults to the note name.
  */
 export function makeMentionSource(
 	searchNotes: (query: string) => Promise<NoteMetadata[]>,
+	linktextFor: (note: NoteMetadata) => string = (note) => note.name,
 ): PickerSource<NoteMetadata, MentionContext> {
 	return {
 		kind: "mention",
@@ -60,7 +63,7 @@ export function makeMentionSource(
 		toPickerItem: noteToPickerItem,
 		navPolicy: "clamp",
 		onSelect: (input, ctx, note) =>
-			replaceMention(input, ctx, note.name),
+			replaceMention(input, ctx, linktextFor(note)),
 		instructions: () => mentionInstructions(),
 		// Esc keeps the dropdown closed for the current @ run (multi-word
 		// queries allow spaces, so the run persists in the text).

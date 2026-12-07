@@ -156,6 +156,14 @@ export interface PreparePromptInput {
 	/** Crystallized context notes for this chat (replaces activeNote when present) */
 	contextNotes?: import("../types/context").ContextNote[];
 
+	/**
+	 * Vault paths of the notes referenced in the message that attach this turn
+	 * ([[Wikilink Note References in the Composer]]): Channel 3 inlines exactly
+	 * these. `[]` inlines nothing. Unset falls back to parsing the at-form
+	 * `@[[…]]` references from `message`, as before.
+	 */
+	mentionPaths?: readonly string[];
+
 	/** Current selection from the last active markdown editor */
 	selectionContext?: {
 		path: string;
@@ -682,7 +690,14 @@ async function preparePromptWithContextNotes(
 	// legacy 10K `maxNoteLength` applies only to the legacy autoMention paths.
 	const gate = DEFAULT_HYDRATION_MAX_LENGTH;
 	const delivered = new Set<string>();
-	const mentionedNotes = extractMentionedNotes(input.message, mentionService);
+	const mentionedNotes =
+		input.mentionPaths !== undefined
+			? input.mentionPaths.map((path) => ({
+					file: mentionService
+						.getAllFiles()
+						.find((f) => f.path === path),
+				}))
+			: extractMentionedNotes(input.message, mentionService);
 	const mentionBlocks: PromptContent[] = [];
 
 	for (const { file } of mentionedNotes) {
