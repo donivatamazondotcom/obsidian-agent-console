@@ -75,6 +75,10 @@ describe("T1 findNoteReferences", () => {
 		expect(paths("``a ` [[A]]`` [[B]]")).toEqual(["B"]);
 	});
 
+	it("reads a ```js``` line as an inline span, not an unclosed fence", () => {
+		expect(paths("```js``` then [[A]]\n[[B]]")).toEqual(["A", "B"]);
+	});
+
 	it("parses array-like brackets (they simply won't resolve)", () => {
 		expect(paths("arr[[0]]")).toEqual(["0"]);
 	});

@@ -131,6 +131,12 @@ describe("T7 TextWithMentions — both forms", () => {
 		expect(out.text).toBe("see [[Nope]]");
 	});
 
+	it("keeps everything inside an unresolved at-form, as before", async () => {
+		const out = await renderText("@[[Missing#H|x]]");
+		expect(out.chips).toEqual([]);
+		expect(out.text).toBe("@Missing#H|x");
+	});
+
 	it("renders references in code as text", async () => {
 		const out = await renderText("run `[[A]]`");
 		expect(out.chips).toEqual([]);

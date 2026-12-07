@@ -156,3 +156,27 @@ describe("useA2uiWiring — context identity across turn edges (I376)", () => {
 		expect(input.refocusComposer).not.toHaveBeenCalled();
 	});
 });
+
+describe("useA2uiWiring — button sends attach no notes", () => {
+	it("passes attachReferences: false and the surface id to the send path", async () => {
+		const input = makeInput();
+		const send = vi.fn(async () => {});
+		(input.handleSendMessageRef as { current: unknown }).current = send;
+		const { result } = renderHook((p: UseA2uiWiringInput) => useA2uiWiring(p), {
+			initialProps: input,
+		});
+		const validation = validateA2uiFence(ENVELOPE);
+		if (validation.kind !== "valid") throw new Error("fixture invalid");
+		const button = validation.surface.components.get("b") as unknown as A2uiButton;
+
+		await result.current.context.onActivate(validation.surface, button);
+
+		expect(send).toHaveBeenCalledTimes(1);
+		expect(send.mock.calls[0]).toEqual([
+			expect.any(String),
+			undefined,
+			{ attachReferences: false, detachedSurfaceId: "pick-1" },
+		]);
+	});
+});
+
