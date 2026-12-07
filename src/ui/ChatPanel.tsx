@@ -1,4 +1,9 @@
 import * as React from "react";
+import {
+	flushSendOptions,
+	heldSendMessage,
+	type TabSendOptions,
+} from "../resolvers/detached-send";
 import { deriveHeaderSegments } from "../resolvers/header-segments";
 import {
 	deriveComposerPickers,
@@ -1849,8 +1854,14 @@ export function ChatPanel({
 	// re-enqueuing wrapper can never be wired into a flush (closes Q4).
 	queueEffectsRef.current = {
 		acquire: () => lazySession.onSendClick(""),
+		// A detached (button) send attaches no note references
+		// ([[Wikilink Note References in the Composer]]).
 		flushDispatch: (message) =>
-			void handleSendMessage(message.content, message.attachments),
+			void handleSendMessage(
+				message.content,
+				message.attachments,
+				flushSendOptions(message),
+			),
 		clearComposer: () => {
 			setInputValue("");
 			setAttachedFiles([]);
@@ -1949,16 +1960,25 @@ export function ChatPanel({
 	// not-ready sends through handleQueueMessage (no composer clear); this
 	// branch is the safety net for direct/broadcast callers.
 	const handleSendWithLazyAcquisition = useCallback(
-		async (content: string, attachments?: AttachedFile[]) => {
+		async (
+			content: string,
+			attachments?: AttachedFile[],
+			options?: TabSendOptions,
+		) => {
 			if (lazySession.state === "ready" && agent.session.sessionId) {
-				await handleSendMessage(content, attachments);
+				await handleSendMessage(content, attachments, {
+					attachReferences: options?.attachReferences,
+				});
 				return;
 			}
-			// Not ready (connecting/idle): the reducer holds the one pending
-			// message and triggers acquisition; the connect-flush delivers on ready.
+			// Not ready (connecting/idle, or ready one render before the
+			// session id lands, I103): the reducer holds the one pending
+			// message and triggers acquisition; the connect-flush delivers on
+			// ready. A button send stays detached so the flush attaches nothing
+			// and leaves the composer draft alone.
 			queue.dispatch({
 				type: "sendWhilePreReady",
-				message: { content, attachments },
+				message: heldSendMessage(content, attachments, options),
 			});
 		},
 		[

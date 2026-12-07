@@ -43,7 +43,13 @@ export interface UseA2uiWiringInput {
 	isSendingRef: LiveRef<boolean>;
 	isQueuedRef: LiveRef<boolean>;
 	sessionHistoryLoadingRef: LiveRef<boolean>;
-	handleSendMessageRef: LiveRef<(text: string, attachments: undefined) => Promise<void>>;
+	handleSendMessageRef: LiveRef<
+		(
+			text: string,
+			attachments: undefined,
+			options?: { attachReferences?: boolean; detachedSurfaceId?: string },
+		) => Promise<void>
+	>;
 	/**
 	 * Put the caret back in this tab's composer. Read at click time, so its
 	 * identity may change between renders. (Injected rather than imported
@@ -92,7 +98,13 @@ export function useA2uiWiring(input: UseA2uiWiringInput): UseA2uiWiringResult {
 				isSending: () => isSendingRef.current,
 				isQueued: () => isQueuedRef.current,
 				isRestoringSession: () => sessionHistoryLoadingRef.current,
-				sendMessage: (text) => handleSendMessageRef.current(text, undefined),
+				// A button label is agent-written: nothing in it attaches, and a
+				// send that has to wait is held as detached, like holdForAcquisition.
+				sendMessage: (text, surfaceId) =>
+					handleSendMessageRef.current(text, undefined, {
+						attachReferences: false,
+						detachedSurfaceId: surfaceId,
+					}),
 				holdForAcquisition: (text, surfaceId) => {
 					queueDispatch({
 						type: "sendWhilePreReady",

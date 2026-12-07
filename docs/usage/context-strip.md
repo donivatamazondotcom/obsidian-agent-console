@@ -18,7 +18,7 @@ When you send a message, any provisional pill **pins** and becomes a pinned pill
 ## Pinning and removing notes
 
 - **Grab the active note:** click the grab button in the strip, or run the **"Toggle active note in context"** command (bind it to a hotkey for one-key pinning). Running it again ungrabs the note.
-- **Add more notes:** `@mention` them in your message — mentioned notes pin into pills when you send.
+- **Add more notes:** link them in your message with `[[Note]]` or `@[[Note]]` — linked notes pin into pills when you send, up to the strip's 8 notes. If a message links more than fit, a notice says how many were added. See [Note Mentions](/usage/mentions).
 - **Remove a note:** click the ✕ on its pill, or focus a pill (Tab to it) and press **Backspace** or **Delete** to remove it.
 
 <p align="center">

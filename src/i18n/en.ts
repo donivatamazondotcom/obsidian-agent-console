@@ -756,6 +756,10 @@ export const en = {
 		"No agent is installed yet. Agent Console needs an AI agent on your computer – ",
 	"chat.landing.listSeparator": ", ",
 	// ---- Phase 3: context strip ----
+	"chat.contextStrip.mentionsCapped_one":
+		"Added {added} of {total} linked note to the context strip. It holds {cap}.",
+	"chat.contextStrip.mentionsCapped_other":
+		"Added {added} of {total} linked notes to the context strip. It holds {cap}.",
 	"chat.contextStrip.noActiveNote": "No active note to pin",
 	"chat.contextStrip.alreadyInContext": "{name} is already in context",
 	"chat.contextStrip.maxNotes":

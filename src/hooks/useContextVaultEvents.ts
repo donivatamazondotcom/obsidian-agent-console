@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { findNoteReferences } from "../utils/mention-parser";
 
 /**
  * Narrow port interface for vault event subscription.
@@ -60,7 +61,8 @@ export function useContextVaultEvents({
 // ============================================================================
 
 /**
- * Extract vault paths from @[[...]] mentions in message text.
+ * Extract vault paths from note references (`@[[…]]` and bare `[[…]]`,
+ * outside code) in message text.
  * Uses a resolver function to map note names to vault-relative paths.
  * Returns deduplicated paths in left-to-right order of appearance.
  */
@@ -68,14 +70,11 @@ export function extractMentionedPaths(
 	text: string,
 	resolver: (noteName: string) => string | null,
 ): string[] {
-	const regex = /@\[\[([^\]]+)\]\]/g;
 	const paths: string[] = [];
 	const seen = new Set<string>();
 
-	let match: RegExpExecArray | null;
-	while ((match = regex.exec(text)) !== null) {
-		const name = match[1];
-		const path = resolver(name);
+	for (const ref of findNoteReferences(text)) {
+		const path = resolver(ref.linkpath);
 		if (path && !seen.has(path)) {
 			seen.add(path);
 			paths.push(path);

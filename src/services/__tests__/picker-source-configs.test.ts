@@ -80,6 +80,8 @@ describe("makeMentionSource", () => {
 			start: 0,
 			end: 3,
 			query: "al",
+			form: "at",
+			embed: false,
 		});
 		expect(source.detectTrigger("no mention", 10)).toBeNull();
 	});
@@ -93,10 +95,21 @@ describe("makeMentionSource", () => {
 	it("rewrites the @query token into the @[[Note]] form on select", () => {
 		const ctx = source.detectTrigger("hi @al", 6)!;
 		const out = source.onSelect("hi @al", ctx, note("Alpha"));
-		// "hi " already ends with a space → no doubled leading space.
-		expect(out.newText).toBe("hi @[[Alpha]] ");
-		// Caret at the end of the inserted reference (= end of text here).
-		expect(out.newCursorPos).toBe("hi @[[Alpha]] ".length);
+		// No added spaces (Obsidian parity); caret right after ]].
+		expect(out.newText).toBe("hi @[[Alpha]]");
+		expect(out.newCursorPos).toBe("hi @[[Alpha]]".length);
+	});
+
+	it("inserts the linktext it is given, in the form that was typed", () => {
+		const withPath = makeMentionSource(search, (n) => `f/${n.name}`);
+		const bare = withPath.detectTrigger("see [[al", 8)!;
+		expect(withPath.onSelect("see [[al", bare, note("Alpha")).newText).toBe(
+			"see [[f/Alpha]]",
+		);
+		const atForm = withPath.detectTrigger("@al", 3)!;
+		expect(withPath.onSelect("@al", atForm, note("Alpha")).newText).toBe(
+			"@[[f/Alpha]]",
+		);
 	});
 
 	it("returns the mention footer instructions", () => {

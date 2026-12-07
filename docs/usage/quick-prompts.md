@@ -75,6 +75,8 @@ Two more placeholders point at where the note came from:
 
 Both are left empty when the note doesn't have them. When a prompt is opened [from a link](#fire-a-prompt-from-a-link), they come from the link instead.
 
+Note links in the filled-in text, such as `[[Project Plan]]` in your selection, attach those notes to the chat just like links you type, up to the context strip's 8 notes. See [Note Mentions](/usage/mentions).
+
 ## Open in a new tab
 
 Some prompts kick off a whole new conversation — "debrief this meeting", "get the latest on this project". Check **`open in new tab`** in the note's properties and firing the prompt opens a fresh chat tab and sends it there, leaving your current conversation untouched:

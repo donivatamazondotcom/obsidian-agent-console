@@ -195,8 +195,8 @@ describe("usePicker — shared state machine (Tier 3)", () => {
 		act(() => {
 			out = result.current.selectSuggestion("@al", note("Alpha"));
 		});
-		// "@al" at the start → no leading space; trailing space added.
-		expect(out.newText).toBe("@[[Alpha]] ");
+		// No added spaces (Obsidian parity); caret right after ]].
+		expect(out.newText).toBe("@[[Alpha]]");
 		expect(out.newCursorPos).toBe(out.newText.length);
 		expect(result.current.isOpen).toBe(false);
 	});

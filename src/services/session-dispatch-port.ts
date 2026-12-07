@@ -66,8 +66,12 @@ export interface SessionDispatchPortDeps {
 	isQueued: () => boolean;
 	/** Session history is being restored/loaded. */
 	isRestoringSession: () => boolean;
-	/** Dispatch text through the tab's normal send path (composer-neutral). */
-	sendMessage: (text: string) => Promise<void>;
+	/**
+	 * Dispatch text through the tab's normal send path (composer-neutral).
+	 * `surfaceId` is passed so the send path can tag a message it has to hold
+	 * as detached ([[Wikilink Note References in the Composer]]).
+	 */
+	sendMessage: (text: string, surfaceId: string) => Promise<void>;
 	/**
 	 * Hold `text` as the tab's one pending message and trigger session
 	 * acquisition; the connect-flush delivers it once the session is ready.
@@ -127,7 +131,7 @@ export function createSessionDispatchPort(
 				}
 			}
 			try {
-				await deps.sendMessage(text);
+				await deps.sendMessage(text, surfaceId);
 				return "sent";
 			} catch {
 				return "failed";

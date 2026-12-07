@@ -47,7 +47,7 @@ describe("useChatActions handleSendMessage — mention crystallize timing (I66)"
 		const plugin = deepMock({
 			app: deepMock({
 				metadataCache: deepMock({
-					getFirstLinkpathDest: () => ({ path: "Foo.md" }),
+					getFirstLinkpathDest: () => ({ path: "Foo.md", extension: "md" }),
 				}),
 			}),
 		}) as Params[0];

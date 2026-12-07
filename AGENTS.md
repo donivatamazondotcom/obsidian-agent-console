@@ -242,6 +242,8 @@ src/
 │   ├── deriveTabLabel.ts           # Derive tab label from session / first message
 │   ├── conversation-empty-state.ts # deriveConversationEmptyState — the tab's empty conversation copy (restoring > session gone > lazy state; I40, I249, I282) + shouldShowRecoverableHistory (I72 banner, hidden once gone)
 │   ├── empty-state-view.ts         # deriveEmptyStateView — pure empty-state affordance resolver (location × hasDetectedAgent → reason + redetect/installRows/agentPicks/landingActions/settings/hint); shared by GettingStarted (in-tab) and the zero-tab landing so the two can't drift
+│   ├── mention-attachments.ts      # decideMentionAttachments — which referenced notes attach on a send: one budget for pills and inlining, pinned refs free, auto-default slot reserved
+│   ├── detached-send.ts            # heldSendMessage / flushSendOptions — button (A2UI) sends stay detached when held, so they attach no notes and keep the composer draft
 │   ├── first-message.ts            # isFirstMessageOfSession — a send is a first message only on an empty transcript of a session that does not already exist (restored/forked tabs never are; I241)
 │   ├── image-intake-notice.ts      # deriveImageIntakeNotice — which notice when an image arrives before image support is known (paste vs attach wording; "agent didn't start" on error)
 │   ├── header-agent.ts             # deriveHeaderAgent / deriveHeaderModelName / deriveConfirmedModelDiffers / deriveHeaderEngine — which agent, model and engine the header names; reads modes via session-modes (I207)
@@ -306,7 +308,7 @@ src/
 │   ├── args.ts                  # Forgiving Arguments-field parse/format (shell-tokenize spaces+newlines, round-trip quoting) — I162
 │   ├── paths.ts                 # Path resolution, file:// URI
 │   ├── error-utils.ts           # ACP error conversion
-│   ├── mention-parser.ts        # @[[note]] detection/extraction
+│   ├── mention-parser.ts        # Note references, both `@[[note]]` and bare `[[note]]`: picker trigger detection (line-bounded), no-padding replacement, findNoteReferences (outside code), resolveNoteReference (empty source path, .md only)
 │   ├── picker-sources.ts        # Pure projections of mentions / slash / quick-prompts into the unified PickerItem model + per-source footer instructions (Unified Picker Control)
 │   ├── slash-command-logic.ts   # Pure / trigger detection (start-of-line only) + command filtering (Unified Picker Control Tier 3)
 │   ├── link-leaf.ts             # Resolve click modifiers → Obsidian leaf/pane (Keymap.isModEvent) for internal links

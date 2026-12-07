@@ -628,6 +628,10 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.landing.needAgentPrefix":
 		"尚未安装任何代理。Agent Console 需要电脑上有一个 AI 代理 – ",
 	// ---- Phase 3: context strip ----
+	"chat.contextStrip.mentionsCapped_one":
+		"已将 {total} 个链接笔记中的 {added} 个添加到上下文栏。上下文栏最多 {cap} 个。",
+	"chat.contextStrip.mentionsCapped_other":
+		"已将 {total} 个链接笔记中的 {added} 个添加到上下文栏。上下文栏最多 {cap} 个。",
 	"chat.contextStrip.noActiveNote": "没有可固定的当前笔记",
 	"chat.contextStrip.alreadyInContext": "{name} 已在上下文中",
 	"chat.contextStrip.maxNotes": "上下文笔记最多 8 个。移除一个后再添加。",

@@ -3,7 +3,7 @@ import type { NoteMetadata, IVaultAccess } from "../services/vault-service";
 import type { MentionContext } from "../utils/mention-parser";
 import type { SlashCommand } from "../types/session";
 import type AgentClientPlugin from "../plugin";
-import { prepareFuzzySearch } from "obsidian";
+import { prepareFuzzySearch, TFile } from "obsidian";
 import type { CreatePromptRow } from "../services/quick-prompts-logic";
 import type { QuickPrompt } from "../types/quick-prompt";
 import type { QuickPromptLibrary } from "../services/quick-prompts";
@@ -199,9 +199,20 @@ export function useSuggestions(
 		[],
 	);
 
+	// The link text Obsidian's [[ suggest inserts: filename when unique, else
+	// the path, without .md — so a duplicate basename stays unambiguous.
+	const linktextFor = useCallback(
+		(note: NoteMetadata) => {
+			const file = plugin.app.vault.getAbstractFileByPath(note.path);
+			return file instanceof TFile
+				? plugin.app.metadataCache.fileToLinktext(file, "", true)
+				: note.name;
+		},
+		[plugin],
+	);
 	const mentionSource = useMemo(
-		() => makeMentionSource(searchNotes),
-		[searchNotes],
+		() => makeMentionSource(searchNotes, linktextFor),
+		[searchNotes, linktextFor],
 	);
 	const slashSource = useMemo(
 		() => makeSlashSource(availableCommands),

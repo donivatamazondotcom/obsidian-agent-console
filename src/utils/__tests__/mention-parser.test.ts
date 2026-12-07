@@ -10,7 +10,7 @@ describe("detectMention", () => {
 		it("detects a multi-word query with a space", () => {
 			const ctx = detectMention("@agent con", 10);
 			expect(ctx).not.toBeNull();
-			expect(ctx).toEqual({ start: 0, end: 10, query: "agent con" });
+			expect(ctx).toEqual({ start: 0, end: 10, query: "agent con", form: "at", embed: false });
 		});
 
 		it("detects a multi-word query mid-sentence", () => {
@@ -23,7 +23,7 @@ describe("detectMention", () => {
 
 		it("still detects a single-word query", () => {
 			const ctx = detectMention("@agent", 6);
-			expect(ctx).toEqual({ start: 0, end: 6, query: "agent" });
+			expect(ctx).toEqual({ start: 0, end: 6, query: "agent", form: "at", embed: false });
 		});
 
 		it("carries a trailing space in the query", () => {
@@ -43,6 +43,8 @@ describe("detectMention", () => {
 				start: 0,
 				end: 6,
 				query: "agent",
+				form: "at",
+				embed: false,
 			});
 		});
 

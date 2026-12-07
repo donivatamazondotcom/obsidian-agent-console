@@ -24,7 +24,11 @@ import {
 	type ReloadSessionFlowResult,
 	reloadNoticeKey,
 } from "./reloadSessionFlow";
-import { extractMentionedPaths } from "./useContextVaultEvents";
+import {
+	findNoteReferences,
+	resolveNoteReference,
+} from "../utils/mention-parser";
+import { decideMentionAttachments } from "../resolvers/mention-attachments";
 import { MAX_CONTEXT_NOTES } from "../types/context";
 import type { ChatSession } from "../types/session";
 import type {
@@ -54,11 +58,22 @@ import type { UseLazySessionApi } from "./useLazySession";
 // Types
 // ============================================================================
 
+/** Per-send options for {@link UseChatActionsReturn.handleSendMessage}. */
+export interface SendActionOptions {
+	/**
+	 * Attach the notes the message references (default true). Interactive-
+	 * button sends pass false: the label is agent-written, so nothing in it
+	 * attaches ([[Wikilink Note References in the Composer]]).
+	 */
+	attachReferences?: boolean;
+}
+
 export interface UseChatActionsReturn {
 	// Message actions
 	handleSendMessage: (
 		content: string,
 		attachments?: AttachedFile[],
+		sendOptions?: SendActionOptions,
 	) => Promise<void>;
 	handleStopGeneration: (options?: { suppressRestore?: boolean }) => Promise<void>;
 	handleNewChat: (requestedAgentId?: string) => Promise<void>;
@@ -282,7 +297,11 @@ export function useChatActions(
 	const shouldConvertToWsl = Platform.isWin && settings.windowsWslMode;
 
 	const handleSendMessage = useCallback(
-		async (content: string, attachments?: AttachedFile[]) => {
+		async (
+			content: string,
+			attachments?: AttachedFile[],
+			sendOptions?: SendActionOptions,
+		) => {
 			// Dismiss overlays on send
 			agent.clearError();
 			setAgentUpdateNotification(null);
@@ -348,15 +367,44 @@ export function useChatActions(
 					carryOverBlocksRef.current = null; // consume once
 				}
 
-				// Auto-crystallize @[[mentions]] at send time (Decision #11,
-				// I66) so pills appear immediately — not after the turn ends.
-				// State update is async, so this turn's prompt still inlines
-				// the mention via @[[...]]; the pill lands for subsequent turns.
-				for (const path of extractMentionedPaths(content, (name) =>
-					plugin.app.metadataCache.getFirstLinkpathDest(name, "")
-						?.path ?? null,
-				)) {
-					contextNotes.add(path, "mention");
+				// Auto-crystallize note references (`@[[Note]]` and bare
+				// `[[Note]]`) at send time (Decision #11, I66) so pills appear
+				// immediately. One budget for pills and inlining
+				// ([[Wikilink Note References in the Composer]]): a reference
+				// attaches only if it gets a pill, and Channel 3 inlines
+				// exactly `mentionPaths`. Button sends attach nothing.
+				let mentionPaths: string[] = [];
+				if (sendOptions?.attachReferences ?? true) {
+					const references: string[] = [];
+					for (const ref of findNoteReferences(content)) {
+						const file = resolveNoteReference(
+							plugin.app.metadataCache,
+							ref.linkpath,
+						);
+						if (file) references.push(file.path);
+					}
+					const reserveAutoDefault =
+						isFirstMessage &&
+						settings.activeNoteAsDefaultContext &&
+						!autoDefaultSuppressed &&
+						activeNotePath
+							? activeNotePath
+							: null;
+					const { attach, total } = decideMentionAttachments({
+						references,
+						// Current render's snapshot; a one-render-stale strip is
+						// accepted as negligible (spec § One budget).
+						pinned: contextNotes.notes.map((n) => n.path),
+						reserveAutoDefault,
+						cap: MAX_CONTEXT_NOTES,
+					});
+					for (const path of attach) contextNotes.add(path, "mention");
+					// Told when the pills are added, before the send, so the
+					// notice reports what the strip now holds.
+					if (attach.length < total) {
+						new Notice(mentionsCappedNotice(attach.length, total));
+					}
+					mentionPaths = attach;
 				}
 
 				// Auto-default (I68, Decision #26): on the first message,
@@ -401,6 +449,7 @@ export function useChatActions(
 					workingDirectory: agentCwd || vaultPath,
 					vaultRootPath: vaultRoot,
 					contextNotes: notesToSend,
+					mentionPaths,
 					onContextDelivered: contextNotes.markHydrated,
 					selection,
 					images: images.length > 0 ? images : undefined,
@@ -810,4 +859,12 @@ export function useChatActions(
 		armFallbackCarryOver,
 		clearFallbackCarryOver,
 	};
+}
+
+/** "Added 6 of 11 linked notes to the context strip. It holds 8." */
+export function mentionsCappedNotice(added: number, total: number): string {
+	const params = { added, total, cap: MAX_CONTEXT_NOTES };
+	return total === 1
+		? t("chat.contextStrip.mentionsCapped_one", params)
+		: t("chat.contextStrip.mentionsCapped_other", params);
 }

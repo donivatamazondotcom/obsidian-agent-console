@@ -1016,7 +1016,10 @@ export function parseQuickPromptTrigger(
 	textBeforeCaret: string,
 ): string | null {
 	const m = /(?:^|\n)!([^\n!]*)$/.exec(textBeforeCaret);
-	return m ? m[1] : null;
+	if (!m) return null;
+	// `![[` is an embed reference — the note picker owns it, not quick prompts.
+	if (m[1].startsWith("[[")) return null;
+	return m[1];
 }
 
 /**
