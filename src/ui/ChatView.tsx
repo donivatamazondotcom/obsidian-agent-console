@@ -95,6 +95,7 @@ import {
 	resolveRecordIdForSave,
 	resolveSessionIdForSave,
 } from "../services/session-helpers";
+import { decideAiRenameNotice } from "../resolvers/ai-rename-notice";
 import { decideAiTitleApply } from "../resolvers/ai-title-apply";
 import {
 	buildClosedLeafRecord,
@@ -1071,21 +1072,18 @@ function ChatComponent({
 			setAiRenamingTabIds(new Set(aiRenamingRef.current));
 			try {
 				const result = await handle.requestAiTitle();
-				if (result.kind === "no-content") {
-					new Notice(t("notices.aiRenameNothingYet"));
-					return;
-				}
-				if (result.kind === "not-ready") {
-					new Notice(t("notices.aiRenameNotReady"));
-					return;
-				}
-				if (result.kind === "unsupported") {
-					new Notice(t("notices.aiRenameUnsupported"));
-					return;
-				}
-				if (result.kind === "failed") {
-					getLogger().warn("[F15] AI rename failed:", result.error);
-					new Notice(t("notices.aiRenameFailed"));
+				// I387: one decision for apply / notice / silence (tab closed
+				// while its agent was starting, or a reset replaced the wake).
+				const outcome = decideAiRenameNotice(
+					result.kind,
+					tabsRef.current.some((x) => x.tabId === tabId),
+				);
+				if (outcome.kind === "silent") return;
+				if (outcome.kind === "notice") {
+					if (result.kind === "failed") {
+						getLogger().warn("[F15] AI rename failed:", result.error);
+					}
+					new Notice(t(outcome.key));
 					return;
 				}
 				const now = tabsRef.current;
@@ -1544,7 +1542,8 @@ function ChatComponent({
 				activeCallbacksRef.current?.flushSessionSave(),
 			requestAiTitle: async () =>
 				(await activeCallbacksRef.current?.requestAiTitle()) ?? {
-					kind: "not-ready",
+					kind: "failed",
+					error: new Error("No chat panel registered for the active tab"),
 				},
 			getAiRenameAffordance: (inFlight) =>
 				activeCallbacksRef.current?.getAiRenameAffordance(inFlight) ?? {

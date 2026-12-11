@@ -73,6 +73,7 @@
  *   subtle ordering bugs.
  */
 
+import type { WakeOutcome } from "../types/session";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decideReloadPath } from "../resolvers/reload-path";
 import { decideKeepSessionId } from "../resolvers/keep-session-id";
@@ -348,6 +349,19 @@ export interface UseLazySessionApi {
 	reconnectNow: () => Promise<void>;
 
 	/**
+	 * Start the agent for an explicit intent that needs a connection, such as
+	 * Rename with AI on an asleep tab (I387). Branches on the hook's refs, never
+	 * on render state, so a stale-registered caller gets a current answer:
+	 *  - an acquisition is in flight → waits for it
+	 *  - a session is bound → `"ready"`, or `"agent-stopped"` when
+	 *    `processUp()` says the process exited (a restart of a bound session
+	 *    is a reload, which this does not start)
+	 *  - otherwise (released, restored, fresh, error) → acquires as a send would
+	 * Never throws; never waits on a promise that can't settle.
+	 */
+	wakeNow: (processUp: () => boolean) => Promise<WakeOutcome>;
+
+	/**
 	 * An acquisition is in flight or about to fire (the typing debounce is
 	 * armed). Read as the `acquiring` busy signal by decideProcessHold.
 	 */
@@ -400,6 +414,21 @@ export type ReloadNowOutcome =
 	| { kind: "reloaded"; superseded: boolean }
 	| { kind: "connected"; result: AcquisitionOutcome };
 
+function acquisitionToWake(outcome: AcquisitionOutcome): WakeOutcome {
+	switch (outcome) {
+		case "bound":
+		case "fellBack":
+			return "ready";
+		case "superseded":
+			return "superseded";
+		case "failed":
+		case "skipped":
+			return "failed";
+	}
+}
+
+export type { WakeOutcome };
+
 // ============================================================================
 // Hook
 // ============================================================================
@@ -441,6 +470,17 @@ export function useLazySession(
 	// Imperative state (read inside async callbacks; refs avoid stale closures).
 	const debounceTimerRef = useRef<number | null>(null);
 	const isAcquiringRef = useRef(false);
+	// The in-flight acquisition's own outcome (I387), set with isAcquiringRef
+	// by fireAcquisition and reloadNow's bound path, cleared when that same
+	// promise settles. The promise always settles (`superseded` on a reset),
+	// so a waiter can't hang.
+	const inFlightRef = useRef<Promise<WakeOutcome> | null>(null);
+	const publishInFlight = useCallback((p: Promise<WakeOutcome>) => {
+		inFlightRef.current = p;
+		void p.finally(() => {
+			if (inFlightRef.current === p) inFlightRef.current = null;
+		});
+	}, []);
 	// Monotonic acquisition generation. reset() bumps it; an acquisition
 	// captures the generation at its start and, on resolve, discards its result
 	// when the generation has moved on (a reset / agent-swap happened while it
@@ -497,7 +537,7 @@ export function useLazySession(
 	// fireAcquisition — the core async pipeline
 	// ============================================================================
 
-	const fireAcquisition = useCallback(async (
+	const runAcquisition = useCallback(async (
 		opts?: {
 			beforeAcquire?: (stillCurrent: () => boolean) => Promise<void>;
 		},
@@ -625,6 +665,23 @@ export function useLazySession(
 		return fallback !== null ? "fellBack" : "bound";
 	}, []);
 
+	// Every acquisition goes through here, so its outcome is published for
+	// wakeNow without touching the call sites (eager, typing, send, attach,
+	// recover, acquireNow, reconnectNow, reload's connect path). The body runs
+	// synchronously up to its first await, so isAcquiringRef is claimed before
+	// this returns.
+	const fireAcquisition = useCallback(
+		(opts?: {
+			beforeAcquire?: (stillCurrent: () => boolean) => Promise<void>;
+		}): Promise<AcquisitionOutcome> => {
+			if (isAcquiringRef.current) return Promise.resolve("skipped");
+			const p = runAcquisition(opts);
+			publishInFlight(p.then(acquisitionToWake, () => "failed" as const));
+			return p;
+		},
+		[runAcquisition, publishInFlight],
+	);
+
 	// ============================================================================
 	// onComposerChange — typing-as-intent debounce
 	// ============================================================================
@@ -738,6 +795,7 @@ export function useLazySession(
 			debounceTimerRef.current = null;
 		}
 		isAcquiringRef.current = false;
+		inFlightRef.current = null;
 		// Supersede any in-flight acquisition so its resolve is discarded
 		// instead of binding a session from before this reset (I175).
 		acquisitionGenerationRef.current += 1;
@@ -815,32 +873,16 @@ export function useLazySession(
 		await fireAcquisition();
 	}, [fireAcquisition]);
 
-	const reloadNow = useCallback(
+	// reloadNow's bound path (I229, I318). Claims isAcquiringRef before its
+	// first await.
+	const runBoundReload = useCallback(
 		async (
 			run: () => Promise<SessionAcquisitionResult>,
-			opts?: ReloadNowOptions,
-		): Promise<ReloadNowOutcome> => {
-			const path = decideReloadPath({
-				hasBoundSession: sessionIdRef.current !== null,
-				acquisitionInFlight: isAcquiringRef.current,
-			});
-			if (path.kind === "busy") return { kind: "busy" };
-			if (debounceTimerRef.current !== null) {
-				window.clearTimeout(debounceTimerRef.current);
-				debounceTimerRef.current = null;
-			}
-			opts?.onStart?.();
-
-			// I251: no bound session (restored from history, released, fresh,
-			// failed first connect). Restart the agent, then the acquisition a
-			// first send runs: fork, kept id, or a new session.
-			if (path.kind === "connect") {
-				const result = await fireAcquisition({
-					beforeAcquire: opts?.teardown,
-				});
-				return { kind: "connected", result };
-			}
-
+		): Promise<{ outcome: ReloadNowOutcome; wake: WakeOutcome }> => {
+			const superseded = {
+				outcome: { kind: "reloaded", superseded: true } as const,
+				wake: "superseded" as const,
+			};
 			isAcquiringRef.current = true;
 			const generation = acquisitionGenerationRef.current;
 			// I318: the id this reload resumes. Kept through the reload when
@@ -873,7 +915,7 @@ export function useLazySession(
 			} catch (error) {
 				// A reset superseded it: no failure to report (I251 L-a).
 				if (generation !== acquisitionGenerationRef.current) {
-					return { kind: "reloaded", superseded: true };
+					return superseded;
 				}
 				unbindAfterFailure();
 				throw error;
@@ -881,7 +923,7 @@ export function useLazySession(
 
 			// Superseded mid-flight (reset / agent swap): discard (I175).
 			if (generation !== acquisitionGenerationRef.current) {
-				return { kind: "reloaded", superseded: true };
+				return superseded;
 			}
 
 			if (result.ok) {
@@ -901,12 +943,85 @@ export function useLazySession(
 				setSessionId(result.sessionId);
 				tabStateRef.current.connectSucceeded();
 				isAcquiringRef.current = false;
-				return { kind: "reloaded", superseded: false };
+				return {
+					outcome: { kind: "reloaded", superseded: false },
+					wake: "ready",
+				};
 			}
 			unbindAfterFailure();
-			return { kind: "reloaded", superseded: false };
+			return {
+				outcome: { kind: "reloaded", superseded: false },
+				wake: "failed",
+			};
 		},
-		[fireAcquisition, setKeptId],
+		[setKeptId],
+	);
+
+	const reloadNow = useCallback(
+		async (
+			run: () => Promise<SessionAcquisitionResult>,
+			opts?: ReloadNowOptions,
+		): Promise<ReloadNowOutcome> => {
+			const path = decideReloadPath({
+				hasBoundSession: sessionIdRef.current !== null,
+				acquisitionInFlight: isAcquiringRef.current,
+			});
+			if (path.kind === "busy") return { kind: "busy" };
+			if (debounceTimerRef.current !== null) {
+				window.clearTimeout(debounceTimerRef.current);
+				debounceTimerRef.current = null;
+			}
+			opts?.onStart?.();
+
+			// I251: no bound session (restored from history, released, fresh,
+			// failed first connect). Restart the agent, then the acquisition a
+			// first send runs: fork, kept id, or a new session.
+			if (path.kind === "connect") {
+				const result = await fireAcquisition({
+					beforeAcquire: opts?.teardown,
+				});
+				return { kind: "connected", result };
+			}
+
+			const bound = runBoundReload(run);
+			// Published already mapped, after the reload's own generation check:
+			// a reload superseded by Restart agent reads `superseded`, not the
+			// caller's run() result (I387).
+			publishInFlight(
+				bound.then(
+					(r) => r.wake,
+					() => "failed" as const,
+				),
+			);
+			return bound.then((r) => r.outcome);
+		},
+		[fireAcquisition, publishInFlight, runBoundReload],
+	);
+
+	// ============================================================================
+	// wakeNow — start the agent for an explicit intent (I387)
+	// ============================================================================
+
+	const wakeNow = useCallback(
+		async (processUp: () => boolean): Promise<WakeOutcome> => {
+			try {
+				if (isAcquiringRef.current) {
+					const inFlight = inFlightRef.current;
+					return inFlight ? await inFlight : "failed";
+				}
+				if (sessionIdRef.current !== null) {
+					return processUp() ? "ready" : "agent-stopped";
+				}
+				if (debounceTimerRef.current !== null) {
+					window.clearTimeout(debounceTimerRef.current);
+					debounceTimerRef.current = null;
+				}
+				return acquisitionToWake(await fireAcquisition());
+			} catch {
+				return "failed";
+			}
+		},
+		[fireAcquisition],
 	);
 
 	const continuesExistingSession = useCallback(
@@ -967,6 +1082,7 @@ export function useLazySession(
 		reset,
 		release,
 		reconnectNow,
+		wakeNow,
 		isAcquisitionPending,
 		markConnectFailed,
 		// Expose state machine transitions for busy/permission — driven

@@ -108,9 +108,11 @@ import { reconnectExistingSession } from "../hooks/loadExistingSessionFlow";
 // Adapter imports
 import type { AcpClient } from "../acp/acp-client";
 import {
-	requestAiTitle,
+	buildAiRenameDeps,
+	runAiRename,
 	type AiTitleResult,
 } from "../services/ai-title-service";
+import { resolveAgentLaunchKey } from "../services/session-helpers";
 
 // Context imports
 import { useChatContext } from "./ChatContext";
@@ -972,6 +974,12 @@ export function ChatPanel({
 	// above the lazySession hook) drives the lazy machine back to idle on a
 	// recreate-lazy/swap-idle intent. Assigned right after useLazySession runs.
 	const lazyResetRef = useRef<(() => void) | null>(null);
+	// I387: Rename with AI is registered from an effect that can't see fresh
+	// render state, so it reads the lazy owner and the agent id through refs
+	// assigned each render right after useLazySession runs.
+	const lazyWakeNowRef = useRef<UseLazySessionApi["wakeNow"] | null>(null);
+	const lazyIsAcquisitionPendingRef = useRef<() => boolean>(() => false);
+	const tabAgentIdRef = useRef<string>("");
 	// New-chat-in-directory sets this before eager acquisition so the existing
 	// createSession override is used even before agentCwd re-renders.
 	const acquisitionCwdOverrideRef = useRef<string | null>(null);
@@ -1840,6 +1848,11 @@ export function ChatPanel({
 	};
 	const handleAttachIntent = useCallback(() => attachIntentRef.current(), []);
 	lazyReloadNowRef.current = lazySession.reloadNow;
+	lazyWakeNowRef.current = lazySession.wakeNow;
+	lazyIsAcquisitionPendingRef.current = lazySession.isAcquisitionPending;
+	// Same fallback initializeAgentForTab uses (live tab agent, then mount).
+	tabAgentIdRef.current =
+		agent.session.agentId || config?.agent || initialAgentId || "";
 	lazyMarkConnectFailedRef.current = lazySession.markConnectFailed;
 	lazyContinuesSessionRef.current = lazySession.continuesExistingSession;
 
@@ -2949,6 +2962,20 @@ export function ChatPanel({
 	}, [isSending, errorInfo, queue.dispatch]);
 
 	useEffect(() => {
+		// I387: built once here, read at call time (refs and functions), so the
+		// click sees current values after the wake's await.
+		const aiRenameDeps = buildAiRenameDeps({
+			client: acpClient,
+			messagesRef,
+			wakeNowRef: lazyWakeNowRef,
+			isAcquisitionPendingRef: lazyIsAcquisitionPendingRef,
+			agentIdRef: tabAgentIdRef,
+			getLaunchCache: () =>
+				plugin.settingsService.getSnapshot().agentCapabilityCache,
+			resolveLaunchKey: (agentId) =>
+				resolveAgentLaunchKey(plugin.settingsService.getSnapshot(), agentId),
+			cwd: () => agentCwd,
+		});
 		onRegisterCallbacks?.({
 			snapshotUnsentDiscard: () =>
 				retirementRef.current?.snapshot() ?? KEEP_NO_OWNER,
@@ -3054,32 +3081,15 @@ export function ChatPanel({
 				readSessionModes(promptTargetSessionRef.current)?.current.id ?? "",
 			getKiroEngine: () => keptKiroEngineRef.current ?? "",
 			openHistory: () => handleOpenHistoryRef.current(),
-			requestAiTitle: async () => {
-				if (!acpClient.isInitialized()) return { kind: "not-ready" };
-				const affordance = deriveAiRenameAffordance({
-					initialized: true,
-					closesSessions:
-						acpClient.getInitializeResult()?.capabilities
-							.closesSessions ?? false,
-					inFlight: false,
-				});
-				if (affordance.kind === "disabled") return { kind: "unsupported" };
-				return requestAiTitle({
-					messages: messagesRef.current,
-					port: acpClient,
-					cwd: agentCwd,
-				});
-			},
+			// I387: an asleep tab wakes through the lazy owner, then asks.
+			requestAiTitle: () => runAiRename(aiRenameDeps),
 			getAiRenameAffordance: (inFlight) =>
 				deriveAiRenameAffordance({
-					initialized: acpClient.isInitialized(),
-					closesSessions:
-						acpClient.getInitializeResult()?.capabilities
-							.closesSessions ?? false,
+					closesSessions: aiRenameDeps.closesSessions(),
 					inFlight,
 				}),
 		});
-	}, [onRegisterCallbacks, activeAgentLabel, agentCwd, acpClient]);
+	}, [onRegisterCallbacks, activeAgentLabel, agentCwd, acpClient, plugin]);
 
 	// ============================================================
 	// Render
