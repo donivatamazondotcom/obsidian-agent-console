@@ -8,9 +8,9 @@ Let a Kiro CLI chat find your other Kiro sessions, so it can pick up decisions a
 2. Turn on **Find other sessions**.
 3. Start a new chat. The setting applies to chats you start after changing it; open chats keep what they started with.
 
-The setting needs the V3 engine (see [Choose the engine](../agent-setup/kiro-cli.md#choose-the-engine)). On **V2 (legacy)** the toggle is greyed out with "Needs the V3 engine". It was tested on Kiro CLI 3.10.2; with a Kiro CLI that doesn't have session tools, it does nothing. If your Kiro CLI is too old for V3, chats run on V2 and the setting has no effect, even though the toggle stays on.
+The setting needs the V3 engine (see [Choose the engine](../agent-setup/kiro-cli.md#choose-the-engine)). On **V2 (legacy)** the toggle is greyed out with "Needs the V3 engine". It was tested on Kiro CLI 3.10.2. If your Kiro CLI is too old for V3, chats run on V2 and the setting has no effect, even though the toggle stays on.
 
-A chat keeps the setting it started with, including after you restart Obsidian.
+A chat keeps the setting it started with when it reopens after you restart Obsidian. If Kiro can't reopen the chat and Agent Console starts a new session for it, the new session uses the setting as it is then.
 
 ## What the agent can do
 

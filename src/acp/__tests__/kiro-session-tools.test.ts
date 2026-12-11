@@ -217,10 +217,13 @@ describe("T3a: slice-a-only cut", () => {
 		const others = request.mock.calls.filter(
 			(c) => (c as unknown[])[0] !== acp.methods.agent.session.new,
 		);
-		expect(others.length).toBeGreaterThan(0);
+		expect(others.map((c) => (c as unknown[])[0])).toEqual([
+			acp.methods.agent.session.load,
+			acp.methods.agent.session.resume,
+			acp.methods.agent.session.fork,
+		]);
 		for (const c of others) {
 			expect(JSON.stringify((c as unknown[])[1])).not.toContain("sessionTools");
 		}
 	});
 });
-

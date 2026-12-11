@@ -383,6 +383,7 @@ describe("Find other sessions toggle (T3)", () => {
 		expect(row.comps.toggle.disabled).toBe(false);
 		await customEngine.comps.dropdown.onChangeCb?.("v2");
 		expect(row.comps.toggle.disabled).toBe(true);
+		expect(row.desc.startsWith(t("settings.kiroSessionTools.needsV3"))).toBe(true);
 		await customEngine.comps.dropdown.onChangeCb?.("default");
 		expect(row.comps.toggle.disabled).toBe(false);
 		await row.comps.toggle.onChangeCb?.(true);
@@ -394,6 +395,7 @@ describe("Find other sessions toggle (T3)", () => {
 		// The custom agent's own path field is the one holding its command.
 		await ctx.settings[pathIdx].comps.text.onChangeCb?.("claude");
 		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(true);
+		await ctx.settings[pathIdx].comps.text.onChangeCb?.("kiro-cli");
+		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(false);
 	});
 });
-
