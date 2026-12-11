@@ -20,6 +20,7 @@ import {
 	acceptsInitialConfigPicks,
 	storesSessionConfig,
 	type InitialConfigPicks,
+	type InitialSessionTools,
 } from "./kiro-v3";
 import { Platform } from "obsidian";
 
@@ -805,6 +806,7 @@ export class AcpClient {
 	async newSession(
 		workingDirectory: string,
 		initialPicks?: InitialConfigPicks,
+		sessionTools?: InitialSessionTools,
 	): Promise<SessionResult> {
 		const connection = this.requireConnection();
 
@@ -815,7 +817,7 @@ export class AcpClient {
 				cwd: this.toSessionCwd(workingDirectory),
 				mcpServers: [],
 				// Kiro V3 selects the agent (and model/effort) per session.
-				...kiroV3SessionMeta(this.currentConfig, initialPicks),
+				...kiroV3SessionMeta(this.currentConfig, initialPicks, sessionTools),
 			});
 
 			this.logger.log(

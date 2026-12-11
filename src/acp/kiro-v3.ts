@@ -49,6 +49,13 @@ export interface KiroV3SessionMeta {
 	modeId?: string;
 	modelId?: string;
 	effortLevel?: string;
+	/** Session tools the client turns on (`sessionTools.<name>.enabled`). */
+	settings?: { sessionTools: { awareness?: { enabled: true } } };
+}
+
+/** Session tools to state on `session/new` (only `true` values). */
+export interface InitialSessionTools {
+	awareness?: boolean;
 }
 
 export interface KiroV3Launch {
@@ -59,7 +66,10 @@ export interface KiroV3Launch {
 }
 
 /** v2-only flags v3 rejects. `value` = the flag takes an argument. */
-const V2_ONLY_FLAGS: Record<string, { value: boolean; meta?: keyof KiroV3SessionMeta }> = {
+const V2_ONLY_FLAGS: Record<
+	string,
+	{ value: boolean; meta?: "modeId" | "modelId" | "effortLevel" }
+> = {
 	"--agent": { value: true, meta: "modeId" },
 	"--model": { value: true, meta: "modelId" },
 	"--effort": { value: true, meta: "effortLevel" },
@@ -280,6 +290,7 @@ export function acceptsInitialConfigPicks(config: AgentConfig | null): boolean {
 export function kiroV3SessionMeta(
 	config: AgentConfig | null,
 	picks: InitialConfigPicks = {},
+	sessionTools: InitialSessionTools = {},
 ): { _meta?: { kiro: KiroV3SessionMeta } } {
 	if (config?.kiroEngine !== "v3") return {};
 	const sessionMeta: KiroV3SessionMeta = {
@@ -287,6 +298,12 @@ export function kiroV3SessionMeta(
 	};
 	if (picks.modelId) sessionMeta.modelId = picks.modelId;
 	if (picks.effortLevel) sessionMeta.effortLevel = picks.effortLevel;
+	// The engine has no user-level default for these switches; stating them
+	// here is the only way to turn one on. Off toggles send nothing, so a
+	// default config keeps today's params ([[Agent-Spawned Sessions]] T1).
+	if (sessionTools.awareness === true) {
+		sessionMeta.settings = { sessionTools: { awareness: { enabled: true } } };
+	}
 	return Object.keys(sessionMeta).length > 0
 		? { _meta: { kiro: sessionMeta } }
 		: {};
