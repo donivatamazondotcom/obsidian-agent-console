@@ -1232,3 +1232,132 @@ describe("TabRail – close button and Delete (I301)", () => {
 		expect(flyout()).toBeNull();
 	});
 });
+
+describe("TabRail – Rename with AI on the icons-only rail (I387)", () => {
+	const BADGE = ".agent-client-tab-rail-renaming-badge";
+	const STATE_ICON = ".agent-client-tab-state-icon";
+	const ICONS = { tabRailWidth: 32, tabRailNamedWidth: 160 };
+	const NAMES = { tabRailWidth: 160, tabRailNamedWidth: 160 };
+
+	it("T15: an asleep tab being renamed keeps its moon and gets a corner badge on the key", () => {
+		const { keys } = renderRail(
+			{
+				tabs: [tab("t1", "Alpha"), tab("t2", "Beta", "released")],
+				aiRenamingTabIds: new Set(["t2"]),
+			},
+			ICONS,
+		);
+		const key = keys()[1];
+		expect(
+			key.querySelector(".agent-client-tab-state-released"),
+		).not.toBeNull();
+		const badge = key.querySelector(BADGE);
+		expect(badge).not.toBeNull();
+		expect(badge?.parentElement).toBe(key);
+		expect(keys()[0].querySelector(BADGE)).toBeNull();
+	});
+
+	it.each(STATES)(
+		"T16: the %s state icon still shows while a rename runs",
+		(state) => {
+			const { keys } = renderRail(
+				{
+					tabs: [tab("t1", "Alpha", state)],
+					aiRenamingTabIds: new Set(["t1"]),
+				},
+				ICONS,
+			);
+			const key = keys()[0];
+			expect(key.querySelector(STATE_ICON)).not.toBeNull();
+			expect(
+				key.querySelector(`.agent-client-tab-state-${state}`),
+			).not.toBeNull();
+			expect(key.querySelector(BADGE)).not.toBeNull();
+		},
+	);
+
+	it("T17: through a wake the key follows the state and the badge goes when the rename ends", () => {
+		const base = (state: TabState, renaming: boolean) => (
+			<div className="test-view">
+				<TabRail
+					{...props({
+						tabs: [tab("t1", "Alpha", state)],
+						aiRenamingTabIds: new Set(renaming ? ["t1"] : []),
+					})}
+					settingsStore={fakeStore(ICONS)}
+				/>
+			</div>
+		);
+		const { container, rerender } = render(base("released", true));
+		const key = () =>
+			container.querySelector<HTMLElement>(".agent-client-tab-rail-key")!;
+		const steps: Array<[TabState, boolean]> = [
+			["released", true],
+			["connecting", true],
+			["ready", true],
+			["ready", false],
+		];
+		for (const [state, renaming] of steps) {
+			rerender(base(state, renaming));
+			expect(
+				key().querySelector(`.agent-client-tab-state-${state}`),
+			).not.toBeNull();
+			expect(!!key().querySelector(BADGE)).toBe(renaming);
+		}
+	});
+
+	it("T18: names mode keeps the sparkles beside the name, with no corner badge", () => {
+		const { keys } = renderRail(
+			{ aiRenamingTabIds: new Set(["t2"]) },
+			NAMES,
+		);
+		const key = keys()[1];
+		expect(key.querySelector(STATE_ICON)).not.toBeNull();
+		expect(key.querySelector(".agent-client-tab-ai-renaming")).not.toBeNull();
+		expect(key.querySelector(BADGE)).toBeNull();
+	});
+
+	it("T19: no aria-label inside an icons-mode tablist while a rename runs", () => {
+		const { container } = renderRail(
+			{ aiRenamingTabIds: new Set(["t2"]) },
+			ICONS,
+		);
+		const list = container.querySelector('[role="tablist"]')!;
+		expect(list.querySelectorAll("[aria-label]")).toHaveLength(0);
+	});
+
+	it("T20: the flyout puts Renaming with AI on its own line, and drops it when the rename ends", () => {
+		const view = (renaming: boolean) => (
+			<div className="test-view">
+				<TabRail
+					{...props({
+						tabs: [tab("t1", "Alpha"), tab("t2", "Beta", "doneUnseen")],
+						aiRenamingTabIds: new Set(renaming ? ["t2"] : []),
+					})}
+					settingsStore={fakeStore(ICONS)}
+				/>
+			</div>
+		);
+		const { container, rerender } = render(view(true));
+		const keys = () =>
+			Array.from(
+				container.querySelectorAll<HTMLButtonElement>(
+					".agent-client-tab-rail-key",
+				),
+			);
+		act(() => keys()[1].focus());
+		const fly = () =>
+			container.querySelector<HTMLElement>(
+				".agent-client-tab-rail-flyout:not(.is-hidden)",
+			);
+		const status = fly()?.querySelector(".agent-client-tab-rail-flyout-status");
+		const line = fly()?.querySelector(".agent-client-tab-rail-flyout-renaming");
+		expect(line?.textContent).toBe("Renaming with AI…");
+		expect(status?.textContent).not.toContain("·");
+		expect(status?.textContent).not.toContain("Renaming");
+		rerender(view(false));
+		expect(
+			fly()?.querySelector(".agent-client-tab-rail-flyout-renaming"),
+		).toBeNull();
+	});
+});

@@ -19,6 +19,7 @@
  * commit points: drag release, toggle, and debounced keyboard steps.
  */
 
+import { deriveRailRenamingMark } from "../resolvers/rail-renaming-mark";
 import * as React from "react";
 const {
 	useRef,
@@ -828,12 +829,15 @@ export function TabRail(props: TabRailProps) {
 								}
 							>
 								<TabStateIcon state={tab.state} decorative />
+								{deriveRailRenamingMark({ renaming, named }).kind ===
+									"corner-badge" && <RailRenamingBadge />}
 								{named && (
 									<span className="agent-client-tab-rail-key-label">
 										{tab.label}
 									</span>
 								)}
-								{named && renaming && <RailRenamingIcon />}
+								{deriveRailRenamingMark({ renaming, named }).kind ===
+									"beside-name" && <RailRenamingIcon />}
 								<span
 									id={nameId}
 									className="agent-client-visually-hidden"
@@ -875,10 +879,12 @@ export function TabRail(props: TabRailProps) {
 							</div>
 							<div className="agent-client-tab-rail-flyout-status">
 								{stateLabel(shownTab.state)}
-								{aiRenamingTabIds?.has(shownTab.tabId)
-									? ` · ${t("chat.tabBar.renamingWithAi")}`
-									: ""}
 							</div>
+							{aiRenamingTabIds?.has(shownTab.tabId) && (
+								<div className="agent-client-tab-rail-flyout-renaming">
+									{t("chat.tabBar.renamingWithAi")}
+								</div>
+							)}
 						</div>
 					</>
 				)}
@@ -918,6 +924,26 @@ function RailCloseButton({
 			}}
 			onClick={onClose}
 			onContextMenu={onContextMenu}
+		/>
+	);
+}
+
+/**
+ * I387 — the AI-rename sparkles on an icons-only key: a small static badge at
+ * the corner of the state icon, a sibling of it (never inside it, so it can't
+ * pick up the busy spin or the permission pulse). Decorative; the key's
+ * hidden name already says "renaming with AI".
+ */
+function RailRenamingBadge() {
+	const ref = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		if (ref.current) setIcon(ref.current, "sparkles");
+	}, []);
+	return (
+		<span
+			ref={ref}
+			className="agent-client-tab-rail-renaming-badge"
+			aria-hidden="true"
 		/>
 	);
 }

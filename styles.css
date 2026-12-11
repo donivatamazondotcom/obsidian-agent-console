@@ -3524,9 +3524,37 @@ del.acp-header-branded-profile {
 	color: var(--text-normal);
 }
 
-.agent-client-tab-rail-flyout-status {
+.agent-client-tab-rail-flyout-status,
+.agent-client-tab-rail-flyout-renaming {
+	overflow: hidden;
+	text-overflow: ellipsis;
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
+}
+
+/* I387: a running Rename with AI gets its own line, so the status line never
+   grows past the flyout's edge. */
+.agent-client-tab-rail-flyout-renaming {
+	color: var(--text-accent);
+}
+
+/* I387: Rename with AI on an icons-only key — a small static badge at the
+   top-right of the 16 px state icon, inside the key and clear of the inset
+   focus ring. The halo keeps it apart from same-accent state icons. */
+.agent-client-tab-rail-renaming-badge {
+	position: absolute;
+	top: 3px;
+	left: calc(50% + 3px);
+	display: inline-flex;
+	color: var(--text-accent);
+	pointer-events: none;
+	filter: drop-shadow(0 0 1px var(--background-secondary))
+		drop-shadow(0 0 1px var(--background-secondary));
+}
+
+.agent-client-tab-rail-renaming-badge svg {
+	width: 10px;
+	height: 10px;
 }
 
 /* Screen-reader-only text (rail key names, handle name). */

@@ -119,7 +119,7 @@ Right-click a tab → **Rename**. Names must be unique within the session (dupli
 
 ### Rename with AI
 
-Get a fresh title for where the conversation is now — not just where it started. Right-click a tab → **Rename with AI**, or run **Rename current tab with AI** from the command palette. The tab's agent reads a short summary of the chat and proposes a title; a small ✨ pulses on the tab while it works.
+Get a fresh title for where the conversation is now — not just where it started. Right-click a tab → **Rename with AI**, or run **Rename current tab with AI** from the command palette. The tab's agent reads a short summary of the chat and proposes a title; a small ✨ pulses on the tab while it works (on the vertical tab rail with names hidden, a small ✨ sits at the corner of the tab's icon instead).
 
 <p align="center">
   <img src="/images/tab-ai-rename-menu.webp" alt="Agent Console tab right-click menu with Rename with AI listed below Rename" />
