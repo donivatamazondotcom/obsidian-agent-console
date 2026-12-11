@@ -45,7 +45,7 @@ src/
 │   ├── claude-code-replay.ts    # Claude Code replay shape: `[@name](uri)` mention text back to a resource_link chip (I242)
 │   ├── load-error.ts            # classifyLoadError: a session/load JSON-RPC rejection ("no such session") vs a transport failure, so SDK errors stay in acp/ (I282)
 │   ├── kiro-startup-failure.ts  # D3: an older kiro-cli rejecting --agent-engine=v3 (exit code + stderr, never the version) → "Kiro CLI needs an update"
-│   ├── kiro-v3.ts               # Kiro CLI V3 adapter: launch-arg rewrite, initialize capabilities (hooks opt-in), per-session mode/model/effort, resource-link adapter + its `<attached_file>` replay inverse (I220/I222)
+│   ├── kiro-v3.ts               # Kiro CLI V3 adapter: launch-arg rewrite, initialize capabilities (hooks opt-in), per-session mode/model/effort and session tools (`sessionTools.awareness` on `session/new`, [[Agent-Spawned Sessions]]), resource-link adapter + its `<attached_file>` replay inverse (I220/I222)
 │   ├── type-converter.ts        # ACP SDK ↔ internal type conversion; capability normalizer (toAgentCapabilities)
 │   ├── permission-handler.ts    # Permission queue, auto-approve, Promise resolution
 │   ├── stop-kind.ts             # toTurnStopKind — ACP StopReason → TurnStopKind at the acp/ edge; an unknown or missing value maps to `unknown` (Tab Attention States)

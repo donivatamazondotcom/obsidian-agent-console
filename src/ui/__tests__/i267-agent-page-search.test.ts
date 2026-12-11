@@ -144,7 +144,7 @@ const EXPECTED: Record<string, string[]> = {
 	"Claude Code": ["API key", "Path", "Arguments", "Environment variables", "Working directory"],
 	Codex: ["API key", "Path", "Arguments", "Environment variables", "Working directory"],
 	"Gemini CLI": ["API key", "Path", "Arguments", "Environment variables", "Working directory"],
-	"Kiro CLI": ["Authentication", "Path", "Kiro CLI engine", "Arguments", "Environment variables", "Working directory"],
+	"Kiro CLI": ["Authentication", "Path", "Kiro CLI engine", "Find other sessions", "Arguments", "Environment variables", "Working directory"],
 	OpenCode: ["Setup", "Path", "Arguments", "Environment variables", "Working directory"],
 };
 

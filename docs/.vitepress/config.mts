@@ -100,6 +100,7 @@ export default defineConfig({
           { text: "Language", link: "/usage/language" },
           { text: "Context Files", link: "/usage/context-files" },
           { text: "MCP Tools", link: "/usage/mcp-tools" },
+          { text: "Finding Other Kiro Sessions", link: "/usage/session-tools" },
         ],
       },
       {
