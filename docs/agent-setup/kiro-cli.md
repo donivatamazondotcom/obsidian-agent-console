@@ -54,6 +54,8 @@ Older versions of Kiro CLI don't have V3. You don't have to update to keep worki
 
 Each saved chat remembers the engine it ran on. A V2 chat opens fine on V3. V2 can't open a chat that ran on V3, so if you reopen one after switching to V2, Agent Console starts a new session, says why at the top of the chat, and continues from your saved messages. If your Kiro CLI is too old for V3, the note at the top of the chat says so, and running `kiro-cli update` brings back V3 for new chats. Before Agent Console 2.5.0, a chat set to **V2 (legacy)** could quietly run on V3 if Kiro CLI's own engine setting was V3. Reopening one of those on V2 works the same way: a new session that continues from your saved messages.
 
+With V3 you can also let a chat find your other Kiro sessions: turn on **Find other sessions** in the same section (see [Finding Other Kiro Sessions](../usage/session-tools.md)).
+
 With V3, your agent's hooks (start, prompt and stop) run in Agent Console chats too. MCP servers that need sign-in prompt you as soon as Kiro reports them, and servers that fail to start are listed at the top of the chat (see [MCP Tools](../usage/mcp-tools.md#on-the-kiro-cli-v3-engine)).
 
 On V2, starting a new chat in the same tab restarts Kiro, so it takes a few seconds longer. That keeps each tab to one copy of your MCP servers. **Rename with AI** isn't available on V2 for the same reason. V3 has neither limit.
