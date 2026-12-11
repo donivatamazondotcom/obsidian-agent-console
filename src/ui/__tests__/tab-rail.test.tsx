@@ -1297,11 +1297,21 @@ describe("TabRail – Rename with AI on the icons-only rail (I387)", () => {
 			["ready", true],
 			["ready", false],
 		];
+		let prev: TabState | null = null;
 		for (const [state, renaming] of steps) {
+			h.setIcon.mockClear();
 			rerender(base(state, renaming));
 			expect(
 				key().querySelector(`.agent-client-tab-state-${state}`),
 			).not.toBeNull();
+			// The state icon's glyph is set again whenever the state changes.
+			if (prev !== null && prev !== state) {
+				expect(h.setIcon).toHaveBeenCalledWith(
+					expect.anything(),
+					stateIcon(state),
+				);
+			}
+			prev = state;
 			expect(!!key().querySelector(BADGE)).toBe(renaming);
 		}
 	});

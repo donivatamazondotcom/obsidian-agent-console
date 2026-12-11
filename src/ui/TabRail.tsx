@@ -772,6 +772,10 @@ export function TabRail(props: TabRailProps) {
 				{tabs.map((tab, index) => {
 					const isActive = tab.tabId === activeTabId;
 					const renaming = aiRenamingTabIds?.has(tab.tabId) ?? false;
+					const renamingMark = deriveRailRenamingMark({
+						renaming,
+						named,
+					}).kind;
 					const status = stateLabel(tab.state);
 					const nameId = `${uid}-name-${index}`;
 					return (
@@ -829,15 +833,13 @@ export function TabRail(props: TabRailProps) {
 								}
 							>
 								<TabStateIcon state={tab.state} decorative />
-								{deriveRailRenamingMark({ renaming, named }).kind ===
-									"corner-badge" && <RailRenamingBadge />}
+								{renamingMark === "corner-badge" && <RailRenamingBadge />}
 								{named && (
 									<span className="agent-client-tab-rail-key-label">
 										{tab.label}
 									</span>
 								)}
-								{deriveRailRenamingMark({ renaming, named }).kind ===
-									"beside-name" && <RailRenamingIcon />}
+								{renamingMark === "beside-name" && <RailRenamingIcon />}
 								<span
 									id={nameId}
 									className="agent-client-visually-hidden"
