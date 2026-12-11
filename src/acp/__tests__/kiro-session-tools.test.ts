@@ -93,13 +93,17 @@ describe("T2: awareness on", () => {
 		void client
 			.requestSideTitle("prompt", "/vault", { timeoutMs: 1 })
 			.catch(() => undefined);
-		await Promise.resolve();
+		await vi.waitFor(() =>
+			expect(
+				request.mock.calls.some(
+					(c) => (c as unknown[])[0] === acp.methods.agent.session.new,
+				),
+			).toBe(true),
+		);
 		const call = request.mock.calls.find(
 			(c) => (c as unknown[])[0] === acp.methods.agent.session.new,
-		) as unknown[] | undefined;
-		if (call) {
-			expect(call[1] as Record<string, unknown>).not.toHaveProperty("_meta");
-		}
+		) as unknown[];
+		expect(call[1] as Record<string, unknown>).not.toHaveProperty("_meta");
 	});
 });
 
@@ -202,4 +206,21 @@ describe("T3a: slice-a-only cut", () => {
 		const kiro = (sentParams(request)._meta as { kiro: Record<string, unknown> }).kiro;
 		expect(kiro.settings).toEqual({ sessionTools: { awareness: { enabled: true } } });
 	});
+
+	it("load, resume and fork never carry session tools", async () => {
+		const { client, request } = makeClient(cfg("v3"));
+		request.mockImplementation(async () => ({ sessionId: "S1" }));
+		await client.newSession("/vault", {}, { awareness: true });
+		await client.loadSession("S1", "/vault").catch(() => undefined);
+		await client.resumeSession("S1", "/vault").catch(() => undefined);
+		await client.forkSession("S1", "/vault").catch(() => undefined);
+		const others = request.mock.calls.filter(
+			(c) => (c as unknown[])[0] !== acp.methods.agent.session.new,
+		);
+		expect(others.length).toBeGreaterThan(0);
+		for (const c of others) {
+			expect(JSON.stringify((c as unknown[])[1])).not.toContain("sessionTools");
+		}
+	});
 });
+

@@ -354,4 +354,46 @@ describe("Find other sessions toggle (T3)", () => {
 		await row.comps.toggle.onChangeCb?.(false);
 		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
 	});
+
+	it("custom agent: shown only on a kiro-cli command, follows command and engine live, writes and removes the value", async () => {
+		const ctx = renderPane(
+			{
+				customAgents: [
+					{ id: "my-kiro", displayName: "My Kiro", command: "kiro-cli", args: [], env: [] },
+				],
+			},
+			{ live: true },
+		);
+		const rows = all(ctx.settings, AWARE);
+		expect(rows.length).toBe(2);
+		// The custom agent's block: its path field (holding its command),
+		// then its engine row, then its session tools row.
+		// The built-in Kiro page has a path field with the same value, so
+		// take the last one: custom agents render after the built-in pages.
+		const pathIdx = ctx.settings.findLastIndex(
+			(x) => x.name === t("settings.path.name6") && x.comps.text?.getValue() === "kiro-cli",
+		);
+		expect(pathIdx).toBeGreaterThanOrEqual(0);
+		const after = ctx.settings.slice(pathIdx);
+		const row = after.find((x) => x.name === AWARE)!;
+		expect(row).toBeDefined();
+		expect(ctx.settings[ctx.settings.indexOf(row) - 1].name).toBe(ENGINE);
+		const customEngine = ctx.settings[ctx.settings.indexOf(row) - 1];
+		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(false);
+		expect(row.comps.toggle.disabled).toBe(false);
+		await customEngine.comps.dropdown.onChangeCb?.("v2");
+		expect(row.comps.toggle.disabled).toBe(true);
+		await customEngine.comps.dropdown.onChangeCb?.("default");
+		expect(row.comps.toggle.disabled).toBe(false);
+		await row.comps.toggle.onChangeCb?.(true);
+		const agents = ctx.plugin.settings.customAgents as Array<Record<string, unknown>>;
+		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
+		expect(agents[0].kiroSessionTools).toEqual({ awareness: true });
+		await row.comps.toggle.onChangeCb?.(false);
+		expect(agents[0]).not.toHaveProperty("kiroSessionTools");
+		// The custom agent's own path field is the one holding its command.
+		await ctx.settings[pathIdx].comps.text.onChangeCb?.("claude");
+		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(true);
+	});
 });
+
