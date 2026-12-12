@@ -275,6 +275,20 @@ describe("I259 — tab close", () => {
 		expect(log).toEqual(["session/new", "session/delete sess_1", "disconnect"]);
 	});
 
+	it("I388: retires the client before the delete and the disconnect", async () => {
+		const { client, log } = makeAgent("v3");
+		const { sessionId } = await client.newSession("/tmp");
+		const tab = mountTab(client, { sessionId });
+		const retire = client.retire.bind(client);
+		vi.spyOn(client, "retire").mockImplementation(() => {
+			log.push("retire");
+			retire();
+		});
+		await retireClosedTabClient(client, tab.hook.result.current.snapshot(), vi.fn());
+		expect(log).toEqual(["session/new", "retire", "session/delete sess_1", "disconnect"]);
+		expect(client.isRetired()).toBe(true);
+	});
+
 	it("a keep decision (view close, no handle, real chat) only disconnects", async () => {
 		const { client, log } = makeAgent("v3");
 		await client.newSession("/tmp");

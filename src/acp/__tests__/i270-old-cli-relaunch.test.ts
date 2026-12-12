@@ -199,6 +199,28 @@ describe("I270 — V2 on a kiro-cli without --agent-engine", () => {
 		await client.whenTornDown();
 	}, 30_000);
 
+	it("I388 T3e: a tab closed during the rejected pinned attempt never relaunches", async () => {
+		const client = makeClient();
+		const held = await holdPinnedAttempt();
+		const pending = client.initialize(config(oldCli)).then(
+			() => null,
+			(e: unknown) => e,
+		);
+		await held.spawned();
+		// The tab closes (retire) but disconnect hasn't run yet (the I259
+		// discard can hold it up to 1 s), so the launch generation is
+		// unchanged. Then the old CLI's rejection arrives.
+		client.retire();
+		held.release();
+		const err = await pending;
+		expect((err as Error).name).toBe("ClientRetiredError");
+		expect(isInitializeSuperseded(err)).toBe(true);
+		// No unpinned relaunch for the closed tab.
+		expect(spawns("old")).toEqual(["acp --agent-engine=v2"]);
+		await client.disconnect();
+		await client.whenTornDown();
+	}, 30_000);
+
 	it("an agent switch during the pinned attempt leaves the new agent's process alone", async () => {
 		const client = makeClient();
 		const held = await holdPinnedAttempt();

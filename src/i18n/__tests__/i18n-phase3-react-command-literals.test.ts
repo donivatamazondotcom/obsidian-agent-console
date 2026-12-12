@@ -141,6 +141,8 @@ const PER_FILE_ALLOW: Record<string, string[]> = {
 	"utils/error-utils.ts": [
 		// I270: internal; createSession drops this error, it is never shown.
 		"Agent initialization was superseded",
+		// I388: internal; a superseded initialize is dropped, never shown.
+		"AcpClient retired: tab closed",
 		"API key is missing",
 		"LoadAPIKeyError",
 		"empty response text",

@@ -488,6 +488,11 @@ export function useLazySession(
 	// prior agent would bind after the swap, leaving the tab persisted as the
 	// new agent while its live session belongs to the old one (I175).
 	const acquisitionGenerationRef = useRef(0);
+	// I388: set when the tab unmounts (closed). An acquisition that settles
+	// after that reads as superseded, so a load torn down by the close never
+	// falls back to a new session for a tab that is gone. Cleared on mount,
+	// so a StrictMode effect replay doesn't strand the eager acquisition.
+	const unmountedRef = useRef(false);
 	const restoredSessionIdRef = useRef<string | null>(restoredSessionId);
 	// State mirror of the ref, so `keptSessionId` re-renders when it changes.
 	// A reset on an already-idle tab changes no other state, so a render-time
@@ -549,7 +554,8 @@ export function useLazySession(
 		// a stale result rather than binding it (I175).
 		const generation = acquisitionGenerationRef.current;
 		const stillCurrent = () =>
-			generation === acquisitionGenerationRef.current;
+			generation === acquisitionGenerationRef.current &&
+			!unmountedRef.current;
 
 		tabStateRef.current.startConnect();
 		// A retry is in flight: stop saying the session is gone until this
@@ -604,7 +610,7 @@ export function useLazySession(
 		} else if (restoredId) {
 			result = await loadExistingSessionRef.current(restoredId);
 			const decision =
-				!result.ok && generation === acquisitionGenerationRef.current
+				!result.ok && stillCurrent()
 					? decideRestoreFailure({
 							hasLocalRecord: hasLocalRecordRef.current?.() ?? true,
 							haveLocalHistory: haveLocalHistoryRef.current?.() ?? true,
@@ -628,11 +634,11 @@ export function useLazySession(
 			result = await acquireNewSessionRef.current();
 		}
 
-		// Superseded mid-flight (reset / agent swap). Discard the result — do
-		// not bind a session that belongs to a prior generation (I175). The
-		// reset already drove the machine to idle and cleared isAcquiringRef,
-		// so leave both untouched.
-		if (generation !== acquisitionGenerationRef.current) {
+		// Superseded mid-flight (reset / agent swap / tab closed). Discard the
+		// result — do not bind a session that belongs to a prior generation
+		// (I175) or a closed tab (I388). A reset already drove the machine to
+		// idle and cleared isAcquiringRef, so leave both untouched.
+		if (!stillCurrent()) {
 			return "superseded";
 		}
 
@@ -885,6 +891,10 @@ export function useLazySession(
 			};
 			isAcquiringRef.current = true;
 			const generation = acquisitionGenerationRef.current;
+			// I388: a close mid-reload is superseded too (no failure toast).
+			const stillCurrent = () =>
+				generation === acquisitionGenerationRef.current &&
+				!unmountedRef.current;
 			// I318: the id this reload resumes. Kept through the reload when
 			// there is something to resume, so a restart mid-reload persists
 			// it and a failed reload leaves it for the next connect.
@@ -913,16 +923,18 @@ export function useLazySession(
 			try {
 				result = await run();
 			} catch (error) {
-				// A reset superseded it: no failure to report (I251 L-a).
-				if (generation !== acquisitionGenerationRef.current) {
+				// A reset or close superseded it: no failure to report
+				// (I251 L-a, I388).
+				if (!stillCurrent()) {
 					return superseded;
 				}
 				unbindAfterFailure();
 				throw error;
 			}
 
-			// Superseded mid-flight (reset / agent swap): discard (I175).
-			if (generation !== acquisitionGenerationRef.current) {
+			// Superseded mid-flight (reset / agent swap / close): discard
+			// (I175, I388).
+			if (!stillCurrent()) {
 				return superseded;
 			}
 
@@ -1032,11 +1044,13 @@ export function useLazySession(
 	);
 
 	// ============================================================================
-	// Cleanup pending timer on unmount
+	// Unmount: cancel the pending timer and supersede in-flight acquisition
 	// ============================================================================
 
 	useEffect(() => {
+		unmountedRef.current = false;
 		return () => {
+			unmountedRef.current = true;
 			if (debounceTimerRef.current !== null) {
 				window.clearTimeout(debounceTimerRef.current);
 				debounceTimerRef.current = null;

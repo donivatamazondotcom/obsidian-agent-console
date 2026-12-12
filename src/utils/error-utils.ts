@@ -385,6 +385,19 @@ export class InitializeSupersededError extends Error {
 	}
 }
 
+/**
+ * I388: an initialize on a client whose tab was closed. A closed tab must
+ * never start an agent, and nobody is left to show an error to, so it is a
+ * kind of superseded (silent) initialize.
+ */
+export class ClientRetiredError extends InitializeSupersededError {
+	constructor() {
+		super();
+		this.message = "AcpClient retired: tab closed";
+		this.name = ClientRetiredError.name;
+	}
+}
+
 export function isInitializeSuperseded(
 	error: unknown,
 ): error is InitializeSupersededError {
