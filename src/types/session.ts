@@ -1022,3 +1022,10 @@ export interface InitializeResult {
 
 /** Why a Kiro process runs V2 instead of its Default V3 (I302). */
 export type KiroEngineFallback = "old-cli";
+
+/**
+ * How a lazy-owner wake ended (I387, `useLazySession.wakeNow`): connected,
+ * failed to connect, replaced by a reset, or a bound session whose agent
+ * process has exited.
+ */
+export type WakeOutcome = "ready" | "failed" | "superseded" | "agent-stopped";
