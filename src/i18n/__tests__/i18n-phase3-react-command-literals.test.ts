@@ -143,6 +143,9 @@ const PER_FILE_ALLOW: Record<string, string[]> = {
 		"Agent initialization was superseded",
 		// I388: internal; a superseded initialize is dropped, never shown.
 		"AcpClient retired: tab closed",
+		// Error class names, set as literals so minification keeps them.
+		"InitializeSupersededError",
+		"ClientRetiredError",
 		"API key is missing",
 		"LoadAPIKeyError",
 		"empty response text",

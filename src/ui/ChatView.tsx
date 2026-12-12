@@ -2098,7 +2098,11 @@ export class ChatView extends ItemView implements IChatViewContainer {
 			return;
 		}
 		if (this.tabManagerRef) {
-			this.tabManagerRef.removeTab(this.tabManagerRef.activeTabId);
+			const tabId = this.tabManagerRef.activeTabId;
+			// I388: retire the closed tab's client here too, so nothing still
+			// in flight can start its agent.
+			void this.plugin.removeAcpClient(tabId);
+			this.tabManagerRef.removeTab(tabId);
 		}
 	}
 
