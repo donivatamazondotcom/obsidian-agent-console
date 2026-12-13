@@ -13,6 +13,7 @@ import {
 	buildClosedLeafRecord,
 	popClosedTab,
 	pushClosedTab,
+	resolveMountRestore,
 	resolveRestoredLeaf,
 } from "../recently-closed-stack";
 import type { PerLeafTabState, PersistedTabInfo } from "../../types/tab";
@@ -234,5 +235,58 @@ describe("recently-closed-stack — leaf granularity", () => {
 			expect(resolveRestoredLeaf(null, adopt)).toBeNull();
 			expect(adopt).toHaveBeenCalledTimes(1);
 		});
+	});
+});
+
+describe("resolveMountRestore — mount-time restore order (I400)", () => {
+	const state = (leafId: string): PerLeafTabState => ({
+		leafId,
+		activeTabId: "t",
+		tabs: [] as PersistedTabInfo[],
+	});
+	function sources(over: Partial<Parameters<typeof resolveMountRestore>[0]> = {}) {
+		return {
+			idMatch: null,
+			takePending: vi.fn(() => null as PerLeafTabState | null),
+			consumeForceFresh: vi.fn(() => false),
+			restoreEnabled: true,
+			adoptClosed: vi.fn(() => null as PerLeafTabState | null),
+			...over,
+		};
+	}
+
+	it("restart id-match wins and touches nothing else", () => {
+		const s = sources({ idMatch: state("same") });
+		expect(resolveMountRestore(s)?.leafId).toBe("same");
+		expect(s.takePending).not.toHaveBeenCalled();
+		expect(s.consumeForceFresh).not.toHaveBeenCalled();
+		expect(s.adoptClosed).not.toHaveBeenCalled();
+	});
+
+	it("a pending toggle restore wins over the stack and keeps the force-fresh intent", () => {
+		const s = sources({ takePending: vi.fn(() => state("toggled")) });
+		expect(resolveMountRestore(s)?.leafId).toBe("toggled");
+		expect(s.consumeForceFresh).not.toHaveBeenCalled();
+		expect(s.adoptClosed).not.toHaveBeenCalled();
+	});
+
+	it("falls back to the recently-closed stack", () => {
+		const s = sources({ adoptClosed: vi.fn(() => state("closed")) });
+		expect(resolveMountRestore(s)?.leafId).toBe("closed");
+	});
+
+	it("an explicit new view stays fresh", () => {
+		const s = sources({
+			consumeForceFresh: vi.fn(() => true),
+			adoptClosed: vi.fn(() => state("closed")),
+		});
+		expect(resolveMountRestore(s)).toBeNull();
+		expect(s.adoptClosed).not.toHaveBeenCalled();
+	});
+
+	it("restore off never adopts from the stack", () => {
+		const s = sources({ restoreEnabled: false, adoptClosed: vi.fn(() => state("closed")) });
+		expect(resolveMountRestore(s)).toBeNull();
+		expect(s.adoptClosed).not.toHaveBeenCalled();
 	});
 });
