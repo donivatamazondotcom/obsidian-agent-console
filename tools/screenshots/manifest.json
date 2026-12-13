@@ -727,6 +727,7 @@
 		},
 		{
 			"name": "tab-status-dropdown",
+			"pending": true,
 			"width": 550,
 			"height": 520,
 			"crop": {
@@ -773,20 +774,20 @@
 					}
 				],
 				"clickSelector": ".agent-client-tab-bar-chevron",
-				"waitSelector": ".menu"
+				"waitSelector": ".agent-client-tab-list"
 			},
-			"cropSelector": ".menu",
+			"cropSelector": ".agent-client-tab-list",
 			"cropPadding": 12,
 			"approvalThreshold": 0.01,
 			"minDistinctColors": 40,
 			"placement": "feature",
-			"purpose": "Per-tab status icons \u2013 spot finished, stuck, or waiting sessions at a glance.",
-			"differentiator": "Per-tab status icons in the tab-list dropdown",
-			"mustShow": ".menu .agent-client-tab-state-failed",
-			"caption": "See every session's status at a glance",
-			"altText": "Agent Console tab-list dropdown: eight sessions, each with its status icon, including finished, stopped-early and failed marks.",
+			"purpose": "Find any chat \u2013 search every tab, see its status and how long ago it was used.",
+			"differentiator": "Searchable tab list with status icons and last-activity times",
+			"mustShow": ".agent-client-tab-list .agent-client-tab-state-failed",
+			"caption": "Find any tab and see its status at a glance",
+			"altText": "Agent Console tab list: a search box and sort button over eight chats, each with its status icon, name and last activity time.",
 			"docPage": "docs/usage/tabbed-sessions.md",
-			"captureNote": "Driven by initialState.forceTabStates: seeds 8 labeled tabs forced into the attention states (Tab Attention States; I316 adds failed) with nativeMenus off (so the chevron opens a DOM .menu), then clickSelector opens the chevron. Window-mode, dpr-independent \u2014 no screen-mode crop.",
+			"captureNote": "Driven by initialState.forceTabStates: seeds 8 labeled tabs forced into the attention states (Tab Attention States; I316 adds failed) then clickSelector opens the chevron, which opens the searchable tab list (a SuggestModal anchored under it). Window-mode, dpr-independent \u2014 no screen-mode crop.",
 			"collapseLeftSidebar": true,
 			"rightSplitWidth": 680
 		},

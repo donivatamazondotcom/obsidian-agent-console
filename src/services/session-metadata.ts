@@ -127,6 +127,11 @@ export function resolveSessionMetadataWrite(
 		 * absent or invalid value keeps the stored one, never coerces.
 		 */
 		kiroEngine?: unknown;
+		/**
+		 * True only for the save at the end of a turn (completed, cancelled
+		 * or failed). Sets `lastTurnAt` to `now`; every other save keeps it.
+		 */
+		turnEnded?: boolean;
 	},
 ): SavedSessionInfo | null {
 	const title = deriveSessionRecordTitle({
@@ -147,6 +152,7 @@ export function resolveSessionMetadataWrite(
 			agentId: params.agentId,
 			title,
 			updatedAt: params.now,
+			...(params.turnEnded ? { lastTurnAt: params.now } : {}),
 			...(kiroEngine ? { kiroEngine } : {}),
 		};
 	}
@@ -158,6 +164,7 @@ export function resolveSessionMetadataWrite(
 		title,
 		createdAt: params.now,
 		updatedAt: params.now,
+		...(params.turnEnded ? { lastTurnAt: params.now } : {}),
 		...(kiroEngine ? { kiroEngine } : {}),
 	};
 }

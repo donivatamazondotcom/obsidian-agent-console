@@ -796,6 +796,13 @@ export interface SavedSessionInfo {
 	/** ISO 8601 timestamp of last activity */
 	updatedAt: string;
 	/**
+	 * ISO 8601 time of the chat's last saved turn (searchable tab list).
+	 * Written only by `SessionStore.recordTurnSave` with `turnEnded: true`;
+	 * renames, AI titles, context-note and debounced saves keep it. Absent on
+	 * records saved before it existed (readers fall back to `updatedAt`).
+	 */
+	lastTurnAt?: string;
+	/**
 	 * Kiro engine of the session's latest saved turn (D2). Written only by
 	 * `SessionStore.recordTurnSave`; a save without one keeps it. Read through
 	 * `parseSessionEngine`. Absent on records saved before D2.

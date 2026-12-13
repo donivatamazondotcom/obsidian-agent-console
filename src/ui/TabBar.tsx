@@ -15,7 +15,7 @@ const { useRef, useEffect, useCallback } = React;
 import { setIcon, setTooltip } from "obsidian";
 import type { TabInfo } from "../types/tab";
 import { TabStateIcon } from "./tab-state-icon";
-import { showTabContextMenu, showTabListMenu } from "./tab-menus";
+import { showTabContextMenu } from "./tab-menus";
 
 // Shared state-icon helpers live in a leaf module (no TabBar ↔ tab-menus
 // cycle); re-exported so existing imports from "./TabBar" keep working.
@@ -61,11 +61,15 @@ export interface TabBarProps {
 	/** Right-click on + button — show agent picker */
 	onAddTabWithAgent?: (e: React.MouseEvent) => void;
 	/**
-	 * Register a callback that opens the tab list, so the `show-tab-list`
-	 * plugin command (hotkey-bindable) can trigger it. The registered fn
-	 * clicks the chevron, reusing the exact same menu path as a mouse click.
+	 * Open the searchable tab list anchored under the chevron
+	 * ([[Agent Console Type to Filter Tab List]]).
 	 */
-	onRegisterShowTabList?: (fn: () => void) => void;
+	onOpenTabList?: (anchorEl: HTMLElement) => void;
+	/**
+	 * Register a getter for the chevron element, so the `show-tab-list`
+	 * command can anchor the panel under it once the view is revealed.
+	 */
+	onRegisterTabListAnchor?: (getAnchor: () => HTMLElement | null) => void;
 }
 
 // ============================================================================
@@ -219,7 +223,8 @@ export function TabBar({
 	onCopyChatLink,
 	onMoveTab,
 	onAddTabWithAgent,
-	onRegisterShowTabList,
+	onOpenTabList,
+	onRegisterTabListAnchor,
 }: TabBarProps) {
 	const addBtnRef = useRef<HTMLButtonElement>(null);
 	const chevronRef = useRef<HTMLButtonElement>(null);
@@ -243,19 +248,12 @@ export function TabBar({
 		if (chevronRef.current) setIcon(chevronRef.current, "chevron-down");
 	}, []);
 
-	// Expose "open the tab list" to the plugin's show-tab-list command
-	// (hotkey-bindable). Clicking the chevron synthesizes a click with
-	// detail === 0 / clientX,Y === 0 — the exact signature showMenuAtEvent
-	// (I115) anchors to the chevron rect — so a keyboard/command-triggered
-	// tab list pops from the chevron, not the viewport origin, and reuses the
-	// identical menu-building path as a mouse click (no second code path).
-	const showTabList = useCallback(() => {
-		chevronRef.current?.click();
-	}, []);
-
+	// Expose the chevron to the show-tab-list command, which anchors the
+	// panel under it after revealing the view.
+	const getChevron = useCallback(() => chevronRef.current, []);
 	useEffect(() => {
-		onRegisterShowTabList?.(showTabList);
-	}, [onRegisterShowTabList, showTabList]);
+		onRegisterTabListAnchor?.(getChevron);
+	}, [onRegisterTabListAnchor, getChevron]);
 
 	// Keep the active tab fully in view — on activation AND on any strip resize
 	// (dragging the sidebar narrower must not push the active tab off the right
@@ -352,12 +350,12 @@ export function TabBar({
 		],
 	);
 
-	// Chevron dropdown — list all tabs (shared with the vertical tab rail).
+	// Chevron — the searchable tab list (shared with the vertical tab rail).
 	const handleChevronClick = useCallback(
-		(e: React.MouseEvent) => {
-			showTabListMenu(e, { tabs, activeTabId, onSelectTab });
+		(e: React.MouseEvent<HTMLButtonElement>) => {
+			onOpenTabList?.(e.currentTarget);
 		},
-		[tabs, activeTabId, onSelectTab],
+		[onOpenTabList],
 	);
 
 	// Drag handlers

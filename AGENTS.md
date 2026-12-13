@@ -31,6 +31,7 @@ src/
 │   ├── agent.ts                 # AgentConfig, agent settings (Kiro/Claude/Codex/Gemini/OpenCode/Antigravity/Custom)
 │   ├── errors.ts                # AcpError, ProcessError, ErrorInfo
 │   ├── chat-time.ts             # Chat Timestamps: DayBounds, DaySnapshot, StampDateScope, StampAge (shared by utils, resolvers and services without a backwards layer edge); PR 3: TerminalTiming, LiveTurnClock, TurnActivity
+│   ├── tab-search.ts            # Searchable tab list types: TabListSort (+ TAB_LIST_SORTS, default), FieldMatch / FieldScorer, TabSearchCandidate, RankedTabSearchResult, TabSnapshot
 │   ├── tab.ts                   # Tab type definitions (TabState, TabIcon, per-tab session ref) + TabSessionState lifecycle union (moved from hooks/ so resolvers/services need no hooks edge)
 │   ├── vault.ts                 # NoteMetadata — vault file metadata (moved from services/vault-service so leaf modules need no services edge; re-exported there)
 │   ├── title-strategy.ts        # TitleStrategy union + dropdown options (F03 session-title setting)
@@ -187,7 +188,9 @@ src/
 │   ├── TabsLayout.tsx           # One-root, fixed-slot layout for strip or rail + useTabDisplay (primitive subscription) so a display switch never remounts a panel; optional `notice` slot above the panels
 │   ├── WhatsNewCard.tsx         # "What's new" card shown once per chat view after an update (I300) + useWhatsNewNotice (stable element, called above ChatView's zero-tab early return); memoized, three primitive subscriptions
 │   ├── tab-state-icon.tsx       # stateIcon / stateIconClass / stateLabel / TabStateIcon (decorative mode) shared by strip, tab list and rail
-│   ├── tab-menus.ts             # Tab context menu + chevron tab list, shared by TabBar and TabRail ('Close below' on the rail)
+│   ├── tab-menus.ts             # Tab context menu, shared by TabBar and TabRail ('Close below' on the rail)
+│   ├── TabListModal.ts          # Searchable tab list: the chevron panel (SuggestModal anchored under ˅, search, sort Menu, last-activity times, row ✕ and Shift+Delete close) + createTabSnapshotSource (saved records read once per open) – [[Agent Console Type to Filter Tab List]]
+│   ├── useTabListPanel.ts       # Opens ChatView's tab list panel, pushes the live tab list into it, routes close/choose through the latest handlers (ref-backed, T12)
 │   ├── keyboard-focus.ts        # isKeyboardFocus (:focus-visible) — rail flyouts open on keyboard focus only
 │   ├── tab-rename.ts            # commitTabRename — save step of the tab rename flow: duplicate check → label → single-writer persist → rename-tab focus contract (TS-I09)
 │   ├── TabErrorBoundary.tsx     # Per-tab React error boundary with Retry
@@ -282,6 +285,7 @@ src/
 │   ├── session-title.ts            # Pure session-title resolver (I224/I227): resolveSessionTitle(local > agent > none, drops placeholder agent titles), overlayLocalTitles (Agent-view rows, live + cached, by session id), deriveRestoreTabLabel (restored/forked tab label); deriveSessionRecordTitle reads it too
 │   ├── stamp-age.ts                # deriveStampAge — a stamp's hover age in minutes/hours/calendar days/weeks/months/years; never a date (Chat Timestamps)
 │   ├── stamp-date-scope.ts         # deriveStampDateScope — today / thisYear / otherYear for a stamp, from the day store's DST-safe bounds (Decision 7)
+│   ├── tab-search.ts               # Searchable tab list core: buildTabSearchCandidates, rankTabSearch (field tier → score → tab order), sortTabList (six sorts, status groups), formatShortAgo, clipMatchValue, record index (record id then session id), lastActivityOf (lastTurnAt → updatedAt), deriveTabListAnchor / decideAnchorWait
 │   ├── tab-unseen.ts               # nextTabUnseen / isBeingViewed — the tab's unseen-result flag: a turn ending while the tab isn't viewed marks finished or stopped early; viewing or sending clears it; a cancel never marks
 │   ├── working-indicator.ts        # decideIndicatorTransition — which exit the working face plays when sending stops: happy on endTurn/unknown, close on any other ending, hide under reduced motion
 │   ├── tab-keyboard-nav.ts         # deriveTabKeyTarget — pure resolver for Left/Right/Home/End focus movement across the tab strip (WAI-ARIA tabs, manual activation; TS-I08); `orientation: "vertical"` uses Up/Down for the tab rail
@@ -329,7 +333,7 @@ src/
 │   ├── update-flush-scheduler.ts # createUpdateFlushScheduler — visibility-immune session-update flush (rAF stalls in backgrounded windows) (I168)
 │   ├── time-fields.ts           # Chat Timestamps: gap-stamp threshold + the load-edge validator for the epoch-ms time fields (a value it can't trust becomes null = unknown)
 │   ├── time-format.ts           # Chat Timestamps: cached Intl clock formatters keyed by zone (explicit timeZone, safe fallback), computeDayBounds, formatStampTime, formatStampAge, formatDuration, formatShortAge (the live line's and rows' `10s ago`)
-│   ├── menu-registry.ts         # Tracks open Menu popups; closes them on plugin unload (reload-safety)
+│   ├── menu-registry.ts         # Tracks open Menu popups; closes them on plugin unload (reload-safety); showMenuAtEvent / showMenuBelowElement positioning
 │   ├── mcp-auth-affordance.ts   # Pure resolver: auth-failed tool call → inline re-auth affordance decision
 │   ├── command-palette.ts       # Pure start-a-chat + context-gating decisions (computeStartChat, isChatCommandAvailable)
 │   ├── tab-agent-invariant.ts   # Pure fail-loud invariant: a tab's live session agent == its selected agent

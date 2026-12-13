@@ -1,4 +1,5 @@
 import { migrateContextNoteSettings } from "./services/settings-migration";
+import type { TabListSort } from "./types/tab-search";
 import type { UnsentDiscardDecision } from "./resolvers/unsent-discard";
 import { retireClosedTabClient } from "./services/retire-live-session";
 import { initLocale, t } from "./i18n";
@@ -290,6 +291,12 @@ export interface AgentClientPluginSettings {
 	tabRailWidth: number;
 	/** Last width with names, restored by the rail's toggle (60..260). */
 	tabRailNamedWidth: number;
+	/**
+	 * How the chevron tab list orders its rows while its search box is
+	 * empty. Set only from the list's sort menu; never changes the strip or
+	 * rail order. See [[Agent Console Type to Filter Tab List]].
+	 */
+	tabListSort: TabListSort;
 
 	/**
 	 * Confirm before closing the panel (focused Cmd+W) when it has 2+ open

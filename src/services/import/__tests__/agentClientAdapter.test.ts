@@ -195,6 +195,8 @@ describe("agentClientAdapter — apply: fork-only fields untouched (T5)", () => 
 			"restoreTabsOnStartup",
 			"perLeafTabStates",
 			"savedSessions",
+			// Searchable tab list T9: the panel's sort is not imported.
+			"tabListSort",
 			"lastUsedModels",
 			"lastUsedModes",
 			"migrationNoticeShown",
