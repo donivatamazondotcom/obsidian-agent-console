@@ -56,6 +56,10 @@ import {
 	popClosedTab,
 	pushClosedTab,
 } from "./services/recently-closed-stack";
+import {
+	createToggleRestore,
+	type ToggleRestore,
+} from "./services/toggle-restore";
 import { AgentClientSettingTab } from "./ui/SettingsTab";
 import { AcpClient } from "./acp/acp-client";
 import { McpAuthManager } from "./services/mcp-auth-manager";
@@ -374,6 +378,12 @@ export default class AgentClientPlugin extends Plugin {
 	 * (which is empty-stack on a fresh launch).
 	 */
 	private recentlyClosedLeaves: ClosedLeafRecord[] = [];
+	/**
+	 * I400: reopens chat panels after a Settings disable → enable. Created
+	 * only when the chat view registered. See [[I400 Turning the plugin off
+	 * and on in Settings loses chat panels]].
+	 */
+	private toggleRestore: ToggleRestore | null = null;
 
 	/**
 	 * One-shot intent flag, set immediately before opening a deliberately-fresh
@@ -785,12 +795,23 @@ export default class AgentClientPlugin extends Plugin {
 		// the restored leaf, so activateView() mints a fresh id and the
 		// saved tab state never matches. Obsidian auto-unregisters view
 		// types on unload, so registerView does not throw on reload.
-		registerChatViewSafely(
+		const chatViewRegistered = registerChatViewSafely(
 			this,
 			(leaf) => new ChatView(leaf, this),
 			(message) => new Notice(message),
 			(message, error) => getLogger().error(message, error),
 		);
+
+		// I400: a user disable in Settings detaches every chat leaf, and the
+		// re-enable opens none. Snapshot the open chat leaves at unload: this
+		// callback is registered after registerView, and Component.unload runs
+		// callbacks newest-first, so it runs while the leaves still exist.
+		// onUserEnable() reopens them.
+		if (chatViewRegistered) {
+			this.toggleRestore = this.createToggleRestore();
+			const toggleRestore = this.toggleRestore;
+			this.register(() => toggleRestore.snapshot());
+		}
 
 		// I157: migrate leaves persisted under the legacy `agent-client-chat-view`
 		// type (the string shared with the upstream Agent Client plugin — the
@@ -953,7 +974,62 @@ export default class AgentClientPlugin extends Plugin {
 		);
 	}
 
+	/**
+	 * I400: the user turned the plugin on in Settings (never at startup).
+	 * Reopen the chat panels a Settings disable closed. Obsidian doesn't await
+	 * this hook.
+	 */
+	onUserEnable() {
+		void this.toggleRestore
+			?.restore()
+			.catch((error) =>
+				getLogger().error("[I400] chat panel restore failed", error),
+			);
+	}
+
+	/** I400: the saved tab state a restored chat leaf adopts on mount. */
+	takePendingRestore(leafId: string): PerLeafTabState | null {
+		return this.toggleRestore?.takePendingRestore(leafId) ?? null;
+	}
+
+	private createToggleRestore(): ToggleRestore {
+		const leafId = (leaf: WorkspaceLeaf): string | undefined =>
+			(leaf as unknown as { id?: string }).id;
+		return createToggleRestore({
+			viewType: VIEW_TYPE_CHAT,
+			loadLocalStorage: (key): unknown => this.app.loadLocalStorage(key) as unknown,
+			saveLocalStorage: (key, value) =>
+				this.app.saveLocalStorage(key, value),
+			openChatLeafIds: () =>
+				this.app.workspace
+					.getLeavesOfType(VIEW_TYPE_CHAT)
+					.map(leafId)
+					.filter((id): id is string => typeof id === "string"),
+			savedLeafStates: () => this.settings.perLeafTabStates,
+			restoreEnabled: () => this.settings.restoreTabsOnStartup,
+			whenLayoutReady: (callback) =>
+				this.app.workspace.onLayoutReady(callback),
+			createLeaf: (index) => {
+				const leaf = this.createNewChatLeaf(index > 0);
+				const id = leaf ? leafId(leaf) : undefined;
+				if (!leaf || !id) return null;
+				return {
+					id,
+					setViewState: (state) => leaf.setViewState(state),
+				};
+			},
+			pruneSavedLeaf: (id) => {
+				void this.settingsService.removeTabStateForLeaf(id);
+			},
+			log: (message, error) => getLogger().error(message, error),
+			now: () => Date.now(),
+		});
+	}
+
 	onunload() {
+		// I400: drop restores that never mounted.
+		this.toggleRestore?.clear();
+
 		// I14: close any open dropdown menu so a reload (BRAT update,
 		// disable/enable, or the screenshot setup.sh) doesn't leave an orphaned
 		// native popup on screen — it would otherwise survive unload, and the

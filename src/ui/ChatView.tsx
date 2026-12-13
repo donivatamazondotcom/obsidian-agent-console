@@ -309,12 +309,18 @@ function ChatComponent({
 	//     stays a single fresh tab. "New" is the only path that doesn't
 	//     restore. Gated on the "Restore tabs on startup" setting.
 	//     See [[ACP Restore Tabs on View Reopen]].
+	//   - Toggle restore (I400): a leaf the plugin opened after a Settings
+	//     disable → enable takes the entry registered for exactly its id,
+	//     before the stack, so pairing never depends on render order.
 	const [restoredLeaf] = useState<PerLeafTabState | null>(() =>
-		resolveRestoredLeaf(readPersistedLeafState(plugin, viewId), () =>
-			!plugin.consumeForceFreshView() &&
-			plugin.settings.restoreTabsOnStartup
-				? plugin.adoptClosedLeaf()
-				: null,
+		resolveRestoredLeaf(
+			readPersistedLeafState(plugin, viewId),
+			() =>
+				plugin.takePendingRestore(viewId) ??
+				(!plugin.consumeForceFreshView() &&
+				plugin.settings.restoreTabsOnStartup
+					? plugin.adoptClosedLeaf()
+					: null),
 		),
 	);
 	// When the resolved source was adopted (its leafId differs from this fresh

@@ -95,6 +95,7 @@ src/
 │   ├── migrate-legacy-view-type.ts # I157: lossless in-place re-home of panels persisted under the legacy "agent-client-chat-view" type (skipped when Agent Client owns it)
 │   ├── session-dispatch-port.ts # Detached composer-independent send seam (canSendNow via ready+idle gate; a2ui actions dispatch here, never fireOrQueue)
 │   ├── recently-closed-stack.ts # F13 undo-close: closed-tab record + LIFO push/pop/build (pure)
+│   ├── toggle-restore.ts        # I400: reopen chat panels after a Settings disable → enable — unload snapshot of open chat leaf ids (device-local storage), onUserEnable restore loop, per-leaf-id pending pairing taken on ChatView mount
 │   ├── message-queue-logic.ts   # #82 queue-of-one pure decisions: queue/flush/Enter-action/broadcast-skip
 │   ├── queue-orchestration-reducer.ts # #82 dispatch-owning single-slot reducer: (state,event)->{state,effects}; flush is raw-by-construction (closes Q4)
 │   ├── quick-prompts-logic.ts   # Quick Prompts pure logic: parse/label/slug-id/folder-scope/{{selection}}-resolve + the browser-true 2×2 action decision (where × commitment: fire/queue/insert/disabled/new-tab + foreground) + tag matching + launcher helpers (capRestingChips / parseQuickPromptTrigger / stripQuickPromptTrigger / rankLauncherPrompts)
@@ -269,6 +270,7 @@ src/
 │   ├── reload-path.ts              # decideReloadPath — soft reload: busy (acquisition in flight), reload (session bound; I229 resume), or connect (no bound session: restart, then the first-send acquisition; I251)
 │   ├── keep-session-id.ts          # decideKeepSessionId — whether a tab losing its live session keeps the id for its next connect (messages on screen, or a held kept id); idle release (I237) and a failed bound reload (I318)
 │   ├── load-replay.ts              # decideLoadReplay — did a successful session/load replay the conversation (loaded) or come back empty (Kiro V3 answers an unknown id with an empty session; I264)
+│   ├── toggle-restore.ts           # I400: open-chat-panels record parse/merge (never carries closed panels; retry ids only from the restore) + planToggleRestore (saved, valid, worth-restoring, not already open)
 │   ├── restore-failure.ts          # decideRestoreFailure — after a kept id fails to load: fallback with the transcript (local record or transcript on screen, or engine change; I246), gone (agent rejected or emptily loaded a row with nothing local; I282), or connect-failed (agent never answered)
 │   ├── chat-target.ts              # deriveChatTarget (open-tab / unmounted-tab / history / missing, by chat ID only) + savedTabChatId, findPanelTabForChat, usableChatId, planHistoryOpen, copyLinkResult (Chat ID)
 │   ├── settings-import-offer.ts    # mayOfferSettingsImport — gate for the first-run settings-import offer; an upgrading install never sees it (I306)

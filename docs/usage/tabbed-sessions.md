@@ -258,6 +258,10 @@ Open tabs survive an Obsidian restart. When you quit and reopen, each sidebar pa
 
 You don't have to restart Obsidian to get your tabs back. Closed the Agent Console panel? Open it again the normal way — the ribbon icon or the **Open chat** command — and your last set of tabs comes back: every tab, the one you had active, each conversation, and any unsent draft. Opening the panel resumes where you left off, the same way relaunching Obsidian does.
 
+### Turning the plugin off and on
+
+Turned Agent Console off in **Settings → Community plugins** and back on? The chat panels that were open come back with their tabs, conversations and drafts, the same as after a restart. Panels you had closed stay closed. Settings stays open while they come back, and the tabs stay asleep until you type. Restored panels open where new panels go (your chat view location setting), not in their old spot. This follows "Restore tabs on startup" too.
+
 When you actually want a clean slate, choose **Open new view** (in the tab-bar ⌄ menu, or the command of the same name) — that opens a fresh, empty panel and never pulls back old tabs. So "open" resumes and "new" starts fresh, with no overlap. Prefer everything fresh? Turn off Settings → Tabs → "Restore tabs on startup" and every open starts empty.
 
 ### Unsent drafts come back too
