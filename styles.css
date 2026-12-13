@@ -4830,6 +4830,11 @@ del.acp-header-branded-profile {
 	flex: none;
 }
 
+/* The list scrolls on its own; don't scroll the page behind it. */
+.agent-client-tab-list .prompt-results {
+	overscroll-behavior: contain;
+}
+
 /* Rows: one line, 26 px. */
 .agent-client-tab-list .suggestion-item.agent-client-tab-list-row {
 	display: flex;
@@ -4866,6 +4871,7 @@ strong.agent-client-tab-list-row-title {
 	flex: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 

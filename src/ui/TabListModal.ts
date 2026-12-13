@@ -45,6 +45,9 @@ import { registerOpenMenu, showMenuBelowElement } from "../utils/menu-registry";
 import { holdNextActivationRefocus } from "./composer-focus";
 import { stateIcon, stateIconClass } from "./tab-state-icon";
 
+/** Unique id suffix for each panel's hidden search-box label. */
+let labelSeq = 0;
+
 /** Panel width, px (also in styles.css). */
 const PANEL_WIDTH = 340;
 /** Longest matched title or folder shown in place of the time. */
@@ -303,6 +306,16 @@ export class TabListModal extends SuggestModal<RankedTabSearchResult> {
 		setIcon(icon, "search");
 		row.prepend(icon);
 
+		// Name the search box without aria-label, which Obsidian shows as a
+		// hover tooltip; the placeholder alone is not a label.
+		const labelId = `agent-client-tab-list-label-${++labelSeq}`;
+		const label = row.ownerDocument.createElement("span");
+		label.id = labelId;
+		label.className = "agent-client-visually-hidden";
+		label.textContent = t("chat.tabList.searchPlaceholder");
+		row.appendChild(label);
+		this.inputEl.setAttribute("aria-labelledby", labelId);
+
 		const sortBtn = row.ownerDocument.createElement("button");
 		sortBtn.type = "button";
 		sortBtn.className = "clickable-icon agent-client-tab-list-sort";
@@ -359,9 +372,9 @@ export class TabListModal extends SuggestModal<RankedTabSearchResult> {
 	// ----------------------------------------------------------- live data
 
 	/**
-	 * Push the live tab list. Rows rebuild only when the set of tab ids
-	 * changes, so a state or label change never moves the selection; those
-	 * show on the next keystroke.
+	 * Push the live tab list. Rows rebuild only when the tab ids or their
+	 * order change, so a state or label change never moves the selection;
+	 * those show on the next keystroke.
 	 */
 	setTabs(tabs: TabInfo[], activeTabId: string): void {
 		if (this.closed) return;

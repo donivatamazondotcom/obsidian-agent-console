@@ -395,6 +395,16 @@ describe("show-tab-list anchor wait (waitForTabListAnchor)", () => {
 	});
 });
 
+describe("search box name", () => {
+	it("is named by a hidden label, not aria-label (which Obsidian shows as a tooltip)", () => {
+		const h = harness([tab("a")]);
+		const id = h.modal.inputEl.getAttribute("aria-labelledby");
+		expect(id).toBeTruthy();
+		expect(h.modal.inputEl.hasAttribute("aria-label")).toBe(false);
+		expect(document.getElementById(id!)?.textContent).toBe("Search tabs");
+	});
+});
+
 describe("a panel removed from the DOM without closing", () => {
 	it("reports itself gone", () => {
 		const h = harness([tab("a")]);
