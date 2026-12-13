@@ -61,10 +61,10 @@ export default defineConfig({
         text: "Agent Setup",
         items: [
           { text: "Overview", link: "/agent-setup/" },
+          { text: "Kiro CLI", link: "/agent-setup/kiro-cli" },
           { text: "Claude Code", link: "/agent-setup/claude-code" },
           { text: "Codex", link: "/agent-setup/codex" },
           { text: "Gemini CLI", link: "/agent-setup/gemini-cli" },
-          { text: "Kiro CLI", link: "/agent-setup/kiro-cli" },
           { text: "OpenCode", link: "/agent-setup/opencode" },
           { text: "Antigravity CLI", link: "/agent-setup/antigravity-cli" },
           { text: "Custom Agents", link: "/agent-setup/custom-agents" },

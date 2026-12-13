@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "Agent Console"
   text: "The AI agent plugin built for Obsidian power users."
-  tagline: "Run Claude Code, Codex, Kiro CLI, or any ACP agent on your notes. Stop retyping prompts and pasting context. Keep your go-to prompts as notes, open one from a bookmark on any page, and jump back into a chat from a link."
+  tagline: "Run Kiro CLI, Claude Code, Codex, or any ACP agent on your notes. Stop retyping prompts and pasting context. Keep your go-to prompts as notes, open one from a bookmark on any page, and jump back into a chat from a link."
   image:
     src: /images/multi-session-animated.gif
     alt: Agent Console switching between three chats on its vertical tab rail – a Japan trip plan, a release check, and a newsletter draft – with saved-prompt chips above the composer
@@ -58,7 +58,7 @@ features:
     details: As the agent points you at notes and web pages, they collect in a link list in the chat header – with files it just created this session set apart from ones that already existed. Jump back to anything it shared without scrolling the conversation.
   - icon: 🤖
     title: Use the Agent You Already Have
-    details: Bring Claude Code, Codex, Kiro CLI, OpenCode, Antigravity CLI, Gemini CLI, or any agent built on the Agent Client Protocol. A fresh install picks one it finds on your machine, so your first chat connects without a trip to settings. Switch a chat to another agent and the conversation comes along, in a block you can collapse.
+    details: Bring Kiro CLI, Claude Code, Codex, OpenCode, Antigravity CLI, Gemini CLI, or any agent built on the Agent Client Protocol. A fresh install picks one it finds on your machine, so your first chat connects without a trip to settings. Switch a chat to another agent and the conversation comes along, in a block you can collapse.
   - icon: 💻
     title: See and Approve What Runs
     details: Commands an agent runs show in the chat with their output. When an agent asks before it edits a file or runs a command, you see what it wants and choose Allow or Reject. With Kiro CLI, a service that needs you to sign in shows where its sign-in page leads, and nothing opens until you click.
