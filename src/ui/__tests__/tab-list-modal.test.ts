@@ -233,6 +233,16 @@ describe("T14b live updates keep the selection and the query", () => {
 		expect(h.modal.resultContainerEl.querySelectorAll(".suggestion-item")[2]).toBe(rowBefore);
 	});
 
+	it("a reorder while open rebuilds and keeps the selection on the same tab", () => {
+		const tabs = ["a", "b", "c", "d"].map((id) => tab(id));
+		const h = harness(tabs);
+		h.select(1);
+		expect(h.selectedTabId()).toBe("b");
+		h.push([tabs[2], tabs[3], tabs[0], tabs[1]]);
+		expect(h.rowIds()).toEqual(["c", "d", "a", "b"]);
+		expect(h.selectedTabId()).toBe("b");
+	});
+
 	it("a tab added while open rebuilds and keeps the selection on the same tab", () => {
 		const tabs = [tab("b", "Bravo"), tab("c", "Charlie"), tab("d", "Delta")];
 		const h = harness(tabs, { sort: "title-asc" });

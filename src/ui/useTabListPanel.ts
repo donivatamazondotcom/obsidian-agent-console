@@ -48,7 +48,11 @@ export function useTabListPanel(
 	const modalRef = useRef<TabListModal | null>(null);
 
 	const open = useCallback((anchorEl: HTMLElement | null) => {
-		if (modalRef.current && !modalRef.current.isGone()) return;
+		const prior = modalRef.current;
+		if (prior && !prior.isGone()) return;
+		// Removed from the DOM without closing (the screenshot runner's
+		// stray-modal cleanup): close it so its key scope is popped too.
+		if (prior) prior.close();
 		modalRef.current = null;
 		const cur = latest.current;
 		// Nothing to list: the view shows its zero-tab landing.

@@ -249,8 +249,11 @@ describe("the panel with no tabs", () => {
 		await settle();
 		act(() => ctl.open?.(null));
 		const first = ctl.modal;
+		const firstClose = vi.spyOn(first!, "close");
 		first?.containerEl.remove();
 		act(() => ctl.open?.(null));
+		// The orphan is closed (its key scope popped), not just dropped.
+		expect(firstClose).toHaveBeenCalledTimes(1);
 		expect(ctl.modal).not.toBe(first);
 		expect(ctl.modal?.containerEl.isConnected).toBe(true);
 	});
