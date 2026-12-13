@@ -939,6 +939,8 @@ export default class AgentClientPlugin extends Plugin {
 				disposeNotifications();
 				// Fire and forget - don't block Obsidian from quitting
 				for (const [viewId, client] of this._acpClients) {
+					// I388: no initialize still in flight may respawn it.
+					client.retire();
 					client.disconnect().catch((error) => {
 						getLogger().warn(
 							`Quit cleanup error for view ${viewId}:`,
@@ -985,6 +987,8 @@ export default class AgentClientPlugin extends Plugin {
 
 		// Disconnect all ACP clients (kill agent processes)
 		for (const [, client] of this._acpClients) {
+			// I388: no initialize still in flight may respawn it.
+			client.retire();
 			client.disconnect().catch(() => {});
 		}
 		this._acpClients.clear();
@@ -1001,7 +1005,11 @@ export default class AgentClientPlugin extends Plugin {
 	 */
 	getOrCreateAcpClient(viewId: string): AcpClient {
 		let client = this._acpClients.get(viewId);
-		if (!client) {
+		// I388: a retired client (its tab closed, retirement still finishing)
+		// is never handed out; this id gets a fresh client.
+		if (!client || client.isRetired()) {
+			this.mcpAuthUnsubscribers.get(viewId)?.();
+			this.mcpAuthUnsubscribers.delete(viewId);
 			client = new AcpClient(this);
 			this._acpClients.set(viewId, client);
 			this.mcpAuthUnsubscribers.set(
@@ -1034,6 +1042,10 @@ export default class AgentClientPlugin extends Plugin {
 		this.mcpAuthUnsubscribers.delete(viewId);
 		const client = this._acpClients.get(viewId);
 		if (client) {
+			// I388: before the first await, so an initialize already in flight
+			// for this tab can't start an agent. The entry stays in the map
+			// until retirement finishes, so quit and unload still reach it.
+			client.retire();
 			try {
 				// I259: an explicit tab close deletes a never-sent session
 				// first. View close, unmount and unload pass nothing (keep).
@@ -1048,7 +1060,10 @@ export default class AgentClientPlugin extends Plugin {
 					error,
 				);
 			}
-			this._acpClients.delete(viewId);
+			// A replacement created while retiring keeps its entry.
+			if (this._acpClients.get(viewId) === client) {
+				this._acpClients.delete(viewId);
+			}
 		}
 		// Note: lastActiveChatViewId is now managed by viewRegistry
 		// Clearing happens automatically when view is unregistered

@@ -65,7 +65,7 @@ type ReloadRun = () => Promise<
 function setup(
 	agentOverrides: AgentOverrides,
 	messages: ChatMessage[],
-	opts: { wireReloadNow?: boolean } = {},
+	opts: { wireReloadNow?: boolean; reloadSuperseded?: boolean } = {},
 ) {
 	const invalidateCache = vi.fn();
 	const plugin = deepMock() as Params[0];
@@ -98,7 +98,10 @@ function setup(
 		async (run: ReloadRun, reloadOpts?: { onStart?: () => void }) => {
 			reloadOpts?.onStart?.();
 			reloadNowResults.push(await run());
-			return { kind: "reloaded" as const, superseded: false };
+			return {
+				kind: "reloaded" as const,
+				superseded: opts.reloadSuperseded === true,
+			};
 		},
 	);
 	const lazyReloadNowRef = {
@@ -341,6 +344,24 @@ describe("useChatActions handleReload — single lazy owner (I229)", () => {
 			"[Agent Console] Reloading session…",
 			"[Agent Console] Failed to reload session",
 		]);
+	});
+
+	it("I388 T6: a reload the tab's close superseded shows no failure toast", async () => {
+		// The close tore the agent down mid-reload, so the reload itself ended
+		// with no session; the lazy owner reports it superseded.
+		const reloadSession = vi.fn().mockResolvedValue({
+			resumed: false,
+			reason: "resume-failed",
+			sessionId: null,
+		});
+		const { result } = setup({ reloadSession }, [msg()], {
+			reloadSuperseded: true,
+		});
+		noticeMessages.length = 0;
+
+		await result.current.handleReload(false);
+
+		expect(noticeMessages).toEqual(["[Agent Console] Reloading session…"]);
 	});
 
 	it("does not reload behind the owner's back when the lazy owner isn't wired", async () => {

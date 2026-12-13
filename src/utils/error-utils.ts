@@ -381,7 +381,21 @@ export function isAgentStartupError(error: unknown): error is AgentStartupError 
 export class InitializeSupersededError extends Error {
 	constructor() {
 		super("Agent initialization was superseded");
-		this.name = InitializeSupersededError.name;
+		// A literal: the production build minifies class names.
+		this.name = "InitializeSupersededError";
+	}
+}
+
+/**
+ * I388: an initialize on a client whose tab was closed. A closed tab must
+ * never start an agent, and nobody is left to show an error to, so it is a
+ * kind of superseded (silent) initialize.
+ */
+export class ClientRetiredError extends InitializeSupersededError {
+	constructor() {
+		super();
+		this.message = "AcpClient retired: tab closed";
+		this.name = "ClientRetiredError";
 	}
 }
 

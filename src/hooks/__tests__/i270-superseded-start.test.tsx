@@ -74,6 +74,25 @@ describe("I270 — a superseded start leaves the tab alone", () => {
 		expect(hook.result.current.session.state).not.toBe("error");
 	});
 
+	it("I388 T4: a start on a closed tab's (retired) client is silent too", async () => {
+		const plugin = {
+			settings: { autoAllowPermissions: false, windowsWslMode: false },
+			manifest: { version: "0.0.0-test" },
+		} as unknown as AgentClientPlugin;
+		// Real AcpClient, real initialize: retired before the start, so its
+		// own guard rejects (no doInitialize stub).
+		const client = new AcpClient(plugin);
+		client.retire();
+		const hook = renderHook(() => useAgent(client, makeSettings(), vault, "/vault", AGENT));
+		let result: string | null = "unset";
+		await act(async () => {
+			result = await hook.result.current.createSession();
+		});
+		expect(result).toBeNull();
+		expect(hook.result.current.errorInfo).toBeNull();
+		expect(hook.result.current.session.state).not.toBe("error");
+	});
+
 	it("guard: any other start failure still shows its error", async () => {
 		const client = makeClient(new Error("spawn ENOENT"));
 		const hook = renderHook(() => useAgent(client, makeSettings(), vault, "/vault", AGENT));

@@ -77,6 +77,7 @@ import {
 } from "../utils/paths";
 import {
 	AgentStartupError,
+	ClientRetiredError,
 	InitializeSupersededError,
 	extractStderrErrorHint,
 	getSpawnErrorInfo,
@@ -185,6 +186,11 @@ export class AcpClient {
 	 * old-CLI relaunch can tell it was superseded (I270).
 	 */
 	private launchGeneration = 0;
+	/**
+	 * I388: the tab that owned this client closed. A retired client never
+	 * spawns again; a new tab gets a new client.
+	 */
+	private retired = false;
 	private isInitializedFlag = false;
 	private currentAgentId: string | null = null;
 	private currentSessionId: string | null = null;
@@ -256,6 +262,10 @@ export class AcpClient {
 	 * Spawns the agent process and establishes ACP connection.
 	 */
 	async initialize(config: AgentConfig): Promise<InitializeResult> {
+		if (this.retired) {
+			this.logger.log("initialize() refused: client retired (tab closed)");
+			throw new ClientRetiredError();
+		}
 		// Coalesce concurrent initialize() calls for the SAME agent onto one
 		// in-flight promise (I46). Without this, a second caller (e.g. the
 		// lazy createSession firing on first keystroke during the eager-init
@@ -463,6 +473,14 @@ export class AcpClient {
 			spawnCommand,
 			spawnArgs,
 		);
+
+		// I388: the awaits above (getShellPath) leave a window in which the tab
+		// can close or a disconnect / newer initialize can take over. Starting
+		// a process now would leave one nothing will ever stop.
+		if (this.retired) throw new ClientRetiredError();
+		if (this.launchGeneration !== generation) {
+			throw new InitializeSupersededError();
+		}
 
 		// Spawn the agent process
 		// detached: true (Unix only) creates a new process group, allowing us to kill
@@ -1223,6 +1241,19 @@ export class AcpClient {
 	 */
 	hasLiveTerminals(): boolean {
 		return this.terminalManager.hasLiveTerminals();
+	}
+
+	/**
+	 * I388: mark this client as belonging to a closed tab. Every later or
+	 * in-flight initialize refuses to spawn. Idempotent; call before
+	 * disconnect() on every close path.
+	 */
+	retire(): void {
+		this.retired = true;
+	}
+
+	isRetired(): boolean {
+		return this.retired;
 	}
 
 	/**

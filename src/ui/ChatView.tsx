@@ -569,8 +569,11 @@ function ChatComponent({
 
 	const removeClient = useCallback(
 		async (tabId: string, unsentDiscard?: UnsentDiscardDecision) => {
-			await plugin.removeAcpClient(tabId, unsentDiscard);
+			// I388: drop the view's ref first, so the view-unmount sweep can't
+			// call removeAcpClient a second time mid-discard and this view
+			// never hands out the retiring client.
 			acpClientsRef.current.delete(tabId);
+			await plugin.removeAcpClient(tabId, unsentDiscard);
 			tabSessionIdsRef.current.delete(tabId);
 			tabRecordIdsRef.current.delete(tabId);
 		},
@@ -2095,7 +2098,11 @@ export class ChatView extends ItemView implements IChatViewContainer {
 			return;
 		}
 		if (this.tabManagerRef) {
-			this.tabManagerRef.removeTab(this.tabManagerRef.activeTabId);
+			const tabId = this.tabManagerRef.activeTabId;
+			// I388: retire the closed tab's client here too, so nothing still
+			// in flight can start its agent.
+			void this.plugin.removeAcpClient(tabId);
+			this.tabManagerRef.removeTab(tabId);
 		}
 	}
 

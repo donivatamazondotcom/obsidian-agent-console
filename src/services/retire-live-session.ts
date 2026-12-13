@@ -138,10 +138,15 @@ export function unsentDiscardPortFor(
  * their tab state survives and comes back on restore.
  */
 export async function retireClosedTabClient(
-	client: UnsentDiscardClient & { disconnect: () => Promise<void> },
+	client: UnsentDiscardClient & {
+		retire: () => void;
+		disconnect: () => Promise<void>;
+	},
 	decision: UnsentDiscardDecision,
 	warn: (message: string, error: unknown) => void,
 ): Promise<void> {
+	// I388: first, so nothing on the way out can start the agent again.
+	client.retire();
 	await discardUnsentSession(decision, unsentDiscardPortFor(client, warn));
 	await client.disconnect();
 }
