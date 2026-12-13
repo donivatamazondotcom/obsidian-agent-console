@@ -36,11 +36,11 @@ features:
     title: Your Second Brain Pays You Back
     details: Agents can write back, too. Ask one to turn a meeting note into action items, capture a decision, or draft a page, and the result lands in your vault. Each project leaves your notes richer for the next.
   - icon: 👀
-    title: See Which Chat Needs You
-    details: Every tab's icon shows what its agent is up to – busy, waiting on you, finished while you were away, stopped early, or your last message failed. New installs put the tabs in a slim column of icons on the side, so every chat's status shows at once. Drag it wider for names, or put the tabs back on top.
-  - icon: 🗂️
-    title: Keep Several Jobs Going
-    details: Start research in one tab, a draft in another, and a script fix in a third, then keep working while they run. Each tab keeps its own session, model, and mode, so a fast model can work beside a heavyweight one. A tab idle for an hour puts its agent to sleep to free memory and wakes when you type.
+    title: Run Several Jobs, See Which Needs You
+    details: Start research in one tab, a draft in another, and a script fix in a third, then carry on while they run. Each tab keeps its own session, model, and mode, and its icon shows what the agent is up to – busy, waiting on you, finished while you were away, stopped early, or your last message failed.
+  - icon: 🔦
+    title: Find Any Open Chat in a Few Keystrokes
+    details: Forty tabs open and you want last week's OAuth chat? Click the ˅ beside your tabs and type "oauth" – it finds the tab named "Auth refactor" by its saved title. Rows show when each chat was last used. Sort by that and close old chats right from the list. Bind the "Show tab list" command to a hotkey.
   - icon: 🧵
     title: Redirect Without Starting Over
     details: Type your next message while the agent is still replying and press Enter, and it sends the moment the reply finishes. Heading the wrong way? Press Cmd+Enter (Ctrl+Enter on Windows and Linux) to stop the reply and send your correction instead, and the agent keeps the whole conversation.
