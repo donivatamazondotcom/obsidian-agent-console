@@ -243,6 +243,13 @@ export function relaunchConfig(config: AgentConfig): AgentConfig {
 }
 
 /**
+ * The message cap slice (b) states when "Start helper sessions" is on
+ * ([[Agent-Spawned Sessions]] §4): long unattended runs stall at the engine's
+ * default of 50; the engine allows up to 500.
+ */
+export const KIRO_HELPER_DELIVERY_LIMIT = 200;
+
+/**
  * `initialize` client capabilities. `baseMeta` carries the client's own
  * `_meta` entries (the a2ui binding); the v2 shape is otherwise unchanged.
  */
@@ -257,7 +264,23 @@ export function buildClientCapabilities(
 		// client responsible for running hooks (the Kiro IDE model).
 		// `openExternalUrl`: the server sends `_kiro/openExternalUrl` for MCP
 		// sign-in; its handler is registered before `initialize` (S4).
-		meta.kiro = { hooks: { enabled: true, v2: true }, openExternalUrl: true };
+		const kiro: Record<string, unknown> = {
+			hooks: { enabled: true, v2: true },
+			openExternalUrl: true,
+		};
+		// Message cap (Agent-Spawned Sessions §4): only under
+		// `clientCapabilities._meta.kiro.settings` — a top-level `_meta` key
+		// is ignored with no error (T16); works beside the keys above (T18).
+		if (
+			typeof config.kiroDeliveryLimit === "number" &&
+			Number.isInteger(config.kiroDeliveryLimit) &&
+			config.kiroDeliveryLimit > 0
+		) {
+			kiro.settings = {
+				sendMessage: { deliveryLimit: config.kiroDeliveryLimit },
+			};
+		}
+		meta.kiro = kiro;
 	}
 	return {
 		fs: { readTextFile: false, writeTextFile: false },

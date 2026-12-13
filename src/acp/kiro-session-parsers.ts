@@ -1,0 +1,211 @@
+/**
+ * Kiro CLI V3 session-tool wire shapes, read at the `acp/` edge
+ * ([[Agent-Spawned Sessions]] slice (b), §1, §3, §4, §8).
+ *
+ * Everything here is total and side-effect free: raw ACP / extension payloads
+ * in, domain values out. Nothing outside `acp/` sees the raw shapes.
+ *
+ * Measured facts this relies on (Kiro Session Messaging T09–T18):
+ * - Turn markers ride the session's own `session/update` stream as
+ *   `session_info_update` with `_meta.kiro.kind` `turn_start` (`turnId`) and
+ *   `turn_end` (same `turnId`, `turnEnd.stopReason`).
+ * - Approvals are bracketed by `pending_interaction` / `interaction_resolved`
+ *   (keys `pendingInteraction` / `interactionResolved`, with `toolCallId`).
+ * - A `session/load` replays saved markers with `_meta.kiro.replay: true`;
+ *   replayed items never count as live facts.
+ * - A spawn's `session/request_permission` carries
+ *   `_meta.kiro.toolId: "create_session"`; its `tool_call` does not.
+ */
+import type {
+	EngineInteractionEvent,
+	EngineTurnEvent,
+} from "../types/session";
+
+/** `_kiro/session/notify`: a message from another session arrived. */
+export const KIRO_SESSION_NOTIFY_METHOD = "_kiro/session/notify";
+
+/** `_kiro/sessions/changed`: roster rows (status, title, relationships). */
+export const KIRO_SESSIONS_CHANGED_METHOD = "_kiro/sessions/changed";
+
+export interface KiroSessionNotifyParams {
+	/** The target session. */
+	sessionId: string;
+	callerSessionId?: string;
+	severity?: string;
+	message: string;
+	notifyId?: string;
+}
+
+export interface KiroRosterRow {
+	sessionId: string;
+	/** The agent's own words; display only (T17: model-writable). */
+	status?: string;
+	title?: string;
+	/** `sessionRelationships.parent`, when the row carries one. */
+	parentSessionId?: string;
+}
+
+export interface KiroSessionsChangedParams {
+	upserted: KiroRosterRow[];
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+	return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function optString(v: unknown): string | undefined {
+	return typeof v === "string" ? v : undefined;
+}
+
+function kiroMeta(v: unknown): Record<string, unknown> | null {
+	if (!isRecord(v)) return null;
+	const meta = v._meta;
+	if (!isRecord(meta)) return null;
+	const kiro = meta.kiro;
+	return isRecord(kiro) ? kiro : null;
+}
+
+/** True when the item carries `_meta.kiro.replay: true` (history, not live). */
+export function isReplayed(item: unknown): boolean {
+	return kiroMeta(item)?.replay === true;
+}
+
+/**
+ * Parser for `_kiro/session/notify`. Throws on a payload without string
+ * `sessionId` and `message`, like the other extension parsers, so the SDK
+ * rejects it instead of handing the handler a half-formed value.
+ */
+export function parseSessionNotify(params: unknown): KiroSessionNotifyParams {
+	if (!isRecord(params)) {
+		throw new Error(`${KIRO_SESSION_NOTIFY_METHOD}: params must be an object`);
+	}
+	const sessionId = params.sessionId;
+	const message = params.message;
+	if (typeof sessionId !== "string" || typeof message !== "string") {
+		throw new Error(
+			`${KIRO_SESSION_NOTIFY_METHOD}: sessionId and message must be strings`,
+		);
+	}
+	return {
+		sessionId,
+		message,
+		callerSessionId: optString(params.callerSessionId),
+		severity: optString(params.severity),
+		notifyId: optString(params.notifyId),
+	};
+}
+
+/**
+ * Parser for `_kiro/sessions/changed`. Tolerant per row: a row without a
+ * string `sessionId` is dropped, a non-string field is left out.
+ */
+export function parseSessionsChanged(
+	params: unknown,
+): KiroSessionsChangedParams {
+	const raw = isRecord(params) ? params.upserted : undefined;
+	const upserted: KiroRosterRow[] = [];
+	if (Array.isArray(raw)) {
+		for (const r of raw) {
+			if (!isRecord(r) || typeof r.sessionId !== "string") continue;
+			const rel = r.sessionRelationships;
+			const parent = isRecord(rel) ? optString(rel.parent) : undefined;
+			upserted.push({
+				sessionId: r.sessionId,
+				...(typeof r.status === "string" ? { status: r.status } : {}),
+				...(typeof r.title === "string" ? { title: r.title } : {}),
+				...(parent ? { parentSessionId: parent } : {}),
+			});
+		}
+	}
+	return { upserted };
+}
+
+/**
+ * Read a turn or interaction marker from a raw ACP `session/update` `update`
+ * object. Returns null for anything else, and for replayed markers (the
+ * resolver and registry never see history).
+ */
+export function readEngineMarker(
+	update: unknown,
+): EngineTurnEvent | EngineInteractionEvent | null {
+	if (!isRecord(update) || update.sessionUpdate !== "session_info_update") {
+		return null;
+	}
+	const kiro = kiroMeta(update);
+	if (!kiro || kiro.replay === true) return null;
+	if (kiro.kind === "turn_start" && typeof kiro.turnId === "string") {
+		return { type: "engine_turn", phase: "start", turnId: kiro.turnId };
+	}
+	if (kiro.kind === "turn_end" && typeof kiro.turnId === "string") {
+		const end = kiro.turnEnd;
+		const stopReason = isRecord(end) ? optString(end.stopReason) : undefined;
+		return {
+			type: "engine_turn",
+			phase: "end",
+			turnId: kiro.turnId,
+			...(stopReason ? { stopReason } : {}),
+		};
+	}
+	const pending = kiro.pendingInteraction;
+	if (isRecord(pending) && typeof pending.toolCallId === "string") {
+		return {
+			type: "engine_interaction",
+			phase: "open",
+			toolCallId: pending.toolCallId,
+		};
+	}
+	const resolved = kiro.interactionResolved;
+	if (isRecord(resolved) && typeof resolved.toolCallId === "string") {
+		return {
+			type: "engine_interaction",
+			phase: "resolved",
+			toolCallId: resolved.toolCallId,
+		};
+	}
+	return null;
+}
+
+/**
+ * The helper a `create_session` call created: a completed, non-replayed
+ * `tool_call_update` whose `rawOutput` object carries a string `sessionId`
+ * and `relationshipRecorded: true` (T09). Null otherwise; a replayed update's
+ * `rawOutput` is a string (trace5-B), and the replay flag is checked too.
+ */
+export function readSpawnLink(update: unknown): string | null {
+	if (!isRecord(update) || update.sessionUpdate !== "tool_call_update") {
+		return null;
+	}
+	if (isReplayed(update) || update.status !== "completed") return null;
+	const out = update.rawOutput;
+	if (!isRecord(out)) return null;
+	return typeof out.sessionId === "string" && out.relationshipRecorded === true
+		? out.sessionId
+		: null;
+}
+
+/** A non-replayed tool call that finished: `completed` or `failed`. */
+export function readToolCallClose(
+	update: unknown,
+): { toolCallId: string; status: "completed" | "failed" } | null {
+	if (!isRecord(update) || update.sessionUpdate !== "tool_call_update") {
+		return null;
+	}
+	if (isReplayed(update) || typeof update.toolCallId !== "string") return null;
+	return update.status === "completed" || update.status === "failed"
+		? { toolCallId: update.toolCallId, status: update.status }
+		: null;
+}
+
+/**
+ * The spawn request's `toolCallId` when a raw `session/request_permission`
+ * is a non-replayed `create_session` ask (T18: only the permission request
+ * names the tool). Null otherwise.
+ */
+export function readSpawnPermission(params: unknown): string | null {
+	if (!isRecord(params) || isReplayed(params)) return null;
+	if (kiroMeta(params)?.toolId !== "create_session") return null;
+	const tc = params.toolCall;
+	return isRecord(tc) && typeof tc.toolCallId === "string"
+		? tc.toolCallId
+		: null;
+}

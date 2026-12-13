@@ -39,6 +39,12 @@ import type { TerminalTiming } from "../types/chat-time";
 import { PermissionManager } from "./permission-handler";
 import { AcpHandler } from "./acp-handler";
 import {
+	KIRO_SESSION_NOTIFY_METHOD,
+	KIRO_SESSIONS_CHANGED_METHOD,
+	parseSessionNotify,
+	parseSessionsChanged,
+} from "./kiro-session-parsers";
+import {
 	nodeProcessOps,
 	teardownProcessTree,
 	type ProcessOps,
@@ -124,6 +130,13 @@ export interface AgentConfig {
 	 * error. Set by buildAgentConfigWithApiKey().
 	 */
 	kiroEngineFollowsDefault?: true;
+	/**
+	 * Kiro V3 only: `sendMessage.deliveryLimit` to state on `initialize`
+	 * ([[Agent-Spawned Sessions]] §4 Message cap). Absent means the engine
+	 * default (50). Set by the launch config builder when "Start helper
+	 * sessions" resolves on (slice (b) PR b2).
+	 */
+	kiroDeliveryLimit?: number;
 	/**
 	 * Set only on that relaunch's config (`relaunchConfig`): this V2 launch
 	 * replaces a Default V3 launch the CLI rejected (I302).
@@ -254,6 +267,7 @@ export class AcpClient {
 					loginShell: Platform.isWin ? "" : getLoginShell(),
 					wslMode: this.plugin.settings.windowsWslMode,
 				}),
+			() => this.currentConfig?.kiroEngine === "v3",
 		);
 	}
 
@@ -1044,10 +1058,15 @@ export class AcpClient {
 				`Sending prompt with ${content.length} content blocks`,
 			);
 
-			const promptResult = await connection.agent.request(acp.methods.agent.session.prompt, {
-				sessionId: sessionId,
-				prompt: acpContent,
-			});
+			// Agent-Spawned Sessions §3: markers while a prompt is outstanding
+			// belong to it; the resolver checks open turns when it settles.
+			const settleTracking = this.handler.reportPromptStart(sessionId);
+			const promptResult = await connection.agent
+				.request(acp.methods.agent.session.prompt, {
+					sessionId: sessionId,
+					prompt: acpContent,
+				})
+				.finally(settleTracking);
 
 			this.logger.log(
 				`Agent completed with: ${promptResult.stopReason}`,
@@ -1199,6 +1218,7 @@ export class AcpClient {
 		const proc = this.agentProcess;
 		const pid = proc.pid;
 		this.agentProcess = null;
+		this.handler.resetProcessTracking();
 		this.logger.log(`Killing process tree (PID: ${pid})`);
 
 		if (Platform.isWin || !pid) {
@@ -1608,7 +1628,7 @@ export class AcpClient {
 			let replayedConversationUpdates = 0;
 			// Count the replay while the request is in flight: agents send the
 			// conversation before the response (I264).
-			this.handler.beginReplayCount(sessionId);
+			const replayGeneration = this.handler.beginReplayCount(sessionId);
 			const response = await connection.agent
 				.request(acp.methods.agent.session.load, {
 					sessionId,
@@ -1617,7 +1637,7 @@ export class AcpClient {
 				})
 				.finally(() => {
 					replayedConversationUpdates =
-						this.handler.endReplayCount(sessionId);
+						this.handler.endReplayCount(sessionId, replayGeneration);
 				});
 
 			this.logger.log(
@@ -1740,6 +1760,18 @@ export function registerClientHandlers(
 			MCP_SERVER_INITIALIZED_METHOD,
 			parseMcpServerInitialized,
 			(ctx) => handler.mcpServerInitialized(ctx.params),
+		)
+		// Kiro CLI V3 session tools (Agent-Spawned Sessions §1, §4): roster
+		// rows and incoming messages. b1 records facts only.
+		.onNotification(
+			KIRO_SESSIONS_CHANGED_METHOD,
+			parseSessionsChanged,
+			(ctx) => handler.sessionsChanged(ctx.params),
+		)
+		.onNotification(
+			KIRO_SESSION_NOTIFY_METHOD,
+			parseSessionNotify,
+			(ctx) => handler.sessionNotify(ctx.params),
 		)
 		.onRequest(acp.methods.client.session.requestPermission, (ctx) =>
 			handler.requestPermission(ctx.params),

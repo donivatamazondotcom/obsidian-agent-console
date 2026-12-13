@@ -1,0 +1,399 @@
+/**
+ * Pure helper-session registry and pending queue
+ * ([[Agent-Spawned Sessions]] slice (b) §1, §8).
+ *
+ * The registry records, per session ID seen on one Kiro V3 connection, the
+ * engine's own facts: its current turn, open interactions, the spawns it
+ * opened, its link to a parent, and its roster title and status. Roster
+ * status is display only (T17: the model can set it); every "working" test
+ * reads {@link isWorking}.
+ *
+ * The pending queue holds items for session IDs that no tab follows yet, per
+ * ID in arrival order, bounded (8 IDs, 200 items each). It never drops a
+ * waiting approval: an approval past the cap is marked settled so the caller
+ * answers it `cancelled` and can still show its row.
+ *
+ * Total and side-effect free. No React, no Obsidian, no SDK types.
+ */
+import type {
+	EngineInteractionEvent,
+	EngineTurnEvent,
+} from "../types/session";
+
+export const PENDING_QUEUE_MAX_IDS = 8;
+export const PENDING_QUEUE_MAX_ITEMS = 200;
+
+export interface OpenSpawn {
+	/** The `create_session` request's `toolCallId` (T18: its key). */
+	toolCallId: string;
+	/** The owning session's current turn when the spawn opened. */
+	turnId: string | null;
+}
+
+export interface TrackedSession {
+	/** The most recent `turn_start` with no matching `turn_end` yet. */
+	currentTurnId: string | null;
+	openInteractions: readonly string[];
+	openSpawns: readonly OpenSpawn[];
+	/** Linked helper: its parent session (§1). */
+	parentSessionId?: string;
+	/** Roster `title`. */
+	title?: string;
+	/** Roster `status`, the agent's own words; never decides anything. */
+	reportedStatus?: string;
+}
+
+export interface HelperRegistry {
+	sessions: Readonly<Record<string, TrackedSession>>;
+}
+
+export const EMPTY_HELPER_REGISTRY: HelperRegistry = { sessions: {} };
+
+const BLANK: TrackedSession = {
+	currentTurnId: null,
+	openInteractions: [],
+	openSpawns: [],
+};
+
+function get(reg: HelperRegistry, id: string): TrackedSession {
+	return reg.sessions[id] ?? BLANK;
+}
+
+function put(
+	reg: HelperRegistry,
+	id: string,
+	s: TrackedSession,
+): HelperRegistry {
+	return { sessions: { ...reg.sessions, [id]: s } };
+}
+
+export interface MarkerResult {
+	registry: HelperRegistry;
+	/**
+	 * The session's turn closed: its pending approvals must be settled as
+	 * `cancelled` (an approval can't outlive its turn).
+	 */
+	settleApprovals: boolean;
+}
+
+/** Close everything the session's turn held. */
+function closeTurn(s: TrackedSession, turnId: string | null): TrackedSession {
+	return {
+		...s,
+		currentTurnId: null,
+		openInteractions: [],
+		openSpawns: s.openSpawns.filter((sp) => sp.turnId !== turnId),
+	};
+}
+
+/**
+ * Record a turn or interaction marker (§1 Working).
+ * - `turn_start` with a new `turnId` closes everything open first (the turn
+ *   before, its interactions and spawns), recorded or not.
+ * - `turn_end` for the current turn, or for a session with no recorded
+ *   current turn, closes the turn; a `turn_end` for any other `turnId`
+ *   (a late one for a replaced turn) closes nothing.
+ */
+export function recordMarker(
+	reg: HelperRegistry,
+	sessionId: string,
+	ev: EngineTurnEvent | EngineInteractionEvent,
+): MarkerResult {
+	const s = get(reg, sessionId);
+	if (ev.type === "engine_interaction") {
+		const has = s.openInteractions.includes(ev.toolCallId);
+		const openInteractions =
+			ev.phase === "open"
+				? has
+					? s.openInteractions
+					: [...s.openInteractions, ev.toolCallId]
+				: s.openInteractions.filter((x) => x !== ev.toolCallId);
+		return {
+			registry: put(reg, sessionId, { ...s, openInteractions }),
+			settleApprovals: false,
+		};
+	}
+	if (ev.phase === "start") {
+		if (s.currentTurnId === ev.turnId) {
+			return { registry: reg, settleApprovals: false };
+		}
+		// Everything open at this moment belonged to the turn before, even
+		// when no current turn was recorded (a spawn opened with turnId null).
+		const replaced =
+			s.currentTurnId !== null ||
+			s.openInteractions.length > 0 ||
+			s.openSpawns.length > 0;
+		const base: TrackedSession = {
+			...s,
+			openInteractions: [],
+			openSpawns: [],
+		};
+		return {
+			registry: put(reg, sessionId, { ...base, currentTurnId: ev.turnId }),
+			settleApprovals: replaced,
+		};
+	}
+	if (s.currentTurnId !== null && s.currentTurnId !== ev.turnId) {
+		return { registry: reg, settleApprovals: false };
+	}
+	return {
+		registry: put(reg, sessionId, closeTurn(s, s.currentTurnId)),
+		settleApprovals: true,
+	};
+}
+
+/**
+ * The §1 Working predicate: an open turn, an open interaction, or a pending
+ * approval in the session's client (passed in; the registry doesn't hold
+ * approvals).
+ */
+export function isWorking(
+	reg: HelperRegistry,
+	sessionId: string,
+	hasPendingApproval: boolean,
+): boolean {
+	const s = reg.sessions[sessionId];
+	if (hasPendingApproval) return true;
+	if (!s) return false;
+	return s.currentTurnId !== null || s.openInteractions.length > 0;
+}
+
+/** Record a roster row: title, display status, parent relationship. */
+export function recordRosterRow(
+	reg: HelperRegistry,
+	row: {
+		sessionId: string;
+		status?: string;
+		title?: string;
+		parentSessionId?: string;
+	},
+): HelperRegistry {
+	const s = get(reg, row.sessionId);
+	return put(reg, row.sessionId, {
+		...s,
+		...(row.title !== undefined ? { title: row.title } : {}),
+		...(row.status !== undefined ? { reportedStatus: row.status } : {}),
+	});
+}
+
+/** Mark a session as a linked helper of `parentSessionId` (§1). */
+export function linkHelper(
+	reg: HelperRegistry,
+	helperId: string,
+	parentSessionId: string,
+): HelperRegistry {
+	const s = get(reg, helperId);
+	if (s.parentSessionId === parentSessionId) return reg;
+	return put(reg, helperId, { ...s, parentSessionId });
+}
+
+export function isLinked(reg: HelperRegistry, id: string): boolean {
+	return reg.sessions[id]?.parentSessionId !== undefined;
+}
+
+/** Linked helpers of a connection (all parents). */
+export function linkedHelperIds(reg: HelperRegistry): string[] {
+	return Object.entries(reg.sessions)
+		.filter(([, s]) => s.parentSessionId !== undefined)
+		.map(([id]) => id);
+}
+
+/**
+ * A spawn opens when Agent Console answers its `create_session` request with
+ * an allow option (§8), keyed by `toolCallId`, recording the owning session's
+ * current turn so that turn's `turn_end` closes it.
+ */
+export function openSpawn(
+	reg: HelperRegistry,
+	ownerSessionId: string,
+	toolCallId: string,
+): HelperRegistry {
+	const s = get(reg, ownerSessionId);
+	if (s.openSpawns.some((sp) => sp.toolCallId === toolCallId)) return reg;
+	return put(reg, ownerSessionId, {
+		...s,
+		openSpawns: [...s.openSpawns, { toolCallId, turnId: s.currentTurnId }],
+	});
+}
+
+/** The spawn's tool call `completed` or `failed`. */
+export function closeSpawn(
+	reg: HelperRegistry,
+	toolCallId: string,
+): HelperRegistry {
+	let next = reg;
+	for (const [id, s] of Object.entries(reg.sessions)) {
+		if (s.openSpawns.some((sp) => sp.toolCallId === toolCallId)) {
+			next = put(next, id, {
+				...s,
+				openSpawns: s.openSpawns.filter((sp) => sp.toolCallId !== toolCallId),
+			});
+		}
+	}
+	return next;
+}
+
+export function hasOpenSpawn(reg: HelperRegistry): boolean {
+	return Object.values(reg.sessions).some((s) => s.openSpawns.length > 0);
+}
+
+export type UnownedTurnStartDecision =
+	/** The session is followed by a tab or is a linked helper: not §8. */
+	| { kind: "owned" }
+	/** A side session (AI rename) or a replayed marker: nothing to show. */
+	| { kind: "ignore" }
+	/** A spawn is open: wait in the pending queue until it closes. */
+	| { kind: "hold" }
+	/** §8: attach a holder tab, else show the working row with Stop. */
+	| { kind: "show" };
+
+/**
+ * §8 trigger for a `turn_start`. Checked at the `acp/` edge after the
+ * side-session tap and before the I108 drop; the §1 link check runs first,
+ * so a linked ID is `owned`.
+ */
+export function decideUnownedTurnStart(input: {
+	owned: boolean;
+	sideSession: boolean;
+	linked: boolean;
+	spawnOpen: boolean;
+}): UnownedTurnStartDecision {
+	if (input.sideSession) return { kind: "ignore" };
+	if (input.owned || input.linked) return { kind: "owned" };
+	if (input.spawnOpen) return { kind: "hold" };
+	return { kind: "show" };
+}
+
+/**
+ * When the last open spawn closes: the held IDs that are still unlinked and
+ * whose turn is still open get the §8 treatment.
+ */
+export function releaseHeldTurnStarts(
+	reg: HelperRegistry,
+	heldIds: readonly string[],
+): string[] {
+	if (hasOpenSpawn(reg)) return [];
+	return heldIds.filter(
+		(id) => !isLinked(reg, id) && reg.sessions[id]?.currentTurnId != null,
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Pending queue
+// ---------------------------------------------------------------------------
+
+export interface PendingItem<T = unknown> {
+	kind: "update" | "notify" | "approval";
+	payload: T;
+	/** An approval answered `cancelled` while it waited (cap or turn end). */
+	settled?: boolean;
+}
+
+export interface PendingQueue<T = unknown> {
+	/** IDs in first-seen order (oldest first). */
+	order: readonly string[];
+	items: Readonly<Record<string, readonly PendingItem<T>[]>>;
+	/** Items dropped per ID by the cap (for the "weren't kept" row). */
+	dropped: Readonly<Record<string, number>>;
+}
+
+export const EMPTY_PENDING_QUEUE: PendingQueue = {
+	order: [],
+	items: {},
+	dropped: {},
+};
+
+export interface EnqueueResult<T> {
+	queue: PendingQueue<T>;
+	/** Approvals the caller must now answer `cancelled`. */
+	cancelApprovals: PendingItem<T>[];
+}
+
+function omit<V>(rec: Readonly<Record<string, V>>, key: string): Record<string, V> {
+	const out: Record<string, V> = { ...rec };
+	delete out[key];
+	return out;
+}
+
+export function enqueuePending<T>(
+	q: PendingQueue<T>,
+	id: string,
+	item: PendingItem<T>,
+): EnqueueResult<T> {
+	const cancelApprovals: PendingItem<T>[] = [];
+	let order = q.order;
+	let items = q.items;
+	let dropped = q.dropped;
+	if (!order.includes(id)) {
+		if (order.length >= PENDING_QUEUE_MAX_IDS) {
+			const oldest = order[0];
+			for (const it of items[oldest] ?? []) {
+				if (it.kind === "approval" && !it.settled) cancelApprovals.push(it);
+			}
+			order = order.slice(1);
+			items = omit(items, oldest);
+			dropped = omit(dropped, oldest);
+		}
+		order = [...order, id];
+	}
+	let list = [...(items[id] ?? []), item];
+	if (list.length > PENDING_QUEUE_MAX_ITEMS) {
+		const dropAt = list.findIndex((it) => it.kind !== "approval");
+		if (dropAt >= 0) {
+			list = list.filter((_, i) => i !== dropAt);
+			dropped = { ...dropped, [id]: (dropped[id] ?? 0) + 1 };
+		} else {
+			// Only approvals left: never drop one. Settle the oldest unsettled
+			// one so the caller answers it; its row stays for delivery.
+			const at = list.findIndex((it) => !it.settled);
+			if (at >= 0) {
+				const settledItem = { ...list[at], settled: true };
+				list = list.map((it, i) => (i === at ? settledItem : it));
+				cancelApprovals.push(settledItem);
+			}
+		}
+	}
+	return {
+		queue: { order, items: { ...items, [id]: list }, dropped },
+		cancelApprovals,
+	};
+}
+
+/**
+ * The session's turn ended while items waited: every unsettled approval for
+ * it is settled now (answered `cancelled` by the caller, row kept).
+ */
+export function settlePendingApprovals<T>(
+	q: PendingQueue<T>,
+	id: string,
+): EnqueueResult<T> {
+	const list = q.items[id];
+	if (!list) return { queue: q, cancelApprovals: [] };
+	const cancelApprovals: PendingItem<T>[] = [];
+	const next = list.map((it) => {
+		if (it.kind !== "approval" || it.settled) return it;
+		const s = { ...it, settled: true };
+		cancelApprovals.push(s);
+		return s;
+	});
+	return {
+		queue: { ...q, items: { ...q.items, [id]: next } },
+		cancelApprovals,
+	};
+}
+
+/** Remove and return one ID's items (on link, or to clear an unlinked ID). */
+export function takePending<T>(
+	q: PendingQueue<T>,
+	id: string,
+): { queue: PendingQueue<T>; items: PendingItem<T>[]; dropped: number } {
+	return {
+		queue: {
+			order: q.order.filter((x) => x !== id),
+			items: omit(q.items, id),
+			dropped: omit(q.dropped, id),
+		},
+		items: [...(q.items[id] ?? [])],
+		dropped: q.dropped[id] ?? 0,
+	};
+}
