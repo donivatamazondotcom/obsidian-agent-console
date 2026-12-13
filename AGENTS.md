@@ -1,10 +1,10 @@
 # Agent Console — AI Agent Onboarding Guide
 
-> Read this file before making code changes. It's the authoritative reference for the architecture, data flow, and conventions of this codebase. Applies equally to Copilot, Claude Code, Codex, Gemini, Kiro CLI, or any other AI assistant working on the project.
+> Read this file before making code changes. It's the authoritative reference for the architecture, data flow, and conventions of this codebase. Applies equally to Kiro CLI, Claude Code, Codex, Copilot, Gemini, or any other AI assistant working on the project.
 
 ## Overview
 
-Obsidian plugin for parallel AI agent interaction (Claude Code, Codex, Gemini CLI, Kiro CLI, OpenCode, Antigravity CLI, custom agents) via the Agent Client Protocol (ACP). Optimized for tabbed multi-session UX so users can run several agents at once without losing context.
+Obsidian plugin for parallel AI agent interaction (Kiro CLI, Claude Code, Codex, Gemini CLI, OpenCode, Antigravity CLI, custom agents) via the Agent Client Protocol (ACP). Optimized for tabbed multi-session UX so users can run several agents at once without losing context.
 
 **Tech**: React 18, TypeScript, Obsidian API, Agent Client Protocol (ACP)
 
@@ -28,7 +28,7 @@ src/
 │   ├── chat.ts                  # ChatMessage, MessageContent, PromptContent, AttachedFile, ActivePermission
 │   ├── session.ts               # ChatSession, SessionUpdate (12-type union), SessionInfo, AgentCapabilities (normalized) + RawAgentCapabilities
 │   ├── chat-link.ts             # Chat links (Chat ID): OpenChatBridge (boundChatIds/switchTo/openFromHistory), BoundChat, LiveChatLeaf, OpenRecordResult, ChatLinkRateLimitState + the chat-link handler's structural input types
-│   ├── agent.ts                 # AgentConfig, agent settings (Claude/Codex/Gemini/Kiro/OpenCode/Antigravity/Custom)
+│   ├── agent.ts                 # AgentConfig, agent settings (Kiro/Claude/Codex/Gemini/OpenCode/Antigravity/Custom)
 │   ├── errors.ts                # AcpError, ProcessError, ErrorInfo
 │   ├── chat-time.ts             # Chat Timestamps: DayBounds, DaySnapshot, StampDateScope, StampAge (shared by utils, resolvers and services without a backwards layer edge); PR 3: TerminalTiming, LiveTurnClock, TurnActivity
 │   ├── tab.ts                   # Tab type definitions (TabState, TabIcon, per-tab session ref) + TabSessionState lifecycle union (moved from hooks/ so resolvers/services need no hooks edge)
