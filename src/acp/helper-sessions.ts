@@ -88,7 +88,8 @@ function closeTurn(s: TrackedSession, turnId: string | null): TrackedSession {
 
 /**
  * Record a turn or interaction marker (§1 Working).
- * - `turn_start` with a new `turnId` closes a different open turn first.
+ * - `turn_start` with a new `turnId` closes everything open first (the turn
+ *   before, its interactions and spawns), recorded or not.
  * - `turn_end` for the current turn, or for a session with no recorded
  *   current turn, closes the turn; a `turn_end` for any other `turnId`
  *   (a late one for a replaced turn) closes nothing.
@@ -116,8 +117,17 @@ export function recordMarker(
 		if (s.currentTurnId === ev.turnId) {
 			return { registry: reg, settleApprovals: false };
 		}
-		const replaced = s.currentTurnId !== null;
-		const base = replaced ? closeTurn(s, s.currentTurnId) : s;
+		// Everything open at this moment belonged to the turn before, even
+		// when no current turn was recorded (a spawn opened with turnId null).
+		const replaced =
+			s.currentTurnId !== null ||
+			s.openInteractions.length > 0 ||
+			s.openSpawns.length > 0;
+		const base: TrackedSession = {
+			...s,
+			openInteractions: [],
+			openSpawns: [],
+		};
 		return {
 			registry: put(reg, sessionId, { ...base, currentTurnId: ev.turnId }),
 			settleApprovals: replaced,

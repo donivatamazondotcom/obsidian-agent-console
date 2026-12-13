@@ -6,6 +6,8 @@
 import * as acp from "@agentclientprotocol/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { AcpHandler } from "../acp-handler";
+import { registerClientHandlers } from "../acp-client";
+import { KIRO_SESSION_NOTIFY_METHOD, KIRO_SESSIONS_CHANGED_METHOD } from "../kiro-session-parsers";
 import { isWorking } from "../helper-sessions";
 import type { SessionUpdate } from "../../types/session";
 
@@ -92,10 +94,10 @@ describe("acp/ edge, b1 (facts only)", () => {
 
 	it("T12: a wake with no prompt outstanding starts a synthetic turn for the tab's session; a prompted turn doesn't", async () => {
 		const { handler } = makeHandler();
-		handler.reportPromptStart("P");
+		const settle = handler.reportPromptStart("P");
 		await handler.sessionUpdate(upd("P", tstart("pt")));
 		await handler.sessionUpdate(upd("P", tend("pt")));
-		handler.reportPromptSettle("P");
+		settle();
 		expect(handler.getEngineTurnState("P").live).toBeNull();
 		await handler.sessionUpdate(upd("P", tstart("wake")));
 		expect(handler.getEngineTurnState("P").live?.turnId).toBe("wake");
@@ -137,11 +139,99 @@ describe("acp/ edge, b1 (facts only)", () => {
 		expect(handler.getEngineTurnState("P").live).toBeNull();
 	});
 
+	it("M1: a prompt from a killed process settling late can't start a false engine turn in the new process", async () => {
+		const { handler } = makeHandler();
+		const oldSettle = handler.reportPromptStart("P");
+		handler.resetKiroSessionTracking(); // process killed
+		const newSettle = handler.reportPromptStart("P");
+		oldSettle(); // the old request rejects after the kill
+		await handler.sessionUpdate(upd("P", tstart("prompted")));
+		expect(handler.getEngineTurnState("P").live).toBeNull();
+		newSettle();
+		newSettle(); // a second call is a no-op
+		expect(handler.getEngineTurnState("P").promptsOutstanding).toBe(0);
+	});
+
+	it("M1: a spawn approval answered after the process was reset opens nothing", async () => {
+		let resolve!: (r: acp.RequestPermissionResponse) => void;
+		const { handler } = makeHandler();
+		(handler as unknown as { permissionManager: { request: () => Promise<acp.RequestPermissionResponse> } }).permissionManager.request =
+			() => new Promise((r) => (resolve = r));
+		const pending = handler.requestPermission(spawnPermission("P", "c1"));
+		handler.resetKiroSessionTracking();
+		resolve({ outcome: { outcome: "selected", optionId: "allow" } });
+		await pending;
+		expect(handler.getHelperRegistry().sessions.P).toBeUndefined();
+	});
+
+	it("M2: a spawn opened before any recorded turn closes on the owner's next turn_start", async () => {
+		const { handler } = makeHandler();
+		await handler.requestPermission(spawnPermission("P", "c1"));
+		expect(handler.getHelperRegistry().sessions.P.openSpawns[0].turnId).toBeNull();
+		await handler.sessionUpdate(upd("P", tstart("next")));
+		expect(handler.getHelperRegistry().sessions.P.openSpawns).toEqual([]);
+	});
+
+	it("an allow_always answer opens the spawn too", async () => {
+		const { handler } = makeHandler({ answer: { outcome: { outcome: "selected", optionId: "always" } } });
+		const req = spawnPermission("P", "c1");
+		(req.options as acp.PermissionOption[]).push({ optionId: "always", name: "Always", kind: "allow_always" });
+		await handler.requestPermission(req);
+		expect(handler.getHelperRegistry().sessions.P.openSpawns).toHaveLength(1);
+	});
+
+	it("rule 3 at the edge: a failed prompt with a wake still open starts the synthetic turn when it settles", async () => {
+		const { handler } = makeHandler();
+		const settle = handler.reportPromptStart("P");
+		await handler.sessionUpdate(upd("P", tstart("wake")));
+		settle(); // the request rejected before any turn_end
+		expect(handler.getEngineTurnState("P").live?.turnId).toBe("wake");
+	});
+
+	it("L1: helper traffic doesn't count toward the tab's empty-response check; its own does", async () => {
+		const { handler } = makeHandler();
+		handler.resetUpdateCount();
+		await handler.sessionUpdate(upd("H", chunk));
+		expect(handler.hasReceivedUpdates()).toBe(false);
+		await handler.sessionUpdate(upd("P", chunk));
+		expect(handler.hasReceivedUpdates()).toBe(true);
+	});
+
+	it("L5: overlapping loads of one session keep the load window open until the last settles", async () => {
+		const { handler } = makeHandler();
+		handler.beginReplayCount("P");
+		handler.beginReplayCount("P");
+		handler.endReplayCount("P");
+		await handler.sessionUpdate(upd("P", tstart("replayed")));
+		expect(handler.getEngineTurnState("P").live).toBeNull();
+		handler.endReplayCount("P");
+		await handler.sessionUpdate(upd("P", tstart("live")));
+		expect(handler.getEngineTurnState("P").live?.turnId).toBe("live");
+	});
+
 	it("a side session's markers are consumed by its tap and never tracked", async () => {
 		const { handler } = makeHandler();
 		handler.registerSideSession("S", () => {});
 		await handler.sessionUpdate(upd("S", tstart("st")));
 		expect(handler.getHelperRegistry().sessions.S).toBeUndefined();
 		expect(handler.getPendingQueue().items.S).toBeUndefined();
+	});
+});
+
+describe("registerClientHandlers: Kiro session-tool notifications", () => {
+	it("routes _kiro/sessions/changed and _kiro/session/notify to the handler", async () => {
+		const { handler } = makeHandler({ current: "P" });
+		let agentSide: acp.AgentContext | undefined;
+		const agentApp = acp.agent().onConnect((c) => {
+			agentSide = c.client;
+		});
+		registerClientHandlers(acp.client({ name: "agent-console" }), handler).connect(agentApp);
+		await vi.waitFor(() => expect(agentSide).toBeDefined());
+		await agentSide!.notify(KIRO_SESSIONS_CHANGED_METHOD, {
+			upserted: [{ sessionId: "H", sessionRelationships: { parent: "P" }, title: "Helper" }],
+		});
+		await agentSide!.notify(KIRO_SESSION_NOTIFY_METHOD, { sessionId: "X", message: "ping" });
+		await vi.waitFor(() => expect(handler.getHelperRegistry().sessions.H?.parentSessionId).toBe("P"));
+		await vi.waitFor(() => expect(handler.getPendingQueue().items.X).toHaveLength(1));
 	});
 });

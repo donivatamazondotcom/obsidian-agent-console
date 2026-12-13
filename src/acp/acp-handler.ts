@@ -95,6 +95,13 @@ export class AcpHandler {
 	private pendingQueue: PendingQueue<unknown> = EMPTY_PENDING_QUEUE;
 	private engineTurns = new Map<string, EngineTurnState>();
 	private heldTurnStarts = new Set<string>();
+	/**
+	 * Bumped on every process reset, so late results from a killed process
+	 * (a prompt settling, a spawn answered) can't write into the new state.
+	 */
+	private trackingGeneration = 0;
+	/** Outstanding `session/load` per session (overlapping loads, b1 L5). */
+	private loadsOutstanding = new Map<string, number>();
 
 	constructor(
 		private permissionManager: PermissionManager,
@@ -125,13 +132,20 @@ export class AcpHandler {
 		return this.engineTurns.get(sessionId) ?? INITIAL_ENGINE_TURN_STATE;
 	}
 
-	/** Called by AcpClient around each `session/prompt` (§3 rule 2–3). */
-	reportPromptStart(sessionId: string): void {
+	/**
+	 * Called by AcpClient around each `session/prompt` (§3 rule 2–3). Returns
+	 * the settle callback, bound to this process generation: a prompt from a
+	 * killed process settling late changes nothing.
+	 */
+	reportPromptStart(sessionId: string): () => void {
 		this.feedEngineTurn(sessionId, { kind: "prompt_start" });
-	}
-
-	reportPromptSettle(sessionId: string): void {
-		this.feedEngineTurn(sessionId, { kind: "prompt_settle" });
+		const generation = this.trackingGeneration;
+		let settled = false;
+		return () => {
+			if (settled || generation !== this.trackingGeneration) return;
+			settled = true;
+			this.feedEngineTurn(sessionId, { kind: "prompt_settle" });
+		};
 	}
 
 	/** The process ended: every open turn ends, nothing carries over. */
@@ -140,6 +154,8 @@ export class AcpHandler {
 			this.feedEngineTurn(id, { kind: "teardown" });
 		}
 		this.engineTurns.clear();
+		this.loadsOutstanding.clear();
+		this.trackingGeneration++;
 		this.helperRegistry = EMPTY_HELPER_REGISTRY;
 		this.pendingQueue = EMPTY_PENDING_QUEUE;
 		this.heldTurnStarts.clear();
@@ -301,14 +317,22 @@ export class AcpHandler {
 	/** Start counting replayed conversation updates for a load (I264). */
 	beginReplayCount(sessionId: string): void {
 		this.replayCounts.set(sessionId, 0);
-		this.feedEngineTurn(sessionId, { kind: "load_start" });
+		const n = this.loadsOutstanding.get(sessionId) ?? 0;
+		this.loadsOutstanding.set(sessionId, n + 1);
+		if (n === 0) this.feedEngineTurn(sessionId, { kind: "load_start" });
 	}
 
 	/** Stop counting and return how many conversation updates arrived. */
 	endReplayCount(sessionId: string): number {
 		const n = this.replayCounts.get(sessionId) ?? 0;
 		this.replayCounts.delete(sessionId);
-		this.feedEngineTurn(sessionId, { kind: "load_settle" });
+		const loads = (this.loadsOutstanding.get(sessionId) ?? 1) - 1;
+		if (loads > 0) {
+			this.loadsOutstanding.set(sessionId, loads);
+		} else {
+			this.loadsOutstanding.delete(sessionId);
+			this.feedEngineTurn(sessionId, { kind: "load_settle" });
+		}
 		return n;
 	}
 
@@ -360,7 +384,12 @@ export class AcpHandler {
 			}
 			return Promise.resolve();
 		}
-		if (this.isKiroV3()) this.trackKiroUpdate(sessionId, update);
+		if (this.isKiroV3()) {
+			this.trackKiroUpdate(sessionId, update);
+			// Helper traffic doesn't count toward this tab's empty-response
+			// check (Agent-Spawned Sessions § Hot-path cost).
+			if (!this.isOwned(sessionId)) return Promise.resolve();
+		}
 		this.promptSessionUpdateCount++;
 		const replayed = this.replayCounts.get(sessionId);
 		if (replayed !== undefined && isConversationUpdate(update.sessionUpdate)) {
@@ -496,8 +525,13 @@ export class AcpHandler {
 		if (!spawnToolCallId) return answer;
 		// §8: a spawn is open from an allow answer (user or Auto-allow).
 		const owner = params.sessionId;
+		const generation = this.trackingGeneration;
 		return answer.then((res) => {
-			if (isAllowAnswer(params, res) && this.isOwned(owner)) {
+			if (
+				generation === this.trackingGeneration &&
+				isAllowAnswer(params, res) &&
+				this.isOwned(owner)
+			) {
 				this.helperRegistry = openSpawn(
 					this.helperRegistry,
 					owner,
@@ -691,11 +725,6 @@ export function carriesToolOutput(meta: unknown): boolean {
 	);
 }
 
-/**
- * Updates that carry the conversation itself, as opposed to session metadata
- * (info, commands, config, modes). A load that replays none of these opened
- * an empty session (I264).
- */
 /** Whether a permission answer picked one of the request's allow options. */
 function isAllowAnswer(
 	params: acp.RequestPermissionRequest,
@@ -707,6 +736,11 @@ function isAllowAnswer(
 	return option?.kind === "allow_once" || option?.kind === "allow_always";
 }
 
+/**
+ * Updates that carry the conversation itself, as opposed to session metadata
+ * (info, commands, config, modes). A load that replays none of these opened
+ * an empty session (I264).
+ */
 function isConversationUpdate(kind: string): boolean {
 	return (
 		kind === "user_message_chunk" ||

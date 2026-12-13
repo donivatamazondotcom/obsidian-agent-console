@@ -87,6 +87,16 @@ describe("helper registry: Working predicate (Agent-Spawned Sessions §1, T12/T1
 		expect(r.reg.sessions.h.openInteractions).toEqual(["c2"]);
 	});
 
+	it("M2: a new turn_start closes spawns and interactions even when no current turn was recorded", () => {
+		let reg = openSpawn(EMPTY_HELPER_REGISTRY, "p", "c1");
+		reg = apply(reg, "p", [iopen("x")]).reg;
+		const r = apply(reg, "p", [start("t")]);
+		expect(r.reg.sessions.p.openSpawns).toEqual([]);
+		expect(r.reg.sessions.p.openInteractions).toEqual([]);
+		expect(r.settles).toBe(1);
+		expect(hasOpenSpawn(r.reg)).toBe(false);
+	});
+
 	it("a repeat turn_start for the current turn changes nothing", () => {
 		const r = apply(EMPTY_HELPER_REGISTRY, "h", [start("t"), start("t")]);
 		expect(r.settles).toBe(0);

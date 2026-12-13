@@ -1060,13 +1060,13 @@ export class AcpClient {
 
 			// Agent-Spawned Sessions §3: markers while a prompt is outstanding
 			// belong to it; the resolver checks open turns when it settles.
-			this.handler.reportPromptStart(sessionId);
+			const settleTracking = this.handler.reportPromptStart(sessionId);
 			const promptResult = await connection.agent
 				.request(acp.methods.agent.session.prompt, {
 					sessionId: sessionId,
 					prompt: acpContent,
 				})
-				.finally(() => this.handler.reportPromptSettle(sessionId));
+				.finally(settleTracking);
 
 			this.logger.log(
 				`Agent completed with: ${promptResult.stopReason}`,
