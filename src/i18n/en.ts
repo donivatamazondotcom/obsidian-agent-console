@@ -241,6 +241,10 @@ export const en = {
 	"settings.kiroEngine.default": "Default (V3)",
 	"settings.kiroEngine.v2": "V2 (legacy)",
 	"settings.kiroEngine.v3": "V3",
+	"settings.kiroSessionTools.awareness.name": "Find other sessions",
+	"settings.kiroSessionTools.awareness.desc":
+		"Lets the agent list and search your other Kiro sessions, read their saved summaries, and keep this chat's own title, summary, status and decisions up to date so your other sessions can find it. It can't change or run other sessions. Changes apply to new chats.",
+	"settings.kiroSessionTools.needsV3": "Needs the V3 engine.",
 	"settings.arguments.desc2":
 		'Enter arguments separated by spaces or new lines. Quote an argument that contains spaces. Kiro CLI requires the "acp" subcommand.',
 	"settings.setup.desc8":

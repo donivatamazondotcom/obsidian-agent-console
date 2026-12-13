@@ -32,6 +32,7 @@ import {
 	findAgentSettings,
 	buildAgentConfigWithApiKey,
 	createInitialSession,
+	resolveAgentSessionTools,
 } from "../services/session-helpers";
 import {
 	applyLegacyValue,
@@ -412,11 +413,22 @@ export function useAgentSession(
 				const picksAsInputs =
 					typeof agentClient.acceptsInitialConfigPicks === "function" &&
 					agentClient.acceptsInitialConfigPicks();
+				// Kiro V3 session tools ([[Agent-Spawned Sessions]] § Slice (a)):
+				// live settings at call time, V3 branch only, and passed only
+				// when a toggle is on so a default config's call is unchanged.
+				const sessionTools = resolveAgentSessionTools(settings, agentId);
+				const initialPicks = {
+					modelId: savedPicks.model,
+					effortLevel: savedPicks.thoughtLevel,
+				};
 				const sessionResult = picksAsInputs
-					? await agentClient.newSession(effectiveCwd, {
-							modelId: savedPicks.model,
-							effortLevel: savedPicks.thoughtLevel,
-						})
+					? sessionTools.awareness === true
+						? await agentClient.newSession(
+								effectiveCwd,
+								initialPicks,
+								sessionTools,
+							)
+						: await agentClient.newSession(effectiveCwd, initialPicks)
 					: await agentClient.newSession(effectiveCwd);
 
 				// Pre-compute restored modes/models/configOptions BEFORE

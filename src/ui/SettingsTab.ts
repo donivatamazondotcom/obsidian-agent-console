@@ -15,7 +15,11 @@ import {
 	type TextComponent,
 } from "obsidian";
 import type AgentClientPlugin from "../plugin";
-import { isKiroCliCommand, readKiroEngineSetting } from "../acp/kiro-v3";
+import {
+	isKiroCliCommand,
+	readKiroEngineSetting,
+	resolveKiroEngine,
+} from "../acp/kiro-v3";
 import {
 	t,
 	SUPPORTED_LOCALES,
@@ -71,6 +75,7 @@ import {
 	agentOptionsFromSettings,
 	collectAgentIdsExcept,
 	resolveUniqueAgentId,
+	resolveAgentKiroEngine,
 } from "../services/session-helpers";
 import { builtInAgentSettings } from "../services/builtin-agents";
 import type { AntigravityAgentSettings } from "../types/agent";
@@ -2197,6 +2202,9 @@ export class AgentClientSettingTab extends PluginSettingTab {
 	}
 
 	private kiroRows(): AgentRow[] {
+		// Session tools ([[Agent-Spawned Sessions]] § Slice (a)): enabled only
+		// on V3; the engine dropdown calls this so the row follows it live.
+		let refreshSessionTools = (): void => {};
 		return [
 			{
 				name: t("settings.authentication.name"),
@@ -2248,8 +2256,38 @@ export class AgentClientSettingTab extends PluginSettingTab {
 										engine: readKiroEngineSetting({ engine: value }),
 									},
 								});
+								refreshSessionTools();
 							}),
 					);
+				},
+			},
+			{
+				name: t("settings.kiroSessionTools.awareness.name"),
+				desc: t("settings.kiroSessionTools.awareness.desc"),
+				render: (setting) => {
+					setting.addToggle((toggle) => {
+						toggle
+							.setValue(
+								this.plugin.settings.kiro.kiroSessionTools?.awareness === true,
+							)
+							.onChange(async (value) => {
+								const kiro = { ...this.plugin.settings.kiro };
+								if (value) kiro.kiroSessionTools = { awareness: true };
+								else delete kiro.kiroSessionTools;
+								await this.plugin.settingsService.updateSettings({ kiro });
+							});
+						refreshSessionTools = () => {
+							const v3 =
+								resolveKiroEngine(this.plugin.settings.kiro) === "v3";
+							toggle.setDisabled(!v3);
+							setting.setDesc(
+								v3
+									? t("settings.kiroSessionTools.awareness.desc")
+									: `${t("settings.kiroSessionTools.needsV3")} ${t("settings.kiroSessionTools.awareness.desc")}`,
+							);
+						};
+						refreshSessionTools();
+					});
 				},
 			},
 			{
@@ -2927,6 +2965,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 
 		// Kiro CLI engine row — visible only while the command is kiro-cli.
 		let kiroEngineRow: Setting | null = null;
+		let refreshSessionTools = (): void => {};
 		new Setting(blockEl)
 			.setName(t("settings.path.name6"))
 			.setDesc(t("settings.displayName.desc2"))
@@ -2940,6 +2979,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 							"agent-client-setting-hidden",
 							!isKiroCliCommand(value),
 						);
+						refreshSessionTools();
 						await this.flushSettings();
 					});
 			});
@@ -2958,6 +2998,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						const engine = readKiroEngineSetting({ engine: value });
 						if (engine === "default") delete entry.engine;
 						else entry.engine = engine;
+						refreshSessionTools();
 						await this.flushSettings();
 					}),
 			);
@@ -2965,6 +3006,39 @@ export class AgentClientSettingTab extends PluginSettingTab {
 			"agent-client-setting-hidden",
 			!isKiroCliCommand(agent.command),
 		);
+
+		// Session tools row ([[Agent-Spawned Sessions]] § Slice (a)): shown
+		// with the engine row, enabled only when the agent resolves to V3.
+		const sessionToolsRow = new Setting(blockEl)
+			.setName(t("settings.kiroSessionTools.awareness.name"))
+			.setDesc(t("settings.kiroSessionTools.awareness.desc"))
+			.addToggle((toggle) => {
+				toggle
+					.setValue(agent.kiroSessionTools?.awareness === true)
+					.onChange(async (value) => {
+						const entry = this.plugin.settings.customAgents[index];
+						if (value) entry.kiroSessionTools = { awareness: true };
+						else delete entry.kiroSessionTools;
+						await this.flushSettings();
+					});
+				refreshSessionTools = () => {
+					const entry = this.plugin.settings.customAgents[index];
+					const shown = isKiroCliCommand(entry.command);
+					const v3 =
+						resolveAgentKiroEngine(this.plugin.settings, entry.id) === "v3";
+					sessionToolsRow.settingEl.classList.toggle(
+						"agent-client-setting-hidden",
+						!shown,
+					);
+					toggle.setDisabled(!v3);
+					sessionToolsRow.setDesc(
+						v3
+							? t("settings.kiroSessionTools.awareness.desc")
+							: `${t("settings.kiroSessionTools.needsV3")} ${t("settings.kiroSessionTools.awareness.desc")}`,
+					);
+				};
+			});
+		refreshSessionTools();
 
 		new Setting(blockEl)
 			.setName(t("settings.arguments.name6"))

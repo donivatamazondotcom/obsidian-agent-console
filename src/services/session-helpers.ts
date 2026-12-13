@@ -8,6 +8,7 @@ import {
 	isKiroCliCommand,
 	readKiroEngineSetting,
 	resolveKiroEngine,
+	type InitialSessionTools,
 	type KiroEngine,
 } from "../acp/kiro-v3";
 import type {
@@ -283,6 +284,29 @@ export function resolveAgentKiroEngine(
 		return "v2";
 	}
 	return resolveKiroEngine(custom);
+}
+
+/**
+ * Kiro V3 session tools to state on a NEW session for an agent, read from
+ * live settings at call time ([[Agent-Spawned Sessions]] § Slice (a)).
+ * Empty unless the agent resolves to V3 and, for a custom agent, its command
+ * is kiro-cli (the same rule that shows the toggle), so a hidden saved toggle
+ * never reaches a non-Kiro agent pinned to V3.
+ */
+export function resolveAgentSessionTools(
+	settings: Pick<AgentClientPluginSettings, "kiro" | "customAgents">,
+	agentId: string,
+): InitialSessionTools {
+	if (resolveAgentKiroEngine(settings, agentId) !== "v3") return {};
+	let tools;
+	if (agentId === settings.kiro.id) {
+		tools = settings.kiro.kiroSessionTools;
+	} else {
+		const custom = settings.customAgents.find((a) => a.id === agentId);
+		if (!custom || !isKiroCliCommand(custom.command)) return {};
+		tools = custom.kiroSessionTools;
+	}
+	return tools?.awareness === true ? { awareness: true } : {};
 }
 
 /**
