@@ -130,8 +130,8 @@ const ctl: {
 	state: { tabs: TabInfo[]; activeTabId: string };
 } = { modal: null, open: null, state: { tabs: [], activeTabId: "" } };
 
-function View() {
-	const tm = useTabManager("kiro-cli", ["a", "b", "c"].map(tab), "b");
+function View({ ids = ["a", "b", "c"], active = "b" }: { ids?: string[]; active?: string }) {
+	const tm = useTabManager("kiro-cli", ids.map(tab), active);
 	// Rebuilt every render, like ChatView's handleCloseTab.
 	const closeTab = (id: string) => {
 		tm.removeTab(id);
@@ -232,5 +232,26 @@ describe("T13 focus stays in the panel after closing the active tab", () => {
 			ctl.modal!.resultContainerEl.querySelectorAll<HTMLElement>(".agent-client-tab-list-row"),
 		).map((r) => r.dataset.tabId);
 		expect(rows).toEqual(["a"]);
+	});
+});
+
+describe("the panel with no tabs", () => {
+	it("doesn't open when the view has no tabs", async () => {
+		render(<View ids={[]} active="" />);
+		await settle();
+		act(() => ctl.open?.(null));
+		expect(ctl.modal).toBeNull();
+		expect(document.querySelector(".agent-client-tab-list")).toBeNull();
+	});
+
+	it("reopens after something removed the panel from the DOM without closing it", async () => {
+		render(<View />);
+		await settle();
+		act(() => ctl.open?.(null));
+		const first = ctl.modal;
+		first?.containerEl.remove();
+		act(() => ctl.open?.(null));
+		expect(ctl.modal).not.toBe(first);
+		expect(ctl.modal?.containerEl.isConnected).toBe(true);
 	});
 });

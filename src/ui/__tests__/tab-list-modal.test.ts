@@ -12,7 +12,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { fireEvent } from "@testing-library/react";
 import { App } from "obsidian";
 import { Menu } from "../../__test_stubs__/obsidian";
-import { TabListModal, createTabSnapshotSource } from "../TabListModal";
+import { TabListModal, createTabSnapshotSource, waitForTabListAnchor } from "../TabListModal";
 import { clearActivationRefocusHold, isActivationRefocusHeld } from "../composer-focus";
 import type { TabInfo, TabState } from "../../types/tab";
 import type { TabListSort, TabSnapshot } from "../../types/tab-search";
@@ -318,5 +318,78 @@ describe("T14d renames and re-enabling Shift+Delete", () => {
 		shiftDelete();
 		expect(h.closeTab).toHaveBeenCalledTimes(2);
 		expect(h.closeTab).toHaveBeenLastCalledWith("b");
+	});
+});
+
+describe("show-tab-list anchor wait (waitForTabListAnchor)", () => {
+	const rect = (w: number) =>
+		({ left: 10, top: 10, width: w, height: 24, right: 10 + w, bottom: 34, x: 10, y: 10, toJSON: () => ({}) }) as DOMRect;
+
+	function fakeWin() {
+		const frames: Array<() => void> = [];
+		const timers: Array<{ fn: () => void; id: number; cleared: boolean }> = [];
+		const win = {
+			requestAnimationFrame: (fn: () => void) => {
+				frames.push(fn);
+				return frames.length;
+			},
+			setTimeout: (fn: () => void) => {
+				const t = { fn, id: timers.length + 1, cleared: false };
+				timers.push(t);
+				return t.id;
+			},
+			clearTimeout: (id: number) => {
+				const t = timers.find((x) => x.id === id);
+				if (t) t.cleared = true;
+			},
+		} as unknown as Window;
+		return {
+			win,
+			frame: () => frames.shift()?.(),
+			fireTimers: () => timers.filter((t) => !t.cleared).forEach((t) => t.fn()),
+		};
+	}
+
+	it("opens anchored once the chevron's rect is stable across two frames", () => {
+		const f = fakeWin();
+		const el = document.createElement("button");
+		const widths = [0, 20, 24, 24];
+		vi.spyOn(el, "getBoundingClientRect").mockImplementation(() => rect(widths.shift() ?? 24));
+		const onReady = vi.fn();
+		waitForTabListAnchor({ getAnchor: () => el, isCurrent: () => true, win: f.win, onReady });
+		for (let i = 0; i < 3; i++) f.frame();
+		expect(onReady).not.toHaveBeenCalled();
+		f.frame();
+		expect(onReady).toHaveBeenCalledWith(el);
+		f.fireTimers();
+		expect(onReady).toHaveBeenCalledTimes(1);
+	});
+
+	it("opens centered from the timer when the window paints no frames", () => {
+		const f = fakeWin();
+		const onReady = vi.fn();
+		waitForTabListAnchor({ getAnchor: () => null, isCurrent: () => true, win: f.win, onReady });
+		f.fireTimers();
+		expect(onReady).toHaveBeenCalledWith(null);
+	});
+
+	it("a superseded request or a closed view never opens", () => {
+		const f = fakeWin();
+		const onReady = vi.fn();
+		let current = true;
+		waitForTabListAnchor({ getAnchor: () => null, isCurrent: () => current, win: f.win, onReady });
+		current = false;
+		f.frame();
+		f.fireTimers();
+		expect(onReady).not.toHaveBeenCalled();
+	});
+});
+
+describe("a panel removed from the DOM without closing", () => {
+	it("reports itself gone", () => {
+		const h = harness([tab("a")]);
+		expect(h.modal.isGone()).toBe(false);
+		h.modal.containerEl.remove();
+		expect(h.modal.isGone()).toBe(true);
 	});
 });

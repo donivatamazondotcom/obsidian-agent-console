@@ -20,6 +20,7 @@ import { t, type TranslationKey } from "../i18n";
 import {
 	buildTabSearchCandidates,
 	clipMatchValue,
+	decideAnchorWait,
 	deriveTabListAnchor,
 	deriveTabListRows,
 	findTabRecord,
@@ -27,6 +28,7 @@ import {
 	indexSessionRecords,
 	lastActivityOf,
 	rowSideField,
+	type AnchorRect,
 	type ShortAgo,
 } from "../resolvers/tab-search";
 import type { SavedSessionInfo } from "../types/session";
@@ -146,6 +148,59 @@ export function createTabSnapshotSource(input: {
 		byTab.set(tab.tabId, snap);
 		return snap;
 	};
+}
+
+// ------------------------------------------------------------ anchor wait
+
+/**
+ * Command path: wait until the chevron's rect is non-zero and unchanged
+ * across two frames (a sidebar expand animates its width), then call
+ * `onReady(chevron)`; past `timeoutMs`, call `onReady(null)` (centered).
+ * Frames come from the view's own window, and a timer guarantees the
+ * timeout even when that window paints no frames (minimized, hidden).
+ * `isCurrent` false (superseded, view gone) stops it without calling back.
+ */
+export function waitForTabListAnchor(input: {
+	getAnchor: () => HTMLElement | null;
+	isCurrent: () => boolean;
+	win: Window;
+	onReady: (anchorEl: HTMLElement | null) => void;
+	timeoutMs?: number;
+	now?: () => number;
+}): void {
+	const timeoutMs = input.timeoutMs ?? 300;
+	const now = input.now ?? Date.now;
+	const start = now();
+	let previous: AnchorRect | null = null;
+	let done = false;
+	const finish = (el: HTMLElement | null) => {
+		if (done) return;
+		done = true;
+		input.win.clearTimeout(timer);
+		if (input.isCurrent()) input.onReady(el);
+	};
+	const timer = input.win.setTimeout(() => finish(null), timeoutMs);
+	const tick = () => {
+		if (done) return;
+		if (!input.isCurrent()) {
+			done = true;
+			input.win.clearTimeout(timer);
+			return;
+		}
+		const el = input.getAnchor();
+		const current = el ? el.getBoundingClientRect() : null;
+		const decision = decideAnchorWait({
+			previous,
+			current,
+			elapsedMs: now() - start,
+			timeoutMs,
+		});
+		if (decision === "anchored") return finish(el);
+		if (decision === "centered") return finish(null);
+		previous = current;
+		input.win.requestAnimationFrame(tick);
+	};
+	input.win.requestAnimationFrame(tick);
 }
 
 // ------------------------------------------------------------------ modal
@@ -291,6 +346,14 @@ export class TabListModal extends SuggestModal<RankedTabSearchResult> {
 			"--ac-tab-list-left": `${pos.left}px`,
 			"--ac-tab-list-top": `${pos.top}px`,
 		});
+	}
+
+	/**
+	 * True once the panel closed, or when something removed it from the DOM
+	 * without closing it (the screenshot runner's stray-modal cleanup).
+	 */
+	isGone(): boolean {
+		return this.closed || !this.containerEl.isConnected;
 	}
 
 	// ----------------------------------------------------------- live data

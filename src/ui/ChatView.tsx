@@ -110,8 +110,11 @@ import {
 import type { AcpClient } from "../acp/acp-client";
 import { VIEW_TYPE_CHAT } from "./chat-view-type";
 import { useTabListPanel } from "./useTabListPanel";
-import { TabListModal, createTabSnapshotSource } from "./TabListModal";
-import { decideAnchorWait, type AnchorRect } from "../resolvers/tab-search";
+import {
+	TabListModal,
+	createTabSnapshotSource,
+	waitForTabListAnchor,
+} from "./TabListModal";
 import { resolveCwdForAgent } from "../services/session-helpers";
 import { isSameDirectory } from "../utils/platform";
 import { t } from "../i18n";
@@ -1702,9 +1705,10 @@ function ChatComponent({
 		focusView: () => view.focus(),
 		onModalChange: (modal) => view.setTabListModal(modal),
 	});
+	const openTabList = tabListPanel.open;
 	useEffect(() => {
-		view.setOpenTabList((anchorEl) => tabListPanel.open(anchorEl));
-	}, [view, tabListPanel]);
+		view.setOpenTabList(openTabList);
+	}, [view, openTabList]);
 
 	// ============================================================
 	// Render
@@ -1795,7 +1799,7 @@ function ChatComponent({
 		onCopyChatLink: handleCopyChatLink,
 		onMoveTab: tabManager.moveTab,
 		onAddTabWithAgent: handleAddTabWithAgent,
-		onOpenTabList: tabListPanel.open,
+		onOpenTabList: openTabList,
 		onRegisterTabListAnchor: handleRegisterTabListAnchor,
 	};
 
@@ -2166,30 +2170,20 @@ export class ChatView extends ItemView implements IChatViewContainer {
 	 * under it; past 300 ms, open centered.
 	 */
 	showTabList(): void {
-		if (this.tabListModal) return;
+		if (this.tabListModal && !this.tabListModal.isGone()) return;
+		// Zero tabs: the landing has no chevron and nothing to list.
+		if ((this.tabManagerRef?.tabs.length ?? 0) === 0) return;
 		const request = ++this.tabListRequest;
+		const isCurrent = () =>
+			request === this.tabListRequest && this.isAttached();
 		void this.app.workspace.revealLeaf(this.leaf).then(() => {
-			if (request !== this.tabListRequest) return;
-			const start = Date.now();
-			let previous: AnchorRect | null = null;
-			const tick = () => {
-				if (request !== this.tabListRequest || !this.isAttached()) return;
-				const el = this.tabListAnchorFn?.() ?? null;
-				const current = el ? el.getBoundingClientRect() : null;
-				const decision = decideAnchorWait({
-					previous,
-					current,
-					elapsedMs: Date.now() - start,
-					timeoutMs: 300,
-				});
-				if (decision === "wait") {
-					previous = current;
-					window.requestAnimationFrame(tick);
-					return;
-				}
-				this.openTabListFn?.(decision === "anchored" ? el : null);
-			};
-			window.requestAnimationFrame(tick);
+			if (!isCurrent()) return;
+			waitForTabListAnchor({
+				getAnchor: () => this.tabListAnchorFn?.() ?? null,
+				isCurrent,
+				win: this.containerEl.ownerDocument.defaultView ?? window,
+				onReady: (anchorEl) => this.openTabListFn?.(anchorEl),
+			});
 		});
 	}
 

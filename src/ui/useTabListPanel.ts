@@ -9,7 +9,7 @@
  * Every action therefore reads a ref updated on each render.
  */
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { App } from "obsidian";
 import type { TabInfo } from "../types/tab";
 import type { TabListSort, TabSnapshot } from "../types/tab-search";
@@ -48,8 +48,11 @@ export function useTabListPanel(
 	const modalRef = useRef<TabListModal | null>(null);
 
 	const open = useCallback((anchorEl: HTMLElement | null) => {
-		if (modalRef.current) return;
+		if (modalRef.current && !modalRef.current.isGone()) return;
+		modalRef.current = null;
 		const cur = latest.current;
+		// Nothing to list: the view shows its zero-tab landing.
+		if (cur.tabs.length === 0) return;
 		const modal: TabListModal = new TabListModal(cur.app, {
 			anchorEl,
 			tabs: cur.tabs,
@@ -77,7 +80,10 @@ export function useTabListPanel(
 		modalRef.current?.close();
 	}, []);
 
-	const isOpen = useCallback(() => modalRef.current !== null, []);
+	const isOpen = useCallback(
+		() => !!modalRef.current && !modalRef.current.isGone(),
+		[],
+	);
 
 	// Push every tab-list change into the open panel.
 	const { tabs, activeTabId } = input;
@@ -88,5 +94,6 @@ export function useTabListPanel(
 	// The view's React tree unmounting closes the panel too.
 	useEffect(() => () => modalRef.current?.close(), []);
 
-	return { open, close, isOpen };
+	// Stable, so a consumer can list it as an effect dependency.
+	return useMemo(() => ({ open, close, isOpen }), [open, close, isOpen]);
 }
