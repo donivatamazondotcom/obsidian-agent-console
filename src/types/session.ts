@@ -527,6 +527,27 @@ export interface SessionInfoUpdate extends SessionUpdateBase {
 }
 
 /**
+ * Kiro V3 turn marker, read at the `acp/` edge from `session_info_update`
+ * `_meta.kiro` ([[Agent-Spawned Sessions]] §3). Not part of the
+ * {@link SessionUpdate} union yet: slice (b) PR b1 records markers in the
+ * helper registry and the turn resolver only; b2 delivers them to tabs.
+ */
+export interface EngineTurnEvent {
+	type: "engine_turn";
+	phase: "start" | "end";
+	turnId: string;
+	/** On `end`: `end_turn`, `cancelled` or `error` (T17, T18). */
+	stopReason?: string;
+}
+
+/** Kiro V3 approval bracket: `pending_interaction` / `interaction_resolved`. */
+export interface EngineInteractionEvent {
+	type: "engine_interaction";
+	phase: "open" | "resolved";
+	toolCallId: string;
+}
+
+/**
  * Context window and cost update for a session.
  * Sent periodically to report token usage and cost.
  */

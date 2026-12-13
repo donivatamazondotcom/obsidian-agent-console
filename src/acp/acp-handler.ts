@@ -12,6 +12,38 @@ import { AcpTypeConverter } from "./type-converter";
 import type { PermissionManager } from "./permission-handler";
 import type { TerminalManager } from "./terminal-handler";
 import type { Logger } from "../utils/logger";
+import {
+	readEngineMarker,
+	readSpawnLink,
+	readSpawnPermission,
+	readToolCallClose,
+	type KiroSessionNotifyParams,
+	type KiroSessionsChangedParams,
+} from "./kiro-session-parsers";
+import {
+	closeSpawn,
+	decideUnownedTurnStart,
+	EMPTY_HELPER_REGISTRY,
+	EMPTY_PENDING_QUEUE,
+	enqueuePending,
+	hasOpenSpawn,
+	isLinked,
+	linkHelper,
+	openSpawn,
+	recordMarker,
+	recordRosterRow,
+	releaseHeldTurnStarts,
+	settlePendingApprovals,
+	takePending,
+	type HelperRegistry,
+	type PendingQueue,
+} from "./helper-sessions";
+import {
+	INITIAL_ENGINE_TURN_STATE,
+	reduceEngineTurn,
+	type EngineTurnInput,
+	type EngineTurnState,
+} from "./engine-turn";
 
 /**
  * Handles incoming ACP protocol events from the agent.
@@ -51,6 +83,19 @@ export class AcpHandler {
 	 */
 	private sideSessions = new Map<string, (text: string) => void>();
 
+	/**
+	 * Agent-Spawned Sessions slice (b), PR b1 (Kiro V3 only). The connection's
+	 * helper registry (§1), the pending queue for sessions no tab follows, the
+	 * engine-turn state of this client's own sessions (§3), and `turn_start`s
+	 * held while a spawn is open (§8). b1 records facts only: nothing reaches
+	 * a tab, a linked helper's queue is cleared, and the I108 drop below is
+	 * unchanged. b2 routes the queue to helper tabs.
+	 */
+	private helperRegistry: HelperRegistry = EMPTY_HELPER_REGISTRY;
+	private pendingQueue: PendingQueue<unknown> = EMPTY_PENDING_QUEUE;
+	private engineTurns = new Map<string, EngineTurnState>();
+	private heldTurnStarts = new Set<string>();
+
 	constructor(
 		private permissionManager: PermissionManager,
 		private terminalManager: TerminalManager,
@@ -59,7 +104,181 @@ export class AcpHandler {
 		private logger: Logger,
 		/** Kiro V3: the shell this client's terminals use (S5). */
 		private getShellType: () => string = () => "unknown",
+		/** Agent-Spawned Sessions: track Kiro V3 session facts (b1). */
+		private isKiroV3: () => boolean = () => false,
 	) {}
+
+	// ====================================================================
+	// Agent-Spawned Sessions (slice (b), PR b1): facts only
+	// ====================================================================
+
+	/** Read-only view for tests and b2 consumers. */
+	getHelperRegistry(): HelperRegistry {
+		return this.helperRegistry;
+	}
+
+	getPendingQueue(): PendingQueue<unknown> {
+		return this.pendingQueue;
+	}
+
+	getEngineTurnState(sessionId: string): EngineTurnState {
+		return this.engineTurns.get(sessionId) ?? INITIAL_ENGINE_TURN_STATE;
+	}
+
+	/** Called by AcpClient around each `session/prompt` (§3 rule 2–3). */
+	reportPromptStart(sessionId: string): void {
+		this.feedEngineTurn(sessionId, { kind: "prompt_start" });
+	}
+
+	reportPromptSettle(sessionId: string): void {
+		this.feedEngineTurn(sessionId, { kind: "prompt_settle" });
+	}
+
+	/** The process ended: every open turn ends, nothing carries over. */
+	resetKiroSessionTracking(): void {
+		for (const id of [...this.engineTurns.keys()]) {
+			this.feedEngineTurn(id, { kind: "teardown" });
+		}
+		this.engineTurns.clear();
+		this.helperRegistry = EMPTY_HELPER_REGISTRY;
+		this.pendingQueue = EMPTY_PENDING_QUEUE;
+		this.heldTurnStarts.clear();
+	}
+
+	private feedEngineTurn(sessionId: string, input: EngineTurnInput): void {
+		if (!this.isKiroV3()) return;
+		const prev = this.engineTurns.get(sessionId) ?? INITIAL_ENGINE_TURN_STATE;
+		const { state, effects } = reduceEngineTurn(prev, input);
+		this.engineTurns.set(sessionId, state);
+		// b1: effects are recorded, not delivered (b2 drives the tab's anchor).
+		if (effects.length > 0) {
+			this.logger.log("engineTurn:", { sessionId, effects });
+		}
+	}
+
+	/** The connection's owned set (§1): this client's session and linked helpers. */
+	private isOwned(sessionId: string): boolean {
+		return (
+			sessionId === this.getCurrentSessionId() ||
+			isLinked(this.helperRegistry, sessionId)
+		);
+	}
+
+	private link(helperId: string, parentSessionId: string): void {
+		if (isLinked(this.helperRegistry, helperId)) return;
+		this.helperRegistry = linkHelper(
+			this.helperRegistry,
+			helperId,
+			parentSessionId,
+		);
+		this.heldTurnStarts.delete(helperId);
+		// b1: no helper tab yet — the queued items are cleared, as for an
+		// unlinked ID. Waiting approvals were never queued in b1.
+		const taken = takePending(this.pendingQueue, helperId);
+		this.pendingQueue = taken.queue;
+		this.logger.log("helperLinked:", {
+			helperId,
+			parentSessionId,
+			queued: taken.items.length,
+			dropped: taken.dropped,
+		});
+	}
+
+	private releaseHeld(): void {
+		if (this.heldTurnStarts.size === 0 || hasOpenSpawn(this.helperRegistry)) {
+			return;
+		}
+		const show = releaseHeldTurnStarts(this.helperRegistry, [
+			...this.heldTurnStarts,
+		]);
+		this.heldTurnStarts.clear();
+		for (const id of show) this.logger.log("unownedSessionWorking:", { id });
+	}
+
+	/** Record Kiro V3 facts from one `session/update` (never emits). */
+	private trackKiroUpdate(sessionId: string, update: unknown): void {
+		const marker = readEngineMarker(update);
+		if (marker) {
+			const owned = this.isOwned(sessionId);
+			if (
+				marker.type === "engine_turn" &&
+				marker.phase === "start" &&
+				!owned
+			) {
+				const d = decideUnownedTurnStart({
+					owned,
+					sideSession: false,
+					linked: false,
+					spawnOpen: hasOpenSpawn(this.helperRegistry),
+				});
+				if (d.kind === "hold") this.heldTurnStarts.add(sessionId);
+				else if (d.kind === "show") {
+					this.logger.log("unownedSessionWorking:", { id: sessionId });
+				}
+			}
+			const r = recordMarker(this.helperRegistry, sessionId, marker);
+			this.helperRegistry = r.registry;
+			if (r.settleApprovals) {
+				const s = settlePendingApprovals(this.pendingQueue, sessionId);
+				this.pendingQueue = s.queue;
+			}
+			if (
+				marker.type === "engine_turn" &&
+				sessionId === this.getCurrentSessionId()
+			) {
+				this.feedEngineTurn(sessionId, {
+					kind: marker.phase === "start" ? "turn_start" : "turn_end",
+					turnId: marker.turnId,
+				});
+			}
+			if (marker.type === "engine_turn" && marker.phase === "end") {
+				this.releaseHeld();
+			}
+		}
+		if (this.isOwned(sessionId)) {
+			const helperId = readSpawnLink(update);
+			if (helperId) this.link(helperId, sessionId);
+			const closed = readToolCallClose(update);
+			if (closed) {
+				this.helperRegistry = closeSpawn(
+					this.helperRegistry,
+					closed.toolCallId,
+				);
+				this.releaseHeld();
+			}
+		} else {
+			this.pendingQueue = enqueuePending(this.pendingQueue, sessionId, {
+				kind: "update",
+				payload: update,
+			}).queue;
+		}
+	}
+
+	/** `_kiro/sessions/changed` (V3): registry facts and roster links. */
+	sessionsChanged(params: KiroSessionsChangedParams): Promise<void> {
+		if (!this.isKiroV3()) return Promise.resolve();
+		for (const row of params.upserted) {
+			this.helperRegistry = recordRosterRow(this.helperRegistry, row);
+			if (row.parentSessionId && this.isOwned(row.parentSessionId)) {
+				this.link(row.sessionId, row.parentSessionId);
+			}
+		}
+		return Promise.resolve();
+	}
+
+	/** `_kiro/session/notify` (V3): queued for sessions no tab follows (b1). */
+	sessionNotify(params: KiroSessionNotifyParams): Promise<void> {
+		if (!this.isKiroV3() || this.sideSessions.has(params.sessionId)) {
+			return Promise.resolve();
+		}
+		if (!this.isOwned(params.sessionId)) {
+			this.pendingQueue = enqueuePending(this.pendingQueue, params.sessionId, {
+				kind: "notify",
+				payload: params,
+			}).queue;
+		}
+		return Promise.resolve();
+	}
 
 	// ====================================================================
 	// Callback Registration
@@ -82,12 +301,14 @@ export class AcpHandler {
 	/** Start counting replayed conversation updates for a load (I264). */
 	beginReplayCount(sessionId: string): void {
 		this.replayCounts.set(sessionId, 0);
+		this.feedEngineTurn(sessionId, { kind: "load_start" });
 	}
 
 	/** Stop counting and return how many conversation updates arrived. */
 	endReplayCount(sessionId: string): number {
 		const n = this.replayCounts.get(sessionId) ?? 0;
 		this.replayCounts.delete(sessionId);
+		this.feedEngineTurn(sessionId, { kind: "load_settle" });
 		return n;
 	}
 
@@ -139,6 +360,7 @@ export class AcpHandler {
 			}
 			return Promise.resolve();
 		}
+		if (this.isKiroV3()) this.trackKiroUpdate(sessionId, update);
 		this.promptSessionUpdateCount++;
 		const replayed = this.replayCounts.get(sessionId);
 		if (replayed !== undefined && isConversationUpdate(update.sessionUpdate)) {
@@ -267,7 +489,23 @@ export class AcpHandler {
 		if (this.sideSessions.has(params.sessionId)) {
 			return Promise.resolve({ outcome: { outcome: "cancelled" } });
 		}
-		return this.permissionManager.request(params);
+		const spawnToolCallId = this.isKiroV3()
+			? readSpawnPermission(params)
+			: null;
+		const answer = this.permissionManager.request(params);
+		if (!spawnToolCallId) return answer;
+		// §8: a spawn is open from an allow answer (user or Auto-allow).
+		const owner = params.sessionId;
+		return answer.then((res) => {
+			if (isAllowAnswer(params, res) && this.isOwned(owner)) {
+				this.helperRegistry = openSpawn(
+					this.helperRegistry,
+					owner,
+					spawnToolCallId,
+				);
+			}
+			return res;
+		});
 	}
 
 	// ====================================================================
@@ -458,6 +696,17 @@ export function carriesToolOutput(meta: unknown): boolean {
  * (info, commands, config, modes). A load that replays none of these opened
  * an empty session (I264).
  */
+/** Whether a permission answer picked one of the request's allow options. */
+function isAllowAnswer(
+	params: acp.RequestPermissionRequest,
+	res: acp.RequestPermissionResponse,
+): boolean {
+	if (res.outcome.outcome !== "selected") return false;
+	const id = res.outcome.optionId;
+	const option = params.options.find((o) => o.optionId === id);
+	return option?.kind === "allow_once" || option?.kind === "allow_always";
+}
+
 function isConversationUpdate(kind: string): boolean {
 	return (
 		kind === "user_message_chunk" ||
