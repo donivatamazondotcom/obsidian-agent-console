@@ -27,6 +27,8 @@ export const OPEN_CHAT_PANELS_KEY = "agent-console-open-chat-panels";
 export interface RestoreLeaf {
 	id: string;
 	setViewState(state: { type: string; active: boolean }): Promise<void>;
+	/** Close the leaf (used when opening its view failed). */
+	detach(): void;
 }
 
 export interface ToggleRestoreDeps {
@@ -101,6 +103,12 @@ export function createToggleRestore(deps: ToggleRestoreDeps): ToggleRestore {
 					await leaf.setViewState({ type: deps.viewType, active: false });
 				} catch (error) {
 					deps.log("[I400] reopening a chat panel failed", error);
+					pending.delete(leaf.id);
+					try {
+						leaf.detach();
+					} catch (detachError) {
+						deps.log("[I400] closing a failed chat panel failed", detachError);
+					}
 					continue;
 				}
 				if (aborted) return;

@@ -24,6 +24,7 @@ function leafState(leafId: string): PerLeafTabState {
 
 interface FakeLeaf {
 	id: string;
+	detach?: () => void;
 	setViewState: ReturnType<
 		typeof vi.fn<(state: { type: string; active: boolean }) => Promise<void>>
 	>;
@@ -59,7 +60,7 @@ function harness(opts: {
 				? opts.createLeaf(index)
 				: ({ id: `new${n++}`, setViewState: vi.fn(async () => {}) } as FakeLeaf);
 			if (leaf) created.push(leaf);
-			return leaf;
+			return leaf ? { detach: () => {}, ...leaf } : null;
 		},
 		pruneSavedLeaf: (leafId) => {
 			pruned.push(leafId);
@@ -200,6 +201,25 @@ describe("restore on user enable", () => {
 		expect(h.logs.length).toBeGreaterThan(0);
 	});
 
+	it("closes the empty leaf and drops its pending entry when setViewState throws", async () => {
+		const detach = vi.fn();
+		const h = harness({
+			saved: [leafState("a")],
+			stored: { leafIds: ["a"], retryLeafIds: [] },
+			createLeaf: () => ({
+				id: "new0",
+				detach,
+				setViewState: vi.fn(async () => {
+					throw new Error("boom");
+				}),
+			}),
+		});
+		await h.tr.restore();
+		expect(detach).toHaveBeenCalledTimes(1);
+		expect(h.tr.takePendingRestore("new0")).toBeNull();
+		expect(h.record().retryLeafIds).toEqual(["a"]);
+	});
+
 	it("aborts mid-restore when the plugin unloads: no new leaf, retry ids kept, snapshot not overwritten", async () => {
 		let release!: () => void;
 		const gate = new Promise<void>((r) => (release = r));
@@ -271,6 +291,42 @@ describe("restore on user enable", () => {
 		ready();
 		await run;
 		expect(h.record()).toMatchObject({ leafIds: [], retryLeafIds: ["a"] });
+	});
+
+	it("user symptom: two open panels survive a Settings disable and enable", async () => {
+		// Old instance: two chat panels with tabs are open; the user disables.
+		const storage = new Map<string, unknown>();
+		const saved = [leafState("left"), leafState("right")];
+		const base = (open: () => string[], createLeaf: ToggleRestoreDeps["createLeaf"]): ToggleRestoreDeps => ({
+			viewType: "agent-console-chat-view",
+			loadLocalStorage: (k) => storage.get(k) ?? null,
+			saveLocalStorage: (k, v) => void storage.set(k, v),
+			openChatLeafIds: open,
+			savedLeafStates: () => saved,
+			restoreEnabled: () => true,
+			whenLayoutReady: (cb) => cb(),
+			createLeaf,
+			pruneSavedLeaf: () => {},
+			log: () => {},
+			now: () => 0,
+		});
+		const oldInstance = createToggleRestore(base(() => ["left", "right"], () => null));
+		oldInstance.snapshot(); // registered callback, before Obsidian detaches the leaves
+
+		// New instance after enable: no chat leaves exist; Obsidian calls onUserEnable.
+		const mounted: string[] = [];
+		const newInstance = createToggleRestore(
+			base(
+				() => [],
+				(i) => ({ id: `fresh${i}`, setViewState: async () => {}, detach: () => {} }),
+			),
+		);
+		await newInstance.restore();
+		// Each new panel mounts and takes its own saved tabs (mount order reversed).
+		for (const id of ["fresh1", "fresh0"]) {
+			mounted.push(`${id}<-${newInstance.takePendingRestore(id)?.leafId}`);
+		}
+		expect(mounted).toEqual(["fresh1<-right", "fresh0<-left"]);
 	});
 
 	it("clear() drops pending entries", async () => {

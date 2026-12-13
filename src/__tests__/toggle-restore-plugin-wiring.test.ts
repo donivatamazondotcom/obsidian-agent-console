@@ -6,8 +6,9 @@
  *   view registered (Component.unload runs callbacks newest-first, so it runs
  *   while the chat leaves still exist);
  * - onUserEnable starts the restore without awaiting it;
- * - a mounting ChatView checks its pending restore before the recently-closed
- *   stack and the force-fresh intent.
+ * - a mounting ChatView resolves its restore through resolveMountRestore,
+ *   with the pending toggle restore as a source (order tested in
+ *   services/__tests__/recently-closed-stack.test.ts).
  * Behavior is covered by services/__tests__/toggle-restore.test.ts.
  */
 import { describe, expect, it } from "vitest";
@@ -40,12 +41,11 @@ describe("toggle restore wiring (I400)", () => {
 		expect(body).toContain("this.toggleRestore?.clear()");
 	});
 
-	it("checks the pending restore before the stack and the force-fresh intent", () => {
-		const take = chatView.indexOf("plugin.takePendingRestore(viewId) ??");
-		const fresh = chatView.indexOf("plugin.consumeForceFreshView()", take);
-		const adopt = chatView.indexOf("plugin.adoptClosedLeaf()", take);
-		expect(take).toBeGreaterThan(-1);
-		expect(fresh).toBeGreaterThan(take);
-		expect(adopt).toBeGreaterThan(fresh);
+	it("resolves the mount restore through resolveMountRestore with the pending source", () => {
+		const call = chatView.indexOf("resolveMountRestore({");
+		expect(call).toBeGreaterThan(-1);
+		const body = chatView.slice(call, chatView.indexOf("}),", call));
+		expect(body).toContain("takePending: () => plugin.takePendingRestore(viewId)");
+		expect(body).toContain("adoptClosed: () => plugin.adoptClosedLeaf()");
 	});
 });

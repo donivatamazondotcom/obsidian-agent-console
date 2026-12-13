@@ -155,6 +155,32 @@ export function buildClosedLeafRecord(
  * in-memory stack. `adopt` pops the stack, so it must run exactly once and
  * only when there is no id-match — this single chokepoint guarantees that.
  */
+/**
+ * Mount-time restore source for a ChatView leaf, in order (I400):
+ * 1. restart id-match (Obsidian recreated the leaf with its saved id);
+ * 2. the entry a Settings toggle restore registered for exactly this leaf;
+ * 3. the recently-closed stack, unless an explicit "new view" asked for a
+ *    fresh panel or restore is off.
+ * Each later source runs only when the earlier ones found nothing, so a
+ * pending hit never consumes the force-fresh intent or pops the stack.
+ */
+export function resolveMountRestore(sources: {
+	idMatch: PerLeafTabState | null;
+	takePending: () => PerLeafTabState | null;
+	consumeForceFresh: () => boolean;
+	restoreEnabled: boolean;
+	adoptClosed: () => PerLeafTabState | null;
+}): PerLeafTabState | null {
+	return resolveRestoredLeaf(
+		sources.idMatch,
+		() =>
+			sources.takePending() ??
+			(!sources.consumeForceFresh() && sources.restoreEnabled
+				? sources.adoptClosed()
+				: null),
+	);
+}
+
 export function resolveRestoredLeaf(
 	idMatch: PerLeafTabState | null,
 	adopt: () => PerLeafTabState | null,

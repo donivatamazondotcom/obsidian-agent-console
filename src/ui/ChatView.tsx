@@ -100,7 +100,7 @@ import { decideAiTitleApply } from "../resolvers/ai-title-apply";
 import {
 	buildClosedLeafRecord,
 	buildClosedTabRecord,
-	resolveRestoredLeaf,
+	resolveMountRestore,
 } from "../services/recently-closed-stack";
 import {
 	matchPromptsForNote,
@@ -313,15 +313,13 @@ function ChatComponent({
 	//     disable → enable takes the entry registered for exactly its id,
 	//     before the stack, so pairing never depends on render order.
 	const [restoredLeaf] = useState<PerLeafTabState | null>(() =>
-		resolveRestoredLeaf(
-			readPersistedLeafState(plugin, viewId),
-			() =>
-				plugin.takePendingRestore(viewId) ??
-				(!plugin.consumeForceFreshView() &&
-				plugin.settings.restoreTabsOnStartup
-					? plugin.adoptClosedLeaf()
-					: null),
-		),
+		resolveMountRestore({
+			idMatch: readPersistedLeafState(plugin, viewId),
+			takePending: () => plugin.takePendingRestore(viewId),
+			consumeForceFresh: () => plugin.consumeForceFreshView(),
+			restoreEnabled: plugin.settings.restoreTabsOnStartup,
+			adoptClosed: () => plugin.adoptClosedLeaf(),
+		}),
 	);
 	// When the resolved source was adopted (its leafId differs from this fresh
 	// leaf's viewId), hand it to useTabPersistence as the restore source so

@@ -1016,6 +1016,7 @@ export default class AgentClientPlugin extends Plugin {
 				return {
 					id,
 					setViewState: (state) => leaf.setViewState(state),
+					detach: () => leaf.detach(),
 				};
 			},
 			pruneSavedLeaf: (id) => {
