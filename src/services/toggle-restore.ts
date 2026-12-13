@@ -103,11 +103,15 @@ export function createToggleRestore(deps: ToggleRestoreDeps): ToggleRestore {
 					await leaf.setViewState({ type: deps.viewType, active: false });
 				} catch (error) {
 					deps.log("[I400] reopening a chat panel failed", error);
-					pending.delete(leaf.id);
-					try {
-						leaf.detach();
-					} catch (detachError) {
-						deps.log("[I400] closing a failed chat panel failed", detachError);
+					// Close the leaf only when its view never took the entry. A mount
+					// that already took it holds the tabs; closing it would drop them
+					// from the next toggle's retry.
+					if (pending.delete(leaf.id)) {
+						try {
+							leaf.detach();
+						} catch (detachError) {
+							deps.log("[I400] closing a failed chat panel failed", detachError);
+						}
 					}
 					continue;
 				}

@@ -47,5 +47,8 @@ describe("toggle restore wiring (I400)", () => {
 		const body = chatView.slice(call, chatView.indexOf("}),", call));
 		expect(body).toContain("takePending: () => plugin.takePendingRestore(viewId)");
 		expect(body).toContain("adoptClosed: () => plugin.adoptClosedLeaf()");
+		expect(body).toContain("idMatch: readPersistedLeafState(plugin, viewId)");
+		expect(body).toContain("consumeForceFresh: () => plugin.consumeForceFreshView()");
+		expect(body).toContain("restoreEnabled: plugin.settings.restoreTabsOnStartup");
 	});
 });

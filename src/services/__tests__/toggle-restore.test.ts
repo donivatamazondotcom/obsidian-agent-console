@@ -293,6 +293,26 @@ describe("restore on user enable", () => {
 		expect(h.record()).toMatchObject({ leafIds: [], retryLeafIds: ["a"] });
 	});
 
+	it("keeps a leaf whose view already took its entry when setViewState then throws", async () => {
+		const detach = vi.fn();
+		let tr!: ReturnType<typeof createToggleRestore>;
+		const h = harness({
+			saved: [leafState("a")],
+			stored: { leafIds: ["a"], retryLeafIds: [] },
+			createLeaf: () => ({
+				id: "new0",
+				detach,
+				setViewState: vi.fn(async () => {
+					tr.takePendingRestore("new0"); // ChatView mounted and took it
+					throw new Error("late failure");
+				}),
+			}),
+		});
+		tr = h.tr;
+		await h.tr.restore();
+		expect(detach).not.toHaveBeenCalled();
+	});
+
 	it("user symptom: two open panels survive a Settings disable and enable", async () => {
 		// Old instance: two chat panels with tabs are open; the user disables.
 		const storage = new Map<string, unknown>();
