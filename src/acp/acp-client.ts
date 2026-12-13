@@ -1218,7 +1218,7 @@ export class AcpClient {
 		const proc = this.agentProcess;
 		const pid = proc.pid;
 		this.agentProcess = null;
-		this.handler.resetKiroSessionTracking();
+		this.handler.resetProcessTracking();
 		this.logger.log(`Killing process tree (PID: ${pid})`);
 
 		if (Platform.isWin || !pid) {

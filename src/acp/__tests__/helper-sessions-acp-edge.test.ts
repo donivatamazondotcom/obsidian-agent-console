@@ -133,7 +133,7 @@ describe("acp/ edge, b1 (facts only)", () => {
 		const { handler } = makeHandler();
 		await handler.sessionUpdate(upd("H", chunk));
 		await handler.sessionUpdate(upd("P", tstart("t")));
-		handler.resetKiroSessionTracking();
+		handler.resetProcessTracking();
 		expect(handler.getPendingQueue().order).toEqual([]);
 		expect(handler.getHelperRegistry().sessions).toEqual({});
 		expect(handler.getEngineTurnState("P").live).toBeNull();
@@ -142,7 +142,7 @@ describe("acp/ edge, b1 (facts only)", () => {
 	it("M1: a prompt from a killed process settling late can't start a false engine turn in the new process", async () => {
 		const { handler } = makeHandler();
 		const oldSettle = handler.reportPromptStart("P");
-		handler.resetKiroSessionTracking(); // process killed
+		handler.resetProcessTracking(); // process killed
 		const newSettle = handler.reportPromptStart("P");
 		oldSettle(); // the old request rejects after the kill
 		await handler.sessionUpdate(upd("P", tstart("prompted")));
@@ -158,7 +158,7 @@ describe("acp/ edge, b1 (facts only)", () => {
 		(handler as unknown as { permissionManager: { request: () => Promise<acp.RequestPermissionResponse> } }).permissionManager.request =
 			() => new Promise((r) => (resolve = r));
 		const pending = handler.requestPermission(spawnPermission("P", "c1"));
-		handler.resetKiroSessionTracking();
+		handler.resetProcessTracking();
 		resolve({ outcome: { outcome: "selected", optionId: "allow" } });
 		await pending;
 		expect(handler.getHelperRegistry().sessions.P).toBeUndefined();
@@ -216,8 +216,11 @@ describe("acp/ edge, b1 (facts only)", () => {
 		await handler.sessionUpdate(upd("X", tstart("xt"))); // unowned, held
 		const held = (handler as unknown as { heldTurnStarts: Set<string> }).heldTurnStarts;
 		expect(held.has("X")).toBe(true);
+		const log = (handler as unknown as { logger: { log: ReturnType<typeof vi.fn> } }).logger.log;
+		log.mockClear();
 		await handler.sessionUpdate(upd("P", tstart("pt2"))); // closes the spawn
 		expect(held.size).toBe(0);
+		expect(log).toHaveBeenCalledWith("unownedSessionWorking:", { id: "X" });
 	});
 
 	it("N2: a linked helper's traffic doesn't count toward the tab's empty-response check", async () => {
@@ -231,7 +234,7 @@ describe("acp/ edge, b1 (facts only)", () => {
 	it("N3: a load from a killed process ending late leaves the new load's window open", async () => {
 		const { handler } = makeHandler();
 		const oldGen = handler.beginReplayCount("P");
-		handler.resetKiroSessionTracking();
+		handler.resetProcessTracking();
 		const newGen = handler.beginReplayCount("P");
 		expect(handler.endReplayCount("P", oldGen)).toBe(0);
 		await handler.sessionUpdate(upd("P", chunk)); // replayed conversation update
@@ -240,6 +243,16 @@ describe("acp/ edge, b1 (facts only)", () => {
 		expect(handler.endReplayCount("P", newGen)).toBe(1); // I264 count intact
 		await handler.sessionUpdate(upd("P", tstart("live")));
 		expect(handler.getEngineTurnState("P").live?.turnId).toBe("live");
+	});
+
+	it.each([true, false])("a killed process's load ending late leaves no replay tag on later live updates (v3=%s)", async (v3) => {
+		const { handler, received } = makeHandler({ v3 });
+		const oldGen = handler.beginReplayCount("P");
+		handler.resetProcessTracking();
+		handler.endReplayCount("P", oldGen);
+		await handler.sessionUpdate(upd("P", chunk));
+		expect(received).toHaveLength(1);
+		expect((received[0] as { replayed?: boolean }).replayed).toBeUndefined();
 	});
 
 	it("a side session's markers are consumed by its tap and never tracked", async () => {

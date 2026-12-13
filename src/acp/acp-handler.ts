@@ -148,8 +148,13 @@ export class AcpHandler {
 		};
 	}
 
-	/** The process ended: every open turn ends, nothing carries over. */
-	resetKiroSessionTracking(): void {
+	/**
+	 * The process ended (every agent): every open turn ends and no per-process
+	 * state carries over — replay counts, load windows, the helper registry,
+	 * the pending queue and held turn_starts. Bumps the process generation.
+	 */
+	resetProcessTracking(): void {
+		this.replayCounts.clear();
 		for (const id of [...this.engineTurns.keys()]) {
 			this.feedEngineTurn(id, { kind: "teardown" });
 		}
@@ -322,10 +327,10 @@ export class AcpHandler {
 		return this.trackingGeneration;
 	}
 
-	/** Stop counting and return how many conversation updates arrived. */
 	/**
+	 * Stop counting and return how many conversation updates arrived.
 	 * `generation` is what `beginReplayCount` returned: a load from a killed
-	 * process ending late leaves the new process's load window alone.
+	 * process ending late changes nothing (the reset already cleared it).
 	 */
 	endReplayCount(sessionId: string, generation?: number): number {
 		// A load from a killed process ending late touches neither the new
