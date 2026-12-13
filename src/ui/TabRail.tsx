@@ -34,7 +34,7 @@ import { setIcon } from "obsidian";
 import type { TabInfo } from "../types/tab";
 import type { TabBarProps } from "./TabBar";
 import { TabStateIcon, stateLabel } from "./tab-state-icon";
-import { showTabContextMenu, showTabListMenu } from "./tab-menus";
+import { showTabContextMenu } from "./tab-menus";
 import { isKeyboardFocus } from "./keyboard-focus";
 import { holdNextActivationRefocus } from "./composer-focus";
 import { deriveTabKeyTarget } from "../resolvers/tab-keyboard-nav";
@@ -121,7 +121,8 @@ export function TabRail(props: TabRailProps) {
 		getAiRenameAffordance,
 		onCopyChatLink,
 		onAddTabWithAgent,
-		onRegisterShowTabList,
+		onOpenTabList,
+		onRegisterTabListAnchor,
 		settingsStore,
 	} = props;
 
@@ -567,19 +568,18 @@ export function TabRail(props: TabRailProps) {
 		if (chevronRef.current) setIcon(chevronRef.current, "chevron-down");
 	}, []);
 
-	const showTabList = useCallback(() => {
-		chevronRef.current?.click();
-	}, []);
+	const getChevron = useCallback(() => chevronRef.current, []);
 	useEffect(() => {
-		onRegisterShowTabList?.(showTabList);
-	}, [onRegisterShowTabList, showTabList]);
+		onRegisterTabListAnchor?.(getChevron);
+	}, [onRegisterTabListAnchor, getChevron]);
 
+	// The panel is a modal; the flyout cools as it does for a menu.
 	const onChevronClick = useCallback(
-		(e: React.MouseEvent) => {
+		(e: React.MouseEvent<HTMLButtonElement>) => {
 			dispatch({ type: "menuOpened" });
-			showTabListMenu(e, { tabs, activeTabId, onSelectTab });
+			onOpenTabList?.(e.currentTarget);
 		},
-		[dispatch, tabs, activeTabId, onSelectTab],
+		[dispatch, onOpenTabList],
 	);
 
 	const onKeyContextMenu = useCallback(

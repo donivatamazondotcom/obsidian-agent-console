@@ -2249,6 +2249,7 @@ export function ChatPanel({
 				messages,
 				contextNotes.notes,
 				agent.suggestedTitle ?? undefined,
+				{ turnEnded: true },
 			);
 			logger.log(
 				`[ChatPanel] Session messages saved: ${session.sessionId}`,

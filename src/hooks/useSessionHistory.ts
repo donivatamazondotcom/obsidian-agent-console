@@ -213,6 +213,8 @@ export interface UseSessionHistoryReturn {
 		messages: import("../types/chat").ChatMessage[],
 		contextNotes?: ContextNote[],
 		suggestedTitle?: string | null,
+		/** `turnEnded: true` only from the turn-end save (stamps `lastTurnAt`). */
+		options?: { turnEnded?: boolean },
 	) => Promise<void>;
 
 	/**
@@ -889,6 +891,7 @@ export function useSessionHistory(
 			messages: import("../types/chat").ChatMessage[],
 			contextNotes?: ContextNote[],
 			suggestedTitle?: string | null,
+			options?: { turnEnded?: boolean },
 		): Promise<void> => {
 			if (!session.agentId || messages.length === 0)
 				return Promise.resolve();
@@ -960,6 +963,8 @@ export function useSessionHistory(
 						seedTitle: restoredAgentTitle ?? null,
 						// D2: the engine this turn ran on (launched engine, I235).
 						kiroEngine: session.kiroEngine,
+						// Only the turn-end save stamps the last-turn time.
+						turnEnded: options?.turnEnded === true,
 					})
 					.then((adoptedId) => {
 						// The store adopted another record for this session (one

@@ -3588,26 +3588,6 @@ del.acp-header-branded-profile {
 	height: 12px;
 }
 
-/* I278: the chevron tab list puts the state icon in each row's title so it
-   carries the state class (MenuItem has no setClass). Lay icon and label out
-   in a row and size the icon like a native menu icon. No animation here: the
-   state rules below own it, and the I198 reduced-motion block covers them. */
-.agent-client-tab-list-title {
-	display: flex;
-	align-items: center;
-	gap: var(--size-4-2);
-}
-
-.agent-client-tab-list-title .agent-client-tab-state-icon {
-	width: var(--icon-s);
-	height: var(--icon-s);
-}
-
-.agent-client-tab-list-title .agent-client-tab-state-icon svg {
-	width: var(--icon-s);
-	height: var(--icon-s);
-}
-
 .agent-client-tab-state-ready {
 	color: var(--interactive-accent);
 }
@@ -4783,4 +4763,131 @@ del.acp-header-branded-profile {
 	margin: 4px 0 0;
 	padding-left: 18px;
 	color: var(--text-muted);
+}
+
+/* ========================================================================
+   Searchable tab list: the chevron panel ([[Agent Console Type to Filter
+   Tab List]]). A SuggestModal; anchored under the chevron when it can be,
+   else Obsidian's centered prompt layout.
+   ======================================================================== */
+
+/* Anchored: no dimmed backdrop (Modal.open sets its opacity inline). */
+.modal-container.agent-client-tab-list-anchored {
+	align-items: flex-start;
+	justify-content: flex-start;
+}
+
+.modal-container.agent-client-tab-list-anchored .modal-bg {
+	opacity: 0 !important;
+}
+
+.modal-container.agent-client-tab-list-anchored .agent-client-tab-list {
+	position: absolute;
+	top: var(--ac-tab-list-top);
+	left: var(--ac-tab-list-left);
+	width: 340px;
+	max-width: calc(100vw - 16px);
+	max-height: min(70vh, 640px, calc(100vh - var(--ac-tab-list-top) - 8px));
+	margin: 0;
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-l);
+}
+
+/* Top row: search icon, box, sort button, close. */
+.agent-client-tab-list .agent-client-tab-list-top {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: 4px var(--size-4-2) 4px var(--size-4-3);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.agent-client-tab-list .agent-client-tab-list-top .prompt-input {
+	flex: 1;
+	min-width: 0;
+	height: 30px;
+	padding: 0;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+	font-size: var(--font-ui-small);
+}
+
+/* The only top-right ✕ closes the panel. */
+.agent-client-tab-list .agent-client-tab-list-top .search-input-clear-button,
+.agent-client-tab-list .agent-client-tab-list-top .prompt-input-cta {
+	display: none;
+}
+
+.agent-client-tab-list .agent-client-tab-list-search-icon {
+	display: inline-flex;
+	flex: none;
+	color: var(--text-muted);
+}
+
+.agent-client-tab-list .agent-client-tab-list-sort,
+.agent-client-tab-list .agent-client-tab-list-close {
+	flex: none;
+}
+
+/* Rows: one line, 26 px. */
+.agent-client-tab-list .suggestion-item.agent-client-tab-list-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-height: 26px;
+	padding: 3px var(--size-4-3);
+	font-size: var(--font-ui-small);
+}
+
+.agent-client-tab-list-row .agent-client-tab-state-icon {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+
+.agent-client-tab-list-row .agent-client-tab-state-icon svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+
+.agent-client-tab-list-row-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+strong.agent-client-tab-list-row-title {
+	font-weight: var(--font-bold);
+}
+
+.agent-client-tab-list-row-side {
+	flex: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+
+.agent-client-tab-list-row-side.agent-client-tab-list-row-match {
+	max-width: 45%;
+	overflow: hidden;
+}
+
+/* Hover or selection: the ✕ replaces the time. */
+.agent-client-tab-list-row .agent-client-tab-list-row-close {
+	display: none;
+	flex: none;
+	padding: 2px;
+	--icon-size: var(--icon-xs);
+}
+
+.agent-client-tab-list-row:hover .agent-client-tab-list-row-close,
+.agent-client-tab-list-row.is-selected .agent-client-tab-list-row-close {
+	display: inline-flex;
+}
+
+.agent-client-tab-list-row:hover .agent-client-tab-list-row-side,
+.agent-client-tab-list-row.is-selected .agent-client-tab-list-row-side {
+	display: none;
 }

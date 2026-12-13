@@ -29,6 +29,11 @@ import type {
 	AgentCapabilityCacheEntry,
 } from "../types/session";
 import type { PerLeafTabState } from "../types/tab";
+import {
+	DEFAULT_TAB_LIST_SORT,
+	TAB_LIST_SORTS,
+	type TabListSort,
+} from "../types/tab-search";
 import type { PluginUpdateCache } from "../resolvers/update-check-decision";
 import { migrateContextNoteSettings } from "./settings-migration";
 import { normalizeSavedSessions } from "./session-record";
@@ -400,6 +405,20 @@ function readTabDisplay(raw: unknown, fallback: TabDisplay): TabDisplay {
 }
 
 /**
+ * `tabListSort`: the chevron tab list's sort. Missing (every install before
+ * the searchable list) → the default without a log; any other invalid value
+ * is logged and defaulted, never coerced.
+ */
+export function readTabListSort(raw: unknown, fallback: TabListSort): TabListSort {
+	if (raw === undefined) return fallback;
+	if ((TAB_LIST_SORTS as readonly unknown[]).includes(raw)) return raw as TabListSort;
+	getLogger().warn(
+		`[Settings] Ignoring invalid tabListSort ${JSON.stringify(raw)}; using ${fallback}`,
+	);
+	return fallback;
+}
+
+/**
  * `lastSeenVersion` (I300): the newest release core whose "What's new"
  * highlights the user dismissed. Missing (every install before the card) →
  * undefined without a log; valid semver → its release core; anything else
@@ -636,6 +655,7 @@ export const DEFAULT_SETTINGS: AgentClientPluginSettings = {
 	tabDisplay: "horizontal",
 	tabRailWidth: RAIL_ICON_WIDTH,
 	tabRailNamedWidth: RAIL_DEFAULT_NAMED_WIDTH,
+	tabListSort: DEFAULT_TAB_LIST_SORT,
 	confirmCloseWithMultipleTabs: true,
 	quickPromptsFolder: "Quick Prompts",
 };
@@ -956,6 +976,7 @@ export function normalizeRawSettings(
 			raw.tabRailNamedWidth,
 			D.tabRailNamedWidth,
 		),
+		tabListSort: readTabListSort(raw.tabListSort, D.tabListSort),
 		confirmCloseWithMultipleTabs:
 			typeof raw.confirmCloseWithMultipleTabs === "boolean"
 				? raw.confirmCloseWithMultipleTabs

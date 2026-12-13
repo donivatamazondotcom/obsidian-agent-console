@@ -860,16 +860,23 @@ describe("TabRail – shared tab actions", () => {
 		fireEvent.mouseDown(keys()[1], { button: 1 });
 		expect(onCloseTab).toHaveBeenCalledWith("t2");
 	});
-	it("registers the tab list for the show-tab-list command", () => {
-		let opener: (() => void) | undefined;
-		renderRail({
-			onRegisterShowTabList: (fn) => {
-				opener = fn;
+	it("registers its chevron for show-tab-list and opens the tab list under it", () => {
+		let getAnchor: (() => HTMLElement | null) | undefined;
+		const onOpenTabList = vi.fn();
+		const { container } = renderRail({
+			onOpenTabList,
+			onRegisterTabListAnchor: (fn) => {
+				getAnchor = fn;
 			},
 		});
-		opener?.();
-		const menu = h.menus[h.menus.length - 1];
-		expect(menu.titles).toEqual(["Alpha", "Beta", "Gamma"]);
+		const chevron = container.querySelector<HTMLElement>(
+			".agent-client-tab-rail .agent-client-tab-bar-chevron",
+		);
+		expect(getAnchor?.()).toBe(chevron);
+		fireEvent.click(chevron!);
+		expect(onOpenTabList).toHaveBeenCalledWith(chevron);
+		// The chevron opens the panel, not a Menu.
+		expect(h.menus).toHaveLength(0);
 	});
 	it("+ adds a tab", () => {
 		const onAddTab = vi.fn();

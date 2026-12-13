@@ -96,3 +96,26 @@ describe("round trip", () => {
 		expect(reloaded.tabRailNamedWidth).toBe(148);
 	});
 });
+
+// Searchable tab list T9: the panel's sort at the trust boundary.
+describe("tabListSort", () => {
+	it("defaults to last activity, new to old, with no log when missing", () => {
+		expect(load({}).tabListSort).toBe("activity-desc");
+		expect(warnedAbout("tabListSort")).toBe(false);
+	});
+	it.each(["activity-desc", "activity-asc", "tab-order", "status", "title-asc", "title-desc"])(
+		"keeps %s",
+		(v) => {
+			expect(load({ tabListSort: v }).tabListSort).toBe(v);
+			expect(warnedAbout("tabListSort")).toBe(false);
+		},
+	);
+	it.each(["newest", 1, null, {}])("junk %o → default, logged", (raw) => {
+		expect(load({ tabListSort: raw }).tabListSort).toBe("activity-desc");
+		expect(warnedAbout("tabListSort")).toBe(true);
+	});
+	it("survives save → load", () => {
+		const saved = JSON.parse(JSON.stringify(load({ tabListSort: "status" })));
+		expect(load(saved).tabListSort).toBe("status");
+	});
+});

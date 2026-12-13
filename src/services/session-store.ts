@@ -114,6 +114,8 @@ export class SessionStore {
 			seedTitle?: string | null;
 			/** Engine this turn ran on (D2). Absent keeps the stored engine. */
 			kiroEngine?: "v2" | "v3";
+			/** The save at the end of a turn: stamps `lastTurnAt`. */
+			turnEnded?: boolean;
 			now?: string;
 		},
 	): Promise<string | null> {
@@ -138,6 +140,7 @@ export class SessionStore {
 				suggestedTitle: params.suggestedTitle ?? null,
 				seedTitle: params.seedTitle ?? null,
 				kiroEngine: params.kiroEngine,
+				turnEnded: params.turnEnded === true,
 			});
 			if (write) await this.port.saveSession(write);
 			return recordId;

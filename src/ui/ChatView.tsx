@@ -1,4 +1,5 @@
 import {
+	FileSystemAdapter,
 	ItemView,
 	WorkspaceLeaf,
 	Menu,
@@ -108,6 +109,11 @@ import {
 } from "../services/quick-prompts-logic";
 import type { AcpClient } from "../acp/acp-client";
 import { VIEW_TYPE_CHAT } from "./chat-view-type";
+import { useTabListPanel } from "./useTabListPanel";
+import { TabListModal, createTabSnapshotSource } from "./TabListModal";
+import { decideAnchorWait, type AnchorRect } from "../resolvers/tab-search";
+import { resolveCwdForAgent } from "../services/session-helpers";
+import { isSameDirectory } from "../utils/platform";
 import { t } from "../i18n";
 import { useDayStoreRegistration } from "./TimeStamp";
 
@@ -1619,10 +1625,10 @@ function ChatComponent({
 		});
 	}, [view, recentlyClosed]);
 
-	// Wire the TabBar's "open tab list" capability to the view class so the
-	// show-tab-list plugin command (hotkey-bindable) can trigger it.
-	const handleRegisterShowTabList = useCallback(
-		(fn: () => void) => view.setShowTabList(fn),
+	// The chevron's element, registered by whichever tab surface is mounted,
+	// so the show-tab-list command can anchor the panel under it.
+	const handleRegisterTabListAnchor = useCallback(
+		(getAnchor: () => HTMLElement | null) => view.setTabListAnchor(getAnchor),
 		[view],
 	);
 
@@ -1655,6 +1661,50 @@ function ChatComponent({
 		plugin,
 		refocusViewAfterWhatsNew,
 	);
+
+	// Searchable tab list ([[Agent Console Type to Filter Tab List]]). Above
+	// the zero-tab early return so the hook count never changes. Close and
+	// choose go through the latest handlers (useTabListPanel); saved records
+	// are read once per open.
+	const tabListPanel = useTabListPanel({
+		app: plugin.app,
+		tabs,
+		activeTabId,
+		closeTab: handleCloseTab,
+		chooseTab: (tabId) => {
+			if (!view.isAttached()) return;
+			tabManager.setActiveTab(tabId);
+			view.focus();
+		},
+		createSnapshotSource: () => {
+			const agents = plugin.getAvailableAgents();
+			const adapter = plugin.app.vault.adapter;
+			const vaultRoot =
+				adapter instanceof FileSystemAdapter ? adapter.getBasePath() : "";
+			return createTabSnapshotSource({
+				getSavedSessions: () => plugin.settingsService.getSavedSessions(),
+				getRecordId: getRecordIdForTab,
+				getSessionId: getSessionIdForTab,
+				getCwd: getWorkingDirectoryForTab,
+				agentName: (agentId) =>
+					agents.find((a) => a.id === agentId)?.displayName ?? agentId,
+				defaultCwdFor: (agentId) =>
+					vaultRoot
+						? resolveCwdForAgent(plugin.settings, agentId, vaultRoot).dir
+						: null,
+				isSameDirectory,
+			});
+		},
+		getSort: () => plugin.settings.tabListSort,
+		setSort: (tabListSort) =>
+			void plugin.settingsService.updateSettings({ tabListSort }),
+		getViewDoc: () => view.containerEl.ownerDocument,
+		focusView: () => view.focus(),
+		onModalChange: (modal) => view.setTabListModal(modal),
+	});
+	useEffect(() => {
+		view.setOpenTabList((anchorEl) => tabListPanel.open(anchorEl));
+	}, [view, tabListPanel]);
 
 	// ============================================================
 	// Render
@@ -1745,7 +1795,8 @@ function ChatComponent({
 		onCopyChatLink: handleCopyChatLink,
 		onMoveTab: tabManager.moveTab,
 		onAddTabWithAgent: handleAddTabWithAgent,
-		onRegisterShowTabList: handleRegisterShowTabList,
+		onOpenTabList: tabListPanel.open,
+		onRegisterTabListAnchor: handleRegisterTabListAnchor,
 	};
 
 	return (
@@ -2040,9 +2091,14 @@ export class ChatView extends ItemView implements IChatViewContainer {
 	// component (ChatComponent) via the effect that also calls setTabManager.
 	private reopenClosedTabFn: (() => void) | null = null;
 	private closeActiveTabFn: (() => void) | null = null;
-	// Opens the tab list (chevron dropdown), registered by the React component.
-	// Drives the show-tab-list command. See TabBar.onRegisterShowTabList.
-	private showTabListFn: (() => void) | null = null;
+	// Searchable tab list: the opener (registered by ChatComponent), the
+	// chevron getter (registered by TabBar / TabRail) and the open panel,
+	// which onClose closes first.
+	private openTabListFn: ((anchorEl: HTMLElement | null) => void) | null =
+		null;
+	private tabListAnchorFn: (() => HTMLElement | null) | null = null;
+	private tabListModal: TabListModal | null = null;
+	private tabListRequest = 0;
 
 	setReopenClosedTab(fn: () => void): void {
 		this.reopenClosedTabFn = fn;
@@ -2081,14 +2137,60 @@ export class ChatView extends ItemView implements IChatViewContainer {
 		return this.liveSessionIdsSource?.() ?? [];
 	}
 
-	/** Register the tab-list opener (called by the React TabBar on mount). */
-	setShowTabList(fn: () => void): void {
-		this.showTabListFn = fn;
+	/** Register the tab-list opener (called by ChatComponent). */
+	setOpenTabList(fn: (anchorEl: HTMLElement | null) => void): void {
+		this.openTabListFn = fn;
 	}
 
-	/** Open the tab list (for the show-tab-list Obsidian command). */
+	/** Register the chevron getter (called by TabBar / TabRail on mount). */
+	setTabListAnchor(fn: () => HTMLElement | null): void {
+		this.tabListAnchorFn = fn;
+	}
+
+	/** The open tab list panel, or null (set by useTabListPanel). */
+	setTabListModal(modal: TabListModal | null): void {
+		this.tabListModal = modal;
+	}
+
+	/** True while this view's leaf is still in the workspace. */
+	isAttached(): boolean {
+		return this.app.workspace
+			.getLeavesOfType(VIEW_TYPE_CHAT)
+			.includes(this.leaf);
+	}
+
+	/**
+	 * Open the tab list for the show-tab-list command: reveal the view, wait
+	 * until the chevron's rect is non-zero and unchanged across two frames
+	 * (a sidebar expand animates its width), up to 300 ms, then open anchored
+	 * under it; past 300 ms, open centered.
+	 */
 	showTabList(): void {
-		this.showTabListFn?.();
+		if (this.tabListModal) return;
+		const request = ++this.tabListRequest;
+		void this.app.workspace.revealLeaf(this.leaf).then(() => {
+			if (request !== this.tabListRequest) return;
+			const start = Date.now();
+			let previous: AnchorRect | null = null;
+			const tick = () => {
+				if (request !== this.tabListRequest || !this.isAttached()) return;
+				const el = this.tabListAnchorFn?.() ?? null;
+				const current = el ? el.getBoundingClientRect() : null;
+				const decision = decideAnchorWait({
+					previous,
+					current,
+					elapsedMs: Date.now() - start,
+					timeoutMs: 300,
+				});
+				if (decision === "wait") {
+					previous = current;
+					window.requestAnimationFrame(tick);
+					return;
+				}
+				this.openTabListFn?.(decision === "anchored" ? el : null);
+			};
+			window.requestAnimationFrame(tick);
+		});
 	}
 
 	/** Close the active tab (for Obsidian commands) */
@@ -2308,6 +2410,11 @@ export class ChatView extends ItemView implements IChatViewContainer {
 
 	async onClose(): Promise<void> {
 		this.logger.log("onClose() called");
+
+		// The tab list panel goes first, before any awaited flush, so it can't
+		// act on a view that is closing.
+		this.tabListRequest++;
+		this.tabListModal?.close();
 
 		// Flush tab persistence before unmounting React (U30, T07)
 		if (this.flushSaveFn) {
