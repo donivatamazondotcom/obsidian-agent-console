@@ -1628,7 +1628,7 @@ export class AcpClient {
 			let replayedConversationUpdates = 0;
 			// Count the replay while the request is in flight: agents send the
 			// conversation before the response (I264).
-			this.handler.beginReplayCount(sessionId);
+			const replayGeneration = this.handler.beginReplayCount(sessionId);
 			const response = await connection.agent
 				.request(acp.methods.agent.session.load, {
 					sessionId,
@@ -1637,7 +1637,7 @@ export class AcpClient {
 				})
 				.finally(() => {
 					replayedConversationUpdates =
-						this.handler.endReplayCount(sessionId);
+						this.handler.endReplayCount(sessionId, replayGeneration);
 				});
 
 			this.logger.log(

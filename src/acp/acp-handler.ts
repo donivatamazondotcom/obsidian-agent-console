@@ -247,9 +247,8 @@ export class AcpHandler {
 					turnId: marker.turnId,
 				});
 			}
-			if (marker.type === "engine_turn" && marker.phase === "end") {
-				this.releaseHeld();
-			}
+			// A turn_end or a new turn_start can close spawns (§1 Working).
+			if (marker.type === "engine_turn") this.releaseHeld();
 		}
 		if (this.isOwned(sessionId)) {
 			const helperId = readSpawnLink(update);
@@ -315,15 +314,25 @@ export class AcpHandler {
 	}
 
 	/** Start counting replayed conversation updates for a load (I264). */
-	beginReplayCount(sessionId: string): void {
+	beginReplayCount(sessionId: string): number {
 		this.replayCounts.set(sessionId, 0);
 		const n = this.loadsOutstanding.get(sessionId) ?? 0;
 		this.loadsOutstanding.set(sessionId, n + 1);
 		if (n === 0) this.feedEngineTurn(sessionId, { kind: "load_start" });
+		return this.trackingGeneration;
 	}
 
 	/** Stop counting and return how many conversation updates arrived. */
-	endReplayCount(sessionId: string): number {
+	/**
+	 * `generation` is what `beginReplayCount` returned: a load from a killed
+	 * process ending late leaves the new process's load window alone.
+	 */
+	endReplayCount(sessionId: string, generation?: number): number {
+		// A load from a killed process ending late touches neither the new
+		// load's replay count (I264) nor its load window.
+		if (generation !== undefined && generation !== this.trackingGeneration) {
+			return 0;
+		}
 		const n = this.replayCounts.get(sessionId) ?? 0;
 		this.replayCounts.delete(sessionId);
 		const loads = (this.loadsOutstanding.get(sessionId) ?? 1) - 1;
@@ -386,9 +395,11 @@ export class AcpHandler {
 		}
 		if (this.isKiroV3()) {
 			this.trackKiroUpdate(sessionId, update);
-			// Helper traffic doesn't count toward this tab's empty-response
-			// check (Agent-Spawned Sessions § Hot-path cost).
-			if (!this.isOwned(sessionId)) return Promise.resolve();
+			// Helper traffic, linked or not, doesn't count toward this tab's
+			// empty-response check (Agent-Spawned Sessions § Hot-path cost).
+			if (sessionId !== this.getCurrentSessionId()) {
+				return Promise.resolve();
+			}
 		}
 		this.promptSessionUpdateCount++;
 		const replayed = this.replayCounts.get(sessionId);

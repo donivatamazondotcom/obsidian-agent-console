@@ -209,6 +209,39 @@ describe("acp/ edge, b1 (facts only)", () => {
 		expect(handler.getEngineTurnState("P").live?.turnId).toBe("live");
 	});
 
+	it("N1: a held helper turn_start is released when the owner's next turn_start closes the spawn", async () => {
+		const { handler } = makeHandler();
+		await handler.sessionUpdate(upd("P", tstart("pt")));
+		await handler.requestPermission(spawnPermission("P", "c1"));
+		await handler.sessionUpdate(upd("X", tstart("xt"))); // unowned, held
+		const held = (handler as unknown as { heldTurnStarts: Set<string> }).heldTurnStarts;
+		expect(held.has("X")).toBe(true);
+		await handler.sessionUpdate(upd("P", tstart("pt2"))); // closes the spawn
+		expect(held.size).toBe(0);
+	});
+
+	it("N2: a linked helper's traffic doesn't count toward the tab's empty-response check", async () => {
+		const { handler } = makeHandler();
+		await handler.sessionsChanged({ upserted: [{ sessionId: "H", parentSessionId: "P" }] });
+		handler.resetUpdateCount();
+		await handler.sessionUpdate(upd("H", chunk));
+		expect(handler.hasReceivedUpdates()).toBe(false);
+	});
+
+	it("N3: a load from a killed process ending late leaves the new load's window open", async () => {
+		const { handler } = makeHandler();
+		const oldGen = handler.beginReplayCount("P");
+		handler.resetKiroSessionTracking();
+		const newGen = handler.beginReplayCount("P");
+		expect(handler.endReplayCount("P", oldGen)).toBe(0);
+		await handler.sessionUpdate(upd("P", chunk)); // replayed conversation update
+		await handler.sessionUpdate(upd("P", tstart("replayed")));
+		expect(handler.getEngineTurnState("P").live).toBeNull();
+		expect(handler.endReplayCount("P", newGen)).toBe(1); // I264 count intact
+		await handler.sessionUpdate(upd("P", tstart("live")));
+		expect(handler.getEngineTurnState("P").live?.turnId).toBe("live");
+	});
+
 	it("a side session's markers are consumed by its tap and never tracked", async () => {
 		const { handler } = makeHandler();
 		handler.registerSideSession("S", () => {});

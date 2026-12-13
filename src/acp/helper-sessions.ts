@@ -283,7 +283,7 @@ export function releaseHeldTurnStarts(
 // ---------------------------------------------------------------------------
 
 export interface PendingItem<T = unknown> {
-	kind: "update" | "notify" | "roster" | "approval";
+	kind: "update" | "notify" | "approval";
 	payload: T;
 	/** An approval answered `cancelled` while it waited (cap or turn end). */
 	settled?: boolean;
