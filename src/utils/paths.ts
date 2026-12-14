@@ -4,7 +4,11 @@ import { access, stat } from "fs/promises";
 import { constants } from "fs";
 import { join } from "path";
 import { homedir } from "os";
-import { buildWslShellWrapper, getLoginShell } from "./platform";
+import {
+	buildWslShellWrapper,
+	getFullWindowsPath,
+	getLoginShell,
+} from "./platform";
 
 /**
  * Sentinel markers wrapping the resolved path emitted by the interactive
@@ -66,16 +70,37 @@ async function findInKnownPaths(command: string): Promise<string | null> {
 	return null;
 }
 
+/** Where a command lookup searches (first-run card § 1 Spawn PATH). */
+export interface ResolveCommandOptions {
+	/** The PATH to search, from {@link buildAgentSearchPath}. */
+	searchPath?: string;
+	/** The `nodePath` directory, exported after the login profile runs. */
+	nodeDir?: string;
+}
+
 /**
  * Resolve the absolute path of a command using `which` (macOS/Linux) or `where` (Windows).
  * If the command is already an absolute path, returns it as-is.
  * Runs asynchronously to avoid blocking the Electron main thread.
  *
+ * With `searchPath`, the probe runs with that PATH (one `PATH` key), and on
+ * macOS/Linux `nodeDir` is exported inside the `-c` string after the profile
+ * runs, the way the spawn does (`prepareShellCommand`). Without options the
+ * probe is unchanged (the SettingsTab auto-detect caller).
+ *
  * @param command - Command name (e.g. "node", "claude") or absolute path
+ * @param options - Search PATH and node directory, both optional
  * @returns Absolute path string, or null if not found
  */
-export function resolveCommandPath(command: string): Promise<string | null> {
+export function resolveCommandPath(
+	command: string,
+	options: ResolveCommandOptions = {},
+): Promise<string | null> {
 	if (!command || command.trim().length === 0) return Promise.resolve(null);
+	const env =
+		options.searchPath !== undefined
+			? withSearchPath(process.env, options.searchPath)
+			: undefined;
 
 	const trimmed = command.trim();
 
@@ -88,7 +113,7 @@ export function resolveCommandPath(command: string): Promise<string | null> {
 			execFile(
 				"where",
 				[trimmed],
-				{ timeout: 5000, windowsHide: true },
+				{ timeout: 5000, windowsHide: true, ...(env ? { env } : {}) },
 				(err, stdout) => {
 					if (err) {
 						resolve(null);
@@ -101,13 +126,17 @@ export function resolveCommandPath(command: string): Promise<string | null> {
 		} else {
 			const shell = getLoginShell();
 			const escaped = trimmed.replace(/'/g, "'\\''");
+			const exportNodeDir = options.nodeDir
+				? `export PATH='${options.nodeDir.replace(/'/g, "'\\''")}':"$PATH"; `
+				: "";
 			const probe =
+				exportNodeDir +
 				`printf '${PATH_PROBE_START}%s${PATH_PROBE_END}' ` +
 				`"$(command -v '${escaped}' 2>/dev/null)"`;
 			const child = execFile(
 				shell,
 				["-i", "-l", "-c", probe],
-				{ timeout: 8000 },
+				{ timeout: 8000, ...(env ? { env } : {}) },
 				(err, stdout) => {
 					const fallback = () => {
 						findInKnownPaths(trimmed).then(resolve, () =>
@@ -223,6 +252,112 @@ export function getShellPath(): Promise<string | null> {
 		cachedShellPath = resolveShellPath();
 	}
 	return cachedShellPath;
+}
+
+/** What building an agent's search PATH needs (first-run card § 1). */
+export interface AgentSearchInputs {
+	/** The PATH the agent's own env sets (exact `PATH` key), or undefined. */
+	envPath: string | undefined;
+	/** The global Node.js path setting. */
+	nodePath: string;
+	/** Windows WSL mode. */
+	wslMode: boolean;
+}
+
+export interface AgentSearchPathOptions {
+	/**
+	 * Prepend the login-shell PATH on macOS/Linux. The spawn and the
+	 * installer pass true; detection passes false, because its probe is
+	 * itself an interactive login shell that sources the same profile.
+	 */
+	includeShellPath: boolean;
+	/** The inherited environment (defaults to `process.env`). */
+	env?: NodeJS.ProcessEnv;
+	/** Login-shell PATH source (defaults to the cached {@link getShellPath}). */
+	shellPath?: () => Promise<string | null>;
+	/** Windows registry PATH source (defaults to `getFullWindowsPath`). */
+	registryPath?: () => string | null;
+}
+
+/**
+ * Read the PATH from an env object. On Windows the lookup is
+ * case-insensitive (as `where` sees it), preferring an exact `PATH` key.
+ */
+export function readEnvPath(env: NodeJS.ProcessEnv): string | undefined {
+	if (!Platform.isWin) return env.PATH;
+	if (env.PATH !== undefined) return env.PATH;
+	const key = Object.keys(env).find((k) => k.toLowerCase() === "path");
+	return key ? env[key] : undefined;
+}
+
+/**
+ * A copy of `env` whose PATH is `searchPath`. On Windows every other-case
+ * key (`Path`) is removed, so the child sees one PATH and detection and the
+ * spawn can't resolve different binaries.
+ */
+export function withSearchPath(
+	env: NodeJS.ProcessEnv,
+	searchPath: string,
+): NodeJS.ProcessEnv {
+	const out: NodeJS.ProcessEnv = {};
+	for (const [key, value] of Object.entries(env)) {
+		if (key === "PATH") continue;
+		if (Platform.isWin && key.toLowerCase() === "path") continue;
+		out[key] = value;
+	}
+	out.PATH = searchPath;
+	return out;
+}
+
+/**
+ * Merge the registry PATH after the existing entries, skipping any already
+ * present (case-insensitive), as `getEnhancedWindowsEnv` does.
+ */
+function mergeRegistryPath(existing: string, registry: string): string {
+	const out = existing.split(";").filter((p) => p.length > 0);
+	for (const p of registry.split(";")) {
+		if (p.length === 0) continue;
+		if (!out.some((e) => e.toLowerCase() === p.toLowerCase())) out.push(p);
+	}
+	return out.join(";");
+}
+
+/**
+ * The PATH the agent spawn builds, in the spawn's order:
+ *  1. the agent's env PATH when set, else the inherited PATH (the spawn's
+ *     env spread replaces, it doesn't merge);
+ *  2. Windows (not WSL): the registry PATH merged after existing entries;
+ *  3. macOS/Linux (not WSL), when `includeShellPath`: the login-shell PATH
+ *     prepended;
+ *  4. the `nodePath` directory prepended (absolute `nodePath` only).
+ *
+ * Shared by the spawn (`acp-client`), the installer and detection, so the
+ * three can't look in different places. Takes resolved inputs rather than
+ * settings because `utils` is a shared leaf.
+ */
+export async function buildAgentSearchPath(
+	inputs: AgentSearchInputs,
+	options: AgentSearchPathOptions,
+): Promise<string> {
+	const env = options.env ?? process.env;
+	let path = inputs.envPath ?? readEnvPath(env) ?? "";
+
+	if (Platform.isWin && !inputs.wslMode) {
+		const registry = (options.registryPath ?? getFullWindowsPath)();
+		if (registry) path = mergeRegistryPath(path, registry);
+	}
+
+	if (!Platform.isWin && !inputs.wslMode && options.includeShellPath) {
+		const shellPath = await (options.shellPath ?? getShellPath)();
+		if (shellPath) path = prependPath(path, shellPath);
+	}
+
+	const nodeDir = resolveNodeDirectory(inputs.nodePath);
+	if (nodeDir) {
+		const separator = Platform.isWin ? ";" : ":";
+		path = path ? `${nodeDir}${separator}${path}` : nodeDir;
+	}
+	return path;
 }
 
 /**

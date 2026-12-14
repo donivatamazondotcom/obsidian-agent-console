@@ -19,7 +19,14 @@
  *   probe never sinks detection.
  */
 
-import { resolveCommandPath } from "../utils/paths";
+import { existsSync } from "fs";
+import { Platform } from "obsidian";
+import type { PathMissingFact } from "../resolvers/first-run-card";
+import {
+	isAbsolutePath,
+	resolveCommandPath,
+	type ResolveCommandOptions,
+} from "../utils/paths";
 
 /** A known agent and the command to probe for its presence. */
 export interface AgentCandidate {
@@ -27,6 +34,10 @@ export interface AgentCandidate {
 	id: string;
 	/** Bare command name or absolute path to probe. */
 	command: string;
+	/** The PATH the spawn would search for this agent (`buildAgentSearchPath`). */
+	searchPath?: string;
+	/** The `nodePath` directory, exported after the login profile runs. */
+	nodeDir?: string;
 }
 
 /**
@@ -45,7 +56,62 @@ export const DEFAULT_AGENT_PRIORITY: readonly string[] = [
 ];
 
 /** Resolve a command to an absolute path, or null when not found. */
-export type CommandResolver = (command: string) => Promise<string | null>;
+export type CommandResolver = (
+	command: string,
+	options?: ResolveCommandOptions,
+) => Promise<string | null>;
+
+/** How an absolute command's existence is checked (injectable for tests). */
+export interface ExistenceCheck {
+	/** Defaults to `fs.existsSync`. */
+	exists?: (path: string) => boolean;
+	/** Defaults to `Platform.isWin`. */
+	isWin?: boolean;
+	/** Defaults to `process.env.PATHEXT`, else `.COM;.EXE;.BAT;.CMD`. */
+	pathExt?: string;
+}
+
+export interface DetectOptions extends ExistenceCheck {
+	/**
+	 * Count an absolute command as found only when the file exists. The
+	 * plugin passes `!windowsWslMode` (in WSL mode the path lives inside WSL).
+	 */
+	checkExistence?: boolean;
+	/** Called with each agent's answer as it lands (blank commands skipped). */
+	onResult?: (agentId: string, found: boolean) => void;
+}
+
+/**
+ * Whether an absolute command exists. On Windows it also accepts
+ * `command + ext` for each PATHEXT entry, because an extensionless shim runs
+ * through the shell (`acp-client` spawns with `shell: true` there).
+ */
+export function absoluteCommandExists(
+	command: string,
+	check: ExistenceCheck = {},
+): boolean {
+	const exists = check.exists ?? existsSync;
+	if (exists(command)) return true;
+	const isWin = check.isWin ?? Platform.isWin;
+	if (!isWin) return false;
+	const pathExt = check.pathExt ?? process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD";
+	return pathExt
+		.split(";")
+		.filter((ext) => ext.length > 0)
+		.some((ext) => exists(command + ext));
+}
+
+async function resolvesFailSoft(
+	resolve: CommandResolver,
+	command: string,
+	options: ResolveCommandOptions,
+): Promise<boolean> {
+	try {
+		return (await resolve(command, options)) !== null;
+	} catch {
+		return false;
+	}
+}
 
 /**
  * Probe each candidate's command in parallel and return the set of agent ids
@@ -59,18 +125,25 @@ export type CommandResolver = (command: string) => Promise<string | null>;
 export async function detectAvailableAgents(
 	candidates: AgentCandidate[],
 	resolve: CommandResolver = resolveCommandPath,
+	options: DetectOptions = {},
 ): Promise<Set<string>> {
 	const results = await Promise.all(
 		candidates.map(async (candidate) => {
 			if (!candidate.command || candidate.command.trim().length === 0) {
 				return null;
 			}
-			try {
-				const resolved = await resolve(candidate.command);
-				return resolved ? candidate.id : null;
-			} catch {
-				return null;
+			const command = candidate.command.trim();
+			let found: boolean;
+			if (options.checkExistence && isAbsolutePath(command)) {
+				found = absoluteCommandExists(command, options);
+			} else {
+				found = await resolvesFailSoft(resolve, candidate.command, {
+					searchPath: candidate.searchPath,
+					nodeDir: candidate.nodeDir,
+				});
 			}
+			options.onResult?.(candidate.id, found);
+			return found ? candidate.id : null;
 		}),
 	);
 
@@ -167,4 +240,188 @@ export async function resolveFirstRunDefaultAgent(
 	priorityOrder: readonly string[] = DEFAULT_AGENT_PRIORITY,
 ): Promise<string> {
 	return chooseFirstRunDefault(await detect(), currentDefault, priorityOrder);
+}
+
+// ---------------------------------------------------------------------------
+// First-run card facts (design C § 1). Pure and injectable; the plugin's raw
+// probes read the smoke markers and settings, then call these.
+// ---------------------------------------------------------------------------
+
+/** Smoke-test marker files in the plugin dir (inert in normal installs). */
+export const DETECTION_MARKER_FILES = [
+	".force-no-agents",
+	".force-cli-only",
+	".force-no-node",
+	".force-path-missing",
+	".force-install-ok",
+	".force-slow-detect",
+] as const;
+
+export type DetectionMarkerFile = (typeof DETECTION_MARKER_FILES)[number];
+
+export interface DetectionMarkers {
+	/** `.force-no-agents`: nothing found (wins over `.force-cli-only`). */
+	noAgents: boolean;
+	/** `.force-cli-only`: the ids its content lists report ready; Claude Code and Codex have their CLI found. null when absent. */
+	cliOnlyReady: string[] | null;
+	/** `.force-no-node`: `npm` not found. */
+	noNode: boolean;
+	/** `.force-path-missing`: lines `<id> <0|1>` (default resolves). null when absent. */
+	pathMissing: Map<string, boolean> | null;
+	/** `.force-install-ok`: installs succeed after 1.5 s without npm. */
+	installOk: boolean;
+	/** `.force-slow-detect`: a 2 s delay before the `ready` probe. */
+	slowDetect: boolean;
+}
+
+export const NO_DETECTION_MARKERS: DetectionMarkers = {
+	noAgents: false,
+	cliOnlyReady: null,
+	noNode: false,
+	pathMissing: null,
+	installOk: false,
+	slowDetect: false,
+};
+
+/** Build the markers from the files present (file name → content). */
+export function parseDetectionMarkers(
+	files: Partial<Record<DetectionMarkerFile, string>>,
+): DetectionMarkers {
+	const has = (f: DetectionMarkerFile) => files[f] !== undefined;
+	const words = (text: string | undefined) =>
+		(text ?? "").split(/\s+/).filter((w) => w.length > 0);
+	let pathMissing: Map<string, boolean> | null = null;
+	if (has(".force-path-missing")) {
+		pathMissing = new Map();
+		for (const line of (files[".force-path-missing"] ?? "").split("\n")) {
+			const [id, ok] = words(line);
+			if (id) pathMissing.set(id, ok === "1");
+		}
+	}
+	return {
+		noAgents: has(".force-no-agents"),
+		cliOnlyReady: has(".force-cli-only") ? words(files[".force-cli-only"]) : null,
+		noNode: has(".force-no-node"),
+		pathMissing,
+		installOk: has(".force-install-ok"),
+		slowDetect: has(".force-slow-detect"),
+	};
+}
+
+/** A built-in as the first-run probes see it. */
+export interface FirstRunProbeAgent {
+	id: string;
+	/** The configured command. */
+	configured: string;
+	/** The built-in's default command. */
+	defaultCommand: string;
+	/** The CLI people install (`claude`, `codex`), when it differs from the adapter. */
+	cliProbe?: string;
+	searchPath?: string;
+	nodeDir?: string;
+}
+
+/** The `ready` probe with the smoke markers applied. */
+export function detectReadyAgents(
+	candidates: AgentCandidate[],
+	params: DetectOptions & { markers: DetectionMarkers; resolve?: CommandResolver },
+): Promise<Set<string>> {
+	const { markers, resolve, ...options } = params;
+	if (markers.noAgents) return Promise.resolve(new Set());
+	if (markers.cliOnlyReady) return Promise.resolve(new Set(markers.cliOnlyReady));
+	return detectAvailableAgents(candidates, resolve ?? resolveCommandPath, options);
+}
+
+/**
+ * Built-ins whose default adapter is missing (not in `ready`), whose
+ * configured command equals the default, and whose CLI resolves with the
+ * agent's own search PATH. A user-set command gets no CLI probe.
+ */
+export async function detectCliOnlyAgents(params: {
+	agents: FirstRunProbeAgent[];
+	ready: ReadonlySet<string>;
+	wslMode: boolean;
+	markers: DetectionMarkers;
+	resolve?: CommandResolver;
+}): Promise<Set<string>> {
+	const { agents, ready, wslMode, markers } = params;
+	if (wslMode || markers.noAgents) return new Set();
+	const candidates = agents.filter((a) => a.cliProbe && !ready.has(a.id));
+	if (markers.cliOnlyReady) return new Set(candidates.map((a) => a.id));
+	const resolve = params.resolve ?? resolveCommandPath;
+	const hits = await Promise.all(
+		candidates
+			.filter((a) => a.configured.trim() === a.defaultCommand.trim())
+			.map(async (a) =>
+				(await resolvesFailSoft(resolve, a.cliProbe as string, {
+					searchPath: a.searchPath,
+					nodeDir: a.nodeDir,
+				}))
+					? a.id
+					: null,
+			),
+	);
+	return new Set(hits.filter((id): id is string => id !== null));
+}
+
+/**
+ * Whether `npm` resolves, with the global search inputs (never an agent's
+ * own env PATH), so one cached answer holds for every surface.
+ */
+export async function detectNodeAvailable(params: {
+	wslMode: boolean;
+	markers: DetectionMarkers;
+	resolve?: CommandResolver;
+	searchPath?: string;
+	nodeDir?: string;
+}): Promise<boolean> {
+	const { wslMode, markers } = params;
+	if (wslMode || markers.noNode) return false;
+	if (markers.cliOnlyReady) return true;
+	return resolvesFailSoft(params.resolve ?? resolveCommandPath, "npm", {
+		searchPath: params.searchPath,
+		nodeDir: params.nodeDir,
+	});
+}
+
+/**
+ * Built-ins whose configured command is absolute and doesn't exist, with
+ * whether the default command resolves (row 6a vs 6b).
+ */
+export async function detectPathMissingAgents(
+	params: ExistenceCheck & {
+		agents: FirstRunProbeAgent[];
+		wslMode: boolean;
+		markers: DetectionMarkers;
+		resolve?: CommandResolver;
+	},
+): Promise<Map<string, PathMissingFact>> {
+	const { agents, wslMode, markers, ...check } = params;
+	const out = new Map<string, PathMissingFact>();
+	if (wslMode) return out;
+	if (markers.pathMissing) {
+		for (const [id, defaultResolves] of markers.pathMissing) {
+			const configured = agents.find((a) => a.id === id)?.configured ?? id;
+			out.set(id, { configured, defaultResolves });
+		}
+		return out;
+	}
+	if (markers.cliOnlyReady) return out;
+	const resolve = params.resolve ?? resolveCommandPath;
+	const missing = agents.filter((a) => {
+		const cmd = a.configured.trim();
+		return isAbsolutePath(cmd) && !absoluteCommandExists(cmd, check);
+	});
+	const answers = await Promise.all(
+		missing.map((a) =>
+			resolvesFailSoft(resolve, a.defaultCommand, {
+				searchPath: a.searchPath,
+				nodeDir: a.nodeDir,
+			}),
+		),
+	);
+	missing.forEach((a, i) =>
+		out.set(a.id, { configured: a.configured.trim(), defaultResolves: answers[i] }),
+	);
+	return out;
 }

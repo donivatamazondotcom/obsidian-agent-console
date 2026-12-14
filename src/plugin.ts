@@ -78,19 +78,29 @@ import {
 	buildAgentDetectionCandidates,
 } from "./services/session-helpers";
 import {
-	detectAvailableAgents,
+	DETECTION_MARKER_FILES,
+	detectCliOnlyAgents,
+	detectNodeAvailable,
+	detectPathMissingAgents,
+	detectReadyAgents,
+	parseDetectionMarkers,
 	resolveFirstRunDefaultAgent,
 	type AgentCandidate,
+	type DetectionMarkerFile,
+	type DetectionMarkers,
+	type FirstRunProbeAgent,
 } from "./services/agent-detection";
+import { buildAgentSearchPath, resolveNodeDirectory } from "./utils/paths";
 import {
 	createFirstRunStore,
 	type FirstRunSnapshot,
 	type FirstRunStore,
 } from "./services/first-run-store";
 import type { PathMissingFact, SetupAction } from "./resolvers/first-run-card";
-import { installAgent } from "./services/agent-installer";
+import { installAgent, type InstallResult } from "./services/agent-installer";
 import { BUILTIN_AGENT_INSTALLS } from "./services/agent-packages";
 import {
+	BUILT_IN_AGENT_KEYS,
 	builtInAgentIds,
 	builtInAgentSettings,
 } from "./services/builtin-agents";
@@ -2292,35 +2302,22 @@ export default class AgentClientPlugin extends Plugin {
 	}
 
 	/**
-	 * Build the first-run store over the raw, uncached probes. The `cliOnly`,
-	 * Node and path probes answer "nothing measured" until their detection
-	 * lands (first-run card slice c); nothing reads them before the card UI.
+	 * Build the first-run store over the raw, uncached probes. Each probe
+	 * reads the smoke markers first (inert in normal installs) and resolves
+	 * commands with the PATH the spawn builds for that agent (§ 1).
 	 */
 	private createFirstRunStore(): FirstRunStore {
 		return createFirstRunStore({
-			probeReady: () => this.probeInstalledAgents(),
-			probeCliOnly: () => Promise.resolve(new Set<string>()),
-			probeNode: () => Promise.resolve(false),
-			probePathMissing: () =>
-				Promise.resolve(new Map<string, PathMissingFact>()),
+			probeReady: (onResult) => this.probeInstalledAgents(onResult),
+			probeCliOnly: (ready) => this.probeCliOnly(ready),
+			probeNode: () => this.probeNode(),
+			probePathMissing: () => this.probePathMissing(),
 			getSettings: () => this.settingsService.getSnapshot(),
 			updateSettings: (updates) =>
 				this.settingsService.updateSettings(updates),
 			subscribeSettings: (listener) =>
 				this.settingsService.subscribe(listener),
-			install: (agentId) => {
-				const pkg = BUILTIN_AGENT_INSTALLS.find(
-					(a) => a.id === agentId,
-				)?.npmPackage;
-				if (!pkg) {
-					return Promise.resolve({
-						ok: false,
-						exitCode: null,
-						message: "",
-					});
-				}
-				return installAgent(pkg);
-			},
+			install: (agentId) => this.runFirstRunInstall(agentId),
 			defaultCommandFor: (agentId) =>
 				builtInAgentSettings(DEFAULT_SETTINGS).find(
 					(a) => a.id === agentId,
@@ -2338,37 +2335,147 @@ export default class AgentClientPlugin extends Plugin {
 	}
 
 	/**
-	 * Probe which configured agents are installed — built-in AND custom.
+	 * Smoke-test markers in the plugin dir (`DETECTION_MARKER_FILES`): files
+	 * that never exist in normal installs, so the first-run card's states are
+	 * smoke-testable on a machine that DOES have agents installed, without
+	 * uninstalling anything. Vault-scoped; smoke tooling creates them. An
+	 * unreadable marker counts as absent.
+	 */
+	private async readDetectionMarkers(): Promise<DetectionMarkers> {
+		const files: Partial<Record<DetectionMarkerFile, string>> = {};
+		const adapter = this.app.vault.adapter;
+		await Promise.all(
+			DETECTION_MARKER_FILES.map(async (name) => {
+				const path = `${this.manifest.dir}/${name}`;
+				try {
+					if (await adapter.exists(path)) {
+						files[name] = await adapter.read(path);
+					}
+				} catch {
+					/* inert — treat as absent */
+				}
+			}),
+		);
+		return parseDetectionMarkers(files);
+	}
+
+	/**
+	 * The search PATH and node dir the spawn would use for this agent, for
+	 * detection (login-shell PATH excluded: the probe shell sources the same
+	 * profile). Empty in WSL mode, where the probe keeps today's lookup.
+	 */
+	private async agentSearch(
+		agentId: string | null,
+	): Promise<{ searchPath?: string; nodeDir?: string }> {
+		const store = this.requireFirstRunStore();
+		const inputs =
+			agentId === null
+				? store.globalSearchInputs()
+				: store.searchInputsFor(agentId);
+		if (inputs.wslMode) return {};
+		return {
+			searchPath: await buildAgentSearchPath(inputs, {
+				includeShellPath: false,
+			}),
+			nodeDir: resolveNodeDirectory(inputs.nodePath),
+		};
+	}
+
+	/**
+	 * Probe which configured agents are found — built-in AND custom.
 	 *
 	 * Candidates come from {@link buildAgentDetectionCandidates}, the single
 	 * enumeration source shared with the landing picker, so a configured agent
-	 * can never be dropped from the detection-gated picker (I171).
+	 * can never be dropped from the detection-gated picker (I171). Do NOT
+	 * reintroduce a hardcoded built-in-only list here — that was the I171 bug
+	 * and is the same class as I167.
 	 *
-	 * Dev/test affordance: a vault-local marker file (`.force-no-agents` in the
-	 * plugin dir) forces an empty result, so the no-agent first-run experience
-	 * is smoke-testable on a machine that DOES have agents installed — without
-	 * uninstalling anything or hand-editing commands. The marker is inert in
-	 * normal installs (the file never exists) and vault-scoped, so it never
-	 * affects another vault. Smoke tooling creates it via `--no-agents`.
+	 * Each agent resolves with its own spawn PATH, an absolute command must
+	 * exist (not in WSL mode), and each answer reports as it lands. Markers:
+	 * `.force-no-agents` (nothing found, wins), `.force-cli-only` (its listed
+	 * ids found), `.force-slow-detect` (2 s delay first).
 	 */
-	private async probeInstalledAgents(): Promise<Set<string>> {
-		const marker = `${this.manifest.dir}/.force-no-agents`;
-		try {
-			if (await this.app.vault.adapter.exists(marker)) {
-				return new Set<string>();
-			}
-		} catch {
-			/* ignore — fall through to real detection */
+	private async probeInstalledAgents(
+		onResult: (agentId: string, found: boolean) => void,
+	): Promise<Set<string>> {
+		const markers = await this.readDetectionMarkers();
+		if (markers.slowDetect) {
+			await new Promise<void>((r) => window.setTimeout(r, 2000));
 		}
-		// Probe EVERY configured agent (built-in + custom) via the single
-		// enumeration source, so detection can never drop a configured agent
-		// from the detection-gated landing picker (I171). Do NOT reintroduce a
-		// hardcoded built-in-only list here — that was the I171 bug and is the
-		// same class as I167.
-		const candidates: AgentCandidate[] = buildAgentDetectionCandidates(
-			this.settings,
+		const candidates: AgentCandidate[] = await Promise.all(
+			buildAgentDetectionCandidates(this.settings).map(async (c) => ({
+				...c,
+				...(await this.agentSearch(c.id)),
+			})),
 		);
-		return detectAvailableAgents(candidates);
+		return detectReadyAgents(candidates, {
+			markers,
+			checkExistence: !this.settings.windowsWslMode,
+			onResult,
+		});
+	}
+
+	/** The built-ins as the first-run probes see them. */
+	private firstRunProbeAgents(): Promise<FirstRunProbeAgent[]> {
+		return Promise.all(
+			BUILT_IN_AGENT_KEYS.map(async (key) => {
+				const agent = this.settings[key];
+				return {
+					id: agent.id,
+					configured: agent.command,
+					defaultCommand: DEFAULT_SETTINGS[key].command,
+					cliProbe: BUILTIN_AGENT_INSTALLS.find((a) => a.id === agent.id)
+						?.cliProbe,
+					...(await this.agentSearch(agent.id)),
+				};
+			}),
+		);
+	}
+
+	/** Built-ins whose CLI is found without their connector (`cliOnly`). */
+	private async probeCliOnly(ready: ReadonlySet<string>): Promise<Set<string>> {
+		return detectCliOnlyAgents({
+			agents: await this.firstRunProbeAgents(),
+			ready,
+			wslMode: this.settings.windowsWslMode,
+			markers: await this.readDetectionMarkers(),
+		});
+	}
+
+	/** Whether `npm` resolves, with the global search inputs (`.force-no-node`). */
+	private async probeNode(): Promise<boolean> {
+		return detectNodeAvailable({
+			wslMode: this.settings.windowsWslMode,
+			markers: await this.readDetectionMarkers(),
+			...(await this.agentSearch(null)),
+		});
+	}
+
+	/** Built-ins whose absolute command is missing (`.force-path-missing`). */
+	private async probePathMissing(): Promise<Map<string, PathMissingFact>> {
+		return detectPathMissingAgents({
+			agents: await this.firstRunProbeAgents(),
+			wslMode: this.settings.windowsWslMode,
+			markers: await this.readDetectionMarkers(),
+		});
+	}
+
+	/**
+	 * The card's Add connector / Install: `npm install -g` with the store's
+	 * global search inputs, so `npm` resolves as the `npm` probe did.
+	 * `.force-install-ok` succeeds after 1.5 s without running npm.
+	 */
+	private async runFirstRunInstall(agentId: string): Promise<InstallResult> {
+		const markers = await this.readDetectionMarkers();
+		if (markers.installOk) {
+			await new Promise<void>((r) => window.setTimeout(r, 1500));
+			return { ok: true, exitCode: 0 };
+		}
+		const pkg = BUILTIN_AGENT_INSTALLS.find((a) => a.id === agentId)?.npmPackage;
+		if (!pkg) return { ok: false, exitCode: null, message: "" };
+		return installAgent(pkg, {
+			searchInputs: this.requireFirstRunStore().globalSearchInputs(),
+		});
 	}
 
 	/**

@@ -30,6 +30,15 @@ describe("agent-packages", () => {
 		expect(byId.get("gemini-cli")?.npmPackage).toBeTruthy();
 	});
 
+	it("first-run card: Claude Code and Codex name the CLI people install; others have none", () => {
+		const byId = new Map(BUILTIN_AGENT_INSTALLS.map((a) => [a.id, a]));
+		expect(byId.get("claude-code-acp")?.cliProbe).toBe("claude");
+		expect(byId.get("codex-acp")?.cliProbe).toBe("codex");
+		for (const id of ["gemini-cli", "kiro-cli", "opencode-acp", "antigravity-acp"]) {
+			expect(byId.get(id)?.cliProbe).toBeUndefined();
+		}
+	});
+
 	it("ids are unique and every entry has a displayName + docsSlug", () => {
 		const ids = BUILTIN_AGENT_INSTALLS.map((a) => a.id);
 		expect(new Set(ids).size).toBe(ids.length);

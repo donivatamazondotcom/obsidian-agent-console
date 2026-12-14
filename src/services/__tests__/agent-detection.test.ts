@@ -48,7 +48,10 @@ describe("T01: detectAvailableAgents maps installed commands to agent ids", () =
 		);
 		expect(available).toEqual(new Set(["kiro-cli"]));
 		expect(resolve).toHaveBeenCalledTimes(1);
-		expect(resolve).toHaveBeenCalledWith("kiro-cli");
+		expect(resolve).toHaveBeenCalledWith("kiro-cli", {
+			searchPath: undefined,
+			nodeDir: undefined,
+		});
 	});
 
 	it("treats a resolver rejection as not-available (fail-soft)", async () => {

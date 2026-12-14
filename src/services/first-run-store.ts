@@ -44,16 +44,9 @@ import {
 	detectionInputKey,
 } from "./builtin-agents";
 import { findAgentSettings, getAvailableAgentsFromSettings } from "./session-helpers";
+import type { AgentSearchInputs } from "../utils/paths";
 
-/** What detection needs to build an agent's search PATH. */
-export interface AgentSearchInputs {
-	/** The PATH the agent's own env sets, or undefined (inherit). */
-	envPath: string | undefined;
-	/** The global Node.js path setting. */
-	nodePath: string;
-	/** Windows WSL mode. */
-	wslMode: boolean;
-}
+export type { AgentSearchInputs };
 
 /** One agent's own answer from a `ready` probe. */
 export interface ReadyAnswer {

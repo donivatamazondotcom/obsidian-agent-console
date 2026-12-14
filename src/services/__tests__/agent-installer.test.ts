@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
 	buildInstallArgs,
+	buildInstallEnv,
 	summarizeInstallFailure,
 	installAgent,
 	type InstallProcess,
@@ -112,5 +113,32 @@ describe("installAgent (injected spawn)", () => {
 		expect(result.ok).toBe(false);
 		expect(result.exitCode).toBeNull();
 		expect(result.message).toMatch(/npm|Node/i);
+	});
+});
+
+/**
+ * First-run card § 1: the installer's `npm` runs with the same search PATH
+ * the spawn builds (`buildAgentSearchPath`, global inputs), so the `npm`
+ * probe and the install look in the same places (T16 buildInstallEnv).
+ * Seam: the public `buildInstallEnv` / `installAgent`; faked: the spawn
+ * function, recording the env it is given (R2, R4). Literals (R5).
+ */
+describe("first-run card: install env from the shared search PATH", () => {
+	const inputs = { envPath: undefined, nodePath: "/opt/node/bin/node", wslMode: false };
+
+	it("buildInstallEnv puts the global nodePath directory in the install PATH", async () => {
+		const env = await buildInstallEnv(inputs);
+		expect(env.PATH?.split(":")[0]).toBe("/opt/node/bin");
+	});
+
+	it("installAgent with searchInputs spawns npm with that PATH", async () => {
+		let seen: NodeJS.ProcessEnv | undefined;
+		const spawnFn: InstallSpawn = (cmd, args, opts) => {
+			seen = opts.env;
+			return fakeSpawn({ close: 0 })(cmd, args, opts);
+		};
+		const result = await installAgent("@scope/pkg", { searchInputs: inputs, spawnFn });
+		expect(result.ok).toBe(true);
+		expect(seen?.PATH?.split(":")[0]).toBe("/opt/node/bin");
 	});
 });
