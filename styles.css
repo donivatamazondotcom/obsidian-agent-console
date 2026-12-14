@@ -1323,6 +1323,8 @@ del.acp-header-branded-profile {
 .agent-client-first-run-body {
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
+	/* Absolute paths and commands can be long. */
+	overflow-wrap: anywhere;
 }
 
 .agent-client-first-run-body p {
@@ -1359,12 +1361,20 @@ del.acp-header-branded-profile {
 	height: auto;
 	padding: var(--size-2-3) var(--size-4-2);
 	text-align: left;
+	white-space: normal;
 	cursor: pointer;
+}
+
+.agent-client-first-run-choice-name,
+.agent-client-first-run-choice-fact {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .agent-client-first-run-choice-fact {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+	text-align: right;
 }
 
 .agent-client-first-run-actions {

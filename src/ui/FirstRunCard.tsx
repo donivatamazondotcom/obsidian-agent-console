@@ -229,7 +229,9 @@ function renderMsg(m: Msg): React.ReactNode {
 			const value = token ? m.params?.[token[1]] : undefined;
 			if (!token || value === undefined) return <React.Fragment key={i}>{part}</React.Fragment>;
 			return code.includes(token[1]) ? (
-				<code key={i}>{value}</code>
+				<code key={i} translate="no">
+					{value}
+				</code>
 			) : (
 				<React.Fragment key={i}>{value}</React.Fragment>
 			);
