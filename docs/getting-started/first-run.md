@@ -51,7 +51,7 @@ If you know the agent works and Agent Console got it wrong, click **Try starting
 Agent Console searches the same places the agent starts from: your login shell's PATH, the agent's own PATH setting, and the Node.js path in settings. So it finds CLIs installed under version managers (mise, nvm, asdf) and `~/.local/bin`, not just the system path. When you change an agent's path or environment in settings, it checks again on its own once you stop typing. If you installed an agent outside Obsidian, click **Re-detect**.
 
 ::: info
-"Found" means the command exists on this computer. It doesn't mean the agent is signed in. Sign-in is checked when you start your first chat, and any problem shows up right in the panel.
+"Found" means the command exists on this computer. It doesn't mean the agent is signed in. Sign-in is checked when you start your first chat, and any problem shows up right in the panel. To sign in or set an API key, see your agent's page in [Agent Setup](/agent-setup/).
 :::
 
 ## What's next
