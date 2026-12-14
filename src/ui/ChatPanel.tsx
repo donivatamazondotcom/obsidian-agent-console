@@ -1787,8 +1787,11 @@ export function ChatPanel({
 			const agentId =
 				agent.session.agentId || config?.agent || initialAgentId;
 			if (!agentId) return false;
-			const { findAgentSettings, buildAgentConfigWithApiKey } =
-				await import("../services/session-helpers");
+			const {
+				findAgentSettings,
+				buildAgentConfigWithApiKey,
+				resolveAgentSessionTools,
+			} = await import("../services/session-helpers");
 			const agentSettings = findAgentSettings(plugin.settings, agentId);
 			if (!agentSettings) return false;
 			const agentConfig = buildAgentConfigWithApiKey(
@@ -1796,6 +1799,12 @@ export function ChatPanel({
 				agentSettings,
 				agentId,
 				cwd,
+				// §4 Message cap, from the same tools a new session states.
+				resolveAgentSessionTools(
+					plugin.settings,
+					agentId,
+					plugin.settingsService.getDevSessionToolsOverride(),
+				),
 			);
 			await acpClient.initialize(agentConfig);
 			// I54: propagate the just-fetched capabilities into session

@@ -397,11 +397,20 @@ export function useAgentSession(
 					return null;
 				}
 
+				// Kiro V3 session tools ([[Agent-Spawned Sessions]] § Slice (a)):
+				// live settings at call time, plus b2's dev override. The same
+				// tools set the launch's message cap (§4).
+				const sessionTools = resolveAgentSessionTools(
+					settings,
+					agentId,
+					settingsAccess.getDevSessionToolsOverride?.() ?? null,
+				);
 				const agentConfig = buildAgentConfigWithApiKey(
 					settings,
 					agentSettings,
 					agentId,
 					effectiveCwd,
+					sessionTools,
 				);
 
 				const initResult =
@@ -424,16 +433,14 @@ export function useAgentSession(
 				const picksAsInputs =
 					typeof agentClient.acceptsInitialConfigPicks === "function" &&
 					agentClient.acceptsInitialConfigPicks();
-				// Kiro V3 session tools ([[Agent-Spawned Sessions]] § Slice (a)):
-				// live settings at call time, V3 branch only, and passed only
-				// when a toggle is on so a default config's call is unchanged.
-				const sessionTools = resolveAgentSessionTools(settings, agentId);
+				// Passed only when a toggle is on, so a default config's call is
+				// unchanged.
 				const initialPicks = {
 					modelId: savedPicks.model,
 					effortLevel: savedPicks.thoughtLevel,
 				};
 				const sessionResult = picksAsInputs
-					? sessionTools.awareness === true
+					? sessionTools.awareness === true || sessionTools.local === true
 						? await agentClient.newSession(
 								effectiveCwd,
 								initialPicks,
@@ -955,6 +962,11 @@ export function useAgentSession(
 					agentSettings,
 					agentId,
 					effectiveCwd,
+					resolveAgentSessionTools(
+						settings,
+						agentId,
+						settingsAccess.getDevSessionToolsOverride?.() ?? null,
+					),
 				);
 				await agentClient.initialize(agentConfig);
 				ensureCurrent();

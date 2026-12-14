@@ -1542,6 +1542,16 @@ export default class AgentClientPlugin extends Plugin {
 	}
 
 	/**
+	 * Dev only ([[Agent-Spawned Sessions]] b2 smoke): turn helper sessions on
+	 * for tabs opened after this call. In memory; a reload clears it. Called
+	 * from the console as
+	 * `app.plugins.plugins["agent-console"].setDevSessionToolsOverride({ local: true })`.
+	 */
+	setDevSessionToolsOverride(override: { local?: boolean } | null): void {
+		this.settingsService.setDevSessionToolsOverride(override);
+	}
+
+	/**
 	 * Get all available agents (claude, codex, gemini, custom)
 	 */
 	getAvailableAgents(): Array<{ id: string; displayName: string }> {

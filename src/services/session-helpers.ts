@@ -9,6 +9,7 @@ import {
 	readKiroEngineSetting,
 	resolveKiroEngine,
 	type InitialSessionTools,
+	KIRO_HELPER_DELIVERY_LIMIT,
 	type KiroEngine,
 } from "../acp/kiro-v3";
 import type {
@@ -296,6 +297,12 @@ export function resolveAgentKiroEngine(
 export function resolveAgentSessionTools(
 	settings: Pick<AgentClientPluginSettings, "kiro" | "customAgents">,
 	agentId: string,
+	/**
+	 * b2's dev-only override ([[Agent-Spawned Sessions]] Delivery plan),
+	 * never persisted. Its `local` turns helpers on for a V3 agent; a saved
+	 * value can't until b3.
+	 */
+	devOverride?: { local?: boolean } | null,
 ): InitialSessionTools {
 	if (resolveAgentKiroEngine(settings, agentId) !== "v3") return {};
 	let tools;
@@ -306,7 +313,10 @@ export function resolveAgentSessionTools(
 		if (!custom || !isKiroCliCommand(custom.command)) return {};
 		tools = custom.kiroSessionTools;
 	}
-	return tools?.awareness === true ? { awareness: true } : {};
+	return {
+		...(tools?.awareness === true ? { awareness: true } : {}),
+		...(devOverride?.local === true ? { local: true } : {}),
+	};
 }
 
 /**
@@ -381,6 +391,8 @@ export function buildAgentConfigWithApiKey(
 	agentSettings: BaseAgentSettings,
 	agentId: string,
 	workingDirectory: string,
+	/** The resolved session tools; `local` sets the §4 message cap. */
+	sessionTools: InitialSessionTools = {},
 ) {
 	const baseConfig = toAgentConfig(agentSettings, workingDirectory);
 
@@ -428,6 +440,10 @@ export function buildAgentConfigWithApiKey(
 		return {
 			...baseConfig,
 			kiroEngine: "v3" as const,
+			// §4 Message cap: only when helpers can start on this launch.
+			...(sessionTools.local === true
+				? { kiroDeliveryLimit: KIRO_HELPER_DELIVERY_LIMIT }
+				: {}),
 			// I302: Default may fall back to V2 on a kiro-cli without V3.
 			...(followsKiroDefault(settings, agentId)
 				? { kiroEngineFollowsDefault: true as const }
