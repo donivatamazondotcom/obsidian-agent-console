@@ -11,6 +11,14 @@ import { render, cleanup } from "@testing-library/react";
 import * as React from "react";
 
 import { InputArea, type InputAreaProps } from "../InputArea";
+
+// Draw a real <svg> so the send icon's color class can be read.
+vi.mock("obsidian", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	setIcon: (el: HTMLElement) => {
+		el.replaceChildren(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+	},
+}));
 import type AgentClientPlugin from "../../plugin";
 import type { IChatViewHost } from "../view-host";
 import type { UseSuggestionsReturn } from "../../hooks/useSuggestions";
@@ -104,5 +112,27 @@ describe("InputArea under a first-run card", () => {
 	it("without a card the normal placeholder shows", () => {
 		const { container } = render(<InputArea {...baseProps({ setupNeeded: false })} />);
 		expect(textarea(container).getAttribute("placeholder")).toContain("Message Claude Code");
+	});
+
+	it("typed text under a card: the send icon looks inactive, matching the disabled button", () => {
+		const { container } = render(
+			<InputArea {...baseProps({ setupNeeded: true, inputValue: "hello" })} />,
+		);
+		const button = container.querySelector(".agent-client-chat-send-button") as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+		const svg = button.querySelector("svg");
+		expect(svg?.classList.contains("agent-client-icon-active")).toBe(false);
+		expect(svg?.classList.contains("agent-client-icon-inactive")).toBe(true);
+	});
+
+	it("typed text with send allowed: the send icon looks active", () => {
+		const { container } = render(
+			<InputArea
+				{...baseProps({ setupNeeded: false, inputValue: "hello", isSessionReady: true, lazyState: "ready" })}
+			/>,
+		);
+		const button = container.querySelector(".agent-client-chat-send-button") as HTMLButtonElement;
+		expect(button.disabled).toBe(false);
+		expect(button.querySelector("svg")?.classList.contains("agent-client-icon-active")).toBe(true);
 	});
 });

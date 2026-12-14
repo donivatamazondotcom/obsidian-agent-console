@@ -218,6 +218,20 @@ export function useFirstRunCard(args: UseFirstRunCardArgs): UseFirstRunCardResul
 
 // ── Rendering ──────────────────────────────────────────────────────────────
 
+/** Long paths and commands may break after a `/`, never mid-word. */
+function withSlashBreaks(value: string): React.ReactNode {
+	const parts = value.split("/");
+	return parts.map((part, i) =>
+		i < parts.length - 1 ? (
+			<React.Fragment key={i}>
+				{part}/<wbr />
+			</React.Fragment>
+		) : (
+			<React.Fragment key={i}>{part}</React.Fragment>
+		),
+	);
+}
+
 /** A translated message; params named in `code` render inside `<code>`. */
 function renderMsg(m: Msg): React.ReactNode {
 	if (!m.code || m.code.length === 0) return t(m.key, m.params);
@@ -230,7 +244,7 @@ function renderMsg(m: Msg): React.ReactNode {
 			if (!token || value === undefined) return <React.Fragment key={i}>{part}</React.Fragment>;
 			return code.includes(token[1]) ? (
 				<code key={i} translate="no">
-					{value}
+					{withSlashBreaks(value)}
 				</code>
 			) : (
 				<React.Fragment key={i}>{value}</React.Fragment>

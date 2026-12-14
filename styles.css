@@ -1306,7 +1306,9 @@ del.acp-header-branded-profile {
 	flex-direction: column;
 	gap: var(--size-4-2);
 	width: 100%;
-	max-width: 360px;
+	/* Fills the chat column, capped so lines stay readable; centered. */
+	max-width: 640px;
+	margin: 0 auto;
 	padding: var(--size-4-4);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
@@ -1323,8 +1325,8 @@ del.acp-header-branded-profile {
 .agent-client-first-run-body {
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
-	/* Absolute paths and commands can be long. */
-	overflow-wrap: anywhere;
+	/* Long paths and commands break after a slash (<wbr>), else at a word. */
+	overflow-wrap: break-word;
 }
 
 .agent-client-first-run-body p {

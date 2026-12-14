@@ -114,6 +114,22 @@ describe("FirstRunCardView rendering", () => {
 		expect(button(container, "Use another agent")).toBeTruthy();
 	});
 
+	it("a long path breaks only after a slash, and reads unchanged (row 6b)", async () => {
+		const path = "/Users/someone/.local/share/mise/installs/node/lts/bin/claude-agent-acp";
+		const s = makeFakeFirstRunStore(
+			{},
+			{ pathMissing: new Map([[CLAUDE, { configured: path, defaultResolves: false }]]) },
+		);
+		await warmFacts(s, []);
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		await flush();
+		const code = container.querySelector(".agent-client-first-run-body code") as HTMLElement;
+		expect(code.textContent).toBe(path);
+		const breaks = code.querySelectorAll("wbr");
+		expect(breaks.length).toBe(path.split("/").length - 1);
+		for (const wbr of Array.from(breaks)) expect(wbr.previousSibling?.textContent?.endsWith("/")).toBe(true);
+	});
+
 	it("the landing has no Try starting <Target> anyway", async () => {
 		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
 		await warmFacts(s, []);

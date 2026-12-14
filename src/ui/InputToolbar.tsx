@@ -257,14 +257,16 @@ export function InputToolbar({
 			if (isSending) {
 				svg.classList.add("agent-client-icon-sending");
 			} else {
+				// Active only when a click would send: text alone isn't enough
+				// while the button is disabled (e.g. under a first-run card).
 				svg.classList.add(
-					hasContent
+					hasContent && !isButtonDisabled
 						? "agent-client-icon-active"
 						: "agent-client-icon-inactive",
 				);
 			}
 		},
-		[isSending, hasContent],
+		[isSending, hasContent, isButtonDisabled],
 	);
 
 	useEffect(() => {
