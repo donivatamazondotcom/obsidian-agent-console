@@ -2459,6 +2459,7 @@ export function ChatPanel({
 				helperId,
 				epoch: acpClient.getAttachEpoch(),
 				stoppedHelpers: 0,
+				parentSessionId: acpClient.getAttachedParentSessionId(),
 			});
 		}
 		return unsubscribe;

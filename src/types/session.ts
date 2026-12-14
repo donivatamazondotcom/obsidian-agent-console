@@ -884,6 +884,12 @@ export interface SavedSessionInfo {
 	 */
 	lastTurnAt?: string;
 	/**
+	 * The title is the user's own rename ([[Agent-Spawned Sessions]] §2
+	 * Label). Set by `SessionStore.renameSession`, cleared by nothing; an
+	 * engine title never replaces a marked title.
+	 */
+	titleIsCustom?: boolean;
+	/**
 	 * Kiro engine of the session's latest saved turn (D2). Written only by
 	 * `SessionStore.recordTurnSave`; a save without one keeps it. Read through
 	 * `parseSessionEngine`. Absent on records saved before D2.

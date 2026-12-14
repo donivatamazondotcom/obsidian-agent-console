@@ -37,7 +37,7 @@ import { AcpTypeConverter } from "./type-converter";
 import { TerminalManager } from "./terminal-handler";
 import type { TerminalTiming } from "../types/chat-time";
 import { PermissionManager } from "./permission-handler";
-import { AcpHandler, type HelperEvent } from "./acp-handler";
+import { AcpHandler, type HelperEvent, type HelperInfo } from "./acp-handler";
 import {
 	KIRO_SESSION_NOTIFY_METHOD,
 	KIRO_SESSIONS_CHANGED_METHOD,
@@ -187,7 +187,7 @@ class KiroV3Missing extends Error {
 }
 
 export { AttachedSessionError };
-export type { HelperEvent };
+export type { HelperEvent, HelperInfo };
 
 /**
  * Why a helper tab's client stopped running on its parent's process
@@ -205,6 +205,12 @@ export type AttachChange =
 			epoch: number;
 			/** Working helpers of this client's own process that the attach stopped (§1). */
 			stoppedHelpers: number;
+			/**
+			 * The session of the tab whose process this client attaches to
+			 * (the parent client's own session; for a nested link, not the
+			 * link's parent). The panel resolves its label (§1).
+			 */
+			parentSessionId: string | null;
 	  }
 	| { attached: false; helperId: string; epoch: number; cause: DetachCause };
 
@@ -262,6 +268,9 @@ export class AcpClient {
 	/** Bumped by every attach and detach (§2 Attachment epoch). */
 	private attachEpoch = 0;
 	private attachListeners = new Set<(change: AttachChange) => void>();
+	private helperInfoListeners = new Set<(info: HelperInfo) => void>();
+	/** Unsubscribes from the parent handler's roster facts for the helper. */
+	private helperInfoUnsub: (() => void) | null = null;
 	/** Settles once the current attach has completed, or on detach. */
 	private attachDone: Promise<void> = Promise.resolve();
 	private settleAttachDone: (() => void) | null = null;
@@ -881,14 +890,21 @@ export class AcpClient {
 	async attach(
 		parent: AcpClient,
 		helperId: string,
-		opts: { tabId?: string | null } = {},
+		opts: { tabId?: string | null; parentGeneration?: number } = {},
 	): Promise<void> {
 		if (this.retired) throw new ClientRetiredError();
 		if (parent === this) throw new Error("A client can't attach to itself");
 		if (this.attachedTo === parent && this.attachedHelperId === helperId) {
 			return;
 		}
+		// §1: the link this attach acts on ended with the parent's process.
+		const parentGone = (): boolean =>
+			opts.parentGeneration !== undefined &&
+			(parent.getProcessGeneration() !== opts.parentGeneration ||
+				parent.conn() === null);
+		if (parentGone()) return;
 		if (this.attachedTo) await this.disconnect();
+		if (parentGone()) return;
 		let settle!: () => void;
 		this.attachDone = new Promise<void>((resolve) => (settle = resolve));
 		this.settleAttachDone = settle;
@@ -897,6 +913,10 @@ export class AcpClient {
 			if (this.retired) {
 				this.finishAttachWait();
 				throw new ClientRetiredError();
+			}
+			if (parentGone()) {
+				this.finishAttachWait();
+				return;
 			}
 		}
 		const ownProcess = this.agentProcess !== null || this.connection !== null;
@@ -923,6 +943,49 @@ export class AcpClient {
 
 	isAttached(): boolean {
 		return this.attachedTo !== null;
+	}
+
+	/**
+	 * This client's process generation: `killProcessTree` and attach in
+	 * place bump it. A view reads the parent's in the link listener and
+	 * passes it to `attach()` (§1 recheck).
+	 */
+	getProcessGeneration(): number {
+		return this.connectionGeneration;
+	}
+
+	/** The session of the tab whose process this client runs on, or null. */
+	getAttachedParentSessionId(): string | null {
+		return this.attachedTo?.getSessionId() ?? null;
+	}
+
+	/**
+	 * The attached helper's roster title and reported status, read from
+	 * the parent's registry (§2 Label and Marking), or null when detached.
+	 */
+	getHelperInfo(): HelperInfo | null {
+		const parent = this.attachedTo;
+		const id = this.attachedHelperId;
+		if (!parent || !id) return null;
+		return (
+			parent.handler.getHelperInfo(id) ?? { title: null, reportedStatus: null }
+		);
+	}
+
+	/** Fires while attached when the helper's roster title or status changes. */
+	onHelperInfo(callback: (info: HelperInfo) => void): () => void {
+		this.helperInfoListeners.add(callback);
+		return () => this.helperInfoListeners.delete(callback);
+	}
+
+	/**
+	 * A session's roster title on this client's connection (the parent's
+	 * for an attached client), for the §4 notify sender label.
+	 */
+	getSessionTitle(sessionId: string): string | null {
+		const owner = this.attachedTo ?? this;
+		const title = owner.handler.getHelperInfo(sessionId)?.title?.trim();
+		return title ? title : null;
 	}
 
 	getAttachedHelperId(): string | null {
@@ -983,12 +1046,17 @@ export class AcpClient {
 		if (opts.tabId !== undefined) {
 			parent.handler.setHelperTab(helperId, opts.tabId);
 		}
+		this.helperInfoUnsub?.();
+		this.helperInfoUnsub = parent.handler.onHelperInfo(helperId, (info) => {
+			for (const listener of [...this.helperInfoListeners]) listener(info);
+		});
 		this.attachEpoch++;
 		this.emitAttachChange({
 			attached: true,
 			helperId,
 			epoch: this.attachEpoch,
 			stoppedHelpers,
+			parentSessionId: parent.getSessionId(),
 		});
 	}
 
@@ -1043,6 +1111,8 @@ export class AcpClient {
 		this.handler.resetProcessTracking(cause);
 		this.handler.dropAdoptQueue();
 		this.cancelAllOperations();
+		this.helperInfoUnsub?.();
+		this.helperInfoUnsub = null;
 		this.attachedTo = null;
 		this.attachedHelperId = null;
 		this.parentTeardowns.add(teardown);
@@ -1087,6 +1157,8 @@ export class AcpClient {
 		parent.handler.setHelperTab(helperId, null);
 		this.handler.resetProcessTracking("ended-by-plugin");
 		this.handler.dropAdoptQueue();
+		this.helperInfoUnsub?.();
+		this.helperInfoUnsub = null;
 		this.attachedTo = null;
 		this.attachedHelperId = null;
 		this.attachEpoch++;

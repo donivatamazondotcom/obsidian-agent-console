@@ -73,6 +73,12 @@ export type HelperEvent = {
 type PermissionAnswer = acp.RequestPermissionResponse;
 const CANCELLED: PermissionAnswer = { outcome: { outcome: "cancelled" } };
 
+/** A helper's roster facts: display only (§2 Label and Marking). */
+export interface HelperInfo {
+	title: string | null;
+	reportedStatus: string | null;
+}
+
 /** What the pending queue and an adopt queue keep: the full payload and its arrival time. */
 type QueuedPayload =
 	| { params: acp.SessionNotification; arrivedAt: number }
@@ -159,6 +165,7 @@ export class AcpHandler {
 	 */
 	private routes = new Map<string, AcpHandler>();
 	private helperListeners = new Set<(event: HelperEvent) => void>();
+	private helperInfoListeners = new Map<string, Set<(info: HelperInfo) => void>>();
 	/**
 	 * b2, on a helper's own handler: the items held from attach until its
 	 * tab adopts. `attaching` is true while the attach is still in progress
@@ -209,6 +216,32 @@ export class AcpHandler {
 	onHelperEvent(callback: (event: HelperEvent) => void): () => void {
 		this.helperListeners.add(callback);
 		return () => this.helperListeners.delete(callback);
+	}
+
+	/**
+	 * Listen for a helper's roster facts (§2 Label and Marking): fires when
+	 * a `_kiro/sessions/changed` row changes its title or reported status.
+	 * The facts never join a transcript. Returns an unsubscribe fn.
+	 */
+	onHelperInfo(helperId: string, callback: (info: HelperInfo) => void): () => void {
+		let set = this.helperInfoListeners.get(helperId);
+		if (!set) {
+			set = new Set();
+			this.helperInfoListeners.set(helperId, set);
+		}
+		set.add(callback);
+		return () => {
+			const current = this.helperInfoListeners.get(helperId);
+			current?.delete(callback);
+			if (current?.size === 0) this.helperInfoListeners.delete(helperId);
+		};
+	}
+
+	/** A session's roster title and reported status, or null when untracked. */
+	getHelperInfo(sessionId: string): HelperInfo | null {
+		const s = this.helperRegistry.sessions[sessionId];
+		if (!s) return null;
+		return { title: s.title ?? null, reportedStatus: s.reportedStatus ?? null };
 	}
 
 	/** Record the tab that holds a linked helper (§1, §5: null when none). */
@@ -633,7 +666,18 @@ export class AcpHandler {
 	sessionsChanged(params: KiroSessionsChangedParams): Promise<void> {
 		if (!this.isKiroV3()) return Promise.resolve();
 		for (const row of params.upserted) {
+			const before = this.getHelperInfo(row.sessionId);
 			this.helperRegistry = recordRosterRow(this.helperRegistry, row);
+			const after = this.getHelperInfo(row.sessionId);
+			const listeners = this.helperInfoListeners.get(row.sessionId);
+			if (
+				after &&
+				listeners &&
+				((before?.title ?? null) !== after.title ||
+					(before?.reportedStatus ?? null) !== after.reportedStatus)
+			) {
+				for (const listener of [...listeners]) listener(after);
+			}
 			if (row.parentSessionId && this.isOwned(row.parentSessionId)) {
 				this.link(row.sessionId, row.parentSessionId);
 			}

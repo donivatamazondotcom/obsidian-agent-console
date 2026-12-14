@@ -40,6 +40,7 @@ type Internals = {
 		sessionUpdate: (p: acp.SessionNotification) => Promise<void>;
 		requestPermission: (p: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>;
 		hasRoute: (id: string) => boolean;
+		sessionsChanged: (p: { upserted: Array<{ sessionId: string; title?: string; status?: string; parentSessionId?: string }> }) => Promise<void>;
 		getHelperRegistry: () => { sessions: Record<string, { tabId: string | null }> };
 	};
 	permissionManager: { hasPendingFor: (id: string) => boolean };
@@ -181,7 +182,7 @@ describe("T7: the attached client reads the parent's process and launch state", 
 		expect(helper.client.getCurrentAgentId()).toBe("kiro-cli");
 		expect(helper.client.storesSessionConfig()).toBe(true);
 		expect(helper.changes).toEqual([
-			{ attached: true, helperId: "H", epoch: helper.client.getAttachEpoch(), stoppedHelpers: 0 },
+			{ attached: true, helperId: "H", epoch: helper.client.getAttachEpoch(), stoppedHelpers: 0, parentSessionId: "P" },
 		]);
 		// The registry records the helper's tab.
 		expect(parent.c.handler.getHelperRegistry().sessions.H?.tabId).toBe("tab-H");
@@ -478,5 +479,98 @@ describe("T9c: attach in place over a holder running its own process", () => {
 		await attaching;
 		expect(holder.client.isAttached()).toBe(true);
 		expect(holder.c.agentProcess).toBeNull();
+	});
+});
+
+describe("T25: roster facts, the attach signal's parent and the parent recheck (step 4c)", () => {
+	it("getHelperInfo reads the parent's registry; onHelperInfo fires on a title or status change only, and adds no transcript item", async () => {
+		const { parent, helper } = await linkedPair();
+		const infos: Array<{ title: string | null; reportedStatus: string | null }> = [];
+		helper.client.onHelperInfo((i) => infos.push(i));
+		expect(helper.client.getHelperInfo()).toEqual({ title: null, reportedStatus: null });
+		helper.received.length = 0;
+		await parent.c.handler.sessionsChanged({ upserted: [{ sessionId: "H", title: "Lint the vault" }] });
+		await parent.c.handler.sessionsChanged({ upserted: [{ sessionId: "H", title: "Lint the vault" }] });
+		await parent.c.handler.sessionsChanged({ upserted: [{ sessionId: "H", title: "Lint the vault", status: "running eslint" }] });
+		await parent.c.handler.sessionsChanged({ upserted: [{ sessionId: "OTHER", title: "Not mine" }] });
+		expect(infos).toEqual([
+			{ title: "Lint the vault", reportedStatus: null },
+			{ title: "Lint the vault", reportedStatus: "running eslint" },
+		]);
+		expect(helper.client.getHelperInfo()).toEqual({ title: "Lint the vault", reportedStatus: "running eslint" });
+		expect(helper.received).toEqual([]);
+	});
+
+	it("a roster title that arrived before the attach is read on attach", async () => {
+		const parent = running("P");
+		const helper = fresh();
+		let attached: Promise<void> | null = null;
+		parent.client.onHelperEvent((ev) => {
+			if (ev.kind === "linked") attached = helper.client.attach(parent.client, ev.helperId);
+		});
+		await parent.c.handler.sessionsChanged({ upserted: [{ sessionId: "H", title: "Early title", parentSessionId: "P" }] });
+		await attached;
+		expect(helper.client.getHelperInfo()).toEqual({ title: "Early title", reportedStatus: null });
+	});
+
+	it("after a detach, onHelperInfo stops firing and getHelperInfo is null", async () => {
+		const { parent, helper } = await linkedPair();
+		const infos: unknown[] = [];
+		helper.client.onHelperInfo((i) => infos.push(i));
+		await helper.client.disconnect();
+		await parent.c.handler.sessionsChanged({ upserted: [{ sessionId: "H", title: "Later" }] });
+		expect(infos).toEqual([]);
+		expect(helper.client.getHelperInfo()).toBeNull();
+	});
+
+	it("getSessionTitle reads the connection's registry, the parent's for an attached client", async () => {
+		const { parent, helper } = await linkedPair();
+		await parent.c.handler.sessionsChanged({ upserted: [{ sessionId: "H", title: "Lint the vault" }] });
+		expect(parent.client.getSessionTitle("H")).toBe("Lint the vault");
+		expect(helper.client.getSessionTitle("H")).toBe("Lint the vault");
+		expect(helper.client.getSessionTitle("nobody")).toBeNull();
+	});
+
+	it("the attach signal carries the session of the tab whose process it attaches to", async () => {
+		const { helper } = await linkedPair();
+		expect(helper.changes[0]).toMatchObject({ attached: true, parentSessionId: "P" });
+		expect(helper.client.getAttachedParentSessionId()).toBe("P");
+		await helper.client.disconnect();
+		expect(helper.client.getAttachedParentSessionId()).toBeNull();
+	});
+
+	it("an attach whose parent process ended while the holder initialized never attaches", async () => {
+		const parent = running("P");
+		const holder = fresh();
+		let finish!: () => void;
+		holder.c.initializePromise = new Promise<unknown>((r) => (finish = () => r(INIT)));
+		holder.c.initializingAgentId = "kiro-cli";
+		const gen = parent.client.getProcessGeneration();
+		const attaching = holder.client.attach(parent.client, "H", { parentGeneration: gen });
+		await flush();
+		await parent.client.disconnect();
+		expect(parent.client.getProcessGeneration()).not.toBe(gen);
+		finish();
+		await attaching;
+		expect(holder.client.isAttached()).toBe(false);
+		expect(holder.changes).toEqual([]);
+		expect(parent.c.handler.hasRoute("H")).toBe(false);
+	});
+
+	it("an attach given a generation the parent already left never attaches", async () => {
+		const parent = running("P");
+		const holder = fresh();
+		const gen = parent.client.getProcessGeneration();
+		await parent.client.disconnect();
+		await holder.client.attach(parent.client, "H", { parentGeneration: gen });
+		expect(holder.client.isAttached()).toBe(false);
+		expect(holder.changes).toEqual([]);
+	});
+
+	it("an attach with the current generation attaches", async () => {
+		const parent = running("P");
+		const holder = fresh();
+		await holder.client.attach(parent.client, "H", { parentGeneration: parent.client.getProcessGeneration() });
+		expect(holder.client.isAttached()).toBe(true);
 	});
 });
