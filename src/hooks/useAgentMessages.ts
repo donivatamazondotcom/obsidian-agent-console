@@ -17,6 +17,7 @@ import type {
 	ImagePromptContent,
 	ResourceLinkPromptContent,
 	PromptContent,
+	SystemNoteKind,
 	TurnEndKind,
 } from "../types/chat";
 import type {
@@ -24,6 +25,7 @@ import type {
 	EngineTurnEffectUpdate,
 	SessionNotificationUpdate,
 	SessionUpdate,
+	TeardownCause,
 	TurnClose,
 	TurnEnd,
 } from "../types/session";
@@ -286,6 +288,21 @@ export interface UseAgentMessagesReturn {
 	 * chunks are dropped and the next `sendMessage` waits.
 	 */
 	discardPendingTurn: (settleTimeoutMs?: number) => void;
+
+	/**
+	 * [[Agent-Spawned Sessions]] §2 Detach resets the helper's turn tracking:
+	 * end the tab's own live prompted turn when its parent's process goes.
+	 * `ended-by-plugin` ends it as Stop does (`stopped`, the I203 gate bounded
+	 * by its timeout). `exited` runs the same reset (generation bumped, send
+	 * promise dropped) with `failed` as the stamp and the outcome, no error
+	 * banner and no I203 gate, because a dead process sends no late chunks.
+	 * Returns whether a prompted turn was live. A synthetic turn is ended by
+	 * the client's own teardown effect, not here.
+	 */
+	endTurnForDetach: (cause: TeardownCause) => boolean;
+
+	/** §11 Writing a row: apply the pending batch, then append one system row. */
+	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
 
 	// Permission
 	activePermission: ActivePermission | null;
@@ -1019,6 +1036,39 @@ export function useAgentMessages(
 		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn],
 	);
 
+	const endTurnForDetach = useCallback(
+		(cause: TeardownCause): boolean => {
+			if (liveTurnRef.current?.livePromptId == null) return false;
+			// A start held behind this prompt never ran on a live process.
+			heldStartRef.current = null;
+			if (cause === "ended-by-plugin") {
+				discardPendingTurn();
+				return true;
+			}
+			generationRef.current++;
+			flushPendingUpdates();
+			setMessages((prev) => cancelActivePermissions(prev));
+			writeTurnEnd("failed");
+			closeTurn(false, "failed", false);
+			recordTurnEnd("failed");
+			setIsSending(false);
+			titleBufferRef.current = null;
+			liveTurnRef.current = null;
+			sendPromiseRef.current = null;
+			return true;
+		},
+		[discardPendingTurn, flushPendingUpdates, writeTurnEnd, closeTurn, recordTurnEnd],
+	);
+
+	const appendSystemNote = useCallback(
+		(noteKind: SystemNoteKind, text: string): void => {
+			flushPendingUpdates();
+			const row = createSystemNote(crypto.randomUUID(), noteKind, text, Date.now());
+			setMessages((prev) => [...prev, row]);
+		},
+		[flushPendingUpdates],
+	);
+
 	const clearMessages = useCallback((): void => {
 		if (liveTurnRef.current?.livePromptId != null) closeTurn(false, null, false);
 		setMessages([]);
@@ -1547,6 +1597,8 @@ export function useAgentMessages(
 		setIgnoreUpdates,
 		clearPendingUpdates,
 		discardPendingTurn,
+		endTurnForDetach,
+		appendSystemNote,
 		activePermission,
 		hasActivePermission,
 		approvePermission,

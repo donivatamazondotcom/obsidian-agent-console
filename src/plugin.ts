@@ -1069,10 +1069,12 @@ export default class AgentClientPlugin extends Plugin {
 		// Stop watching the Quick Prompts folder.
 		this.quickPromptLibrary?.destroy();
 
-		// Disconnect all ACP clients (kill agent processes)
+		// Disconnect all ACP clients (kill agent processes). Retire every
+		// client first (I388: no initialize still in flight may respawn it),
+		// so a helper tab whose parent disconnects before it sees itself
+		// retired and writes no detach row ([[Agent-Spawned Sessions]] §2).
+		for (const [, client] of this._acpClients) client.retire();
 		for (const [, client] of this._acpClients) {
-			// I388: no initialize still in flight may respawn it.
-			client.retire();
 			client.disconnect().catch(() => {});
 		}
 		this._acpClients.clear();

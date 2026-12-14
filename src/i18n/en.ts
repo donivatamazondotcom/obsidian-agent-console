@@ -1134,6 +1134,14 @@ export const en = {
 	"chat.whatsNew.dismiss": "Dismiss",
 	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",
 	"chat.helperSessions.defaultLabel": "Helper of {parent}",
+	"chat.messages.helperParentStopped":
+		"This helper's parent tab stopped its Kiro process. Send a message to continue here.",
+	"chat.messages.helperProcessExited":
+		"The Kiro process running this helper ended. Send a message to continue here.",
+	"chat.messages.helperAttachFailed":
+		"Couldn't open this helper. Its parent tab still runs it.",
+	"chat.messages.helperQueueDropped":
+		"{count} earlier updates from this helper weren't kept.",
 	"modals.mcpAuth.linkExpiry":
 		"Sign-in links expire after a while – if the page shows an error, restart the session to get a fresh one.",
 } as const;

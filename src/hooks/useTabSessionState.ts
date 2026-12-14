@@ -29,7 +29,9 @@
  * only from `ready`, and a released tab leaves only by START_CONNECT
  * (keystroke / send) or RESET (new chat / agent switch). Busy, permission and
  * connect-result actions are rejected, so a late event from the released
- * process can't make the tab look live.
+ * process can't make the tab look live. DETACH ([[Agent-Spawned Sessions]]
+ * §2 Detaching) reaches `released` from every state: a helper tab whose
+ * parent's process went keeps its session ID for the next send.
  *
  * Implementation note: `useReducer` is used (not `useState` + setters)
  * so that transition method identities are stable across renders. This
@@ -86,6 +88,9 @@ export interface TabSessionStateApi {
 
 	/** Idle release (I209). ready → released; every other state unchanged. */
 	release: () => void;
+
+	/** Helper detach (§2 Detaching). Any state → released. */
+	detach: () => void;
 }
 
 // ============================================================================
@@ -101,11 +106,13 @@ type Action =
 	| { type: "REQUEST_PERMISSION" }
 	| { type: "RESOLVE_PERMISSION" }
 	| { type: "RESET" }
-	| { type: "RELEASE" };
+	| { type: "RELEASE" }
+	| { type: "DETACH" };
 
 function reducer(state: TabSessionState, action: Action): TabSessionState {
 	// I209 gates: RELEASE only from ready; released accepts only connect / reset.
 	if (action.type === "RELEASE") return state === "ready" ? "released" : state;
+	if (action.type === "DETACH") return "released";
 	if (
 		state === "released" &&
 		action.type !== "START_CONNECT" &&
@@ -170,6 +177,7 @@ export function useTabSessionState(
 	);
 	const reset = useCallback(() => dispatch({ type: "RESET" }), []);
 	const release = useCallback(() => dispatch({ type: "RELEASE" }), []);
+	const detach = useCallback(() => dispatch({ type: "DETACH" }), []);
 
 	return {
 		state,
@@ -182,5 +190,6 @@ export function useTabSessionState(
 		resolvePermission,
 		reset,
 		release,
+		detach,
 	};
 }

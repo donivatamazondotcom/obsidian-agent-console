@@ -104,6 +104,8 @@ export interface UseAgentSessionReturn {
 	 * reads the lazy owner's state).
 	 */
 	restartForReload: (stillCurrent: () => boolean) => Promise<void>;
+	/** §2 Detaching: `disconnected`, no bound ID (the attachment is gone). */
+	markDetached: () => void;
 	/**
 	 * Soft reload: disconnect the subprocess, re-initialize (fresh harness,
 	 * MCP reloaded), and resume the SAME session when the agent supports
@@ -656,6 +658,16 @@ export function useAgentSession(
 		await agentClient.disconnect();
 		await agentClient.whenTornDown();
 	}, [agentClient]);
+
+	// [[Agent-Spawned Sessions]] §2 Detaching: the attached client already
+	// dropped its attachment; there is no process of this tab's to stop.
+	const markDetached = useCallback(() => {
+		setSession((prev) => ({
+			...prev,
+			sessionId: null,
+			state: "disconnected",
+		}));
+	}, []);
 
 	const restartForReload = useCallback(
 		async (stillCurrent: () => boolean) => {
@@ -1215,6 +1227,7 @@ export function useAgentSession(
 		closeSession,
 		releaseSession,
 		restartForReload,
+		markDetached,
 		closeLiveSession,
 		forceRestartAgent,
 		reloadSession,

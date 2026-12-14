@@ -58,4 +58,18 @@ describe("b2: the plugin's helper tab clients", () => {
 		plugin.onunload();
 		expect(helper.isRetired()).toBe(true);
 	});
+
+	it("unload retires every client before any disconnect, so a helper's detach sees itself retired (§2 Detaching)", async () => {
+		const { plugin } = makePlugin();
+		// The parent comes first in the map, so its disconnect runs first.
+		const parent = plugin.getOrCreateAcpClient("tab-P");
+		const helper = plugin.getOrCreateAcpClient("tab-H", { trackMcpAuth: false });
+		await helper.attach(parent, "helper-1", { tabId: "tab-H" });
+		const seen: boolean[] = [];
+		helper.onAttachChange((change) => {
+			if (!change.attached) seen.push(helper.isRetired());
+		});
+		plugin.onunload();
+		expect(seen).toEqual([true]);
+	});
 });

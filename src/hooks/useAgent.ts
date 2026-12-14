@@ -1,4 +1,4 @@
-import type { PermissionScopeChoice } from "../types/chat";
+import type { PermissionScopeChoice, SystemNoteKind } from "../types/chat";
 import type { LiveTurnClock } from "../types/chat-time";
 /**
  * Hook for managing the complete agent interaction lifecycle.
@@ -10,7 +10,7 @@ import type { LiveTurnClock } from "../types/chat-time";
 import * as React from "react";
 const { useState, useCallback, useEffect, useMemo, useRef } = React;
 
-import type { SessionUpdate } from "../types/session";
+import type { SessionUpdate, TeardownCause } from "../types/session";
 import type { AcpClient } from "../acp/acp-client";
 import type { IVaultAccess } from "../services/vault-service";
 import type { ISettingsAccess } from "../services/settings-service";
@@ -85,6 +85,12 @@ export interface UseAgentReturn {
 	releaseSession: () => Promise<void>;
 	/** Restart before a reload on an unbound tab (I251); resolves on tree exit. */
 	restartForReload: (stillCurrent: () => boolean) => Promise<void>;
+	/**
+	 * [[Agent-Spawned Sessions]] §2 Detaching: the helper tab's attached
+	 * client lost its parent's process. Session state goes `disconnected`
+	 * with no bound ID; the lazy owner keeps the ID for the next send.
+	 */
+	markDetached: () => void;
 	reloadSession: () => Promise<ReloadSessionFlowResult>;
 	cancelOperation: () => Promise<void>;
 	getAvailableAgents: () => AgentDisplayInfo[];
@@ -118,6 +124,10 @@ export interface UseAgentReturn {
 	setMessagesFromLocal: (localMessages: ChatMessage[]) => void;
 	clearError: () => void;
 	setIgnoreUpdates: (ignore: boolean) => void;
+	/** §2 Detach: end the tab's own live prompted turn (see useAgentMessages). */
+	endTurnForDetach: (cause: TeardownCause) => boolean;
+	/** §11 Writing a row: one system row after the pending batch. */
+	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
 	// Permission
 	activePermission: ActivePermission | null;
 	hasActivePermission: boolean;
@@ -269,6 +279,7 @@ export function useAgent(
 			forceRestartAgent: agentSession.forceRestartAgent,
 			releaseSession: agentSession.releaseSession,
 			restartForReload: agentSession.restartForReload,
+			markDetached: agentSession.markDetached,
 			reloadSession,
 			cancelOperation,
 			getAvailableAgents: agentSession.getAvailableAgents,
@@ -290,6 +301,8 @@ export function useAgent(
 			setMessagesFromLocal: agentMessages.setMessagesFromLocal,
 			clearError: agentMessages.clearError,
 			setIgnoreUpdates: agentMessages.setIgnoreUpdates,
+			endTurnForDetach: agentMessages.endTurnForDetach,
+			appendSystemNote: agentMessages.appendSystemNote,
 
 			// Permission
 			activePermission: agentMessages.activePermission,
@@ -318,6 +331,7 @@ export function useAgent(
 			agentSession.forceRestartAgent,
 			agentSession.releaseSession,
 			agentSession.restartForReload,
+			agentSession.markDetached,
 			reloadSession,
 			cancelOperation,
 			agentSession.getAvailableAgents,
@@ -335,6 +349,8 @@ export function useAgent(
 			agentMessages.setMessagesFromLocal,
 			agentMessages.clearError,
 			agentMessages.setIgnoreUpdates,
+			agentMessages.endTurnForDetach,
+			agentMessages.appendSystemNote,
 			agentMessages.activePermission,
 			agentMessages.hasActivePermission,
 			agentMessages.approvePermission,

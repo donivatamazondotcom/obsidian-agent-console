@@ -180,7 +180,10 @@ import {
 import {
 	flattenConfigSelectOptions,
 	type SlashCommand,
+	type TeardownCause,
 } from "../types/session";
+import type { AttachChange, DetachCause } from "../acp/acp-client";
+import type { SystemNoteKind } from "../types/chat";
 import { checkAgentUpdate } from "../services/update-checker";
 
 /** Stable empty array for useSuggestions when no commands available */
@@ -464,6 +467,62 @@ function focusOwningWindow(): void {
 		// Non-Electron host (e.g. mobile) — best-effort DOM focus.
 		window.focus();
 	}
+}
+
+// ============================================================================
+// Helper tabs: the panel's detach step ([[Agent-Spawned Sessions]] §2)
+// ============================================================================
+
+/** What the panel's detach step drives. Ports, so the order is testable. */
+export interface HelperDetachPorts {
+	/** The client belongs to a closed tab or an unloaded plugin. */
+	retired: () => boolean;
+	/** End the tab's own live prompted turn; true when one was live. */
+	endTurn: (cause: TeardownCause) => boolean;
+	/** `useLazySession.detach()`. */
+	lazyDetach: () => void;
+	appendRow: (noteKind: SystemNoteKind, text: string) => void;
+	/** The queue's `respawn` event: a held message becomes an editable draft. */
+	releaseHeldMessage: () => void;
+	/** Hold the reconnect gate on the client's `whenTornDown()` (I209 gate). */
+	holdReconnect: () => void;
+	/**
+	 * After React commits the row and the turn end: flush the debounced save,
+	 * then set the session `disconnected` (the saves need the session ID).
+	 */
+	commitAfterRender: () => void;
+}
+
+/**
+ * §2 Detaching, tab side, run inside the client's detach callback: the live
+ * turn ends there (the old request's rejection comes a few microtasks
+ * later and must find it ended), then the owner detaches, the cause's row is
+ * written, a held message is released as a draft and the next reconnect
+ * waits for the parent's teardown. A synthetic turn was already ended by the
+ * client's own teardown effect. A retired client (plugin unload) writes no
+ * row and makes no save. A `dropped` attachment is the tab's own action (New
+ * chat or agent switch in a helper tab), which owns its steps.
+ */
+export function runHelperDetach(
+	change: { cause: DetachCause },
+	ports: HelperDetachPorts,
+): void {
+	if (change.cause === "dropped") return;
+	if (ports.retired()) {
+		ports.lazyDetach();
+		return;
+	}
+	ports.endTurn(change.cause);
+	ports.lazyDetach();
+	ports.appendRow(
+		"detached",
+		change.cause === "exited"
+			? t("chat.messages.helperProcessExited")
+			: t("chat.messages.helperParentStopped"),
+	);
+	ports.releaseHeldMessage();
+	ports.holdReconnect();
+	ports.commitAfterRender();
 }
 
 export function ChatPanel({
@@ -1553,6 +1612,16 @@ export function ChatPanel({
 		kiroEngine: agent.session.kiroEngine,
 	});
 
+	// §2 Adopt: the slice of the tab's client the lazy owner reads.
+	const helperAdoptPort = useMemo(
+		() => ({
+			isAttached: () => acpClient.isAttached(),
+			getEpoch: () => acpClient.getAttachEpoch(),
+			deliverAdoptQueue: (epoch: number) => acpClient.deliverAdoptQueue(epoch),
+		}),
+		[acpClient],
+	);
+
 	const lazySession = useLazySession({
 		// Restored sessionId from tab persistence. When non-null, the
 		// hook calls loadExistingSession on first keystroke instead of
@@ -1565,7 +1634,23 @@ export function ChatPanel({
 		// supplied capabilities. Restored/read-only tabs stay lazy.
 		eagerAcquire:
 			(tabOrigin === "fresh" || !!restoredForkSessionId) &&
-			!!session.capabilities,
+			!!session.capabilities &&
+			// [[Agent-Spawned Sessions]] §2 Opening: an attached tab adopts.
+			!acpClient.isAttached(),
+		// §2 Adopt: deliver a helper's held items after an ok load.
+		attached: helperAdoptPort,
+		onQueueDropped: (count: number) =>
+			agent.appendSystemNote(
+				"queue_dropped",
+				t("chat.messages.helperQueueDropped", { count }),
+			),
+		onAttachedFailure: () =>
+			agent.appendSystemNote(
+				"attach_failed",
+				t("chat.messages.helperAttachFailed"),
+			),
+		// §2 Opening: a superseded load's replay suppression goes off now.
+		onAcquisitionSuperseded: () => agent.setIgnoreUpdates(false),
 
 		acquireNewSession: useCallback(async () => {
 			try {
@@ -2334,6 +2419,59 @@ export function ChatPanel({
 		sessionHistory.saveSessionMessages,
 		sessionHistory.registerPendingFlush,
 	);
+
+	// ============================================================
+	// [[Agent-Spawned Sessions]] §2 Attach signal: one path for a new helper
+	// tab and a tab attached in place, so the client never changes.
+	// ============================================================
+	// Set by the detach step; read after React commits its row and turn end.
+	const [detachCommitSeq, setDetachCommitSeq] = useState(0);
+	const helperAttachChangeRef = useRef<(change: AttachChange) => void>(
+		() => {},
+	);
+	helperAttachChangeRef.current = (change) => {
+		if (change.attached) {
+			// The step initializeAgentForTab does for an ordinary tab.
+			agent.applyInitCapabilities();
+			void lazySession.adoptNow(change.helperId);
+			return;
+		}
+		runHelperDetach(change, {
+			retired: () => acpClient.isRetired(),
+			endTurn: agent.endTurnForDetach,
+			lazyDetach: lazySession.detach,
+			appendRow: agent.appendSystemNote,
+			releaseHeldMessage: () => queue.dispatch({ type: "respawn" }),
+			holdReconnect: () =>
+				releaseGateRef.current.hold(acpClient.whenTornDown()),
+			commitAfterRender: () => setDetachCommitSeq((n) => n + 1),
+		});
+	};
+	useEffect(() => {
+		const unsubscribe = acpClient.onAttachChange((change) =>
+			helperAttachChangeRef.current(change),
+		);
+		// A helper tab is attached before its panel mounts (§2 Opening).
+		const helperId = acpClient.getAttachedHelperId();
+		if (acpClient.isAttached() && helperId) {
+			helperAttachChangeRef.current({
+				attached: true,
+				helperId,
+				epoch: acpClient.getAttachEpoch(),
+				stoppedHelpers: 0,
+			});
+		}
+		return unsubscribe;
+	}, [acpClient]);
+	// §2 Detaching: the row and the turn end are committed and the turn-end
+	// save has run; flush the debounced save while the session ID is still
+	// bound, then go disconnected.
+	useEffect(() => {
+		if (detachCommitSeq === 0) return;
+		void flushSessionSave();
+		agent.markDetached();
+		// Keyed on the detach only: one flush and one state change per detach.
+	}, [detachCommitSeq]);
 
 	// ============================================================
 	// I209: release a background tab's agent process after an hour idle

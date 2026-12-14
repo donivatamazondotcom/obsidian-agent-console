@@ -203,6 +203,39 @@ export interface UseLazySessionOptions {
 	 * for testing and future tuning.
 	 */
 	debounceMs?: number;
+
+	/**
+	 * The tab's client when it may run a helper on a parent's process
+	 * ([[Agent-Spawned Sessions]] §2 Adopt). After an ok load on an attached
+	 * client, the owner delivers the helper's held items under the epoch the
+	 * load ran under. Read at call time, so the port can change attachment.
+	 */
+	attached?: AttachedAdoptPort;
+
+	/** §1: the helper's held queue dropped `n` items; the tab says so once. */
+	onQueueDropped?: (n: number) => void;
+
+	/**
+	 * §2 Failed acquisition: an attached client refused the load. The tab
+	 * shows its row; the owner never falls back to a new session.
+	 */
+	onAttachedFailure?: () => void;
+
+	/**
+	 * `adoptNow` or `detach` superseded an acquisition in flight. The consumer
+	 * turns the load's replay suppression off (`setIgnoreUpdates(false)`),
+	 * because the superseded load's own cleanup may come late (§2 Opening).
+	 */
+	onAcquisitionSuperseded?: () => void;
+}
+
+/** The slice of a helper tab's client the lazy owner reads (§2 Adopt). */
+export interface AttachedAdoptPort {
+	isAttached: () => boolean;
+	getEpoch: () => number;
+	deliverAdoptQueue: (
+		epoch: number,
+	) => Promise<{ delivered: boolean; dropped: number }>;
 }
 
 export interface UseLazySessionApi {
@@ -349,6 +382,25 @@ export interface UseLazySessionApi {
 	reconnectNow: () => Promise<void>;
 
 	/**
+	 * Adopt a helper on the tab's attached client ([[Agent-Spawned Sessions]]
+	 * §2 Opening), from every state. Unless this helper is already adopted (or
+	 * being adopted) under the current attachment epoch, it first runs the
+	 * owner part of `detach()` (supersedes any acquisition, no row), then sets
+	 * the kept ID to the helper and runs the existing-session acquisition at
+	 * once. The held queue is delivered after an ok load. Marks the eager
+	 * request handled, so an attached tab never acquires eagerly.
+	 */
+	adoptNow: (helperId: string) => Promise<AcquisitionOutcome>;
+
+	/**
+	 * Helper detach (§2 Detaching), from every state: bumps the acquisition
+	 * generation (an in-flight adopt can't land), clears the acquisition
+	 * claim and the typing debounce, keeps the session ID for the next send
+	 * and moves the tab to `released`. Does not touch the process.
+	 */
+	detach: () => void;
+
+	/**
 	 * Start the agent for an explicit intent that needs a connection, such as
 	 * Rename with AI on an asleep tab (I387). Branches on the hook's refs, never
 	 * on render state, so a stale-registered caller gets a current answer:
@@ -451,6 +503,10 @@ export function useLazySession(
 		hasLocalRecord,
 		haveLocalHistory,
 		debounceMs = DEFAULT_DEBOUNCE_MS,
+		attached,
+		onQueueDropped,
+		onAttachedFailure,
+		onAcquisitionSuperseded,
 	} = options;
 
 	// State machine from Slice 2 — single source of truth for state value.
@@ -525,6 +581,22 @@ export function useLazySession(
 	const haveLocalHistoryRef = useRef(haveLocalHistory);
 	hasLocalRecordRef.current = hasLocalRecord;
 	haveLocalHistoryRef.current = haveLocalHistory;
+	// §2 Adopt: the attached port and its callbacks, read at call time.
+	const attachedRef = useRef(attached);
+	attachedRef.current = attached;
+	const onQueueDroppedRef = useRef(onQueueDropped);
+	onQueueDroppedRef.current = onQueueDropped;
+	const onAttachedFailureRef = useRef(onAttachedFailure);
+	onAttachedFailureRef.current = onAttachedFailure;
+	const onAcquisitionSupersededRef = useRef(onAcquisitionSuperseded);
+	onAcquisitionSupersededRef.current = onAcquisitionSuperseded;
+	// The helper adopted (or being adopted) and the attachment epoch it ran
+	// under (§2 Opening: "unless the tab has already adopted this helper on
+	// this route"). Cleared by detach, reset and release.
+	const adoptedRef = useRef<{ helperId: string; epoch: number | null } | null>(
+		null,
+	);
+	const adoptInFlightRef = useRef<Promise<AcquisitionOutcome> | null>(null);
 	onSessionFallbackRef.current = onSessionFallback;
 	onResetRef.current = onReset;
 	acquireNewSessionRef.current = acquireNewSession;
@@ -556,6 +628,10 @@ export function useLazySession(
 		const stillCurrent = () =>
 			generation === acquisitionGenerationRef.current &&
 			!unmountedRef.current;
+		// §2 Adopt: the attachment epoch this load runs under; null when the
+		// tab's client isn't attached.
+		const port = attachedRef.current;
+		const adoptEpoch = port?.isAttached() ? port.getEpoch() : null;
 
 		tabStateRef.current.startConnect();
 		// A retry is in flight: stop saying the session is gone until this
@@ -590,6 +666,11 @@ export function useLazySession(
 		// Set when the restored load failed and fell back; the restored id is
 		// forgotten only once the fallback session exists (I280).
 		let restoreFellBack = false;
+		// Set when an attached client refused the load (§2 Failed acquisition).
+		let attachedFailure = false;
+		// Set when the bound session came from the kept-ID load (an adopt on
+		// an attached client delivers the held queue after it).
+		let loadedKept = false;
 		const forkId = forkFromSessionIdRef.current;
 		const restoredId = restoredSessionIdRef.current;
 		if (forkId && forkExistingSessionRef.current) {
@@ -618,6 +699,8 @@ export function useLazySession(
 						})
 					: null;
 			if (decision?.kind === "gone") gone = true;
+			if (decision?.kind === "attached") attachedFailure = true;
+			if (result.ok) loadedKept = true;
 			if (decision?.kind === "fallback") {
 				// Fall back to a fresh session; the consumer carries the
 				// transcript over (I246). The restored id is kept until that
@@ -656,6 +739,9 @@ export function useLazySession(
 				setFallbackReason(fallback);
 				onSessionFallbackRef.current?.(fallback, result.sessionId);
 			}
+			// The ref too: a caller in the same tick (adoptNow's repeat check)
+			// must see the bound ID before React re-renders.
+			sessionIdRef.current = result.sessionId;
 			setSessionId(result.sessionId);
 			tabStateRef.current.connectSucceeded();
 			// Queue delivery is owned by the consumer's queue-orchestration
@@ -667,7 +753,19 @@ export function useLazySession(
 		}
 
 		isAcquiringRef.current = false;
-		if (!result.ok) return "failed";
+		if (!result.ok) {
+			if (attachedFailure) onAttachedFailureRef.current?.();
+			return "failed";
+		}
+		// §2 Adopt: deliver the helper's held items only after an ok load
+		// (its replay suppression is already off), under the load's epoch;
+		// the client does nothing when the epoch changed.
+		if (loadedKept && fallback === null && adoptEpoch !== null && port) {
+			const delivery = await port.deliverAdoptQueue(adoptEpoch);
+			if (delivery.delivered && delivery.dropped > 0) {
+				onQueueDroppedRef.current?.(delivery.dropped);
+			}
+		}
 		return fallback !== null ? "fellBack" : "bound";
 	}, []);
 
@@ -808,6 +906,7 @@ export function useLazySession(
 		// Forget any restored / fork-pending sessionId — "new chat" means brand
 		// new from now on.
 		setKeptId(null);
+		adoptedRef.current = null;
 		forkFromSessionIdRef.current = null;
 		setSessionId(null);
 		setIsFallbackRecovery(false);
@@ -831,6 +930,7 @@ export function useLazySession(
 		// fireAcquisition loads it instead of creating a new session. Without
 		// history there is nothing to resume: forget it (I237).
 		setKeptId(opts?.keepSessionId === false ? null : id);
+		adoptedRef.current = null;
 		sessionIdRef.current = null;
 		// Supersede anything still resolving against the released process.
 		acquisitionGenerationRef.current += 1;
@@ -878,6 +978,66 @@ export function useLazySession(
 		}
 		await fireAcquisition();
 	}, [fireAcquisition]);
+
+	// ============================================================================
+	// detach / adoptNow — helper tabs ([[Agent-Spawned Sessions]] §2)
+	// ============================================================================
+
+	// The owner part of a detach: supersede whatever is in flight and unbind,
+	// returning the ID to keep. No state transition, no row.
+	const supersedeForDetach = useCallback((): string | null => {
+		if (debounceTimerRef.current !== null) {
+			window.clearTimeout(debounceTimerRef.current);
+			debounceTimerRef.current = null;
+		}
+		const wasAcquiring = isAcquiringRef.current;
+		isAcquiringRef.current = false;
+		inFlightRef.current = null;
+		adoptInFlightRef.current = null;
+		acquisitionGenerationRef.current += 1;
+		if (wasAcquiring) onAcquisitionSupersededRef.current?.();
+		const keep = sessionIdRef.current ?? restoredSessionIdRef.current;
+		sessionIdRef.current = null;
+		setSessionId(null);
+		setSessionGone(false);
+		return keep;
+	}, []);
+
+	const detach = useCallback(() => {
+		const keep = supersedeForDetach();
+		setKeptId(keep);
+		adoptedRef.current = null;
+		tabStateRef.current.detach();
+	}, [supersedeForDetach, setKeptId]);
+
+	const adoptNow = useCallback(
+		(helperId: string): Promise<AcquisitionOutcome> => {
+			const epoch = attachedRef.current?.getEpoch() ?? null;
+			const adopted = adoptedRef.current;
+			if (adopted?.helperId === helperId && adopted.epoch === epoch) {
+				if (isAcquiringRef.current && adoptInFlightRef.current) {
+					return adoptInFlightRef.current;
+				}
+				if (sessionIdRef.current === helperId) {
+					return Promise.resolve("bound");
+				}
+			}
+			// §2 Opening: an attached tab never acquires eagerly.
+			eagerAcquireHandledRef.current = true;
+			supersedeForDetach();
+			tabStateRef.current.detach();
+			forkFromSessionIdRef.current = null;
+			setKeptId(helperId);
+			adoptedRef.current = { helperId, epoch };
+			const p = fireAcquisition();
+			adoptInFlightRef.current = p;
+			void p.finally(() => {
+				if (adoptInFlightRef.current === p) adoptInFlightRef.current = null;
+			});
+			return p;
+		},
+		[supersedeForDetach, setKeptId, fireAcquisition],
+	);
 
 	// reloadNow's bound path (I229, I318). Claims isAcquiringRef before its
 	// first await.
@@ -1065,6 +1225,8 @@ export function useLazySession(
 	useEffect(() => {
 		if (!eagerAcquire || eagerAcquireHandledRef.current) return;
 		eagerAcquireHandledRef.current = true;
+		// §2 Opening: attached tabs are excluded; adoptNow is their one trigger.
+		if (attachedRef.current?.isAttached()) return;
 		// A user may type while initialize is still resolving, before the consumer
 		// can enable eagerAcquire. Cancel that older lazy timer so it cannot fire
 		// a second session/new after this eager request completes.
@@ -1096,6 +1258,8 @@ export function useLazySession(
 		reset,
 		release,
 		reconnectNow,
+		adoptNow,
+		detach,
 		wakeNow,
 		isAcquisitionPending,
 		markConnectFailed,
