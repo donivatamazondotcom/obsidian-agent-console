@@ -460,6 +460,35 @@ describe("stored first prompt (T6d, T6f, T6g)", () => {
 		expect(hook.result.current.queue.isQueued || sent.includes("hello")).toBe(true);
 	});
 
+	it("a re-probe with stale facts on screen: the target's own found answer waits for the settle, then fires (L1)", async () => {
+		const s = makeStore();
+		await warm(s, [KIRO]);
+		// A Settings fix or Re-detect: new epoch, the old facts (no Claude
+		// Code) stay on screen while the new probe runs.
+		act(() => s.store.clear());
+		const { hook, sent } = mountTab(s, {
+			agentId: CLAUDE,
+			messages: [],
+			initialPrompt: { text: "hello", send: true },
+		});
+		await flush();
+		const call = s.readyCalls[s.readyCalls.length - 1];
+		await act(async () => {
+			call.onResult(CLAUDE, true);
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		await flush();
+		// Not turned into a draft on the stale card.
+		expect(hook.result.current.composer).toBe("");
+		await act(async () => {
+			call.d.resolve(new Set([KIRO, CLAUDE]));
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		await flush();
+		// Fired (queued for the connecting session, or sent), not drafted.
+		expect(hook.result.current.queue.isQueued || sent.includes("hello")).toBe(true);
+	});
+
 	it("text typed while the prompt waits survives, with the stored text appended (T6f)", async () => {
 		const s = makeStore();
 		const { hook, sent } = mountTab(s, {

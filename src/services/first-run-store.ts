@@ -193,6 +193,7 @@ export function createFirstRunStore(deps: FirstRunStoreDeps): FirstRunStore {
 						epoch: runEpoch,
 						ready,
 						rest: facts?.epoch === runEpoch ? facts.rest : null,
+						lastRest: facts?.rest ?? facts?.lastRest ?? null,
 					};
 					settleSetups();
 					emit();
@@ -220,10 +221,12 @@ export function createFirstRunStore(deps: FirstRunStoreDeps): FirstRunStore {
 			run.settled = true;
 			if (disposed || runEpoch !== epoch) return;
 			// `ready` for this epoch has landed: cliOnly waited on it.
+			const rest = { cliOnly, nodeAvailable, pathMissing };
 			facts = {
 				epoch: runEpoch,
 				ready: facts?.epoch === runEpoch ? facts.ready : null,
-				rest: { cliOnly, nodeAvailable, pathMissing },
+				rest,
+				lastRest: rest,
 			};
 			emit();
 		});

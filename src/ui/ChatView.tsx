@@ -76,7 +76,7 @@ import { runChatLinkCopy } from "../services/chat-link-copy";
 import type { OpenChatBridge, OpenRecordResult } from "../types/chat-link";
 import type { ChatId } from "../types/session";
 import { FirstRunCardView, useFirstRunCard, useFirstRunFacts } from "./FirstRunCard";
-import { shouldHoldWhatsNew } from "../services/first-run-gate";
+import { useWhatsNewHold } from "../hooks/useWhatsNewHold";
 import { deriveAgentPickerOptions } from "../resolvers/agent-picker-options";
 import { resolveInitialAgentId } from "../resolvers/resolveInitialAgentId";
 import { parseSessionEngine } from "../resolvers/session-engine";
@@ -1657,31 +1657,14 @@ function ChatComponent({
 	// What's new hold (design C § 7): held while the agent the user would
 	// talk to (the active tab's, or the default at zero tabs) is a built-in
 	// the facts didn't find, until a tab's session reaches ready for it.
-	const [startedAgentByTab, setStartedAgentByTab] = useState<
-		ReadonlyMap<string, string>
-	>(() => new Map());
-	const handleSessionStarted = useCallback(
-		(tabId: string, agentId: string) => {
-			setStartedAgentByTab((prev) =>
-				prev.get(tabId) === agentId
-					? prev
-					: new Map(prev).set(tabId, agentId),
-			);
-		},
-		[],
-	);
-	const holdAgentId =
-		tabs.length === 0
-			? landingAgentId
-			: (activeTab?.agentId ?? landingAgentId);
-	const whatsNewHeld = shouldHoldWhatsNew(firstRunSnapshot, plugin.settings, {
-		targetAgentId: holdAgentId,
-		sessionReachedReady:
-			activeTab != null &&
-			tabs.length > 0 &&
-			startedAgentByTab.get(activeTab.tabId) === holdAgentId,
+	const whatsNewHold = useWhatsNewHold({
+		snapshot: firstRunSnapshot,
+		settings: plugin.settings,
+		defaultAgentId: landingAgentId,
+		tabs,
+		activeTabId,
 	});
-	const shownWhatsNew = whatsNewHeld ? null : whatsNewNotice;
+	const shownWhatsNew = whatsNewHold.held ? null : whatsNewNotice;
 
 	// Searchable tab list ([[Agent Console Type to Filter Tab List]]). Above
 	// the zero-tab early return so the hook count never changes. Close and
@@ -1883,12 +1866,13 @@ function ChatComponent({
 									// mirror to Obsidian view-state (TP-I05 / D1).
 									tabManager.setTabAgent(tab.tabId, agentId);
 									view.setAgentId(agentId);
+									whatsNewHold.onAgentChanged(tab.tabId, agentId);
 								}}
 								onStateChange={(state) =>
 									handleTabStateChange(tab.tabId, state)
 								}
 								onSessionStarted={(agentId) =>
-									handleSessionStarted(tab.tabId, agentId)
+									whatsNewHold.onSessionStarted(tab.tabId, agentId)
 								}
 								onLabelChange={(label) =>
 									handleTabLabelChange(tab.tabId, label)

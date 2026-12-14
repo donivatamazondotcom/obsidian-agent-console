@@ -716,6 +716,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"firstRun.unreachable.addConnector": "コネクタはインストールされましたが、Agent Console は {command} を見つけられません。",
 	"firstRun.unreachable.install": "インストールは完了しましたが、Agent Console は {command} を見つけられません。",
 	"firstRun.unreachable.useDefault": "Agent Console は {command} を見つけられません。",
+	"firstRun.unreachable.noCommand": "設定に {agent} のコマンドが指定されていません。",
 	"firstRun.checking.title": "エージェントを探しています…",
 	"firstRun.choose.body": "チャットするエージェントを選んでください。",
 	"firstRun.focus.title": "{agent} を使う",

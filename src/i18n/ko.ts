@@ -680,6 +680,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"firstRun.unreachable.addConnector": "커넥터는 설치되었지만 Agent Console이 {command}을(를) 찾을 수 없습니다.",
 	"firstRun.unreachable.install": "설치는 끝났지만 Agent Console이 {command}을(를) 찾을 수 없습니다.",
 	"firstRun.unreachable.useDefault": "Agent Console이 {command}을(를) 찾을 수 없습니다.",
+	"firstRun.unreachable.noCommand": "설정에 {agent} 명령이 지정되어 있지 않습니다.",
 	"firstRun.checking.title": "에이전트를 찾는 중…",
 	"firstRun.choose.body": "채팅할 에이전트를 고르세요.",
 	"firstRun.focus.title": "{agent} 사용",

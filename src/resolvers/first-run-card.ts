@@ -53,6 +53,13 @@ export interface FirstRunFacts {
 	ready: ReadonlySet<string> | null;
 	/** `cliOnly`, `nodeAvailable`, `pathMissing`; null until they answer. */
 	rest: FirstRunRestFacts | null;
+	/**
+	 * The latest `rest` answered in any epoch. A setup entry's card renders
+	 * from it while the current epoch's `rest` is pending, so a settle or a
+	 * foreign clear never hides it for a probe round (§ 4: the entry owns
+	 * the card). Step cards still wait for current `rest`.
+	 */
+	lastRest?: FirstRunRestFacts | null;
 }
 
 export type SetupAction = "add-connector" | "install" | "use-default";
@@ -195,6 +202,13 @@ const REDETECT: CardButton = { label: msg("firstRun.redetect"), action: { kind: 
 const OPEN_SETTINGS: CardButton = {
 	label: msg("firstRun.openSettings"),
 	action: { kind: "open-settings" },
+};
+
+/** Facts for an entry card when no `rest` has answered yet in any epoch. */
+const EMPTY_REST: FirstRunRestFacts = {
+	cliOnly: new Set(),
+	nodeAvailable: false,
+	pathMissing: new Map(),
 };
 
 function find(agents: readonly FirstRunAgent[], id: string): FirstRunAgent | undefined {
@@ -419,13 +433,15 @@ function entryCard(ctx: StepCtx, entry: SetupEntry): FirstRunCard {
 				links: [],
 			};
 		case "unreachable": {
-			const command =
-				ctx.rest.pathMissing.get(agent.id)?.configured ?? agent.command ?? agent.id;
+			// Name only a command that is really configured (Signals tenet).
+			const command = ctx.rest.pathMissing.get(agent.id)?.configured ?? agent.command;
 			return {
 				state: "unreachable",
 				agentId: agent.id,
 				title: msg("firstRun.unreachable.title", { agent: name }),
-				body: msg(UNREACHABLE_KEY[entry.action], { command }, ["command"]),
+				body: command
+					? msg(UNREACHABLE_KEY[entry.action], { command }, ["command"])
+					: msg("firstRun.unreachable.noCommand", { agent: name }),
 				primary: OPEN_SETTINGS,
 				links: [REDETECT, USE_ANOTHER],
 			};
@@ -481,6 +497,8 @@ export function resolveFirstRunCard(input: FirstRunCardInput): FirstRunCard | nu
 	if (ready.has(targetAgentId)) return null;
 
 	const rest = facts.rest;
+	// Setup entries render from the last answered `rest` (§ 4).
+	const entryRest = rest ?? facts.lastRest ?? EMPTY_REST;
 	const tab = input.surface === "tab";
 	const ctxFor = (r: FirstRunRestFacts, tryAnyway: boolean, tail: CardButton): StepCtx => ({
 		input,
@@ -520,17 +538,17 @@ export function resolveFirstRunCard(input: FirstRunCardInput): FirstRunCard | nu
 			};
 		}
 		if (focus) {
-			if (!rest || input.factsStale) return probingCard(focus.id);
 			const entry = setups.get(focus.id);
-			const ctx = ctxFor(rest, false, BACK);
-			return entry ? entryCard(ctx, entry) : ownStep(ctx, focus);
+			if (entry) return entryCard(ctxFor(entryRest, false, BACK), entry);
+			if (!rest || input.factsStale) return probingCard(focus.id);
+			return ownStep(ctxFor(rest, false, BACK), focus);
 		}
 	}
 
 	// A setup entry for the target owns the card, whatever the view shows.
 	const targetEntry = setups.get(targetAgentId);
-	if (targetEntry && rest) {
-		return entryCard(ctxFor(rest, tab, USE_ANOTHER), targetEntry);
+	if (targetEntry) {
+		return entryCard(ctxFor(entryRest, tab, USE_ANOTHER), targetEntry);
 	}
 
 	// Row 2: another found agent – one click to chat with it.
@@ -557,7 +575,17 @@ export function resolveFirstRunCard(input: FirstRunCardInput): FirstRunCard | nu
 			],
 		};
 	} else {
-		if (!rest) return probingCard(targetAgentId);
+		if (!rest) {
+			// The step's own agent (e.g. the 3′ subject) may have an entry
+			// running or settling; judge which agent from the last facts.
+			if (facts.lastRest) {
+				const lastCtx = ctxFor(facts.lastRest, tab, USE_ANOTHER);
+				const lastStep = view.showTargetStep ? ownStep(lastCtx, target) : targetStep(lastCtx, target);
+				const lastEntry = setups.get(lastStep.agentId);
+				if (lastEntry) return entryCard(lastCtx, lastEntry);
+			}
+			return probingCard(targetAgentId);
+		}
 		const ctx = ctxFor(rest, tab, USE_ANOTHER);
 		step = view.showTargetStep ? ownStep(ctx, target) : targetStep(ctx, target);
 		// An entry for the step's own agent (e.g. the 3′ subject) owns it.

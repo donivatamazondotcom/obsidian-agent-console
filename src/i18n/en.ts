@@ -798,6 +798,7 @@ export const en = {
 	"firstRun.unreachable.addConnector": "The connector installed, but Agent Console can't find {command}.",
 	"firstRun.unreachable.install": "The install finished, but Agent Console can't find {command}.",
 	"firstRun.unreachable.useDefault": "Agent Console can't find {command}.",
+	"firstRun.unreachable.noCommand": "{agent} has no command set in settings.",
 	"firstRun.checking.title": "Checking for agents…",
 	"firstRun.choose.body": "Pick the agent to chat with.",
 	"firstRun.focus.title": "Use {agent}",

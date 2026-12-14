@@ -134,6 +134,7 @@ src/
 │   ├── useAgent.ts              # Facade: composes useAgentSession + useAgentMessages
 │   ├── useLazySession.ts        # Typing-as-intent session lifecycle (debounce + queued send); a call-time canStart gate returns "blocked" under a first-run card; wakeNow starts the agent for an explicit intent such as Rename with AI on an asleep tab (I387) or Try starting <Target> anyway (explicit bypass)
 │   ├── useFirstRunTabGate.ts    # First-run gates for one tab (design C § 6): useFirstRunTabGate (store subscription, setupNeeded, canStart, measured start), useFirstRunTabEffects (queued message back to a draft), useStoredFirstPrompt (a stored first prompt waits for its target's own ready answer)
+│   ├── useWhatsNewHold.ts       # What's new hold for a chat view (design C § 7): held while the active tab's (or, at zero tabs, the default) built-in agent isn't found, until that tab's session reaches ready; a tab's start is forgotten when its agent changes
 │   ├── useQueueOrchestration.ts # #82 React adapter over queueOrchestrationReducer: owns the pending slot, runs effects (acquire / flushDispatch=raw / clearComposer)
 │   ├── useTabPersistence.ts     # Save/restore per-leaf tab state across restarts
 │   ├── useTabSessionState.ts    # Six-state per-tab session state machine

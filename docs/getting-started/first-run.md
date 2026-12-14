@@ -36,7 +36,7 @@ If Agent Console can't find the agent you'd chat with, an empty tab shows a card
   <img src="/images/first-run-activation.webp" alt="Agent Console first-run card with no agent found, offering Install Claude Code, Copy command and Use another agent" />
 </p>
 
-Every card has **Use another agent**, which lists each agent with what Agent Console found for it. Add connector and Install show their progress right on the card. If a step fails, the card shows why, and **Copy command** gives you the command to run in your terminal.
+Each setup step on the card has **Use another agent**, which lists each agent with what Agent Console found for it. Add connector and Install show their progress right on the card. If a step fails, the card shows why, and **Copy command** gives you the command to run in your terminal.
 
 Agent Console never switches agents for you, and it never installs anything until you click.
 

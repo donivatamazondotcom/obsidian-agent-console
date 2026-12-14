@@ -450,7 +450,12 @@ export function MessageList({
 					{viewId && plugin.mcpAuthManager && (
 						<McpFailureNotice manager={plugin.mcpAuthManager} viewId={viewId} />
 					)}
-					{emptyState.kind === "session-gone" ? (
+					{/* The first-run card wins: while it shows, send is blocked (design C § 6). */}
+					{firstRunCard ? (
+						<div className="agent-client-chat-empty-state agent-client-first-run-slot">
+							{firstRunCard}
+						</div>
+					) : emptyState.kind === "session-gone" ? (
 						<div
 							className="agent-client-chat-empty-state agent-client-session-gone"
 							role="status"
@@ -463,10 +468,6 @@ export function MessageList({
 							>
 								{t("chat.sessionGone.close")}
 							</button>
-						</div>
-					) : firstRunCard ? (
-						<div className="agent-client-chat-empty-state agent-client-first-run-slot">
-							{firstRunCard}
 						</div>
 					) : (
 						<div className="agent-client-chat-empty-state">

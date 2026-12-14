@@ -172,6 +172,57 @@ describe("clicks go to the plugin store", () => {
 		expect(within(two).getByText("no card")).toBeTruthy();
 	});
 
+	it("Add connector that still can't be reached shows the unreachable card at once, not after another probe round (M1)", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		await warmFacts(s, [KIRO]);
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		await flush();
+		fireEvent.click(button(container, "Set up Claude Code"));
+		fireEvent.click(button(container, "Add connector"));
+		await act(async () => {
+			s.installs[0].d.resolve({ ok: true, exitCode: 0 });
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		// The post-setup `ready` answers without Claude Code; nothing else
+		// has answered for this epoch yet.
+		await answerReady(s, [KIRO]);
+		expect(screen.getByText("Claude Code still isn't reachable")).toBeTruthy();
+		expect(button(container, "Open settings")).toBeTruthy();
+	});
+
+	it("a foreign clear while Add connector runs keeps the running card (M1)", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		await warmFacts(s, []);
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		await flush();
+		fireEvent.click(button(container, "Add connector"));
+		await flush();
+		act(() => s.store.clear());
+		await answerReady(s, []);
+		expect((button(container, "Adding connector…") as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it("an unreachable built-in with no command set says so, never naming its id as a command (L3)", async () => {
+		const s = makeFakeFirstRunStore(
+			{},
+			{ cliOnly: [CLAUDE] },
+		);
+		s.settings.claude = { ...s.settings.claude, command: "" };
+		await warmFacts(s, []);
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		await flush();
+		fireEvent.click(button(container, "Add connector"));
+		await act(async () => {
+			s.installs[0].d.resolve({ ok: true, exitCode: 0 });
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		await answerReady(s, []);
+		expect(screen.getByText("Claude Code still isn't reachable")).toBeTruthy();
+		expect(screen.getByText("Claude Code has no command set in settings.")).toBeTruthy();
+		expect(container.querySelector(".agent-client-first-run-body code")).toBeNull();
+		expect(container.textContent).not.toContain(CLAUDE);
+	});
+
 	it("row 2: Chat with <Found> makes it the default once, notifies once, and starts the chat", async () => {
 		const s = makeFakeFirstRunStore();
 		await warmFacts(s, [KIRO]);

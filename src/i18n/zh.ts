@@ -665,6 +665,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"firstRun.unreachable.addConnector": "连接器已安装，但 Agent Console 找不到 {command}。",
 	"firstRun.unreachable.install": "安装已完成，但 Agent Console 找不到 {command}。",
 	"firstRun.unreachable.useDefault": "Agent Console 找不到 {command}。",
+	"firstRun.unreachable.noCommand": "设置中没有为 {agent} 指定命令。",
 	"firstRun.checking.title": "正在查找代理…",
 	"firstRun.choose.body": "选择要聊天的代理。",
 	"firstRun.focus.title": "使用 {agent}",

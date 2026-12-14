@@ -210,13 +210,21 @@ export function useStoredFirstPrompt(args: StoredFirstPromptArgs): void {
 		// A built-in target waits for its own answer (§ 6): "found" fires at
 		// once; "not found" waits for the current epoch's `ready` set, so the
 		// card is judged on settled facts and the prompt becomes a draft.
+		// A "found" that lands while earlier facts without the target are on
+		// screen also waits for the settle, or the stale card would draft it.
 		const target = a.agentIdRef.current;
 		if (isBuiltInAgent(a.getSettings(), target)) {
 			const answer = a.store.currentReadyAnswer(target);
 			const s = a.store.getSnapshot();
 			const settled =
 				s.facts?.ready != null && s.facts.epoch === s.epoch;
-			if (answer === null || (!answer.found && !settled)) {
+			const staleWithoutTarget =
+				s.facts !== null && !settled && !(s.facts.ready?.has(target) ?? false);
+			if (
+				answer === null ||
+				(!answer.found && !settled) ||
+				(answer.found && staleWithoutTarget)
+			) {
 				void a.store.detectAgents().catch(() => {});
 				return;
 			}

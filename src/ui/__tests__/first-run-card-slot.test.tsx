@@ -7,8 +7,8 @@
  * Spec: 04-initiatives/Agent Console/Spec – First-run card (design C).
  */
 
-import { describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render } from "@testing-library/react";
 import * as React from "react";
 
 import { MessageList } from "../MessageList";
@@ -40,7 +40,9 @@ function makePlugin(): AgentClientPlugin {
 	return makeMessageListPlugin();
 }
 
-function renderList(firstRunCard?: React.ReactNode) {
+afterEach(cleanup);
+
+function renderList(firstRunCard?: React.ReactNode, sessionGone = false) {
 	return render(
 		<MessageList
 			lastTurnEnd={null}
@@ -53,6 +55,7 @@ function renderList(firstRunCard?: React.ReactNode) {
 			view={makeView()}
 			hasActivePermission={false}
 			firstRunCard={firstRunCard}
+			sessionGone={sessionGone}
 		/>,
 	);
 }
@@ -65,6 +68,12 @@ describe("first-run card slot", () => {
 		expect(getByText("Set up Claude Code")).toBeTruthy();
 		expect(container.textContent).not.toContain("Connecting to");
 		expect(container.querySelector(".agent-client-getting-started")).toBeNull();
+	});
+
+	it("a card shows even when the session is gone, so the card and the send block agree (L2)", () => {
+		const { getByText, container } = renderList(<div>Set up Claude Code</div>, true);
+		expect(getByText("Set up Claude Code")).toBeTruthy();
+		expect(container.querySelector(".agent-client-session-gone")).toBeNull();
 	});
 
 	it("falls back to the normal connecting text when no card is passed", () => {
