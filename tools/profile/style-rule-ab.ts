@@ -48,12 +48,12 @@ export type Arm = "none" | "rule" | "prop" | "control";
 
 const ARM_CSS: Record<Arm, string> = {
 	none: "",
-	rule: `${I51_RULE_SELECTORS.join(",")} { -webkit-app-region: none; }`,
+	rule: `${I51_RULE_SELECTORS.join(",")} { -webkit-app-region: initial; }`,
 	// Same selectors, a custom property: isolates matching from app-region.
 	prop: `${I51_RULE_SELECTORS.join(",")} { --i51x: 1; }`,
 	// Positive control: a deliberately expensive rule the harness must see.
 	control:
-		":is(div, span, button, p, svg, path):not(:has(.i51-never)) { -webkit-app-region: none; }",
+		":is(div, span, button, p, svg, path):not(:has(.i51-never)) { -webkit-app-region: initial; }",
 };
 
 /** Installs `window.__i51(a, b, rounds)`. Returns "ok". */

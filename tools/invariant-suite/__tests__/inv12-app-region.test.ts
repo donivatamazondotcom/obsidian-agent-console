@@ -126,7 +126,7 @@ describe("INV-12 coverage", () => {
 				(n) =>
 					n.type === "decl" &&
 					n.prop === "-webkit-app-region" &&
-					n.value.trim() === "none",
+					n.value.trim() === "initial",
 			);
 			if (!resets) return;
 			for (const s of rule.selectors) {

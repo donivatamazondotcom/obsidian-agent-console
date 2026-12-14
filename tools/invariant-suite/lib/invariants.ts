@@ -1131,8 +1131,9 @@ return {
  * Obsidian gives buttons, icons and inputs `-webkit-app-region: no-drag`,
  * and Electron does not clip those rectangles to their scroll container. A
  * tool-call row scrolled up under the title bar therefore cut a hole in the
- * drag strip above the chat leaf. styles.css resets those controls to `none`
- * inside the view's `.view-content`; this probe checks the live result.
+ * drag strip above the chat leaf. styles.css resets those controls to
+ * `initial` (Chromium ignores a declared `none` here) inside the view's
+ * `.view-content`; this probe checks the live computed result.
  *
  * 1. Replica: one element per Obsidian no-drag target, mounted out of flow
  *    inside the real `.view-content` so ancestor-qualified rules match.

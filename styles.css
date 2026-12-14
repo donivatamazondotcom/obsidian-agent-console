@@ -785,8 +785,11 @@ button.agent-client-message-tool-call-summary:focus-visible {
    those rectangles to their scroll container, so a control scrolled up under
    the title bar (a tool-call row is a full-width button) cut a hole in the
    drag strip above this leaf. Nothing in this view's content sits under a
-   real drag area, so `none` is safe. A plain selector list (not :is()) keeps
-   each selector in its own tag or class bucket. */
+   real drag area, so taking them out of the map is safe. The value must be
+   `initial`: Chromium ignores a declared `none` here (the control keeps
+   no-drag, even with !important), while `initial` computes to none. A plain
+   selector list (not :is()) keeps each selector in its own tag or class
+   bucket. */
 .workspace-leaf-content[data-type="agent-console-chat-view"]
 	> .view-content
 	button,
@@ -817,7 +820,7 @@ button.agent-client-message-tool-call-summary:focus-visible {
 .workspace-leaf-content[data-type="agent-console-chat-view"]
 	> .view-content
 	.checkbox-container {
-	-webkit-app-region: none;
+	-webkit-app-region: initial;
 }
 
 /* Off-screen probe used by Settings to measure the effective chat font size

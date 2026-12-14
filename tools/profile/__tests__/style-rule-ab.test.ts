@@ -34,7 +34,7 @@ describe("style-rule A/B harness", () => {
 				(n) =>
 					n.type === "decl" &&
 					n.prop === "-webkit-app-region" &&
-					n.value.trim() === "none",
+					n.value.trim() === "initial",
 			);
 			if (resets)
 				shipped.push(
