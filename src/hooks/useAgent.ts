@@ -29,7 +29,8 @@ export type { AgentDisplayInfo } from "../services/session-helpers";
 // Types
 // ============================================================================
 
-import type { ChatMessage, ActivePermission } from "../types/chat";import { hasConversation } from "../resolvers/turn-prompt";
+import type { ChatMessage, ActivePermission } from "../types/chat";
+import { hasConversation } from "../resolvers/turn-prompt";
 
 import type {
 	ChatSession,

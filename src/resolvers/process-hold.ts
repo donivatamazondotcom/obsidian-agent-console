@@ -10,6 +10,9 @@
  *    capabilities, image paste ready before typing — Decision #10). The
  *    active tab is never released.
  * 2. Anything in progress holds (`busy`, first signal reported).
+ * 2b. An attached helper tab holds ([[Agent-Spawned Sessions]] §7): it runs
+ *    on its parent's process, so it has nothing to release, and a release
+ *    would only drop its attachment.
  * 3. A tab with a live session (process up AND a session bound) is released
  *    once it has been idle for {@link IDLE_RELEASE_MS}; until then it holds
  *    warm and reports the time left, so the caller can arm one timer.
@@ -49,6 +52,11 @@ export interface ProcessHoldInput {
 	hasForkSource: boolean;
 	/** The agent process is up AND a session is bound to this tab. */
 	liveSession: boolean;
+	/**
+	 * The tab's client is attached to a parent tab's process (a helper tab,
+	 * [[Agent-Spawned Sessions]] §2). Missing means not attached.
+	 */
+	attached?: boolean;
 	/** Time since max(last activity, last deactivation). */
 	idleMs: number;
 	/** Work in progress. Empty = nothing in progress. */
@@ -62,7 +70,7 @@ export interface ProcessHoldInput {
 }
 
 export type ProcessHoldDecision =
-	| { kind: "hold"; reason: "active" | "fresh" | "fork" }
+	| { kind: "hold"; reason: "active" | "fresh" | "fork" | "attached" }
 	| { kind: "hold"; reason: "busy"; signal: BusySignal }
 	| { kind: "hold"; reason: "warm"; remainingMs: number }
 	| { kind: "defer"; reason: "background-restored" }
@@ -72,6 +80,7 @@ export function decideProcessHold(input: ProcessHoldInput): ProcessHoldDecision 
 	if (input.isActive) return { kind: "hold", reason: "active" };
 	const signal = input.busy[0];
 	if (signal !== undefined) return { kind: "hold", reason: "busy", signal };
+	if (input.attached === true) return { kind: "hold", reason: "attached" };
 	if (input.liveSession) {
 		const o = input.thresholdMs;
 		const threshold =

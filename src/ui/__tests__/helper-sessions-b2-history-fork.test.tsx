@@ -72,7 +72,7 @@ describe("history modal fork action in a helper tab", () => {
 		const [own, other] = forkButtons(container);
 		expect(own.getAttribute("aria-disabled")).toBe("true");
 		expect(own.getAttribute("aria-label")).toBe(
-			"Not available in a helper tab while its parent tab runs it.",
+			"Fork session into a new tab – not available in a helper tab while its parent tab runs it.",
 		);
 		fireEvent.click(own);
 		expect(onForkSession).not.toHaveBeenCalled();

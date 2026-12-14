@@ -45,7 +45,8 @@ import type {
 import type { AgentClientPluginSettings } from "../plugin";
 import type { AgentUpdateNotification } from "../services/update-checker";
 import { ChatExporter } from "../services/chat-exporter";
-import { usableChatId } from "../resolvers/chat-target";import { hasConversation } from "../resolvers/turn-prompt";
+import { usableChatId } from "../resolvers/chat-target";
+import { hasConversation } from "../resolvers/turn-prompt";
 
 import { getLogger } from "../utils/logger";
 import { buildFileUri } from "../utils/paths";

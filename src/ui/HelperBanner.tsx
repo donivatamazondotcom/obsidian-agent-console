@@ -5,6 +5,7 @@
  * button while the parent tab is open, plain text once it is gone.
  */
 import * as React from "react";
+import { setTooltip } from "obsidian";
 import { t } from "../i18n";
 
 export interface HelperBannerProps {
@@ -28,6 +29,14 @@ export function HelperBanner({
 		parent: MARK,
 	}).split(MARK);
 	const status = reportedStatus?.trim() ? reportedStatus : null;
+	const statusText =
+		status !== null ? t("chat.helperSessions.reportedStatus", { status }) : null;
+	// At most two lines are shown; the full words go in Obsidian's tooltip.
+	const statusRef = React.useRef<HTMLDivElement>(null);
+	React.useEffect(() => {
+		if (statusRef.current && statusText !== null)
+			setTooltip(statusRef.current, statusText);
+	}, [statusText]);
 	return (
 		<div className="agent-client-helper-banner" role="note">
 			<div className="agent-client-helper-banner-line">
@@ -49,14 +58,12 @@ export function HelperBanner({
 				{" · "}
 				{t("chat.helperSessions.sameFolder")}
 			</div>
-			{status !== null && (
-				// At most two lines; the full words in the tooltip (Obsidian
-				// shows aria-label as the hover tooltip).
+			{statusText !== null && (
 				<div
+					ref={statusRef}
 					className="agent-client-helper-banner-status agent-client-clamp-2"
-					aria-label={t("chat.helperSessions.reportedStatus", { status })}
 				>
-					{t("chat.helperSessions.reportedStatus", { status })}
+					{statusText}
 				</div>
 			)}
 		</div>

@@ -1154,9 +1154,9 @@ export const en = {
 	"chat.messages.helperQueueDropped":
 		"{count} earlier updates from this helper weren't kept.",
 	"chat.messages.actionStoppedStarted":
-		"{action} stopped: this tab started running a helper session.",
+		"{action} stopped: this tab started running a helper session. Try it again.",
 	"chat.messages.actionStoppedStopped":
-		"{action} stopped: this tab stopped running a helper session.",
+		"{action} stopped: this tab stopped running a helper session. Try it again.",
 	"chat.helperSessions.actionNewChat": "New chat",
 	"chat.helperSessions.actionNewChatInDirectory": "New chat in directory",
 	"chat.helperSessions.actionAgentSwitch": "Agent switch",
@@ -1165,7 +1165,7 @@ export const en = {
 	"chat.helperSessions.hardReloadUnavailable":
 		"Hard reload isn't available in a helper tab while its parent tab runs it.",
 	"chat.helperSessions.forkUnavailable":
-		"Not available in a helper tab while its parent tab runs it.",
+		"Fork session into a new tab – not available in a helper tab while its parent tab runs it.",
 	"notices.hardReloadHelperTab":
 		"[Agent Console] Hard reload isn't available in a helper tab while its parent tab runs it.",
 	"modals.mcpAuth.linkExpiry":

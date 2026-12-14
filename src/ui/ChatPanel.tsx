@@ -2922,6 +2922,8 @@ export function ChatPanel({
 		origin: tabOrigin,
 		hasForkSource: !!restoredForkSessionId,
 		liveSession: isSessionLive(lazySession.state) && !!agent.session.sessionId,
+		// §7: an attached helper tab has no process of its own to release.
+		attached: acpClient.isAttached(),
 		busy: idleBusy,
 		thresholdMs: idleThresholdOverride,
 		release: async (recheck) => {

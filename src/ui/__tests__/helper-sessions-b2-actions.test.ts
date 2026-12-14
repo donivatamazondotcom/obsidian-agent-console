@@ -141,7 +141,7 @@ describe("writeActionStopped (§2 stop row)", () => {
 		writeActionStopped("started", "newChat", { appendRow, clearCarryOver });
 		expect(appendRow).toHaveBeenCalledTimes(1);
 		expect(appendRow.mock.calls[0][0]).toBe("action_stopped");
-		expect(appendRow.mock.calls[0][1]).toMatch(/^New chat stopped: this tab started running a helper session\.$/);
+		expect(appendRow.mock.calls[0][1]).toMatch(/^New chat stopped: this tab started running a helper session\. Try it again\.$/);
 		expect(clearCarryOver).toHaveBeenCalledTimes(1);
 	});
 
@@ -149,7 +149,7 @@ describe("writeActionStopped (§2 stop row)", () => {
 		const appendRow = vi.fn();
 		writeActionStopped("stopped", "hardReload", { appendRow, clearCarryOver: vi.fn() });
 		expect(appendRow.mock.calls[0][1]).toBe(
-			"Hard reload stopped: this tab stopped running a helper session.",
+			"Hard reload stopped: this tab stopped running a helper session. Try it again.",
 		);
 	});
 });

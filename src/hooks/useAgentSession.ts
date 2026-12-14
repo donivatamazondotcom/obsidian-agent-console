@@ -660,6 +660,10 @@ export function useAgentSession(
 	}, [agentClient]);
 
 	const releaseSession = useCallback(async () => {
+		// [[Agent-Spawned Sessions]] §7: an attached client has no process of
+		// its own; disconnect() would only drop the helper's attachment.
+		if (typeof agentClient.isAttached === "function" && agentClient.isAttached())
+			return;
 		// No cancel: an idle tab has nothing in flight (busy signals hold the
 		// release otherwise). Models, modes and commands stay for display.
 		// I325: the reconnect re-applies the picks this tab is running with.

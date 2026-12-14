@@ -2133,11 +2133,27 @@ button.agent-client-helper-banner-parent {
 	font: inherit;
 	font-weight: var(--font-semibold);
 	cursor: pointer;
+	text-decoration: underline;
+	text-decoration-style: dotted;
+	text-underline-offset: 2px;
 }
 
 button.agent-client-system-notify-sender:hover,
 button.agent-client-helper-banner-parent:hover {
-	text-decoration: underline;
+	text-decoration-style: solid;
+}
+
+button.agent-client-system-notify-sender:focus-visible,
+button.agent-client-helper-banner-parent:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+	border-radius: var(--radius-s);
+}
+
+/* A blocked fork (helper tab) stays focusable but reads as inert. */
+.agent-client-session-history-fork-icon[aria-disabled="true"] {
+	opacity: 0.4;
+	cursor: default;
 }
 
 /* The banner a helper tab's transcript starts with (§2 Marking). */
