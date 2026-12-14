@@ -87,7 +87,7 @@ function notify(id: string, text = "please run the tests"): ChatMessage {
 				type: "session_notification",
 				callerSessionId: null,
 				senderLabel: "Test runner",
-				severity: "info",
+				severity: "warning",
 				text,
 				notifyId: null,
 			},
@@ -171,7 +171,7 @@ describe("system row render", () => {
 		const row = container.querySelector(".agent-client-message-system");
 		expect(row?.textContent).toContain("Message from Test runner");
 		expect(row?.textContent).toContain("please run the tests");
-		expect(row?.textContent).not.toContain("info");
+		expect(row?.textContent).not.toContain("warning");
 		expect(row?.querySelector(".agent-client-system-notify-severity")).toBeNull();
 	});
 
