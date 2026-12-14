@@ -1,7 +1,13 @@
 import { findSessionRecord } from "../utils/session-record-key";
 import type { SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
-import { decideEngineTitle, helpersStoppedParentLabel } from "../resolvers/helper-tab";
+import {
+	decideEngineTitle,
+	helpersStoppedParentLabel,
+	makeEpochGuard,
+	type EpochGuard,
+	type HelperActionName,
+} from "../resolvers/helper-tab";
 import * as React from "react";
 import {
 	decideTabSend,
@@ -64,7 +70,10 @@ import {
 } from "../resolvers/agent-switch";
 import { useHistoryModal } from "../hooks/useHistoryModal";
 import { useComposerFocusReturn } from "../hooks/useComposerFocusReturn";
-import { useChatActions } from "../hooks/useChatActions";
+import {
+	useChatActions,
+	type HelperTabActionPorts,
+} from "../hooks/useChatActions";
 import { ChangeDirectoryModal } from "./ChangeDirectoryModal";
 import { confirmSessionIntent } from "./ConfirmSessionIntentModal";
 import { buildCarryOverBlocks } from "../services/carry-over-builder";
@@ -366,6 +375,11 @@ export interface ChatPanelProps {
 	helperParent?: { label: string; open: boolean } | null;
 	/** Switch to the parent tab, or say it isn't open any more. */
 	onRevealHelperParent?: () => void;
+	/**
+	 * §2 The helper branch: the tab left `helperId`. The view clears
+	 * `spawnedBy` and the session-map entries that still name it.
+	 */
+	onHelperDeparted?: (helperId: string) => void;
 	/** Restored message history for this tab (from tab persistence). Seeded into the message list on async arrival while idle (I43). */
 	restoredMessages?: ChatMessage[];
 	/** Restored context notes for this tab (from tab persistence). Rehydrates the context strip on async arrival while idle (I61). */
@@ -580,6 +594,99 @@ export function runHelperAttach(
 	ports.adoptNow(change.helperId);
 }
 
+const ACTION_NAME_KEYS = {
+	newChat: "chat.helperSessions.actionNewChat",
+	newChatInDirectory: "chat.helperSessions.actionNewChatInDirectory",
+	agentSwitch: "chat.helperSessions.actionAgentSwitch",
+	reload: "chat.helperSessions.actionReload",
+	hardReload: "chat.helperSessions.actionHardReload",
+} as const satisfies Record<HelperActionName, string>;
+
+/**
+ * §2 epoch guard: an action that stopped because the tab got attached (or
+ * detached) writes one row and clears the carry-over blocks and preview, so
+ * no hidden transcript reaches a helper's prompt.
+ */
+export function writeActionStopped(
+	kind: "started" | "stopped",
+	action: HelperActionName,
+	ports: {
+		appendRow: (noteKind: SystemNoteKind, text: string) => void;
+		clearCarryOver: () => void;
+	},
+): void {
+	const name = t(ACTION_NAME_KEYS[action]);
+	ports.appendRow(
+		"action_stopped",
+		kind === "started"
+			? t("chat.messages.actionStoppedStarted", { action: name })
+			: t("chat.messages.actionStoppedStopped", { action: name }),
+	);
+	ports.clearCarryOver();
+}
+
+/**
+ * One step of a live action. Returning `false` ends the action quietly (a
+ * confirm's Cancel); anything else continues.
+ */
+export type GuardedStep = () => unknown;
+
+/**
+ * §2 epoch guard: run the action's steps in order, checking the guard
+ * after each one. A changed epoch stops before the next step and reports
+ * why. Returns whether every step ran.
+ */
+export async function runGuardedSteps(
+	steps: readonly GuardedStep[],
+	guard: EpochGuard,
+	onStop: (kind: "started" | "stopped") => void,
+): Promise<boolean> {
+	for (const step of steps) {
+		const result = await step();
+		if (result === false) return false;
+		const kind = guard.stop();
+		if (kind) {
+			onStop(kind);
+			return false;
+		}
+	}
+	return true;
+}
+
+/** What the tab leaving its helper drives (§2 The helper branch). */
+export interface HelperDeparturePorts {
+	/** The tab still runs the helper on its parent's process. */
+	attached: boolean;
+	/** The lazy owner's `reset()`: drops the kept ID first. */
+	lazyReset: () => void;
+	unbindSessionId: () => void;
+	/** The client's `disconnect()`, which on an attached client is the drop. */
+	drop: () => void;
+	forgetSessionId: (helperId: string) => void;
+	/** The view: `spawnedBy` cleared, and the session maps' helper entries. */
+	clearFromView: (helperId: string) => void;
+	clearStatus: () => void;
+}
+
+/**
+ * §2 The helper branch: the tab leaves `helperId` so that no source the
+ * holder lookup reads still names it. A detached tab (the rule run from the
+ * lazy owner's reset and fallback) skips the reset and the drop.
+ */
+export function runHelperDeparture(
+	helperId: string,
+	ports: HelperDeparturePorts,
+): void {
+	if (ports.attached) {
+		ports.lazyReset();
+		ports.unbindSessionId();
+		ports.drop();
+	}
+	ports.forgetSessionId(helperId);
+	ports.clearFromView(helperId);
+	ports.clearStatus();
+}
+
 /** What an engine title reaches ([[Agent-Spawned Sessions]] §2 Label). */
 export interface EngineTitlePorts {
 	isHelperTab: () => boolean;
@@ -647,6 +754,7 @@ export function ChatPanel({
 	tabLabelIsCustom = false,
 	helperParent = null,
 	onRevealHelperParent,
+	onHelperDeparted,
 	restoredMessages,
 	restoredContextNotes,
 	historyRecoverable,
@@ -1012,6 +1120,18 @@ export function ChatPanel({
 	const lazyReloadNowRef = useRef<UseLazySessionApi["reloadNow"] | null>(
 		null,
 	);
+	// [[Agent-Spawned Sessions]] §2: the helper facts and steps the actions
+	// read, assigned each render once the lazy owner exists.
+	const helperTabRef = useRef<HelperTabActionPorts | null>(null);
+	// The helper this tab runs or ran, from the attach signal until the tab
+	// leaves it (§2 The helper branch). Kept across a detach.
+	const helperIdRef = useRef<string | null>(null);
+	// §2: the tab leaves its helper. Assigned once the lazy owner exists.
+	const departHelperRef = useRef<(attached: boolean) => void>(() => {});
+	// §2 epoch guard stop row, assigned once the carry-over setters exist.
+	const stopActionRef = useRef<
+		(kind: "started" | "stopped", action: HelperActionName) => void
+	>(() => {});
 	// I322: forward ref to the queue's Edit (created later). An agent switch
 	// that drops a quick prompt's mode gives a held prompt back with it.
 	const releaseHeldPromptRef = useRef<(() => void) | null>(null);
@@ -1034,6 +1154,7 @@ export function ChatPanel({
 		lazyReloadNowRef,
 		lazyContinuesSessionRef,
 		retirementRef,
+		helperTabRef,
 	);
 
 	const {
@@ -1150,6 +1271,8 @@ export function ChatPanel({
 	onStateChangeRef.current = onStateChange;
 	const onLabelChangeRef = useRef(onLabelChange);
 	onLabelChangeRef.current = onLabelChange;
+	const onHelperDepartedRef = useRef(onHelperDeparted);
+	onHelperDepartedRef.current = onHelperDeparted;
 
 	const handleLabelChangeFromRestore = useCallback((label: string) => {
 		onLabelChangeRef.current?.(label);
@@ -1173,6 +1296,7 @@ export function ChatPanel({
 		onCloseTab,
 		onOpenSessionInTab,
 		onSetTabLabelCustom,
+		() => acpClient.getAttachedHelperId(),
 	);
 
 	// Stable ref so the registered callback bundle doesn't churn on
@@ -1192,6 +1316,13 @@ export function ChatPanel({
 	const handleNewChatWithPersist = useCallback(
 		async (requestedAgentId?: string) => {
 			try {
+				// [[Agent-Spawned Sessions]] §2: read on entry; checked after
+				// every await below.
+				const attached = acpClient.isAttached();
+				const guard = makeEpochGuard({
+					getEpoch: () => acpClient.getAttachEpoch(),
+					isAttached: () => acpClient.isAttached(),
+				});
 				// I259: decide before anything below clears messages or
 				// rebinds the agent.
 				const unsentDiscard = retirementRef.current?.snapshot() ?? KEEP_NO_OWNER;
@@ -1204,6 +1335,7 @@ export function ChatPanel({
 					hasSession: !!session.sessionId,
 					messageCount: messages.length,
 					closesSessions: session.capabilities?.closesSessions ?? false,
+					attached,
 				});
 
 				if (decision.kind === "noop") return;
@@ -1222,78 +1354,101 @@ export function ChatPanel({
 
 				// recreate-lazy: genuine teardown of an existing
 				// session/transcript before rebinding (auto-export first).
-				let carriedMessages: typeof messages | null = null;
-				let carriedFromAgent = "";
+				// Set inside the steps below, so held in one object.
+				const carried: { messages: typeof messages | null; from: string } = {
+					messages: null,
+					from: "",
+				};
 				if (
 					decision.kind === "recreate-lazy" ||
 					decision.kind === "recreate-eager"
 				) {
-					// --- No silent data loss guard (Track 2) ---
-					if (messages.length > 0) {
-						const isSwitch = decision.agentId !== session.agentId;
-						const kind = isSwitch ? "switch-agent" : "new-chat";
-
-						// Optimistically set carry-over blocks BEFORE the
-						// modal opens — the user may type and send while
-						// the modal is visible, and that send must carry the
-						// context. Cleared on cancel.
-						// Always use XML text blocks (not resource blocks)
-						// because we don't know the TARGET agent's capabilities
-						// yet — it hasn't connected. XML works universally.
-						if (isSwitch) {
-							const blocks = buildCarryOverBlocks(
-								messages,
-								false, // always XML — target agent unknown
-							);
-							setCarryOverBlocks(blocks);
-							carriedMessages = [...messages];
-							carriedFromAgent = activeAgentLabel;
-						}
-
-						const agentName = isSwitch
-							? agent
-									.getAvailableAgents()
-									.find((a) => a.id === decision.agentId)
-									?.displayName || decision.agentId
-							: undefined;
-						const confirmResult = await confirmSessionIntent(
-							plugin.app,
-							{
-								kind: kind,
-								canCarryOver: isSwitch,
-							},
-							agentName,
+					const isSwitch = decision.agentId !== session.agentId;
+					// Optimistic carry-over, built BEFORE the confirm opens:
+					// the user may send while it is visible, and that send must
+					// carry the context. Always XML (the target agent hasn't
+					// connected yet). In a helper tab (§2) the carry-over is
+					// built only after the drop, so a send while the confirm is
+					// open goes to the helper without hidden content.
+					const buildCarryOver = () => {
+						const blocks = buildCarryOverBlocks(
+							messages,
+							false, // always XML — target agent unknown
 						);
-						if (confirmResult === "cancel") {
-							// Clear optimistic carry-over on cancel
-							setCarryOverBlocks(null);
-							return;
-						}
-					}
-
-					if (agent.isSending) {
-						await agent.cancelOperation();
-					}
-					if (messages.length > 0) {
-						await autoExportIfEnabled("newChat", messages, session);
-					}
-					suggestions.mentions.toggleAutoMention(false);
-					agent.clearMessages();
-					sessionHistory.invalidateCache();
-
-					// I210: don't leave the old session running on the same
-					// process before the next session/new. I259: delete it
-					// first when it was never sent to (agent switch included).
-					await retirementRef.current?.retire(
-						decision.retire,
-						{
-							closeLiveSession: agent.closeLiveSession,
-							respawn: agent.closeSession,
-							warn: (message, error) =>
-								getLogger().warn(`[I210] ${message}`, error),
-						},
-						unsentDiscard,
+						setCarryOverBlocks(blocks);
+						carried.messages = [...messages];
+						carried.from = activeAgentLabel;
+					};
+					const completed = await runGuardedSteps(
+						[
+							// --- No silent data loss guard (Track 2) ---
+							async () => {
+								if (messages.length === 0) return;
+								if (isSwitch && !attached) buildCarryOver();
+								const agentName = isSwitch
+									? agent
+											.getAvailableAgents()
+											.find((a) => a.id === decision.agentId)
+											?.displayName || decision.agentId
+									: undefined;
+								const confirmResult = await confirmSessionIntent(
+									plugin.app,
+									{
+										kind: isSwitch ? "switch-agent" : "new-chat",
+										canCarryOver: isSwitch,
+									},
+									agentName,
+								);
+								if (confirmResult === "cancel") {
+									// Clear optimistic carry-over on cancel
+									setCarryOverBlocks(null);
+									return false;
+								}
+							},
+							// §2 The helper branch: leave the helper, then go on
+							// as in any tab on the tab's own process.
+							() => {
+								if (!attached) return;
+								departHelperRef.current(true);
+								guard.rebase();
+								if (isSwitch && messages.length > 0) buildCarryOver();
+							},
+							async () => {
+								if (agent.isSending) await agent.cancelOperation();
+							},
+							async () => {
+								if (messages.length > 0) {
+									await autoExportIfEnabled("newChat", messages, session);
+								}
+							},
+							async () => {
+								suggestions.mentions.toggleAutoMention(false);
+								agent.clearMessages();
+								sessionHistory.invalidateCache();
+								// I210: don't leave the old session running on the
+								// same process before the next session/new. I259:
+								// delete it first when it was never sent to (agent
+								// switch included). Retire is `none` when attached.
+								await retirementRef.current?.retire(
+									decision.retire,
+									{
+										closeLiveSession: agent.closeLiveSession,
+										respawn: agent.closeSession,
+										warn: (message, error) =>
+											getLogger().warn(`[I210] ${message}`, error),
+									},
+									unsentDiscard,
+								);
+							},
+						],
+						guard,
+						(kind) =>
+							stopActionRef.current(
+								kind,
+								isSwitch ? "agentSwitch" : "newChat",
+							),
 					);
+					if (!completed) return;
 				}
 
 				// Rebind without creating a session directly. Lazy decisions reset
@@ -1351,6 +1506,7 @@ export function ChatPanel({
 				// the new agent will receive as context. Must be AFTER the
 				// lazy reset so the message population doesn't trigger an
 				// eager send on the old session.
+				const carriedMessages = carried.messages;
 				if (carriedMessages && carriedMessages.length > 0) {
 					// Show the carried-over conversation as a distinct read-only
 					// block (NOT real messages, so first-message semantics are
@@ -1359,7 +1515,7 @@ export function ChatPanel({
 					setCarriedOver(
 						buildCarriedOverPreview(
 							carriedMessages,
-							carriedFromAgent,
+							carried.from,
 						),
 					);
 				} else {
@@ -1399,6 +1555,7 @@ export function ChatPanel({
 			session.promptCapabilities,
 			activeAgentLabel,
 			focusAfter,
+			acpClient,
 		],
 	);
 
@@ -1425,6 +1582,13 @@ export function ChatPanel({
 	const handleNewChatInDirectory = useCallback(
 		async (directory: string) => {
 			try {
+				// [[Agent-Spawned Sessions]] §2: read on entry; checked after
+				// every await below.
+				const attached = acpClient.isAttached();
+				const guard = makeEpochGuard({
+					getEpoch: () => acpClient.getAttachEpoch(),
+					isAttached: () => acpClient.isAttached(),
+				});
 				const unsentDiscard = retirementRef.current?.snapshot() ?? KEEP_NO_OWNER;
 				const decision = decideSessionIntent({
 					intent: "new-chat-in-directory",
@@ -1432,6 +1596,7 @@ export function ChatPanel({
 					hasSession: !!session.sessionId,
 					messageCount: messages.length,
 					closesSessions: session.capabilities?.closesSessions ?? false,
+					attached,
 				});
 				// new-chat-in-directory always resolves to recreate-eager on the
 				// CURRENT agent. (Previously restartSession(undefined, dir) ran
@@ -1439,27 +1604,44 @@ export function ChatPanel({
 				// the tab's agent. Keeping decision.agentId fixes that.)
 				if (decision.kind !== "recreate-eager") return;
 
-				if (agent.isSending) {
-					await agent.cancelOperation();
-				}
-				if (messages.length > 0) {
-					await autoExportIfEnabled("newChat", messages, session);
-				}
-				suggestions.mentions.toggleAutoMention(false);
-				agent.clearMessages();
-				setCarriedOver(null);
-				// I210: retire the old session on this process first (I259:
-				// deleting a never-sent one).
-				await retirementRef.current?.retire(
-					decision.retire,
-					{
-						closeLiveSession: agent.closeLiveSession,
-						respawn: agent.closeSession,
-						warn: (message, error) =>
-							getLogger().warn(`[I210] ${message}`, error),
-					},
-					unsentDiscard,
+				const completed = await runGuardedSteps(
+					[
+						// §2 The helper branch.
+						() => {
+							if (!attached) return;
+							departHelperRef.current(true);
+							guard.rebase();
+						},
+						async () => {
+							if (agent.isSending) await agent.cancelOperation();
+						},
+						async () => {
+							if (messages.length > 0) {
+								await autoExportIfEnabled("newChat", messages, session);
+							}
+						},
+						async () => {
+							suggestions.mentions.toggleAutoMention(false);
+							agent.clearMessages();
+							setCarriedOver(null);
+							// I210: retire the old session on this process first
+							// (I259: deleting a never-sent one).
+							await retirementRef.current?.retire(
+								decision.retire,
+								{
+									closeLiveSession: agent.closeLiveSession,
+									respawn: agent.closeSession,
+									warn: (message, error) =>
+										getLogger().warn(`[I210] ${message}`, error),
+								},
+								unsentDiscard,
+							);
+						},
+					],
+					guard,
+					(kind) => stopActionRef.current(kind, "newChatInDirectory"),
 				);
+				if (!completed) return;
 				// Change cwd, rebind the same agent, then acquire immediately through
 				// the sole owner. The override ref covers the pre-render state window.
 				setAgentCwd(directory);
@@ -1492,6 +1674,7 @@ export function ChatPanel({
 			agent.closeSession,
 			sessionHistory.invalidateCache,
 			focusAfter,
+			acpClient,
 		],
 	);
 
@@ -1989,6 +2172,8 @@ export function ChatPanel({
 		// session before the tab goes ready, so it stays one record.
 		onSessionFallback: useCallback(
 			(reason: SessionFallbackReason, sessionId: string) => {
+				// §2 detached rule: the user started a new session here.
+				if (!acpClient.isAttached()) departHelperRef.current(false);
 				sessionHistory.rebindRecord(
 					sessionId,
 					acpClient.getInitializeResult()?.kiroEngine,
@@ -1999,9 +2184,12 @@ export function ChatPanel({
 		),
 		// A reset starts a new chat: drop the armed transcript and the record.
 		onReset: useCallback(() => {
+			// §2 detached rule: a detached helper tab moved on (New chat, agent
+			// switch, hard reload). An attached tab's branch runs its own.
+			if (!acpClient.isAttached()) departHelperRef.current(false);
 			clearFallbackCarryOver();
 			sessionHistory.resetRecordBinding();
-		}, [clearFallbackCarryOver, sessionHistory.resetRecordBinding]),
+		}, [clearFallbackCarryOver, sessionHistory.resetRecordBinding, acpClient]),
 
 		// I282: an Agent-view row with no local record (the I269 binding)
 		// and nothing on screen has no transcript to carry over, so a failed
@@ -2023,6 +2211,39 @@ export function ChatPanel({
 	// useCallback identity, so reassigning each render is a no-op cost.
 	lazyResetRef.current = lazySession.reset;
 	lazyAcquireNowRef.current = lazySession.acquireNow;
+	// [[Agent-Spawned Sessions]] §2: the tab leaves its helper.
+	departHelperRef.current = (attached) => {
+		const helperId = helperIdRef.current;
+		if (!helperId) return;
+		helperIdRef.current = null;
+		runHelperDeparture(helperId, {
+			attached,
+			lazyReset: lazySession.reset,
+			unbindSessionId: agent.unbindSessionId,
+			drop: () => void acpClient.disconnect(),
+			forgetSessionId: (id) => acpClient.forgetSessionId(id),
+			clearFromView: (id) => onHelperDepartedRef.current?.(id),
+			clearStatus: () => setHelperStatus(null),
+		});
+	};
+	stopActionRef.current = (kind, action) =>
+		writeActionStopped(kind, action, {
+			appendRow: agent.appendSystemNote,
+			clearCarryOver: () => {
+				setCarryOverBlocks(null);
+				setCarriedOver(null);
+			},
+		});
+	helperTabRef.current = {
+		isAttached: () => acpClient.isAttached(),
+		getEpoch: () => acpClient.getAttachEpoch(),
+		helperId: () => acpClient.getAttachedHelperId(),
+		isHelperTab: () => spawnedByRef.current != null,
+		adoptNow: (id) => void lazySession.adoptNow(id),
+		refuseHardReload: () =>
+			new Notice(t("notices.hardReloadHelperTab")),
+		stopAction: (kind, action) => stopActionRef.current(kind, action),
+	};
 	// Attaching a file is intent, like a keystroke: start connecting now so a
 	// picked image can go inline (Attachment Button spec). Read through refs so
 	// the callback is stable and InputArea's attach handlers aren't rebuilt on
@@ -2609,6 +2830,10 @@ export function ChatPanel({
 	);
 	helperAttachChangeRef.current = (change) => {
 		if (change.attached) {
+			helperIdRef.current = change.helperId;
+			// §2: no hidden transcript reaches a helper's prompt.
+			setCarryOverBlocks(null);
+			setCarriedOver(null);
 			runHelperAttach(change, {
 				applyInitCapabilities: agent.applyInitCapabilities,
 				adoptNow: (id) => void lazySession.adoptNow(id),
@@ -2966,6 +3191,16 @@ export function ChatPanel({
 	// The queue adapter is in scope here, so no forward ref is needed.
 	const handleReloadWithQueue = useCallback(
 		(hard: boolean) => {
+			// [[Agent-Spawned Sessions]] §2: a queued send stays queued in a
+			// helper tab. Hard reload is refused there before the queue's
+			// respawn; soft reload re-adopts and skips the queue's resume.
+			if (acpClient.isAttached()) {
+				if (hard) {
+					new Notice(t("notices.hardReloadHelperTab"));
+					return Promise.resolve();
+				}
+				return handleReload(false);
+			}
 			queue.dispatch(
 				hard
 					? { type: "respawn" }
@@ -2973,7 +3208,7 @@ export function ChatPanel({
 			);
 			return handleReload(hard);
 		},
-		[queue.dispatch, handleReload],
+		[queue.dispatch, handleReload, acpClient],
 	);
 	const handleReloadRef = useRef(handleReloadWithQueue);
 	handleNewChatWithPersistRef.current = handleNewChatWithPersist;
@@ -3456,6 +3691,11 @@ export function ChatPanel({
 				focusAfter("reload");
 			}}
 			isReloading={isReloading}
+			hardReloadNote={
+				acpClient.isAttached()
+					? t("chat.helperSessions.hardReloadUnavailable")
+					: undefined
+			}
 			onExportChat={() => void handleExportChat()}
 			onShowMenu={handleShowSidebarMenu}
 			onOpenHistory={handleOpenHistory}

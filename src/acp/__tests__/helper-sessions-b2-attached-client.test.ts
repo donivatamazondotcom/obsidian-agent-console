@@ -574,3 +574,30 @@ describe("T25: roster facts, the attach signal's parent and the parent recheck (
 		expect(holder.client.isAttached()).toBe(true);
 	});
 });
+
+describe("§2 helper branch: forgetSessionId (step 4d, r42 M3)", () => {
+	it("clears the kept helper ID after the drop, so the holder lookup can't find it", async () => {
+		const { helper } = await linkedPair();
+		await helper.client.loadSession("H", "/vault");
+		await helper.client.disconnect();
+		expect(helper.client.getSessionId()).toBe("H");
+		helper.client.forgetSessionId("H");
+		expect(helper.client.getSessionId()).toBeNull();
+	});
+
+	it("keeps an ID that no longer names the helper (after a fallback)", async () => {
+		const { helper } = await linkedPair();
+		await helper.client.loadSession("H", "/vault");
+		await helper.client.disconnect();
+		helper.client.forgetSessionId("other");
+		expect(helper.client.getSessionId()).toBe("H");
+	});
+
+	it("does nothing while attached", async () => {
+		const { helper } = await linkedPair();
+		await helper.client.loadSession("H", "/vault");
+		helper.client.forgetSessionId("H");
+		expect(helper.client.getSessionId()).toBe("H");
+		expect(helper.client.isAttached()).toBe(true);
+	});
+});

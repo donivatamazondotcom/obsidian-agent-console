@@ -95,6 +95,7 @@ import { VaultService } from "../services/vault-service";
 import {
 	applyRecordIdReport,
 	buildTabIdentitySignature,
+	clearHelperSessionEntries,
 	getCurrentAgent,
 	resolveRecordIdForSave,
 	resolveSessionIdForSave,
@@ -1287,6 +1288,26 @@ function ChatComponent({
 		[],
 	);
 
+	// [[Agent-Spawned Sessions]] §2 The helper branch: the tab left its
+	// helper, so it loses the mark and banner and no map still names it.
+	const handleHelperDeparted = useCallback(
+		(tabId: string, helperId: string) => {
+			tabManager.setSpawnedBy(tabId, null);
+			clearHelperSessionEntries(
+				[tabSessionIdsRef.current, persistedSessionIdsRef.current],
+				tabId,
+				helperId,
+			);
+			setSessionSignature(
+				buildTabIdentitySignature(
+					tabSessionIdsRef.current,
+					tabRecordIdsRef.current,
+				),
+			);
+		},
+		[tabManager],
+	);
+
 	// I269: a record id minted, adopted or dropped saves the tab state too.
 	const handleRecordIdChange = useCallback(
 		(tabId: string, recordId: string | null) => {
@@ -2164,6 +2185,9 @@ function ChatComponent({
 								spawnedBy={tab.spawnedBy ?? null}
 								helperParent={helperParentFor(tab)}
 								onRevealHelperParent={() => revealHelperParent(tab)}
+								onHelperDeparted={(helperId) =>
+									handleHelperDeparted(tab.tabId, helperId)
+								}
 								workingDirectory={
 									restoredCwdByTabId[tab.tabId] ??
 									helperCwdByTabId[tab.tabId]

@@ -591,3 +591,21 @@ export function resolveRenamedSessionWrite(
 	if (!saved) return null;
 	return { ...saved, title: newTitle, updatedAt: now };
 }
+
+/**
+ * [[Agent-Spawned Sessions]] §2 helper branch: the view drops a tab's
+ * session-map entries that still name the helper it left, so the §1 holder
+ * lookup can't find it. An entry that names another session stays.
+ * `maps[0]` is the live map (set to null); later maps are deleted from.
+ */
+export function clearHelperSessionEntries(
+	maps: ReadonlyArray<Map<string, string | null>>,
+	tabId: string,
+	helperId: string,
+): void {
+	maps.forEach((map, i) => {
+		if (map.get(tabId) !== helperId) return;
+		if (i === 0) map.set(tabId, null);
+		else map.delete(tabId);
+	});
+}

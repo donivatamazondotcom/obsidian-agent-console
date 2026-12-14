@@ -71,6 +71,8 @@ export function useHistoryModal(
 		agentTitle?: string,
 	) => void | Promise<void>,
 	onSetTabLabelCustom?: (tabId: string, label: string) => void,
+	/** [[Agent-Spawned Sessions]] §2 Fork: the helper the tab runs, or null. */
+	getAttachedHelperId?: () => string | null,
 ): {
 	handleOpenHistory: () => void;
 	handleDeleteSession: (sessionId: string) => Promise<void>;
@@ -78,6 +80,10 @@ export function useHistoryModal(
 } {
 	const logger = getLogger();
 	const historyModalRef = useRef<SessionHistoryModal | null>(null);
+	// §2 Fork: read when the modal opens.
+	const forkBlockedIdRef = useRef<string | null>(null);
+	const getAttachedHelperIdRef = useRef(getAttachedHelperId);
+	getAttachedHelperIdRef.current = getAttachedHelperId;
 
 	// ── Stable refs for values read at call time ──
 	// These prevent callbacks from depending on frequently-changing references
@@ -225,6 +231,7 @@ export function useHistoryModal(
 			plugin.getAvailableAgents().map((a) => [a.id, a.displayName]),
 		);
 		const currentAgentLabel = agentLabels[agentId] ?? agentId;
+		forkBlockedIdRef.current = getAttachedHelperIdRef.current?.() ?? null;
 		// Create modal if it doesn't exist
 		if (!historyModalRef.current) {
 			historyModalRef.current = new SessionHistoryModal(plugin.app, {
@@ -245,6 +252,7 @@ export function useHistoryModal(
 				currentAgentLabel,
 				onRestoreSession: handleRestoreSession,
 				onForkSession: handleForkSession,
+				forkBlockedSessionId: forkBlockedIdRef.current,
 				onDeleteSession: handleDeleteSession,
 				onEditTitle: handleEditTitle,
 				onLoadMore: handleLoadMore,
@@ -329,6 +337,7 @@ export function useHistoryModal(
 				currentAgentLabel: agentLabels[agentId] ?? agentId,
 				onRestoreSession: handleRestoreSession,
 				onForkSession: handleForkSession,
+				forkBlockedSessionId: forkBlockedIdRef.current,
 				onDeleteSession: handleDeleteSession,
 				onEditTitle: handleEditTitle,
 				onLoadMore: handleLoadMore,

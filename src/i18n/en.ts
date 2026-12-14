@@ -1153,6 +1153,21 @@ export const en = {
 		"Couldn't open this helper. Its parent tab still runs it.",
 	"chat.messages.helperQueueDropped":
 		"{count} earlier updates from this helper weren't kept.",
+	"chat.messages.actionStoppedStarted":
+		"{action} stopped: this tab started running a helper session.",
+	"chat.messages.actionStoppedStopped":
+		"{action} stopped: this tab stopped running a helper session.",
+	"chat.helperSessions.actionNewChat": "New chat",
+	"chat.helperSessions.actionNewChatInDirectory": "New chat in directory",
+	"chat.helperSessions.actionAgentSwitch": "Agent switch",
+	"chat.helperSessions.actionReload": "Reload",
+	"chat.helperSessions.actionHardReload": "Hard reload",
+	"chat.helperSessions.hardReloadUnavailable":
+		"Hard reload isn't available in a helper tab while its parent tab runs it.",
+	"chat.helperSessions.forkUnavailable":
+		"Not available in a helper tab while its parent tab runs it.",
+	"notices.hardReloadHelperTab":
+		"[Agent Console] Hard reload isn't available in a helper tab while its parent tab runs it.",
 	"modals.mcpAuth.linkExpiry":
 		"Sign-in links expire after a while – if the page shows an error, restart the session to get a fresh one.",
 } as const;

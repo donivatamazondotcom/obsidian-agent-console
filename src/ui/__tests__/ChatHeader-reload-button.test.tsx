@@ -92,3 +92,30 @@ describe("ChatHeader reload button (T5)", () => {
 		);
 	});
 });
+
+describe("ChatHeader reload button in a helper tab ([[Agent-Spawned Sessions]] §2, T11b)", () => {
+	it("carries the hard-reload sentence as a second line and still soft-reloads on click", () => {
+		const onReload = vi.fn();
+		const { container } = render(
+			<ChatHeader
+				agentLabel="Test Agent"
+				headerSegments={segments()}
+				isUpdateAvailable={false}
+				onUpdateClick={vi.fn()}
+				onReload={onReload}
+				hardReloadNote="Hard reload isn't available in a helper tab while its parent tab runs it."
+				onExportChat={vi.fn()}
+				onShowMenu={vi.fn()}
+			/>,
+		);
+		const btn = container.querySelector('[aria-label^="Reload"]') as HTMLElement;
+		const label = btn.getAttribute("aria-label") ?? "";
+		const lines = label.split("\n");
+		expect(lines).toHaveLength(2);
+		expect(lines[1]).toBe(
+			"Hard reload isn't available in a helper tab while its parent tab runs it.",
+		);
+		fireEvent.click(btn);
+		expect(onReload).toHaveBeenLastCalledWith(false);
+	});
+});

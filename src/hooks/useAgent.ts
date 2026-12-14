@@ -92,6 +92,8 @@ export interface UseAgentReturn {
 	 * with no bound ID; the lazy owner keeps the ID for the next send.
 	 */
 	markDetached: () => void;
+	/** §2 helper branch: see `useAgentSession.unbindSessionId`. */
+	unbindSessionId: () => void;
 	/** `stillCurrent` is false once the tab was attached mid-reload (§2). */
 	reloadSession: (
 		stillCurrent?: () => boolean,
@@ -287,6 +289,7 @@ export function useAgent(
 			releaseSession: agentSession.releaseSession,
 			restartForReload: agentSession.restartForReload,
 			markDetached: agentSession.markDetached,
+			unbindSessionId: agentSession.unbindSessionId,
 			reloadSession,
 			cancelOperation,
 			getAvailableAgents: agentSession.getAvailableAgents,
@@ -340,6 +343,7 @@ export function useAgent(
 			agentSession.releaseSession,
 			agentSession.restartForReload,
 			agentSession.markDetached,
+			agentSession.unbindSessionId,
 			reloadSession,
 			cancelOperation,
 			agentSession.getAvailableAgents,

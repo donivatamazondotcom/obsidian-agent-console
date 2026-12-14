@@ -108,6 +108,12 @@ export interface UseAgentSessionReturn {
 	/** §2 Detaching: `disconnected`, no bound ID (the attachment is gone). */
 	markDetached: () => void;
 	/**
+	 * [[Agent-Spawned Sessions]] §2 helper branch: drop the bound session ID
+	 * in state and for callbacks at once (the report effect and the shared
+	 * path's cancel read it), changing nothing else.
+	 */
+	unbindSessionId: () => void;
+	/**
 	 * Soft reload: disconnect the subprocess, re-initialize (fresh harness,
 	 * MCP reloaded), and resume the SAME session when the agent supports
 	 * `loadSession`. Falls back to a fresh session otherwise. Never clears the
@@ -670,6 +676,11 @@ export function useAgentSession(
 			sessionId: null,
 			state: "disconnected",
 		}));
+	}, []);
+
+	const unbindSessionId = useCallback(() => {
+		sessionRef.current = { ...sessionRef.current, sessionId: null };
+		setSession((prev) => ({ ...prev, sessionId: null }));
 	}, []);
 
 	const restartForReload = useCallback(
@@ -1243,6 +1254,7 @@ export function useAgentSession(
 		releaseSession,
 		restartForReload,
 		markDetached,
+		unbindSessionId,
 		closeLiveSession,
 		forceRestartAgent,
 		reloadSession,

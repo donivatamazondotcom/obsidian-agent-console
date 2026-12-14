@@ -1013,6 +1013,17 @@ export class AcpClient {
 	}
 
 	/**
+	 * [[Agent-Spawned Sessions]] §2 helper branch: the tab leaves the helper
+	 * (New chat, agent switch, a fresh fallback), so the kept ID must stop
+	 * matching the §1 holder lookup. Clears it only while it still names
+	 * `helperId` and the client isn't attached; a close and a detach keep it.
+	 */
+	forgetSessionId(helperId: string): void {
+		if (this.attachedTo) return;
+		if (this.currentSessionId === helperId) this.currentSessionId = null;
+	}
+
+	/**
 	 * §2 Adopt: deliver the helper's held items in order, under the epoch
 	 * the adopt ran under. Does nothing when the epoch changed (a detach or
 	 * a new attach came between). Returns how many items the cap dropped.

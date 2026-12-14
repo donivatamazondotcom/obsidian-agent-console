@@ -120,3 +120,39 @@ export function hasSentUserMessage(messages: readonly ChatMessage[]): boolean {
 		(m) => m.role === "user" && typeof m.sentAt === "number",
 	);
 }
+
+/** The slice of a tab's client an action reads for the epoch guard. */
+export interface EpochPort {
+	getEpoch: () => number;
+	isAttached: () => boolean;
+}
+
+/** What an action tells the tab when the guard stops it (§2 epoch guard). */
+export type HelperActionName =
+	| "newChat"
+	| "newChatInDirectory"
+	| "agentSwitch"
+	| "reload"
+	| "hardReload";
+
+export interface EpochGuard {
+	/** Null while the action is current, else why it must stop. */
+	stop: () => "started" | "stopped" | null;
+	/** The action dropped the attachment itself: take the new epoch. */
+	rebase: () => void;
+}
+
+/** §2 epoch guard: read on entry, checked after every await. */
+export function makeEpochGuard(port: EpochPort): EpochGuard {
+	let entry = { epoch: port.getEpoch() };
+	return {
+		stop: () =>
+			decideEpochStop(entry, {
+				epoch: port.getEpoch(),
+				attached: port.isAttached(),
+			}),
+		rebase: () => {
+			entry = { epoch: port.getEpoch() };
+		},
+	};
+}
