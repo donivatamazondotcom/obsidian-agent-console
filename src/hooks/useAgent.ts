@@ -92,7 +92,10 @@ export interface UseAgentReturn {
 	 * with no bound ID; the lazy owner keeps the ID for the next send.
 	 */
 	markDetached: () => void;
-	reloadSession: () => Promise<ReloadSessionFlowResult>;
+	/** `stillCurrent` is false once the tab was attached mid-reload (§2). */
+	reloadSession: (
+		stillCurrent?: () => boolean,
+	) => Promise<ReloadSessionFlowResult>;
 	cancelOperation: () => Promise<void>;
 	getAvailableAgents: () => AgentDisplayInfo[];
 	setAgentWithoutSession: (agentId: string) => string | undefined;
@@ -237,10 +240,11 @@ export function useAgent(
 	const hasConversationRef = useRef(hasConversation(agentMessages.messages));
 	hasConversationRef.current = hasConversation(agentMessages.messages);
 	const reloadSession = useCallback(
-		() =>
+		(stillCurrent?: () => boolean) =>
 			agentSession.reloadSession(
 				agentMessages.setIgnoreUpdates,
 				() => hasConversationRef.current,
+				stillCurrent,
 			),
 		[agentSession.reloadSession, agentMessages.setIgnoreUpdates],
 	);

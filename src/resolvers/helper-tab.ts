@@ -2,6 +2,7 @@
  * Helper-tab decisions ([[Agent-Spawned Sessions]] §1, §2 Label and
  * Marking, §4). Pure and total: no React, no Obsidian.
  */
+import type { ChatMessage } from "../types/chat";
 import type { SpawnedBy } from "../types/tab";
 
 /** A session's short ID, as rows and labels show it. */
@@ -84,4 +85,38 @@ export function helpersStoppedParentLabel(
 ): string | null {
 	if (holderLabel?.trim()) return holderLabel;
 	return parentSessionId ? shortSessionId(parentSessionId) : null;
+}
+
+/**
+ * §2 epoch guard: what an action that read the attachment epoch on entry
+ * sees now. Null while the epoch is unchanged; otherwise whether the tab
+ * runs a helper now ("started") or no longer does ("stopped").
+ */
+export function decideEpochStop(
+	entry: { epoch: number },
+	now: { epoch: number; attached: boolean },
+): "started" | "stopped" | null {
+	if (now.epoch === entry.epoch) return null;
+	return now.attached ? "started" : "stopped";
+}
+
+/**
+ * §2 Fork: Session History's fork action is disabled on the row of the
+ * helper the tab runs on its parent's process. Other rows are unchanged.
+ */
+export function rowForkBlocked(
+	sessionId: string,
+	attachedHelperId: string | null,
+): boolean {
+	return attachedHelperId !== null && sessionId === attachedHelperId;
+}
+
+/**
+ * §2 First send by the user: a user message the plugin sent carries a
+ * `sentAt`; one a load replayed has none.
+ */
+export function hasSentUserMessage(messages: readonly ChatMessage[]): boolean {
+	return messages.some(
+		(m) => m.role === "user" && typeof m.sentAt === "number",
+	);
 }

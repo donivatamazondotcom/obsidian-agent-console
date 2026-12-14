@@ -91,6 +91,20 @@ export function assertEngineCanResume(
 	}
 }
 
+/**
+ * Thrown by a reload step that finds the reload superseded: the tab was
+ * attached to a helper while the step waited ([[Agent-Spawned Sessions]] §2
+ * "Soft reload's run"). The flow returns `superseded` and never starts fresh,
+ * because `disconnect()` on a client that became attached drops the new
+ * attachment.
+ */
+export class ReloadSupersededError extends Error {
+	constructor() {
+		super("Soft reload superseded by an attach");
+		this.name = "ReloadSupersededError";
+	}
+}
+
 export interface ReloadSessionFlowArgs {
 	/** Current session id, or null when the tab never connected. */
 	sessionId: string | null;
@@ -123,6 +137,12 @@ export interface ReloadSessionFlowArgs {
 	 * fallback. Lets the caller log it; the flow itself stays I/O-free. (I230)
 	 */
 	onResumeError?: (error: unknown) => void;
+	/**
+	 * False once the reload is superseded (the tab's attachment epoch moved).
+	 * Checked in the `catch` before any fallback and before every
+	 * `freshSession`. Optional; absent means always current.
+	 */
+	stillCurrent?: () => boolean;
 }
 
 /**
@@ -146,7 +166,15 @@ export type ReloadSessionFlowResult =
 			resumed: false;
 			reason: "unsupported" | "resume-failed" | EngineChangeReason;
 			sessionId: string | null;
-	  };
+	  }
+	/** The tab was attached mid-reload: nothing was started or torn down. */
+	| { resumed: false; reason: "superseded"; sessionId: null };
+
+const SUPERSEDED = {
+	resumed: false,
+	reason: "superseded",
+	sessionId: null,
+} as const satisfies ReloadSessionFlowResult;
 
 /**
  * Run the soft-reload flow. The result says whether the session resumed and,
@@ -162,7 +190,22 @@ export async function reloadSessionFlow(
 		freshSession,
 		setIgnoreUpdates,
 		onResumeError,
+		stillCurrent = () => true,
 	} = args;
+
+	// Start fresh only while current; a step that finds the reload
+	// superseded throws ReloadSupersededError.
+	const fresh = async (): Promise<
+		{ ok: true; id: string | null } | { ok: false }
+	> => {
+		if (!stillCurrent()) return { ok: false };
+		try {
+			return { ok: true, id: await freshSession() };
+		} catch (error) {
+			if (error instanceof ReloadSupersededError) return { ok: false };
+			throw error;
+		}
+	};
 
 	// Resume only when there is a session AND the agent can load it.
 	if (sessionId && canResume) {
@@ -175,25 +218,34 @@ export async function reloadSessionFlow(
 			const resumedId = await resumeSameSession(sessionId);
 			return { resumed: true, sessionId: resumedId };
 		} catch (error) {
+			// An attach in place tore the process down under a pending step
+			// (an in-flight session/load rejects then): superseded, before any
+			// fallback.
+			if (error instanceof ReloadSupersededError || !stillCurrent()) {
+				return SUPERSEDED;
+			}
 			// D2: the engine changed — not a failed resume, so not reported as
 			// one. Start fresh; the transcript stays on screen.
 			if (error instanceof EngineChangedError) {
-				const freshId = await freshSession();
-				return { resumed: false, reason: error.reason, sessionId: freshId };
+				const started = await fresh();
+				if (!started.ok) return SUPERSEDED;
+				return { resumed: false, reason: error.reason, sessionId: started.id };
 			}
 			// Resume failed mid-flight → degrade to a fresh session, keeping
 			// the transcript on screen (mirrors the lazy loadSession fallback).
 			onResumeError?.(error);
-			const freshId = await freshSession();
-			return { resumed: false, reason: "resume-failed", sessionId: freshId };
+			const started = await fresh();
+			if (!started.ok) return SUPERSEDED;
+			return { resumed: false, reason: "resume-failed", sessionId: started.id };
 		} finally {
 			setIgnoreUpdates?.(false);
 		}
 	}
 
 	// No session, or agent can't resume → fresh session under a fresh harness.
-	const freshId = await freshSession();
-	return { resumed: false, reason: "unsupported", sessionId: freshId };
+	const started = await fresh();
+	if (!started.ok) return SUPERSEDED;
+	return { resumed: false, reason: "unsupported", sessionId: started.id };
 }
 
 /**
@@ -232,8 +284,11 @@ function reloadFallbackReason(reason: ReloadFreshReason): SessionFallbackReason 
 		case "engine-changed":
 		case "engine-changed-old-cli":
 			return reason;
+		// "superseded" is never reached: it has no session ID, so it maps to a
+		// failed acquisition before the fallback reason is read.
 		case "unsupported":
 		case "resume-failed":
+		case "superseded":
 			return "unavailable";
 		default: {
 			const unhandled: never = reason;
@@ -255,8 +310,11 @@ export function reloadNoticeKey(
 			return "notices.sessionReloadEngineChangedOldCli";
 		case "unsupported":
 			return "notices.sessionReloadedFresh";
+		// handleReload writes the stop row and never asks for a notice.
+		case "superseded":
+			return "notices.sessionReloadFailed";
 		default: {
-			const unhandled: never = result.reason;
+			const unhandled: never = result;
 			return unhandled;
 		}
 	}

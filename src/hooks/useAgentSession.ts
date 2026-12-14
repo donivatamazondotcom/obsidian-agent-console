@@ -55,6 +55,7 @@ import {
 	assertEngineCanResume,
 	assertLoadReplayed,
 	reloadSessionFlow,
+	ReloadSupersededError,
 	type ReloadSessionFlowResult,
 } from "./reloadSessionFlow";
 import { t } from "../i18n";
@@ -117,6 +118,8 @@ export interface UseAgentSessionReturn {
 		setIgnoreUpdates?: (ignore: boolean) => void,
 		/** Whether a transcript is on screen, read at load time (I264). */
 		haveLocalHistory?: () => boolean,
+		/** False once the tab was attached mid-reload ([[Agent-Spawned Sessions]] §2). */
+		stillCurrent?: () => boolean,
 	) => Promise<ReloadSessionFlowResult>;
 	cancelOperation: () => Promise<void>;
 	getAvailableAgents: () => AgentDisplayInfo[];
@@ -885,7 +888,13 @@ export function useAgentSession(
 	const reloadSession = useCallback(async (
 		setIgnoreUpdates?: (ignore: boolean) => void,
 		haveLocalHistory?: () => boolean,
+		stillCurrent: () => boolean = () => true,
 	): Promise<ReloadSessionFlowResult> => {
+		// [[Agent-Spawned Sessions]] §2: the tab was attached while a step
+		// waited. Stop before the next step touches the client.
+		const ensureCurrent = (): void => {
+			if (!stillCurrent()) throw new ReloadSupersededError();
+		};
 		const prev = sessionRef.current;
 		const sessionId = prev.sessionId;
 		const agentId = prev.agentId;
@@ -902,6 +911,7 @@ export function useAgentSession(
 			sessionId,
 			canResume,
 			setIgnoreUpdates,
+			stillCurrent,
 			onResumeError: (error) =>
 				getLogger().warn(
 					"[useAgentSession] Soft reload could not resume; starting fresh:",
@@ -913,12 +923,14 @@ export function useAgentSession(
 				setSession((p) => ({ ...p, state: "initializing" }));
 				setErrorInfo(null);
 				await agentClient.disconnect();
+				ensureCurrent();
 				// I230: disconnect() tears the old tree down in the background.
 				// Until it exits, the old process can still hold the session
 				// (Kiro V2 rejects session/load with "Session is active in
 				// another process"), so resuming early silently falls back to a
 				// new session.
 				await agentClient.whenTornDown();
+				ensureCurrent();
 
 				const settings = settingsAccess.getSnapshot();
 				const agentSettings = findAgentSettings(settings, agentId);
@@ -934,6 +946,7 @@ export function useAgentSession(
 					effectiveCwd,
 				);
 				await agentClient.initialize(agentConfig);
+				ensureCurrent();
 				// D2: the re-initialize picked up the current engine setting. A
 				// V3 session on a V2 agent is never sent (V2 answers `Internal
 				// error`); the flow starts fresh with reason "engine-changed".
@@ -943,6 +956,7 @@ export function useAgentSession(
 					agentClient.getInitializeResult()?.kiroEngineFallback,
 				);
 				const result = await agentClient.loadSession(sid, effectiveCwd);
+				ensureCurrent();
 				// I264: an empty load for a chat with a transcript means the
 				// agent doesn't have it; throw so the flow starts fresh.
 				assertLoadReplayed(
@@ -961,6 +975,7 @@ export function useAgentSession(
 			// Fresh session under a fresh harness. Transcript stays on screen
 			// (local history); the caller never clears it on a soft reload.
 			freshSession: async () => {
+				ensureCurrent();
 				await agentClient.disconnect();
 				return createSession(agentId, effectiveCwd);
 			},
