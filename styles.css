@@ -2108,6 +2108,12 @@ del.acp-header-branded-profile {
 	display: flex;
 	gap: 6px;
 	align-items: baseline;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.agent-client-system-notify-from {
+	min-width: 0;
 }
 
 .agent-client-system-notify-sender {
@@ -2159,6 +2165,7 @@ button.agent-client-helper-banner-parent:focus-visible {
 	background: var(--background-secondary);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
 }
 
 .agent-client-helper-banner-parent-text {

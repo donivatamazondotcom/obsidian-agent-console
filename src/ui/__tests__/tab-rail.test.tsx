@@ -1419,6 +1419,16 @@ describe("TabRail – helper mark ([[Agent-Spawned Sessions]] §2 Marking)", () 
 		expect(key.querySelector(".agent-client-tab-rail-helper-badge")).toBeNull();
 	});
 
+	it("crossing the named threshold swaps the badge and the inline mark", async () => {
+		const { keys, store } = renderRail({ tabs: helperTabs() });
+		expect(keys()[1].querySelector(".agent-client-tab-rail-helper-badge")).not.toBeNull();
+		await act(async () => {
+			await store.updateSettings({ tabRailWidth: 160, tabRailNamedWidth: 160 });
+		});
+		expect(keys()[1].querySelector(".agent-client-tab-rail-helper-badge")).toBeNull();
+		expect(keys()[1].querySelector(".agent-client-helper-mark")).not.toBeNull();
+	});
+
 	it("the flyout's Started-by line is styled like the status line", async () => {
 		const fs = await import("node:fs");
 		const path = await import("node:path");
