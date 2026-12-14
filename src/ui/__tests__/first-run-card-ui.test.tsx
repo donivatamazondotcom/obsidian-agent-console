@@ -150,9 +150,14 @@ describe("FirstRunCardView rendering", () => {
 		for (const sep of Array.from(seps)) {
 			expect(sep.getAttribute("aria-hidden")).toBe("true");
 			expect(sep.textContent).toBe("·");
-			expect(sep.previousElementSibling?.classList.contains("agent-client-first-run-link")).toBe(true);
+			// The dot wraps with the link after it, so it never ends a line alone.
+			const group = sep.parentElement as HTMLElement;
+			expect(group.classList.contains("agent-client-first-run-link-group")).toBe(true);
+			expect(group.firstElementChild).toBe(sep);
 			expect(sep.nextElementSibling?.classList.contains("agent-client-first-run-link")).toBe(true);
 		}
+		// The first link stands alone; later links each carry their dot.
+		expect(links[0].parentElement).toBe(rows[1]);
 	});
 
 	it("the landing has no Try starting <Target> anyway", async () => {
@@ -197,6 +202,7 @@ describe("clicks go to the plugin store", () => {
 		for (const root of [one, two]) {
 			const running = button(root, "Adding connector…") as HTMLButtonElement;
 			expect(running.disabled).toBe(true);
+			expect(root.querySelector(".agent-client-first-run-links")).toBeNull();
 			expect(within(root).queryByRole("button", { name: "Add connector" })).toBeNull();
 		}
 		expect(s.installs).toHaveLength(1);
@@ -300,6 +306,7 @@ describe("clicks go to the plugin store", () => {
 		fireEvent.click(kiroRow);
 		expect(screen.getByText("Use Kiro CLI")).toBeTruthy();
 		expect(button(container, "Chat with Kiro CLI")).toBeTruthy();
+		expect(container.querySelectorAll(".agent-client-first-run-sep")).toHaveLength(0);
 
 		fireEvent.click(button(container, "Back"));
 		expect(button(container, /Codex/)).toBeTruthy();

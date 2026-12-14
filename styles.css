@@ -1395,6 +1395,13 @@ del.acp-header-branded-profile {
 	row-gap: var(--size-2-2);
 }
 
+.agent-client-first-run-link-group {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	white-space: nowrap;
+}
+
 .agent-client-first-run-sep {
 	color: var(--text-faint);
 	font-size: var(--font-ui-small);

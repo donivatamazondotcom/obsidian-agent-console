@@ -302,14 +302,8 @@ export function FirstRunCardView({ card, onAction, copied = false }: FirstRunCar
 					)}
 					{links.length > 0 && (
 						<div className="agent-client-first-run-links">
-							{links.map((link, i) => (
-								<React.Fragment key={`${link.action.kind}-${i}`}>
-									{/* A visual separator only; each link is its own button. */}
-									{i > 0 && (
-										<span className="agent-client-first-run-sep" aria-hidden="true">
-											·
-										</span>
-									)}
+							{links.map((link, i) => {
+								const linkButton = (
 									<button
 										type="button"
 										className="agent-client-first-run-link"
@@ -318,8 +312,20 @@ export function FirstRunCardView({ card, onAction, copied = false }: FirstRunCar
 									>
 										{buttonLabel(link, copied)}
 									</button>
-								</React.Fragment>
-							))}
+								);
+								const key = `${link.action.kind}-${i}`;
+								if (i === 0) return <React.Fragment key={key}>{linkButton}</React.Fragment>;
+								// The dot travels with the link after it, so a wrapped line never
+								// ends on a lone dot. A visual separator only; each link is its own button.
+								return (
+									<span key={key} className="agent-client-first-run-link-group">
+										<span className="agent-client-first-run-sep" aria-hidden="true">
+											·
+										</span>
+										{linkButton}
+									</span>
+								);
+							})}
 						</div>
 					)}
 				</div>
