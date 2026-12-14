@@ -2889,8 +2889,11 @@ export function ChatPanel({
 			setCarriedOver(null);
 			runHelperAttach(change, {
 				applyInitCapabilities: agent.applyInitCapabilities,
-				markStarted: () =>
-					firstRunGateRef.current.markReachedReady(tabAgentIdRef.current),
+				markStarted: () => {
+					const id = tabAgentIdRef.current;
+					firstRunGateRef.current.markReachedReady(id);
+					onSessionStarted?.(id);
+				},
 				adoptNow: (id) => void lazySession.adoptNow(id),
 				appendRow: agent.appendSystemNote,
 				parentLabel: (id) =>
