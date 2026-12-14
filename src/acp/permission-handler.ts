@@ -17,6 +17,33 @@ interface PermissionManagerCallbacks {
 }
 
 /**
+ * Where a request's row is shown when the asking session isn't the tab's own
+ * ([[Agent-Spawned Sessions]] §1: a session no tab follows asks in the
+ * parent tab).
+ */
+export interface PermissionDisplay {
+	/** The session ID the row is emitted under (the tab's own session). */
+	sessionId: string;
+	/** The row's title, when the tab should say who is asking. */
+	title?: string;
+}
+
+interface PendingPermission {
+	resolve: (response: acp.RequestPermissionResponse) => void;
+	/** The row's key in the transcript it is shown in. */
+	toolCallId: string;
+	options: PermissionOption[];
+	/** The session ID the row was shown under; every row update uses it. */
+	sessionId: string;
+	/** The session that asked. `cancelForSession` matches on this. */
+	askedBy: string;
+	/** The agent's own option kinds (normalization folds some). */
+	rawKinds: Map<string, string | null | undefined>;
+	/** The request's `_meta`, for V3 consent replies (S5). */
+	requestMeta: unknown;
+}
+
+/**
  * Manages permission request lifecycle for ACP agent operations.
  *
  * Handles:
@@ -35,19 +62,7 @@ export class PermissionManager {
 	private autoAllow: boolean;
 
 	/** Map of pending permission requests awaiting user response */
-	private pendingRequests = new Map<
-		string,
-		{
-			resolve: (response: acp.RequestPermissionResponse) => void;
-			toolCallId: string;
-			options: PermissionOption[];
-			sessionId: string;
-			/** The agent's own option kinds (normalization folds some). */
-			rawKinds: Map<string, string | null | undefined>;
-			/** The request's `_meta`, for V3 consent replies (S5). */
-			requestMeta: unknown;
-		}
-	>();
+	private pendingRequests = new Map<string, PendingPermission>();
 
 	/** Queue of permission requests (first entry is the active one in UI) */
 	private requestQueue: Array<{
@@ -80,6 +95,7 @@ export class PermissionManager {
 	 */
 	async request(
 		params: acp.RequestPermissionRequest,
+		display?: PermissionDisplay,
 	): Promise<acp.RequestPermissionResponse> {
 		this.logger.log(
 			"[PermissionManager] Permission request received:",
@@ -112,30 +128,8 @@ export class PermissionManager {
 
 		// Generate unique ID for this permission request
 		const requestId = crypto.randomUUID();
-		const toolCallId = params.toolCall?.toolCallId || crypto.randomUUID();
-		const sessionId = params.sessionId;
-
-		const normalizedOptions: PermissionOption[] = params.options.map(
-			(option) => {
-				const normalizedKind =
-					option.kind === "reject_always"
-						? "reject_once"
-						: option.kind;
-				const kind: PermissionOption["kind"] = normalizedKind
-					? normalizedKind
-					: option.name.toLowerCase().includes("allow")
-						? "allow_once"
-						: "reject_once";
-
-				const scopeOffer = kiroScopeOffer(option.kind, params._meta);
-				return {
-					optionId: option.optionId,
-					name: option.name,
-					kind,
-					...(scopeOffer && { scopeOffer }),
-				};
-			},
-		);
+		const { sessionId, toolCallId } = rowKey(params, display);
+		const normalizedOptions = normalizeOptions(params);
 
 		const isFirstRequest = this.requestQueue.length === 0;
 
@@ -156,18 +150,8 @@ export class PermissionManager {
 		// Emit tool_call with permission request via session update callback
 		const toolCallInfo = params.toolCall;
 		this.callbacks.onSessionUpdate({
-			type: "tool_call",
-			sessionId,
-			toolCallId: toolCallId,
-			title: toolCallInfo?.title ?? undefined,
+			...requestRow(params, sessionId, toolCallId, display),
 			status: toolCallInfo?.status || "pending",
-			kind: (toolCallInfo?.kind as acp.ToolKind | undefined) ?? undefined,
-			content: AcpTypeConverter.toToolCallContent(
-				toolCallInfo?.content,
-			),
-			rawInput: toolCallInfo?.rawInput as
-				| { [k: string]: unknown }
-				| undefined,
 			permissionRequest: permissionRequestData,
 			// Chat Timestamps: lets the row leave its wait out of its duration.
 			requestedAt: Date.now(),
@@ -180,10 +164,44 @@ export class PermissionManager {
 				toolCallId,
 				options: normalizedOptions,
 				sessionId,
+				askedBy: params.sessionId,
 				rawKinds: new Map(params.options.map((o) => [o.optionId, o.kind])),
 				requestMeta: params._meta,
 			});
 		});
+	}
+
+	/**
+	 * Show a request that was already answered `cancelled` before it could be
+	 * asked (its turn ended while it waited in the pending queue,
+	 * [[Agent-Spawned Sessions]] §2 Adopt). One row, with the fields
+	 * `cancelAll` sets and no buttons, whether auto-allow is on or off.
+	 * Nothing waits on it and nothing can answer it.
+	 */
+	addSettled(
+		params: acp.RequestPermissionRequest,
+		_outcome: "cancelled",
+		display?: PermissionDisplay,
+	): void {
+		const { sessionId, toolCallId } = rowKey(params, display);
+		this.callbacks.onSessionUpdate({
+			...requestRow(params, sessionId, toolCallId, display),
+			status: "completed",
+			permissionRequest: {
+				requestId: crypto.randomUUID(),
+				options: normalizeOptions(params),
+				isCancelled: true,
+				isActive: false,
+			},
+		});
+	}
+
+	/** Whether a request from this session is waiting for an answer. */
+	hasPendingFor(sessionId: string): boolean {
+		for (const request of this.pendingRequests.values()) {
+			if (request.askedBy === sessionId) return true;
+		}
+		return false;
 	}
 
 	/**
@@ -240,32 +258,50 @@ export class PermissionManager {
 		this.logger.log(
 			`[PermissionManager] Cancelling ${this.pendingRequests.size} pending permission requests`,
 		);
-		this.pendingRequests.forEach(
-			({ resolve, toolCallId, options, sessionId }, requestId) => {
-				// Update UI to show cancelled state via session update
-				this.callbacks.onSessionUpdate({
-					type: "tool_call_update",
-					sessionId,
-					toolCallId,
-					status: "completed",
-					permissionRequest: {
-						requestId,
-						options,
-						isCancelled: true,
-						isActive: false,
-					},
-				});
-
-				// Resolve the promise with cancelled outcome
-				resolve({
-					outcome: {
-						outcome: "cancelled",
-					},
-				});
-			},
+		this.pendingRequests.forEach((request, requestId) =>
+			this.settleCancelled(requestId, request),
 		);
 		this.pendingRequests.clear();
 		this.requestQueue = [];
+	}
+
+	/**
+	 * Cancel the pending requests one session asked, and only those
+	 * ([[Agent-Spawned Sessions]] §1 Working: an approval can't outlive its
+	 * turn). Other sessions' requests in this manager keep waiting. When the
+	 * active request is among the removed, the next one becomes active,
+	 * because only `respond()` moves the one-at-a-time queue on otherwise.
+	 */
+	cancelForSession(sessionId: string): void {
+		const activeId = this.requestQueue[0]?.requestId;
+		let removedActive = false;
+		for (const [requestId, request] of [...this.pendingRequests]) {
+			if (request.askedBy !== sessionId) continue;
+			this.settleCancelled(requestId, request);
+			this.pendingRequests.delete(requestId);
+			if (requestId === activeId) removedActive = true;
+		}
+		this.requestQueue = this.requestQueue.filter((entry) =>
+			this.pendingRequests.has(entry.requestId),
+		);
+		if (removedActive) this.activateNext();
+	}
+
+	/** Show one request as cancelled and answer it `cancelled`. */
+	private settleCancelled(requestId: string, request: PendingPermission): void {
+		this.callbacks.onSessionUpdate({
+			type: "tool_call_update",
+			sessionId: request.sessionId,
+			toolCallId: request.toolCallId,
+			status: "completed",
+			permissionRequest: {
+				requestId,
+				options: request.options,
+				isCancelled: true,
+				isActive: false,
+			},
+		});
+		request.resolve({ outcome: { outcome: "cancelled" } });
 	}
 
 	/**
@@ -293,4 +329,63 @@ export class PermissionManager {
 			},
 		});
 	}
+}
+
+/**
+ * The session a request's row is shown under and its key there. A request
+ * shown in another session's tab is keyed by `(askingSession, toolCallId)`,
+ * so it can't overwrite that tab's own tool call with the same ID.
+ */
+function rowKey(
+	params: acp.RequestPermissionRequest,
+	display: PermissionDisplay | undefined,
+): { sessionId: string; toolCallId: string } {
+	const rawId = params.toolCall?.toolCallId || crypto.randomUUID();
+	const sessionId = display?.sessionId ?? params.sessionId;
+	return {
+		sessionId,
+		toolCallId:
+			sessionId === params.sessionId ? rawId : `${params.sessionId}:${rawId}`,
+	};
+}
+
+/** The `tool_call` row for a request, without its status and buttons. */
+function requestRow(
+	params: acp.RequestPermissionRequest,
+	sessionId: string,
+	toolCallId: string,
+	display: PermissionDisplay | undefined,
+) {
+	const toolCallInfo = params.toolCall;
+	return {
+		type: "tool_call" as const,
+		sessionId,
+		toolCallId,
+		title: display?.title ?? toolCallInfo?.title ?? undefined,
+		kind: (toolCallInfo?.kind as acp.ToolKind | undefined) ?? undefined,
+		content: AcpTypeConverter.toToolCallContent(toolCallInfo?.content),
+		rawInput: toolCallInfo?.rawInput as { [k: string]: unknown } | undefined,
+	};
+}
+
+function normalizeOptions(
+	params: acp.RequestPermissionRequest,
+): PermissionOption[] {
+	return params.options.map((option) => {
+		const normalizedKind =
+			option.kind === "reject_always" ? "reject_once" : option.kind;
+		const kind: PermissionOption["kind"] = normalizedKind
+			? normalizedKind
+			: option.name.toLowerCase().includes("allow")
+				? "allow_once"
+				: "reject_once";
+
+		const scopeOffer = kiroScopeOffer(option.kind, params._meta);
+		return {
+			optionId: option.optionId,
+			name: option.name,
+			kind,
+			...(scopeOffer && { scopeOffer }),
+		};
+	});
 }
