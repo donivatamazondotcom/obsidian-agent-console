@@ -194,6 +194,12 @@ export class SessionStore {
 			agentId: string;
 			cwd: string;
 			suggestedTitle: string;
+			/**
+			 * An engine title (Agent-Spawned Sessions §2 Label): write nothing
+			 * when the record's title is the user's rename. Checked here, in
+			 * the serialized section, so a rename queued first always wins.
+			 */
+			keepCustom?: boolean;
 			now?: string;
 		},
 	): Promise<string | null> {
@@ -201,6 +207,9 @@ export class SessionStore {
 			const title = params.suggestedTitle?.trim();
 			if (!params.sessionId || !params.agentId || !title) return null;
 			const existing = this.find(params);
+			if (params.keepCustom && existing?.titleIsCustom === true) {
+				return existing.recordId;
+			}
 			const resolved = deriveSessionRecordTitle({
 				existing,
 				suggestedTitle: title,
@@ -266,10 +275,15 @@ export class SessionStore {
 			const now = params.now ?? new Date().toISOString();
 			const existing = this.find(params);
 			if (existing) {
-				if (existing.title === title) return existing.recordId; // de-dupe no-op
+				// De-dupe a no-op; a rename to the same text still writes the
+				// mark (Agent-Spawned Sessions §2 Label).
+				if (existing.title === title && existing.titleIsCustom === true) {
+					return existing.recordId;
+				}
 				await this.port.saveSession({
 					...existing,
 					title,
+					titleIsCustom: true,
 					updatedAt: now,
 				});
 				return existing.recordId;
@@ -282,6 +296,7 @@ export class SessionStore {
 					agentId: params.agentId,
 					cwd: params.cwd,
 					title,
+					titleIsCustom: true,
 					createdAt: now,
 					updatedAt: now,
 				});

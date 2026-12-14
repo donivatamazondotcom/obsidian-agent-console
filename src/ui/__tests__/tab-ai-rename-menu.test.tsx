@@ -176,3 +176,52 @@ describe("F15 Rename with AI — tab context menu", () => {
 		expect(container.querySelector(".agent-client-tab-ai-renaming")).toBeNull();
 	});
 });
+
+describe("Helper tabs ([[Agent-Spawned Sessions]] §2 Marking)", () => {
+	it("hides Rename with AI on an attached tab, and keeps Rename", () => {
+		const { container } = render(
+			<TabBar
+				{...baseProps({
+					onAiRenameTab: vi.fn(),
+					getAiRenameAffordance: () => ({ kind: "hidden" }),
+				})}
+			/>,
+		);
+		const menu = openTabMenu(container);
+		const titles = menu.items.map((i) => i.title);
+		expect(titles).toContain("Rename");
+		expect(titles).not.toContain("Rename with AI");
+	});
+
+	it("a helper tab shows the bot mark before its label, named for its parent", () => {
+		const helper: TabInfo = {
+			...tab({ tabId: "h", label: "Lint" }),
+			spawnedBy: { tabId: "p", sessionId: "sp", label: "Parent at link" },
+		};
+		const { container } = render(
+			<TabBar
+				{...baseProps({
+					tabs: [tab({ tabId: "p", label: "Parent now" }), helper],
+					helperParentLabel: () => "Parent now",
+				})}
+			/>,
+		);
+		const tabs = container.querySelectorAll(".agent-client-tab");
+		expect(tabs[0].querySelector(".agent-client-helper-mark")).toBeNull();
+		const mark = tabs[1].querySelector(".agent-client-helper-mark");
+		expect(mark?.getAttribute("aria-label")).toBe("Started by Parent now");
+		const order = Array.from(tabs[1].children).map((c) => c.className.split(" ")[0]);
+		expect(order.indexOf("agent-client-helper-mark")).toBeLessThan(order.indexOf("agent-client-tab-label"));
+	});
+
+	it("without a lookup the mark names the parent label from the link", () => {
+		const helper: TabInfo = {
+			...tab({ tabId: "h", label: "Lint" }),
+			spawnedBy: { tabId: "p", sessionId: "sp", label: "Parent at link" },
+		};
+		const { container } = render(<TabBar {...baseProps({ tabs: [helper], activeTabId: "h" })} />);
+		expect(container.querySelector(".agent-client-helper-mark")?.getAttribute("aria-label")).toBe(
+			"Started by Parent at link",
+		);
+	});
+});

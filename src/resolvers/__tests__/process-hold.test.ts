@@ -34,6 +34,19 @@ describe("decideProcessHold — exhaustive truth table", () => {
 		},
 	);
 
+	it("an attached background tab holds, even live and past the hour (Agent-Spawned Sessions §7)", () => {
+		const d = decideProcessHold({
+			isActive: false,
+			origin: "fresh",
+			hasForkSource: false,
+			liveSession: true,
+			attached: true,
+			idleMs: 10 * 60 * 60_000,
+			busy: [],
+		});
+		expect(d).toEqual({ kind: "hold", reason: "attached" });
+	});
+
 	it("only a background restored tab defers", () => {
 		const defers = cases.filter(([, , , e]) => e.startsWith("defer"));
 		expect(defers).toEqual([[false, "restored", false, "defer:background-restored"]]);

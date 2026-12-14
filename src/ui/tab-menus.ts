@@ -83,12 +83,14 @@ export function showTabContextMenu(
 			});
 	});
 
-	if (onAiRenameTab) {
-		const affordance: AiRenameAffordance =
-			getAiRenameAffordance?.(tab.tabId) ??
+	const affordance: AiRenameAffordance | null = onAiRenameTab
+		? (getAiRenameAffordance?.(tab.tabId) ??
 			(aiRenamingTabIds?.has(tab.tabId)
 				? { kind: "disabled", reason: "in-flight" }
-				: { kind: "enabled" });
+				: { kind: "enabled" }))
+		: null;
+	// An attached (helper) tab hides it ([[Agent-Spawned Sessions]] §2).
+	if (onAiRenameTab && affordance && affordance.kind !== "hidden") {
 		menu.addItem((item: MenuItem) => {
 			item.setTitle(aiRenameMenuTitle(affordance))
 				.setIcon("sparkles")

@@ -74,8 +74,8 @@ describe("queueOrchestrationReducer — turnEnded (the Q4 flush)", () => {
 	it("normal turn end with pending → flush (clear then raw dispatch of the held msg)", () => {
 		const r = queueOrchestrationReducer(FULL, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: false,
+			reported: true,
+			outcome: "endTurn",
 		});
 		expect(r.state.pending).toBeNull();
 		expect(r.effects).toEqual([
@@ -90,8 +90,8 @@ describe("queueOrchestrationReducer — turnEnded (the Q4 flush)", () => {
 	it("error → degrade to draft (slot released, no clear, no send)", () => {
 		const r = queueOrchestrationReducer(FULL, {
 			type: "turnEnded",
-			hadError: true,
-			wasCancelled: false,
+			reported: true,
+			outcome: "failed",
 		});
 		expect(r.state.pending).toBeNull();
 		expect(r.effects).toEqual([]);
@@ -100,8 +100,8 @@ describe("queueOrchestrationReducer — turnEnded (the Q4 flush)", () => {
 	it("cancel → degrade to draft (slot released, no clear, no send)", () => {
 		const r = queueOrchestrationReducer(FULL, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: true,
+			reported: false,
+			outcome: "endTurn",
 		});
 		expect(r.state.pending).toBeNull();
 		expect(r.effects).toEqual([]);
@@ -110,8 +110,8 @@ describe("queueOrchestrationReducer — turnEnded (the Q4 flush)", () => {
 	it("no pending → no-op", () => {
 		const r = queueOrchestrationReducer(EMPTY, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: false,
+			reported: true,
+			outcome: "endTurn",
 		});
 		expect(r.state.pending).toBeNull();
 		expect(r.effects).toEqual([]);
@@ -234,8 +234,8 @@ describe("queueOrchestrationReducer — acquisitionComplete / Failed", () => {
 		}).state;
 		const r = queueOrchestrationReducer(held, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: false,
+			reported: true,
+			outcome: "endTurn",
 		});
 		expect(r.state.pending).toBeNull();
 		expect(r.effects).toEqual([
@@ -315,13 +315,13 @@ describe("Q4 guard — flush is raw-by-construction, independent of any busy sna
 	it("turnEnded flushes via flushDispatch (the reducer never reads lazySession.state)", () => {
 		// Q4 was: the turn-end flush read a stale `busy` snapshot and routed
 		// through the re-enqueuing wrapper → orphan. Here `turnEnded` is its own
-		// event carrying only {hadError,wasCancelled}; there is NO session-state
+		// event carrying only {reported,outcome}; there is NO session-state
 		// input to be stale. The flush is emitted purely from the slot + turn
 		// outcome, so the racy field can't change the decision.
 		const r = queueOrchestrationReducer(FULL, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: false,
+			reported: true,
+			outcome: "endTurn",
 		});
 		const flushEffects = r.effects.filter((e) => e.kind === "flushDispatch");
 		expect(flushEffects).toHaveLength(1);
@@ -334,8 +334,8 @@ describe("Q4 guard — flush is raw-by-construction, independent of any busy sna
 		// wiring blind spot (re-wiring the wrapper back is impossible).
 		const r = queueOrchestrationReducer(FULL, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: false,
+			reported: true,
+			outcome: "endTurn",
 		});
 		const flush = r.effects.find((e) => e.kind === "flushDispatch") as Extract<
 			QueueEffect,
@@ -385,8 +385,8 @@ describe("queueOrchestrationReducer — steerWhileStreaming (#81)", () => {
 		] as const) {
 			const r = queueOrchestrationReducer(held, {
 				type: "turnEnded",
-				hadError,
-				wasCancelled,
+				reported: !wasCancelled,
+				outcome: hadError ? "failed" : "endTurn",
 			});
 			expect(r.state.pending).toBe(MSG); // still held
 			expect(r.state.steering).toBe(true);
@@ -429,8 +429,8 @@ describe("queueOrchestrationReducer — steerWhileStreaming (#81)", () => {
 	it("contrast: a NON-steer hold degrades to a draft on cancel (I204), not flushed", () => {
 		const r = queueOrchestrationReducer(FULL, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: true,
+			reported: false,
+			outcome: "endTurn",
 		});
 		expect(r.state.pending).toBeNull(); // released as a draft, not flushed
 		expect(r.effects).toEqual([]);
@@ -471,7 +471,8 @@ const eventArb: fc.Arbitrary<QueueEvent> = fc.oneof(
 	msgArb.map((m) => ({ type: "sendWhilePreReady" as const, message: m })),
 	fc.record({ hadError: fc.boolean(), wasCancelled: fc.boolean() }).map((c) => ({
 		type: "turnEnded" as const,
-		...c,
+		reported: !c.wasCancelled,
+		outcome: c.hadError ? ("failed" as const) : ("endTurn" as const),
 	})),
 	fc.constant({ type: "steerCancelSettled" as const }),
 	fc.boolean().map((b) => ({ type: "acquisitionComplete" as const, hasSessionId: b })),
@@ -547,7 +548,7 @@ describe("queueOrchestrationReducer — properties", () => {
 				const cases: Array<[QueueOrchestrationState, QueueEvent]> = [
 					[
 						{ pending: held, awaitingAcquire: false },
-						{ type: "turnEnded", hadError: false, wasCancelled: false },
+						{ type: "turnEnded", reported: true, outcome: "endTurn" },
 					],
 					[
 						{ pending: held, awaitingAcquire: true },
@@ -590,8 +591,8 @@ describe("queueOrchestrationReducer — queued attachments (I319)", () => {
 		});
 		const flushed = queueOrchestrationReducer(queued.state, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: false,
+			reported: true,
+			outcome: "endTurn",
 		});
 		expect(flushed.effects).toEqual([
 			{ kind: "clearComposer" },

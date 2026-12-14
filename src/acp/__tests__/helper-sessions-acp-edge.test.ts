@@ -17,6 +17,7 @@ function makeHandler(opts: { v3?: boolean; current?: string; answer?: acp.Reques
 	const logger = { log: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as ConstructorParameters<typeof AcpHandler>[4];
 	const perm = {
 		request: vi.fn(() => Promise.resolve(opts.answer ?? { outcome: { outcome: "selected", optionId: "allow" } })),
+		cancelForSession: vi.fn(),
 	} as unknown as Perm;
 	let current: string | null = opts.current ?? "P";
 	const handler = new AcpHandler(perm, {} as ConstructorParameters<typeof AcpHandler>[1], () => "", () => current, logger, () => "posix", () => opts.v3 ?? true);
@@ -54,12 +55,12 @@ describe("acp/ edge, b1 (facts only)", () => {
 		expect(handler.getPendingQueue().items.H).toHaveLength(1);
 	});
 
-	it("T5: a roster row naming an owned parent links the helper and clears its queue (b1)", async () => {
+	it("T5: a roster row naming an owned parent links the helper; its queue waits for a route (b2)", async () => {
 		const { handler } = makeHandler();
 		await handler.sessionUpdate(upd("H", chunk));
 		await handler.sessionsChanged({ upserted: [{ sessionId: "H", parentSessionId: "P" }] });
 		expect(handler.getHelperRegistry().sessions.H.parentSessionId).toBe("P");
-		expect(handler.getPendingQueue().items.H).toBeUndefined();
+		expect(handler.getPendingQueue().items.H).toHaveLength(1);
 	});
 
 	it("T5: the create_session tool output links too; a replayed one doesn't", async () => {
@@ -114,11 +115,11 @@ describe("acp/ edge, b1 (facts only)", () => {
 		expect(handler.getEngineTurnState("P").open).toEqual([]);
 	});
 
-	it("tabs still see exactly today's updates for their own session (markers render nothing new)", async () => {
+	it("a tab's own session sees today's updates plus the turn resolver's effects (b2)", async () => {
 		const { handler, received } = makeHandler();
 		await handler.sessionUpdate(upd("P", tstart("t")));
 		await handler.sessionUpdate(upd("P", chunk));
-		expect(received.map((u) => u.type)).toEqual(["session_info_update", "agent_message_chunk"]);
+		expect(received.map((u) => u.type)).toEqual(["engine_turn_effect", "session_info_update", "agent_message_chunk"]);
 	});
 
 	it("non-V3 connections record nothing", async () => {

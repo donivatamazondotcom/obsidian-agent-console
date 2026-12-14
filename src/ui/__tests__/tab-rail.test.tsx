@@ -1378,3 +1378,70 @@ describe("TabRail – Rename with AI on the icons-only rail (I387)", () => {
 		).toBeNull();
 	});
 });
+
+describe("TabRail – helper mark ([[Agent-Spawned Sessions]] §2 Marking)", () => {
+	it("a helper key shows a decorative mark and names its parent", () => {
+		const helper: TabInfo = {
+			...tab("t2", "Lint"),
+			spawnedBy: { tabId: "t1", sessionId: "s1", label: "Alpha" },
+		};
+		const { keys } = renderRail(
+			{ tabs: [tab("t1", "Alpha"), helper] },
+			{ tabRailWidth: 160, tabRailNamedWidth: 160 },
+		);
+		expect(keys()[0].querySelector(".agent-client-helper-mark")).toBeNull();
+		const mark = keys()[1].querySelector(".agent-client-helper-mark");
+		expect(mark?.getAttribute("aria-hidden")).toBe("true");
+		expect(keys()[1].querySelectorAll("[aria-label]")).toHaveLength(0);
+		const name = document.getElementById(keys()[1].getAttribute("aria-labelledby")!)?.textContent;
+		expect(name).toBe("Lint, Ready, Started by Alpha");
+	});
+
+	// b2 smoke: on a 32 px icons-only key the inline mark pushed the state
+	// icon off the edge and was clipped. There it is a corner badge instead.
+	const helperTabs = () => [
+		tab("t1", "Alpha"),
+		{ ...tab("t2", "Lint"), spawnedBy: { tabId: "t1", sessionId: "s1", label: "Alpha" } } as TabInfo,
+	];
+	it("an icons-only helper key shows one in-flow icon and a corner badge", () => {
+		const { keys } = renderRail({ tabs: helperTabs() });
+		const key = keys()[1];
+		expect(key.querySelector(".agent-client-helper-mark")).toBeNull();
+		const badge = key.querySelector(".agent-client-tab-rail-helper-badge");
+		expect(badge?.getAttribute("aria-hidden")).toBe("true");
+		expect(key.querySelectorAll(".agent-client-tab-state-icon")).toHaveLength(1);
+	});
+
+	it("a named helper key keeps the mark before its name, with no badge", () => {
+		const { keys } = renderRail({ tabs: helperTabs() }, { tabRailWidth: 160, tabRailNamedWidth: 160 });
+		const key = keys()[1];
+		expect(key.querySelector(".agent-client-helper-mark")).not.toBeNull();
+		expect(key.querySelector(".agent-client-tab-rail-helper-badge")).toBeNull();
+	});
+
+	it("crossing the named threshold swaps the badge and the inline mark", async () => {
+		const { keys, store } = renderRail({ tabs: helperTabs() });
+		expect(keys()[1].querySelector(".agent-client-tab-rail-helper-badge")).not.toBeNull();
+		await act(async () => {
+			await store.updateSettings({ tabRailWidth: 160, tabRailNamedWidth: 160 });
+		});
+		expect(keys()[1].querySelector(".agent-client-tab-rail-helper-badge")).toBeNull();
+		expect(keys()[1].querySelector(".agent-client-helper-mark")).not.toBeNull();
+	});
+
+	it("the flyout's Started-by line is styled like the status line", async () => {
+		const fs = await import("node:fs");
+		const path = await import("node:path");
+		const css = fs.readFileSync(path.resolve(__dirname, "../../../styles.css"), "utf8");
+		const rule = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+			(m) => m[1].includes(".agent-client-tab-rail-flyout-status") && m[1].includes(".agent-client-tab-rail-flyout-helper"),
+		);
+		expect(rule).toBeDefined();
+		expect(rule![2]).toMatch(/text-overflow\s*:\s*ellipsis/);
+		expect(rule![2]).toMatch(/font-size\s*:\s*var\(--font-ui-smaller\)/);
+		const badge = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find((m) =>
+			/(^|\*\/)\s*\.agent-client-tab-rail-helper-badge\s*$/.test(m[1]),
+		);
+		expect(badge?.[2]).toMatch(/position\s*:\s*absolute/);
+	});
+});

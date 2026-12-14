@@ -413,3 +413,16 @@ describe("a panel removed from the DOM without closing", () => {
 		expect(h.modal.isGone()).toBe(true);
 	});
 });
+
+describe("helper mark on a row ([[Agent-Spawned Sessions]] §2 Marking)", () => {
+	it("a helper row shows the bot mark after its state icon, named for its parent", () => {
+		const helper: TabInfo = { ...tab("h", "Lint"), spawnedBy: { tabId: "a", sessionId: "sa", label: "Chat a" } };
+		const h = harness([tab("a"), helper]);
+		const m = h.modal as unknown as { resultContainerEl: HTMLElement };
+		const rows = m.resultContainerEl.querySelectorAll<HTMLElement>(".agent-client-tab-list-row");
+		expect(rows[0].querySelector(".agent-client-helper-mark")).toBeNull();
+		const mark = rows[1].querySelector(".agent-client-helper-mark");
+		expect(mark?.getAttribute("aria-label")).toBe("Started by Chat a");
+		expect(mark?.previousElementSibling?.className).toContain("agent-client-tab-state-icon");
+	});
+});

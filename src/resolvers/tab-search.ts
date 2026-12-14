@@ -106,6 +106,9 @@ export function buildTabSearchCandidates(
 			isActive: tab.tabId === activeTabId,
 			lastActivityMs: snap.lastActivityMs,
 			fields,
+			helperParentLabel: tab.spawnedBy
+				? (snap.helperParentLabel ?? tab.spawnedBy.label)
+				: null,
 		};
 	});
 }

@@ -27,7 +27,7 @@ function setup(initial: Partial<UseTabUnseenInput> = {}) {
 	const containerRef = { current: container };
 	const props: UseTabUnseenInput = {
 		lastTurnEnd: null,
-		isSending: false,
+		isUserSending: false,
 		isActive: true,
 		containerRef,
 		...initial,
@@ -88,7 +88,7 @@ describe("useTabUnseen", () => {
 	it("a new send clears the mark", () => {
 		const { result, rerender, props } = setup({ isActive: false });
 		rerender({ ...props, lastTurnEnd: turn(1, "endTurn") });
-		rerender({ ...props, lastTurnEnd: turn(1, "endTurn"), isSending: true });
+		rerender({ ...props, lastTurnEnd: turn(1, "endTurn"), isUserSending: true });
 		expect(result.current).toBeNull();
 	});
 });

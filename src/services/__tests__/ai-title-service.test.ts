@@ -185,3 +185,16 @@ describe("requestAiTitle (orchestration over the side-title port)", () => {
 		expect(res.kind).toBe("failed");
 	});
 });
+
+describe("requestAiTitle in an attached tab ([[Agent-Spawned Sessions]] §2)", () => {
+	it("maps AttachedSessionError to helper-tab, not failed", async () => {
+		const { AttachedSessionError } = await import("../../utils/error-utils");
+		const port = {
+			requestSideTitle: vi.fn(async () => {
+				throw new AttachedSessionError("requestSideTitle");
+			}),
+		};
+		const res = await requestAiTitle({ messages: [msg("user", "x")], port, cwd: "" });
+		expect(res).toEqual({ kind: "helper-tab" });
+	});
+});

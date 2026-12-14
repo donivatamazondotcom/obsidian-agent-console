@@ -20,6 +20,7 @@ import {
 	type SessionHistoryView,
 	type SessionListSource,
 } from "../resolvers/session-history-view";
+import { rowForkBlocked } from "../resolvers/helper-tab";
 import { useSessionSearch } from "../hooks/useSessionSearch";
 import type { SearchSnippet } from "../services/session-search";
 import { formatSessionTitle } from "../utils/format-session-title";
@@ -274,6 +275,12 @@ interface SessionHistoryContentProps {
 	) => Promise<void>;
 	/** Callback when a session is forked into a new tab */
 	onForkSession: (sessionId: string, cwd: string) => Promise<void>;
+	/**
+	 * [[Agent-Spawned Sessions]] §2 Fork: the helper the opening tab runs on
+	 * its parent's process, read when the modal opens. Its row's fork is
+	 * shown disabled.
+	 */
+	forkBlockedSessionId?: string | null;
 	/** Callback when a session is deleted */
 	onDeleteSession: (sessionId: string) => void | Promise<void>;
 	/** Callback when a session title is edited */
@@ -300,11 +307,17 @@ function IconButton({
 	label,
 	className,
 	onClick,
+	disabled = false,
 }: {
 	iconName: string;
 	label: string;
 	className: string;
 	onClick: () => void;
+	/**
+	 * Shown but inert. `aria-disabled`, not the `disabled` attribute, so the
+	 * button keeps its tooltip and stays focusable.
+	 */
+	disabled?: boolean;
 }) {
 	const iconRef = React.useRef<HTMLButtonElement>(null);
 
@@ -318,9 +331,10 @@ function IconButton({
 		<button
 			ref={iconRef}
 			type="button"
-			className={`clickable-icon ${className}`}
+			className={`clickable-icon ${className}${disabled ? " is-disabled" : ""}`}
 			aria-label={label}
-			onClick={onClick}
+			aria-disabled={disabled ? true : undefined}
+			onClick={disabled ? undefined : onClick}
 		/>
 	);
 }
@@ -475,6 +489,7 @@ function SessionItem({
 	query,
 	canRestore,
 	canFork,
+	forkBlocked,
 	agentLabel,
 	showAgentBadge,
 	currentCwd,
@@ -489,6 +504,8 @@ function SessionItem({
 	query: string;
 	canRestore: boolean;
 	canFork: boolean;
+	/** §2: shown disabled (the opening helper tab's own row). */
+	forkBlocked: boolean;
 	agentLabel?: string;
 	showAgentBadge: boolean;
 	currentCwd: string;
@@ -595,9 +612,14 @@ function SessionItem({
 				{canFork && (
 					<IconButton
 						iconName="git-branch"
-						label={t("chat.history.forkSession")}
+						label={
+							forkBlocked
+								? t("chat.helperSessions.forkUnavailable")
+								: t("chat.history.forkSession")
+						}
 						className="agent-client-session-history-action-icon agent-client-session-history-fork-icon"
 						onClick={handleFork}
+						disabled={forkBlocked}
 					/>
 				)}
 				<span
@@ -644,6 +666,7 @@ export function SessionHistoryContent({
 	currentAgentLabel,
 	onRestoreSession,
 	onForkSession,
+	forkBlockedSessionId,
 	onDeleteSession,
 	onEditTitle,
 	onLoadMore,
@@ -1178,6 +1201,10 @@ export function SessionHistoryContent({
 										view,
 										session.sessionId,
 										localSessionIds,
+									)}
+									forkBlocked={rowForkBlocked(
+										session.sessionId,
+										forkBlockedSessionId ?? null,
 									)}
 									agentLabel={
 										session.agentId

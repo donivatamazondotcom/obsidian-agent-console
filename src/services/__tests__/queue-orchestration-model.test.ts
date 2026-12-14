@@ -103,10 +103,11 @@ class TurnEndCmd implements fc.Command<Model, Real> {
 	) {}
 	check = () => true;
 	run(_m: Model, r: Real): void {
+		// A Stop isn't a reported end; an error is outcome failed.
 		r.apply({
 			type: "turnEnded",
-			hadError: this.hadError,
-			wasCancelled: this.wasCancelled,
+			reported: !this.wasCancelled,
+			outcome: this.hadError ? "failed" : "endTurn",
 		});
 	}
 	toString = () => `turnEnd(err=${this.hadError},cancel=${this.wasCancelled})`;

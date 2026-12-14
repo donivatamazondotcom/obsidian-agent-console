@@ -78,8 +78,8 @@ async function runRace(wiring: Wiring, s: fc.Scheduler): Promise<ScenarioResult>
 	const flush = s.schedule(Promise.resolve(), "turnEndFlush").then(() => {
 		const r = queueOrchestrationReducer(state, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: false,
+			reported: true,
+			outcome: "endTurn",
 		});
 		state = r.state;
 		for (const e of r.effects) {

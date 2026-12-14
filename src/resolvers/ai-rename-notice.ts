@@ -14,6 +14,7 @@ export type AiRenameResultKind =
 	| "start-failed"
 	| "agent-stopped"
 	| "superseded"
+	| "helper-tab"
 	| "failed";
 
 export type AiRenameNoticeKey =
@@ -21,6 +22,7 @@ export type AiRenameNoticeKey =
 	| "notices.aiRenameUnsupported"
 	| "notices.aiRenameStartFailed"
 	| "notices.aiRenameAgentStopped"
+	| "notices.aiRenameHelperTab"
 	| "notices.aiRenameFailed";
 
 export type AiRenameNotice =
@@ -47,6 +49,8 @@ export function decideAiRenameNotice(
 			return { kind: "notice", key: "notices.aiRenameStartFailed" };
 		case "agent-stopped":
 			return { kind: "notice", key: "notices.aiRenameAgentStopped" };
+		case "helper-tab":
+			return { kind: "notice", key: "notices.aiRenameHelperTab" };
 		case "failed":
 			return { kind: "notice", key: "notices.aiRenameFailed" };
 	}

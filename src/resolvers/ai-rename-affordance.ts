@@ -19,18 +19,26 @@
 
 export type AiRenameAffordance =
 	| { kind: "enabled" }
-	| { kind: "disabled"; reason: "in-flight" | "agent-cannot-close" };
+	| { kind: "disabled"; reason: "in-flight" | "agent-cannot-close" }
+	/**
+	 * An attached tab ([[Agent-Spawned Sessions]] §2): the side session's
+	 * stream would arrive on the parent's handler, so the menu hides it.
+	 */
+	| { kind: "hidden" };
 
 export interface AiRenameAffordanceInput {
 	/** See `resolveClosesSessions`; null = unknown launch. */
 	closesSessions: boolean | null;
 	/** A Rename with AI request is already running for this tab. */
 	inFlight: boolean;
+	/** The tab runs on another tab's Kiro process (a helper tab). */
+	attached?: boolean;
 }
 
 export function deriveAiRenameAffordance(
 	input: AiRenameAffordanceInput,
 ): AiRenameAffordance {
+	if (input.attached) return { kind: "hidden" };
 	if (input.inFlight) return { kind: "disabled", reason: "in-flight" };
 	return input.closesSessions === false
 		? { kind: "disabled", reason: "agent-cannot-close" }

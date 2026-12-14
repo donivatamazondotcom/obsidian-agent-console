@@ -32,3 +32,16 @@ describe("decideAiRenameNotice", () => {
 		},
 	);
 });
+
+describe("decideAiRenameNotice: a helper tab ([[Agent-Spawned Sessions]] §2)", () => {
+	it("shows the helper-tab notice", () => {
+		expect(decideAiRenameNotice("helper-tab", true)).toEqual({
+			kind: "notice",
+			key: "notices.aiRenameHelperTab",
+		});
+	});
+
+	it("stays silent when the tab closed", () => {
+		expect(decideAiRenameNotice("helper-tab", false)).toEqual({ kind: "silent" });
+	});
+});

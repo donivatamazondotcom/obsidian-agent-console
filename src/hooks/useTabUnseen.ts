@@ -18,13 +18,18 @@ const { useCallback, useEffect, useReducer, useRef } = React;
 
 export interface UseTabUnseenInput {
 	lastTurnEnd: TurnEnd | null;
-	isSending: boolean;
+	/**
+	 * The user's own send is in flight. Not the combined `isSending`: a turn
+	 * the engine started doesn't mean the user saw the tab
+	 * ([[Agent-Spawned Sessions]] §3).
+	 */
+	isUserSending: boolean;
 	isActive: boolean;
 	containerRef: React.RefObject<HTMLElement | null>;
 }
 
 export function useTabUnseen(input: UseTabUnseenInput): TabUnseen {
-	const { lastTurnEnd, isSending, isActive, containerRef } = input;
+	const { lastTurnEnd, isUserSending, isActive, containerRef } = input;
 	const [unseen, dispatch] = useReducer(nextTabUnseen, null);
 
 	const isActiveRef = useRef(isActive);
@@ -51,12 +56,13 @@ export function useTabUnseen(input: UseTabUnseenInput): TabUnseen {
 			type: "turnEnded",
 			outcome: lastTurnEnd.outcome,
 			viewed: viewedNow(),
+			synthetic: lastTurnEnd.synthetic === true,
 		});
 	}, [lastTurnEnd, viewedNow]);
 
 	useEffect(() => {
-		if (isSending) dispatch({ type: "sendStarted" });
-	}, [isSending]);
+		if (isUserSending) dispatch({ type: "sendStarted" });
+	}, [isUserSending]);
 
 	useEffect(() => {
 		const markIfViewed = () => {

@@ -50,12 +50,19 @@ export interface KiroV3SessionMeta {
 	modelId?: string;
 	effortLevel?: string;
 	/** Session tools the client turns on (`sessionTools.<name>.enabled`). */
-	settings?: { sessionTools: { awareness?: { enabled: true } } };
+	settings?: {
+		sessionTools: { awareness?: { enabled: true }; local?: { enabled: true } };
+	};
 }
 
 /** Session tools to state on `session/new` (only `true` values). */
 export interface InitialSessionTools {
 	awareness?: boolean;
+	/**
+	 * "Start helper sessions" (`sessionTools.local`). b2 sets it only through
+	 * the dev override ([[Agent-Spawned Sessions]] Delivery plan).
+	 */
+	local?: boolean;
 }
 
 export interface KiroV3Launch {
@@ -324,9 +331,10 @@ export function kiroV3SessionMeta(
 	// The engine has no user-level default for these switches; stating them
 	// here is the only way to turn one on. Off toggles send nothing, so a
 	// default config keeps today's params ([[Agent-Spawned Sessions]] T1).
-	if (sessionTools.awareness === true) {
-		sessionMeta.settings = { sessionTools: { awareness: { enabled: true } } };
-	}
+	const tools: NonNullable<KiroV3SessionMeta["settings"]>["sessionTools"] = {};
+	if (sessionTools.awareness === true) tools.awareness = { enabled: true };
+	if (sessionTools.local === true) tools.local = { enabled: true };
+	if (Object.keys(tools).length > 0) sessionMeta.settings = { sessionTools: tools };
 	return Object.keys(sessionMeta).length > 0
 		? { _meta: { kiro: sessionMeta } }
 		: {};

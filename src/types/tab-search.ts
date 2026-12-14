@@ -66,6 +66,12 @@ export interface TabSearchCandidate {
 	lastActivityMs: number | null;
 	/** Searchable text per field; a field left out is absent. */
 	fields: Partial<Record<TabSearchField, string>>;
+	/**
+	 * A helper tab's parent label for the row's mark tooltip
+	 * ([[Agent-Spawned Sessions]] §2 Marking); null for an ordinary tab.
+	 * Not a search field.
+	 */
+	helperParentLabel: string | null;
 }
 
 /** A candidate after ranking. `best` is null when the query is empty. */
@@ -90,4 +96,6 @@ export interface TabSnapshot {
 	isDefaultCwd: boolean;
 	/** Agent display name (else its id). */
 	agentName: string;
+	/** A helper tab's parent: its current label while open (§2 Marking). */
+	helperParentLabel?: string | null;
 }

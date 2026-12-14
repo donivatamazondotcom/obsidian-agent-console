@@ -2093,6 +2093,103 @@ del.acp-header-branded-profile {
 	bottom: -8px;
 }
 
+/* Rows the plugin writes (Agent-Spawned Sessions §11): one muted row, no
+ * bubble. A notify row keeps its markdown text at the normal size under a
+ * small sender line. */
+.agent-client-message-renderer.agent-client-message-system {
+	background-color: transparent;
+	border: none;
+	border-radius: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.agent-client-system-notify-head {
+	display: flex;
+	gap: 6px;
+	align-items: baseline;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.agent-client-system-notify-from {
+	min-width: 0;
+}
+
+.agent-client-system-notify-sender {
+	font-weight: var(--font-semibold);
+}
+
+/* §4: a sender with a caller ID, and a helper banner's open parent, are
+ * native buttons shown as inline links (Agent-Spawned Sessions §2, §4). */
+button.agent-client-system-notify-sender,
+button.agent-client-helper-banner-parent {
+	display: inline;
+	height: auto;
+	padding: 0;
+	margin: 0;
+	border: none;
+	box-shadow: none;
+	background: none;
+	color: var(--text-accent);
+	font: inherit;
+	font-weight: var(--font-semibold);
+	cursor: pointer;
+	text-decoration: underline;
+	text-decoration-style: dotted;
+	text-underline-offset: 2px;
+}
+
+button.agent-client-system-notify-sender:hover,
+button.agent-client-helper-banner-parent:hover {
+	text-decoration-style: solid;
+}
+
+button.agent-client-system-notify-sender:focus-visible,
+button.agent-client-helper-banner-parent:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+	border-radius: var(--radius-s);
+}
+
+/* A blocked fork (helper tab) stays focusable but reads as inert. */
+.agent-client-session-history-fork-icon[aria-disabled="true"] {
+	opacity: 0.4;
+	cursor: default;
+}
+
+/* The banner a helper tab's transcript starts with (§2 Marking). */
+.agent-client-helper-banner {
+	padding: var(--size-4-1) var(--size-4-3);
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
+}
+
+.agent-client-helper-banner-parent-text {
+	font-weight: var(--font-semibold);
+}
+
+.agent-client-helper-banner-status {
+	margin-top: var(--size-2-1);
+}
+
+/* A long status can't take the chat's height (§2 Marking). */
+.agent-client-helper-banner-status.agent-client-clamp-2 {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+
+.agent-client-system-notify .agent-client-markdown-text-renderer {
+	color: var(--text-normal);
+	font-size: var(--font-text-size);
+}
+
 /* Opaque (I381): the bar sits over the message's bottom-right corner, and
  * since the hover time joined the copy button it is wide enough to land on
  * the last line of text. A fill in the tone behind the message (the leaf for
@@ -3525,6 +3622,7 @@ del.acp-header-branded-profile {
 }
 
 .agent-client-tab-rail-flyout-status,
+.agent-client-tab-rail-flyout-helper,
 .agent-client-tab-rail-flyout-renaming {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -3557,6 +3655,24 @@ del.acp-header-branded-profile {
 	height: 8px;
 }
 
+/* Agent-Spawned Sessions §2 Marking: the helper mark on an icons-only key,
+   at the bottom-right of the state icon (the AI-rename badge is top-right). */
+.agent-client-tab-rail-helper-badge {
+	position: absolute;
+	bottom: 2px;
+	left: calc(50% + 5px);
+	display: inline-flex;
+	color: var(--text-muted);
+	pointer-events: none;
+	filter: drop-shadow(0 0 1px var(--background-secondary))
+		drop-shadow(0 0 1px var(--background-secondary));
+}
+
+.agent-client-tab-rail-helper-badge svg {
+	width: 8px;
+	height: 8px;
+}
+
 /* Screen-reader-only text (rail key names, handle name). */
 .agent-client-visually-hidden {
 	position: absolute;
@@ -3584,6 +3700,24 @@ del.acp-header-branded-profile {
 /* I238: Lucide SVG via setIcon. Sized to sit inside the 14px box; the span
    keeps the color and the spin/pulse animation per state. */
 .agent-client-tab-state-icon svg {
+	width: 12px;
+	height: 12px;
+}
+
+/* The helper-tab mark (Agent-Spawned Sessions §2 Marking): a "bot" icon
+ * before the label in the strip and the rail, after the state icon in the
+ * tab list. Shape only; no color carries meaning. */
+.agent-client-helper-mark {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	color: var(--text-muted);
+}
+
+.agent-client-helper-mark svg {
 	width: 12px;
 	height: 12px;
 }

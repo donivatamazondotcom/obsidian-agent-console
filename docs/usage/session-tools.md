@@ -23,6 +23,10 @@ With **Find other sessions** on, the agent can:
 
 It can't change other sessions, run them, or send them messages. Reading saved summaries doesn't start a turn in another chat.
 
+## When another session messages this chat
+
+Kiro can start a turn in a chat on its own, for example when another session sends it a message. The chat then shows a **Kiro started a turn** row, with the agent's reply below it, the same way a reply to your own message appears. The message itself shows as **Message from ‹sender›**, naming the tab that sent it, or that session's title, or the start of its ID.
+
 ## Example
 
 Ask: "Which of my sessions is working on the `feature/export` branch?" The agent searches your sessions and names the one that is.

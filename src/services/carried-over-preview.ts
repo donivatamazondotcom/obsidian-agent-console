@@ -14,13 +14,14 @@
  * isolation (per [[Agent Console]] § Tenets → pure resolver).
  */
 
-import type { ChatMessage } from "../types/chat";
+import type { ChatMessage, Role } from "../types/chat";
+import { formatNotify } from "./carry-over-builder";
 
 export interface CarriedOverPreview {
 	/** Display name of the agent the conversation was carried over FROM. */
 	fromAgent: string;
 	/** Flattened text turns, in order, with empty turns dropped. */
-	turns: Array<{ role: "user" | "assistant"; text: string }>;
+	turns: Array<{ role: Role; text: string }>;
 }
 
 /** Flatten a message's text blocks to a single string (non-text blocks ignored). */
@@ -42,7 +43,10 @@ export function buildCarriedOverPreview(
 	fromAgent: string,
 ): CarriedOverPreview | null {
 	const turns = messages
-		.map((m) => ({ role: m.role, text: messageToText(m) }))
+		.map((m) => ({
+			role: m.role,
+			text: m.role === "system" ? (formatNotify(m) ?? "") : messageToText(m),
+		}))
 		.filter((t) => t.text.length > 0);
 	if (turns.length === 0) return null;
 	return { fromAgent, turns };

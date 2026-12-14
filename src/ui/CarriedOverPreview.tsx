@@ -43,11 +43,13 @@ export function CarriedOverPreview({ data }: { data: CarriedOverPreviewData }) {
 							key={i}
 							className="agent-client-carried-over-turn"
 						>
-							<span className="agent-client-carried-over-role">
-								{turn.role === "user"
-									? t("chat.carriedOver.you")
-									: t("chat.carriedOver.assistant")}
-							</span>
+							{turn.role !== "system" && (
+								<span className="agent-client-carried-over-role">
+									{turn.role === "user"
+										? t("chat.carriedOver.you")
+										: t("chat.carriedOver.assistant")}
+								</span>
+							)}
 							<span className="agent-client-carried-over-text">
 								{turn.text}
 							</span>

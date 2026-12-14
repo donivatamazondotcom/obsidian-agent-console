@@ -37,3 +37,19 @@ describe("deriveAiRenameAffordance", () => {
 		},
 	);
 });
+
+describe("deriveAiRenameAffordance in an attached tab ([[Agent-Spawned Sessions]] §2)", () => {
+	it.each([
+		{ closesSessions: true, inFlight: false },
+		{ closesSessions: false, inFlight: true },
+		{ closesSessions: null, inFlight: false },
+	])("is hidden whatever else holds (closesSessions=$closesSessions inFlight=$inFlight)", (input) => {
+		expect(deriveAiRenameAffordance({ ...input, attached: true })).toEqual({ kind: "hidden" });
+	});
+
+	it("an unattached tab is unchanged", () => {
+		expect(deriveAiRenameAffordance({ closesSessions: true, inFlight: false, attached: false })).toEqual({
+			kind: "enabled",
+		});
+	});
+});

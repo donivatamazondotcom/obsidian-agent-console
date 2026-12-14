@@ -12,6 +12,7 @@ import type {
 	MessageContent,
 	ActivePermission,
 	PermissionOption,
+	SystemNoteKind,
 	ToolCallStatus,
 	TurnEndKind,
 } from "../types/chat";
@@ -658,7 +659,8 @@ export interface TurnEndWrite {
 	promptId: string;
 	/** The turn-end owner's clock read. */
 	now: number;
-	kind: TurnEndKind;
+	/** Null: no end stamp (an unreported end); open calls still close. */
+	kind: TurnEndKind | null;
 	/** Time during the turn when at least one permission was pending. */
 	waitMs: number;
 }
@@ -692,16 +694,20 @@ export function applyTurnEnd(
 	const promptMessage = prev[idx];
 	const sentAt =
 		typeof promptMessage.sentAt === "number" ? promptMessage.sentAt : null;
-	next[idx] = {
-		...promptMessage,
-		turnEndedAt: write.now,
-		turnEndKind: write.kind,
-		turnWaitMs: write.waitMs,
-		turnMs:
-			sentAt === null
-				? null
-				: Math.max(0, write.now - sentAt - write.waitMs),
-	};
+	// A turn whose end was never reported (replaced by a new `turnId`,
+	// [[Agent-Spawned Sessions]] §3) gets no stamp; its calls still close.
+	if (write.kind !== null) {
+		next[idx] = {
+			...promptMessage,
+			turnEndedAt: write.now,
+			turnEndKind: write.kind,
+			turnWaitMs: write.waitMs,
+			turnMs:
+				sentAt === null
+					? null
+					: Math.max(0, write.now - sentAt - write.waitMs),
+		};
+	}
 	for (let i = idx + 1; i < next.length; i++) {
 		const message = next[i];
 		let changed = false;
@@ -736,6 +742,67 @@ function closeCall(
 			(c.waitMs ?? 0) + Math.max(0, endedAt - c.requestedAt);
 	}
 	return closed;
+}
+
+// ============================================================================
+// System Rows ([[Agent-Spawned Sessions]] §11)
+// ============================================================================
+
+/** A `system_note` row. The text is already rendered through `t()`. */
+export function createSystemNote(
+	id: string,
+	noteKind: SystemNoteKind,
+	text: string,
+	at: number,
+): ChatMessage {
+	return {
+		id,
+		role: "system",
+		content: [{ type: "system_note", noteKind, text }],
+		timestamp: new Date(at),
+		sentAt: at,
+	};
+}
+
+/** The fields of a `session_notification` row, as written. */
+export interface NotifyRow {
+	callerSessionId: string | null;
+	senderLabel: string;
+	severity: string | null;
+	text: string;
+	notifyId: string | null;
+}
+
+/**
+ * Append a notify row (§4). Deduped by `notifyId` when it has one; a notify
+ * without one is never deduped. Returns the same array for a duplicate.
+ */
+export function appendNotifyRow(
+	prev: ChatMessage[],
+	row: NotifyRow,
+	id: string,
+	at: number,
+): ChatMessage[] {
+	if (
+		row.notifyId !== null &&
+		prev.some(
+			(m) =>
+				m.role === "system" &&
+				m.content[0]?.type === "session_notification" &&
+				m.content[0].notifyId === row.notifyId,
+		)
+	) {
+		return prev;
+	}
+	return [
+		...prev,
+		{
+			id,
+			role: "system",
+			content: [{ type: "session_notification", ...row }],
+			timestamp: new Date(at),
+		},
+	];
 }
 
 // ============================================================================

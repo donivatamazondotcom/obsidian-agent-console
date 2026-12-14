@@ -77,6 +77,11 @@ describe("Kiro session parsers (Agent-Spawned Sessions T4)", () => {
 		expect(() => parseSessionNotify(null)).toThrow();
 	});
 
+	it("reads an empty callerSessionId as absent (§4), so no row gets a dead sender button", () => {
+		expect(parseSessionNotify({ sessionId: "s", message: "hi", callerSessionId: "" }).callerSessionId).toBeUndefined();
+		expect(parseSessionNotify({ sessionId: "s", message: "hi", callerSessionId: 7 }).callerSessionId).toBeUndefined();
+	});
+
 	it("parses roster rows tolerantly and reads sessionRelationships.parent", () => {
 		expect(parseSessionsChanged({ upserted: [
 			{ sessionId: "h", sessionRelationships: { parent: "p" }, status: "completed", title: "T" },

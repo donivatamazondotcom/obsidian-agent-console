@@ -74,6 +74,7 @@ This is an Obsidian plugin that integrates AI coding agents (Claude Code, Codex,
 - **Thinking**: Agent's reasoning (as collapsible callouts)
 - **Plans**: Task plans with status indicators
 - **Note mentions**: Auto-mention and manual mentions in `@[[note]]` format
+- **Rows Agent Console writes**: notes such as **Kiro started a turn**, and messages from other sessions, export as `## ‹time› - System` sections. A message from another session starts with `Message from ‹sender›`
 
 ## Use Cases
 

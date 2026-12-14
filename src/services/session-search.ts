@@ -70,6 +70,10 @@ function extractBlockText(
 			return block.name ?? "";
 		case "plan":
 			return block.entries.map((e) => e.content).join(" ");
+		case "system_note":
+			return block.text;
+		case "session_notification":
+			return `${block.senderLabel} ${block.text}`;
 		case "tool_call": {
 			if (!opts.includeToolCalls) return "";
 			const parts: string[] = [];

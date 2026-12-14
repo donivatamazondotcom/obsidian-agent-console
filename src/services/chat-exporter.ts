@@ -1,5 +1,6 @@
 import type AgentClientPlugin from "../plugin";
 import type { ChatMessage, MessageContent, TurnEndKind } from "../types/chat";
+import { isTurnPrompt } from "../resolvers/turn-prompt";
 import type { ChatId } from "../types/session";
 import { getLogger, Logger } from "../utils/logger";
 import { TFile } from "obsidian";
@@ -247,9 +248,14 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 		let markdown = `# ${agentLabel}\n\n`;
 
 		for (const message of messages) {
-			if (message.role === "user") context.turnEndKind = message.turnEndKind;
+			if (isTurnPrompt(message)) context.turnEndKind = message.turnEndKind;
 			const timeStr = message.timestamp.toLocaleTimeString();
-			const role = message.role === "user" ? "User" : "Assistant";
+			const role =
+				message.role === "user"
+					? "User"
+					: message.role === "system"
+						? "System"
+						: "Assistant";
 
 			markdown += `## ${timeStr} - ${role}\n\n`;
 
@@ -299,6 +305,12 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 
 			case "terminal":
 				return `### 🖥️ Terminal: ${content.terminalId.slice(0, 8)}\n\n`;
+
+			case "system_note":
+				return content.text + "\n\n";
+
+			case "session_notification":
+				return `Message from ${content.senderLabel}\n\n${content.text}\n\n`;
 
 			case "plan":
 				return this.convertPlanToMarkdown(content);

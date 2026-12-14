@@ -76,8 +76,8 @@ describe("useQueueOrchestration — state + effects", () => {
 		act(() =>
 			result.current.dispatch({
 				type: "turnEnded",
-				hadError: false,
-				wasCancelled: true,
+				reported: false,
+				outcome: "endTurn",
 			}),
 		);
 		expect(result.current.isQueued).toBe(true); // still held
@@ -96,8 +96,8 @@ describe("useQueueOrchestration — state + effects", () => {
 		act(() =>
 			result.current.dispatch({
 				type: "turnEnded",
-				hadError: false,
-				wasCancelled: false,
+				reported: true,
+				outcome: "endTurn",
 			}),
 		);
 		expect(result.current.isQueued).toBe(false);
@@ -117,7 +117,11 @@ describe("useQueueOrchestration — state + effects", () => {
 			const { result } = renderHook(() => useQueueOrchestration(h));
 			act(() => result.current.dispatch({ type: "sendWhileStreaming", message: MSG }));
 			act(() =>
-				result.current.dispatch({ type: "turnEnded", hadError, wasCancelled }),
+				result.current.dispatch({
+					type: "turnEnded",
+					reported: !wasCancelled,
+					outcome: hadError ? "failed" : "endTurn",
+				}),
 			);
 			expect(result.current.isQueued).toBe(false);
 			expect(result.current.pending).toBeNull();
@@ -191,8 +195,8 @@ describe("useQueueOrchestration — Q4 immunity at the adapter layer", () => {
 			result.current.dispatch({ type: "sendWhileStreaming", message: MSG });
 			result.current.dispatch({
 				type: "turnEnded",
-				hadError: false,
-				wasCancelled: false,
+				reported: true,
+				outcome: "endTurn",
 			});
 		});
 		expect(result.current.isQueued).toBe(false);

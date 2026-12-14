@@ -119,9 +119,9 @@ describe("engine-turn resolver (Agent-Spawned Sessions §3, T12/T13)", () => {
 	});
 
 	it.each(["teardown"] as const)("%s during a synthetic turn ends and settles it", (kind) => {
-		const r = run([ts("W"), { kind }]);
+		const r = run([ts("W"), { kind, cause: "exited" }]);
 		expect(r.effects.slice(1)).toEqual([
-			{ kind: "end", turnId: "W", cause: "teardown" },
+			{ kind: "end", turnId: "W", cause: "teardown", teardownCause: "exited" },
 			{ kind: "settle", turnId: "W" },
 		]);
 		expect(r.state).toEqual(INITIAL_ENGINE_TURN_STATE);

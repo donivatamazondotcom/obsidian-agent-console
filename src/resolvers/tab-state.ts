@@ -83,8 +83,11 @@ export function hasFailedTurnBanner(
 	lastTurnEnd: TurnEnd | null,
 	errorInfo: ErrorInfo | null,
 ): boolean {
+	// Read the banner the record vouches for, not its outcome: an
+	// engine-started turn's end carries a failed prompt's banner, so the tab
+	// keeps `failed` while it is up ([[Agent-Spawned Sessions]] §3).
 	return (
-		lastTurnEnd?.outcome === "failed" &&
+		lastTurnEnd?.errorInfo !== undefined &&
 		errorInfo !== null &&
 		errorInfo === lastTurnEnd.errorInfo
 	);

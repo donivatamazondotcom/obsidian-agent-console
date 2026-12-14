@@ -765,6 +765,10 @@ export const en = {
 	"chat.messages.jumpToLatest": "Jump to latest",
 	"chat.messages.attachedImage": "Attached image",
 	"chat.messages.unsupportedContent": "Unsupported content type",
+	"chat.messages.messageFrom": "Message from {sender}",
+	"chat.messages.engineTurnStarted": "Kiro started a turn",
+	"chat.messages.processEnded": "The Kiro process running this chat ended.",
+	"chat.messages.unknownSender": "another session",
 	"chat.landing.zeroTab": "No chat open. Type below to start a new one.",
 	"chat.landing.newChatWithAgent": "New chat with an agent",
 	"chat.landing.openSessionHistory": "Open session history",
@@ -1128,6 +1132,42 @@ export const en = {
 	"chat.whatsNew.switchBackToTopTabs": "Switch back to top tabs",
 	"chat.whatsNew.releaseNotes": "Release notes",
 	"chat.whatsNew.dismiss": "Dismiss",
+	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",
+	"chat.helperSessions.defaultLabel": "Helper of {parent}",
+	"chat.helperSessions.startedBy": "Started by {parent}",
+	"chat.helperSessions.sameFolder":
+		"Works in the same folder and can edit the same files.",
+	"chat.helperSessions.reportedStatus": "Status the agent reported: {status}",
+	"chat.messages.helpersStopped_one":
+		"Stopped 1 helper session because {parent}'s Kiro process loaded this session.",
+	"chat.messages.helpersStopped_other":
+		"Stopped {count} helper sessions because {parent}'s Kiro process loaded this session.",
+	"notices.aiRenameHelperTab":
+		"[Agent Console] Rename with AI isn't available in a helper tab.",
+	"notices.chatNotOpenInTab": "[Agent Console] That chat isn't open in a tab.",
+	"chat.messages.helperParentStopped":
+		"This helper's parent tab stopped its Kiro process. Send a message to continue here.",
+	"chat.messages.helperProcessExited":
+		"The Kiro process running this helper ended. Send a message to continue here.",
+	"chat.messages.helperAttachFailed":
+		"Couldn't open this helper. Its parent tab still runs it.",
+	"chat.messages.helperQueueDropped":
+		"{count} earlier updates from this helper weren't kept.",
+	"chat.messages.actionStoppedStarted":
+		"{action} stopped: this tab started running a helper session. Try it again.",
+	"chat.messages.actionStoppedStopped":
+		"{action} stopped: this tab stopped running a helper session. Try it again.",
+	"chat.helperSessions.actionNewChat": "New chat",
+	"chat.helperSessions.actionNewChatInDirectory": "New chat in directory",
+	"chat.helperSessions.actionAgentSwitch": "Agent switch",
+	"chat.helperSessions.actionReload": "Reload",
+	"chat.helperSessions.actionHardReload": "Hard reload",
+	"chat.helperSessions.hardReloadUnavailable":
+		"Hard reload isn't available in a helper tab while its parent tab runs it.",
+	"chat.helperSessions.forkUnavailable":
+		"Fork session into a new tab – not available in a helper tab while its parent tab runs it.",
+	"notices.hardReloadHelperTab":
+		"[Agent Console] Hard reload isn't available in a helper tab while its parent tab runs it.",
 	"modals.mcpAuth.linkExpiry":
 		"Sign-in links expire after a while – if the page shows an error, restart the session to get a fresh one.",
 } as const;
