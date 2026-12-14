@@ -665,7 +665,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"firstRun.cliFound.body": "Agent Console이 {cli} 명령을 찾았습니다. 채팅하려면 커넥터를 추가하세요.",
 	"firstRun.addConnector": "커넥터 추가",
 	"firstRun.install.title": "시작하려면 에이전트를 설치하세요",
-	"firstRun.install.body": "{agent}은(는) 한 번에 설치됩니다. 처음 채팅할 때 로그인합니다.",
+	"firstRun.install.body": "{agent}은(는) 한 번에 설치됩니다.",
 	"firstRun.installAgent": "{agent} 설치",
 	"firstRun.guide.body": "{agent}은(는) 웹사이트에서 설치합니다. 설치 후 돌아와서 다시 감지를 누르세요.",
 	"firstRun.openGuide": "설정 가이드 열기",

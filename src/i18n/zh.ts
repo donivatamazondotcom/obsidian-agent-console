@@ -650,7 +650,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"firstRun.cliFound.body": "Agent Console 找到了 {cli} 命令。添加它的连接器即可与它聊天。",
 	"firstRun.addConnector": "添加连接器",
 	"firstRun.install.title": "安装一个代理以开始",
-	"firstRun.install.body": "{agent} 一步即可安装。第一次聊天时登录。",
+	"firstRun.install.body": "{agent} 一步即可安装。",
 	"firstRun.installAgent": "安装 {agent}",
 	"firstRun.guide.body": "{agent} 需要从其网站安装。安装后回来点击重新检测。",
 	"firstRun.openGuide": "打开设置指南",

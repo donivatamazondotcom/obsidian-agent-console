@@ -783,7 +783,7 @@ export const en = {
 	"firstRun.cliFound.body": "Agent Console found a {cli} command. Add its connector to chat with it.",
 	"firstRun.addConnector": "Add connector",
 	"firstRun.install.title": "Install an agent to start",
-	"firstRun.install.body": "{agent} installs in one step. You'll sign in the first time you chat.",
+	"firstRun.install.body": "{agent} installs in one step.",
 	"firstRun.installAgent": "Install {agent}",
 	"firstRun.guide.body": "{agent} installs from its website. Come back and click Re-detect.",
 	"firstRun.openGuide": "Open setup guide",

@@ -160,6 +160,15 @@ describe("FirstRunCardView rendering", () => {
 		expect(links[0].parentElement).toBe(rows[1]);
 	});
 
+	it("row 4 says the agent installs in one step and makes no sign-in claim (probe A9)", async () => {
+		const s = makeFakeFirstRunStore({}, {});
+		await warmFacts(s, []);
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		await flush();
+		const body = container.querySelector(".agent-client-first-run-body")?.textContent;
+		expect(body).toBe("Claude Code installs in one step.");
+	});
+
 	it("the landing has no Try starting <Target> anyway", async () => {
 		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
 		await warmFacts(s, []);

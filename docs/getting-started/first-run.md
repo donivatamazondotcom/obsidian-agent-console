@@ -30,7 +30,7 @@ If Agent Console can't find the agent you'd chat with, an empty tab shows a card
 - **Another agent works.** If Agent Console found a different agent on this computer, the card offers **Chat with** that agent. It becomes your default agent, and a notice tells you where to change that.
 - **The CLI is there, but its connector isn't.** Claude Code and Codex talk to Agent Console through a small connector package. If Agent Console found a `claude` or `codex` command but not its connector, **Add connector** installs it in one step.
 - **Settings point somewhere else.** If the path in settings doesn't exist on this computer (say, a path synced from another machine), the card offers **Use the default command**. If the default can't be found either, it offers **Open settings**.
-- **Nothing found yet.** If Node.js is on your computer, **Install Claude Code** sets it up in one step. You'll sign in the first time you chat. Without Node.js, **Open setup guide** shows how to install Kiro CLI from its website. Come back and click **Re-detect** when you're done.
+- **Nothing found yet.** If Node.js is on your computer, **Install Claude Code** sets it up in one step. Without Node.js, **Open setup guide** shows how to install Kiro CLI from its website. Come back and click **Re-detect** when you're done.
 
 <p align="center">
   <img src="/images/first-run-activation.webp" alt="Agent Console first-run card with no agent found, offering Install Claude Code, Copy command and Use another agent" />

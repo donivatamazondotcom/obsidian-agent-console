@@ -701,7 +701,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"firstRun.cliFound.body": "Agent Console が {cli} コマンドを見つけました。チャットするにはコネクタを追加してください。",
 	"firstRun.addConnector": "コネクタを追加",
 	"firstRun.install.title": "エージェントをインストールして始めましょう",
-	"firstRun.install.body": "{agent} はワンステップでインストールできます。初めてチャットするときにサインインします。",
+	"firstRun.install.body": "{agent} はワンステップでインストールできます。",
 	"firstRun.installAgent": "{agent} をインストール",
 	"firstRun.guide.body": "{agent} はウェブサイトからインストールします。インストール後に戻って再検出を押してください。",
 	"firstRun.openGuide": "セットアップガイドを開く",
