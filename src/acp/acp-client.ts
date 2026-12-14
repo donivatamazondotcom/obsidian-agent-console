@@ -68,7 +68,7 @@ import {
 import type { McpAuthEvent } from "../types/mcp-auth";
 import { getLogger, Logger } from "../utils/logger";
 import { toTurnStopKind } from "./stop-kind";
-import type { TurnStopKind } from "../types/session";
+import type { TeardownCause, TurnStopKind } from "../types/session";
 import type AgentClientPlugin from "../plugin";
 import {
 	convertWindowsPathToWsl,
@@ -658,9 +658,13 @@ export class AcpClient {
 		);
 
 		const stream = acp.ndJsonStream(input, output);
+		// b1 review N4: every teardown path retires this connection's
+		// callbacks, so a killed process's late items never reach the handler.
+		const connectionGeneration = ++this.connectionGeneration;
 		this.connection = registerClientHandlers(
 			acp.client({ name: "agent-console" }),
 			this.handler,
+			() => connectionGeneration === this.connectionGeneration,
 		).connect(stream);
 
 		// #286: reap the child if the ACP connection closes for ANY reason
@@ -939,6 +943,8 @@ export class AcpClient {
 			sessionId,
 		});
 		this.logger.log(`Closed session: ${sessionId}`);
+		// §3: a session change on a live process ends its synthetic turn.
+		this.handler.reportTeardown(sessionId, "ended-by-plugin");
 		if (this.currentSessionId === sessionId) {
 			this.currentSessionId = null;
 		}
@@ -1122,6 +1128,9 @@ export class AcpClient {
 	 * Cancel the current operation in a session.
 	 */
 	async cancel(sessionId: string): Promise<void> {
+		// §3: Stop ends a synthetic turn's UI at once; its settle waits for
+		// the engine's `cancelled` turn_end.
+		this.handler.reportStop(sessionId);
 		if (!this.connection) {
 			this.cancelAllOperations();
 			return;
@@ -1176,8 +1185,9 @@ export class AcpClient {
 		this.cancelAllOperations();
 
 		// Close stdin and kill the tree (I211: one shared teardown routine).
-		// killProcessTree() nulls this.agentProcess.
-		this.killProcessTree();
+		// killProcessTree() nulls this.agentProcess. The process ended on its
+		// own (Agent-Spawned Sessions §3: cause `exited`).
+		this.killProcessTree("exited");
 
 		// Clear connection state so the next reconnect starts clean.
 		this.connection = null;
@@ -1188,6 +1198,12 @@ export class AcpClient {
 
 	/** OS boundary for process teardown; overridden in tests. */
 	private processOps: ProcessOps = nodeProcessOps;
+
+	/**
+	 * Bumped on every teardown (killProcessTree), retiring the callbacks of
+	 * the connection that was live (b1 review N4).
+	 */
+	private connectionGeneration = 0;
 
 	/** Teardowns still escalating in the background (I211). */
 	private pendingTeardowns = new Set<Promise<void>>();
@@ -1212,13 +1228,14 @@ export class AcpClient {
 	 * background; client state is cleared immediately.
 	 * Windows: closes stdin, then taskkill /T /F.
 	 */
-	private killProcessTree(): void {
+	private killProcessTree(cause: TeardownCause = "ended-by-plugin"): void {
+		this.connectionGeneration++;
 		if (!this.agentProcess) return;
 
 		const proc = this.agentProcess;
 		const pid = proc.pid;
 		this.agentProcess = null;
-		this.handler.resetProcessTracking();
+		this.handler.resetProcessTracking(cause);
 		this.logger.log(`Killing process tree (PID: ${pid})`);
 
 		if (Platform.isWin || !pid) {
@@ -1741,8 +1758,10 @@ export class AcpClient {
  */
 export function registerClientHandlers(
 	app: acp.ClientApp,
-	handler: AcpHandler,
+	rawHandler: AcpHandler,
+	isLive: () => boolean = () => true,
 ): acp.ClientApp {
+	const handler = gateClientCallbacks(rawHandler, isLive);
 	return app
 		.onNotification(acp.methods.client.session.update, (ctx) =>
 			handler.sessionUpdate(ctx.params),
@@ -1812,4 +1831,41 @@ export function registerClientHandlers(
 			(params: unknown) => params,
 			() => Promise.resolve(handler.terminalShellType()),
 		);
+}
+
+/**
+ * The handler methods a connection calls, gated by `isLive` (b1 review N4).
+ * Once the connection is retired (its process torn down), notifications are
+ * dropped, a permission request is answered `cancelled`, and any other
+ * request fails, so a killed process's late items never reach the handler.
+ */
+export function gateClientCallbacks(
+	handler: AcpHandler,
+	isLive: () => boolean,
+): AcpHandler {
+	const retired = () => Promise.reject(new Error("ACP connection retired"));
+	return new Proxy(handler, {
+		get(target, prop, receiver) {
+			const value: unknown = Reflect.get(target, prop, receiver);
+			if (typeof value !== "function") return value;
+			const fn = value as (...args: unknown[]) => unknown;
+			return (...args: unknown[]) => {
+				if (isLive()) return fn.apply(target, args) as unknown;
+				switch (prop) {
+					case "requestPermission":
+						return Promise.resolve({ outcome: { outcome: "cancelled" } });
+					case "sessionUpdate":
+					case "sessionsChanged":
+					case "sessionNotify":
+						return Promise.resolve();
+					case "mcpOauthRequest":
+					case "mcpServerInitialized":
+					case "mcpStatus":
+						return undefined;
+					default:
+						return retired();
+				}
+			};
+		},
+	});
 }

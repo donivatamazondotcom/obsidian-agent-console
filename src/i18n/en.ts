@@ -1128,6 +1128,7 @@ export const en = {
 	"chat.whatsNew.switchBackToTopTabs": "Switch back to top tabs",
 	"chat.whatsNew.releaseNotes": "Release notes",
 	"chat.whatsNew.dismiss": "Dismiss",
+	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",
 	"modals.mcpAuth.linkExpiry":
 		"Sign-in links expire after a while – if the page shows an error, restart the session to get a fresh one.",
 } as const;

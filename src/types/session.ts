@@ -389,6 +389,12 @@ interface SessionUpdateBase {
 	 * times (Chat Timestamps, Decision 8).
 	 */
 	replayed?: boolean;
+	/**
+	 * When the update arrived at the `acp/` edge, for an update delivered
+	 * from the pending queue at adopt ([[Agent-Spawned Sessions]] §3 Times of
+	 * queued items). Live updates don't carry it.
+	 */
+	arrivedAt?: number;
 }
 
 // ============================================================================
@@ -540,6 +546,47 @@ export interface EngineTurnEvent {
 	stopReason?: string;
 }
 
+/**
+ * How an engine-started turn's end was reported ([[Agent-Spawned Sessions]]
+ * §3): a {@link TurnStopKind}, plus `error` for a `turn_end` with
+ * `stopReason: "error"`. Normalized at the `acp/` edge.
+ */
+export type EngineStopKind = TurnStopKind | "error";
+
+/**
+ * Why the plugin's tracking of a process ended: it exited on its own
+ * (`reconcileProcessGone`), or the plugin ended it (every other caller).
+ */
+export type TeardownCause = "exited" | "ended-by-plugin";
+
+/** Why a synthetic turn's UI ended. */
+export type EngineTurnEndCause = "turn_end" | "stop" | "superseded" | "teardown";
+
+/**
+ * The turn resolver's effect for one session (§3 Reaching the tab): a
+ * synthetic turn starts, its UI ends, or it settles (the I203 gate).
+ */
+export interface EngineTurnEffectUpdate extends SessionUpdateBase {
+	type: "engine_turn_effect";
+	effect: "start" | "end" | "settle";
+	turnId: string;
+	/** On `end`. */
+	cause?: EngineTurnEndCause;
+	/** On an `end` caused by the matching `turn_end`. */
+	stopKind?: EngineStopKind;
+	/** On an `end` caused by a teardown. */
+	teardownCause?: TeardownCause;
+}
+
+/** A `_kiro/session/notify` for the tab's session (§4). */
+export interface SessionNotificationUpdate extends SessionUpdateBase {
+	type: "session_notification";
+	callerSessionId: string | null;
+	severity: string | null;
+	message: string;
+	notifyId: string | null;
+}
+
 /** Kiro V3 approval bracket: `pending_interaction` / `interaction_resolved`. */
 export interface EngineInteractionEvent {
 	type: "engine_interaction";
@@ -664,7 +711,9 @@ export type SessionUpdate =
 	| UsageUpdate
 	| ConfigOptionUpdate
 	| ProcessErrorUpdate
-	| ModelUpdate;
+	| ModelUpdate
+	| EngineTurnEffectUpdate
+	| SessionNotificationUpdate;
 
 /**
  * Session metadata from session/list response.
