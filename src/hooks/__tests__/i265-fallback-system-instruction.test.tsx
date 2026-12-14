@@ -472,6 +472,20 @@ describe("I265 continued sessions never re-send the system instruction", () => {
 		expect(first).toContain(RUBRIC_MARK);
 		expect(tab.saveSessionLocally).toHaveBeenCalledTimes(1);
 	});
+
+	it("Agent-Spawned Sessions §11: a chat that holds only system rows sends its first user message as a new chat", async () => {
+		const row = (id: string, noteKind: "engine_turn" | "detached"): ChatMessage => ({
+			id,
+			role: "system",
+			content: [{ type: "system_note", noteKind, text: "row" }],
+			timestamp: new Date(),
+		});
+		const tab = mountTab({ transcript: [row("s1", "engine_turn"), row("d1", "detached")] });
+		await tab.send("hi");
+		const first = tab.sent(0);
+		expect(first.split(INSTRUCTION).length - 1).toBe(1);
+		expect(first).toContain(RUBRIC_MARK);
+	});
 });
 
 // ---------------------------------------------------------------------------

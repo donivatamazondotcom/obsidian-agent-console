@@ -1125,6 +1125,313 @@ return {
 	},
 };
 
+/**
+ * INV-12 — Chat content stays out of the window's drag map (I51).
+ *
+ * Obsidian gives buttons, icons and inputs `-webkit-app-region: no-drag`,
+ * and Electron does not clip those rectangles to their scroll container. A
+ * tool-call row scrolled up under the title bar therefore cut a hole in the
+ * drag strip above the chat leaf. styles.css resets those controls to
+ * `initial` (Chromium ignores a declared `none` here) inside the view's
+ * `.view-content`; this probe checks the live computed result.
+ *
+ * 1. Replica: one element per Obsidian no-drag target, mounted out of flow
+ *    inside the real `.view-content` so ancestor-qualified rules match.
+ * 2. Live scan (with a planted self-test): nothing in `.view-content`
+ *    computes to `no-drag` or `drag`.
+ * 3. Stylesheet coverage: every `no-drag` rule in Obsidian's own app.css is
+ *    either covered by the I51 rule or on an exact-string allowlist of
+ *    selectors that can't match inside the leaf. Theme, snippet and plugin
+ *    rules are reported as warnings in the pass detail.
+ */
+
+/** Obsidian no-drag targets the I51 rule in styles.css resets. Keep in sync. */
+export const I51_TARGETS = [
+	"button",
+	".clickable-icon",
+	".text-icon-button",
+	"select",
+	".combobox-button",
+	".dropdown",
+	"textarea",
+	"input",
+	".multi-select-container",
+	".checkbox-container",
+];
+
+/**
+ * Obsidian app.css no-drag selectors that cannot match inside the chat
+ * view's `.view-content` (title bar, tab headers, sidebar toggles, resize
+ * handles, menus, modals, starter screen). Exact strings, read live from
+ * Obsidian 1.15.1 on 2026-12-14.
+ */
+export const I51_ALLOWLIST = new Set([
+	".is-hidden-frameless:not(.starter, .is-popout-modal) .titlebar",
+	".is-hidden-frameless:not(.is-fullscreen):not(.mod-macos) .workspace-tabs.mod-top-left-space .workspace-tab-header-container::before",
+	".is-hidden-frameless:not(.is-fullscreen):not(.mod-macos) .workspace-tabs.mod-top-right-space .workspace-tab-header-container::after",
+	"body.is-frameless > .app-container ~ *",
+	"body.is-frameless .modal",
+	".titlebar-button",
+	".workspace-leaf-resize-handle",
+	".workspace-tab-header-container .workspace-tab-header",
+	".workspace-tab-header-tab-list",
+	".workspace-tab-header-new-tab",
+	".mod-primary-split .workspace-tab-header-container .workspace-tab-header-container-inner",
+	".mod-secondary-split .workspace-tab-header-container .workspace-tab-header-container-inner",
+	".workspace .mod-root .workspace-tab-header",
+	".sidebar-toggle-button",
+	".menu",
+	".open-vault-options .back-button",
+	".setting-item.mod-change-language",
+	".recent-vaults-list-item",
+]);
+
+const OBSIDIAN_SHEET = /^app:\/\/obsidian\.md\//;
+
+/** Split on top-level commas (not inside parentheses or brackets). */
+export function splitSelectorList(list: string): string[] {
+	const out: string[] = [];
+	let depth = 0;
+	let cur = "";
+	for (const ch of list) {
+		if (ch === "(" || ch === "[") depth++;
+		else if (ch === ")" || ch === "]") depth--;
+		if (ch === "," && depth === 0) {
+			out.push(cur.trim());
+			cur = "";
+		} else cur += ch;
+	}
+	if (cur.trim()) out.push(cur.trim());
+	return out;
+}
+
+/** The rightmost compound selector (after the last top-level combinator). */
+export function rightmostCompound(selector: string): string {
+	let depth = 0;
+	let start = 0;
+	for (let i = 0; i < selector.length; i++) {
+		const ch = selector[i];
+		if (ch === "(" || ch === "[") depth++;
+		else if (ch === ")" || ch === "]") depth--;
+		else if (
+			depth === 0 &&
+			(ch === " " || ch === ">" || ch === "+" || ch === "~")
+		)
+			start = i + 1;
+	}
+	return selector.slice(start).trim();
+}
+
+/** Specificity [ids, classes+attrs+pseudo-classes, tags+pseudo-elements]. */
+export function specificity(selector: string): [number, number, number] {
+	let a = 0;
+	let b = 0;
+	let c = 0;
+	let s = selector;
+	// :not()/:is()/:has() take their most specific argument; :where() adds 0.
+	s = s.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, "");
+	s = s.replace(
+		/:(not|is|has)\(((?:[^()]|\([^()]*\))*)\)/g,
+		(_m, _fn, args: string) => {
+			const best = splitSelectorList(args)
+				.map(specificity)
+				.sort(
+					(x, y) => y[0] - x[0] || y[1] - x[1] || y[2] - x[2],
+				)[0] ?? [0, 0, 0];
+			a += best[0];
+			b += best[1];
+			c += best[2];
+			return "";
+		},
+	);
+	s = s.replace(/\[[^\]]*\]/g, () => {
+		b++;
+		return "";
+	});
+	s = s.replace(/::[\w-]+/g, () => {
+		c++;
+		return "";
+	});
+	s = s.replace(/#[\w-]+/g, () => {
+		a++;
+		return "";
+	});
+	s = s.replace(/[.:][\w-]+/g, () => {
+		b++;
+		return "";
+	});
+	for (const part of s.split(/[\s>+~]+/)) {
+		if (/^[a-zA-Z][\w-]*/.test(part)) c++;
+	}
+	return [a, b, c];
+}
+
+const lessThan = (x: [number, number, number], y: [number, number, number]) =>
+	x[0] !== y[0] ? x[0] < y[0] : x[1] !== y[1] ? x[1] < y[1] : x[2] < y[2];
+
+/** True when the I51 rule wins over this no-drag selector for its targets. */
+export function isCovered(selector: string, important: boolean): boolean {
+	if (important) return false;
+	const right = rightmostCompound(selector);
+	const hitsTarget = I51_TARGETS.some((t) =>
+		t.startsWith(".")
+			? new RegExp(`\\${t}(?![\\w-])`).test(right)
+			: new RegExp(`^${t}(?![\\w-])`).test(right),
+	);
+	return hitsTarget && lessThan(specificity(selector), [0, 3, 1]);
+}
+
+export interface NoDragRule {
+	href: string | null;
+	selectorText: string;
+	important: boolean;
+}
+
+export interface CoverageReport {
+	failures: string[];
+	warnings: string[];
+}
+
+/** Classify every no-drag selector: covered, allowlisted, or uncovered. */
+export function classifyNoDragRules(rules: NoDragRule[]): CoverageReport {
+	const failures: string[] = [];
+	const warnings: string[] = [];
+	for (const rule of rules) {
+		const own = rule.href !== null && OBSIDIAN_SHEET.test(rule.href);
+		for (const sel of splitSelectorList(rule.selectorText)) {
+			if (I51_ALLOWLIST.has(sel) || isCovered(sel, rule.important))
+				continue;
+			if (own) failures.push(sel);
+			else warnings.push(`${sel} (${rule.href ?? "inline sheet"})`);
+		}
+	}
+	return { failures, warnings };
+}
+
+export const isObsidianSheet = (href: string | null) =>
+	href !== null && OBSIDIAN_SHEET.test(href);
+
+const I51_FIX_HINT =
+	"If this selector can match inside the chat view's .view-content, add its tag or class to the I51 rule in styles.css and the probe's list; otherwise add the exact string to the allowlist.";
+
+const chatContentStaysOutOfDragMap: Invariant = {
+	id: "INV-12",
+	name: "Chat content stays out of the window drag map",
+	guards: "title-bar drag dead above the chat leaf (I51)",
+	async run(cdp) {
+		const FIND = `const all = Array.from(document.querySelectorAll('.workspace-leaf-content[data-type="${VIEW_TYPE}"] > .view-content'));
+			const vc = all.find((e) => e.offsetParent !== null) ?? all[0] ?? null;`;
+		const region = `const region = (el) => getComputedStyle(el).getPropertyValue("-webkit-app-region").trim();`;
+
+		// 1. Replica, out of flow so the chat's layout and scroll don't move.
+		const replica = await evalJson<{ noLeaf?: true; bad: string[] }>(
+			cdp,
+			`${FIND} ${region}
+			if (!vc) return { noLeaf: true, bad: [] };
+			const wrap = document.createElement("div");
+			wrap.setAttribute("style", "position:absolute;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none");
+			const targets = ${JSON.stringify(I51_TARGETS)};
+			try {
+				for (const t of targets) {
+					const el = t.startsWith(".") ? document.createElement("div") : document.createElement(t);
+					if (t.startsWith(".")) el.className = t.slice(1);
+					if (t === "input") el.setAttribute("type", "text");
+					el.setAttribute("data-i51", t);
+					wrap.appendChild(el);
+				}
+				vc.appendChild(wrap);
+				return { bad: Array.from(wrap.children).filter((el) => region(el) === "no-drag").map((el) => el.getAttribute("data-i51")) };
+			} finally { wrap.remove(); }`,
+		);
+		if (replica.noLeaf) {
+			return {
+				status: "fail",
+				detail: "no chat leaf (the runner should have opened one)",
+			};
+		}
+
+		// 2. Live scan, with a planted offender proving the scan sees it.
+		const SCAN = `${FIND} ${region}
+			const bad = [];
+			for (const el of Array.from(vc.querySelectorAll("*"))) {
+				const v = region(el);
+				if (v === "no-drag" || v === "drag") bad.push(el.tagName.toLowerCase() + "." + String(el.className).trim().split(/\\s+/).join(".") + " = " + v);
+			}`;
+		const planted = await evalJson<{ seen: boolean }>(
+			cdp,
+			`const plant = document.createElement("span"); plant.className = "__inv12_plant__"; plant.setAttribute("style", "-webkit-app-region: no-drag");
+			try {
+				${SCAN.replace("const bad = [];", `vc.appendChild(plant); const bad = [];`)}
+				return { seen: bad.some((b) => b.includes("__inv12_plant__")) };
+			} finally { plant.remove(); }`,
+		);
+		if (!planted.seen) {
+			return {
+				status: "fail",
+				detail: "probe is inert: the live scan missed a planted no-drag span",
+			};
+		}
+		const live = await evalJson<{ bad: string[]; count: number }>(
+			cdp,
+			`${SCAN} return { bad: bad.slice(0, 5), count: bad.length };`,
+		);
+
+		// 3. Stylesheet coverage.
+		const sheets = await evalJson<{ rules: NoDragRule[]; skipped: number }>(
+			cdp,
+			`const rules = []; let skipped = 0;
+			const walk = (list, href) => {
+				for (const r of Array.from(list)) {
+					if (r.styleSheet) { try { walk(r.styleSheet.cssRules, r.styleSheet.href); } catch (e) { skipped++; } continue; }
+					if (r.cssRules && !r.style) { walk(r.cssRules, href); continue; }
+					if (!r.style) continue;
+					const prop = r.style.getPropertyValue("-webkit-app-region") ? "-webkit-app-region" : "app-region";
+					if (r.style.getPropertyValue(prop).trim() !== "no-drag") continue;
+					rules.push({ href, selectorText: r.selectorText, important: r.style.getPropertyPriority(prop) === "important" });
+				}
+			};
+			for (const s of Array.from(document.styleSheets)) { try { walk(s.cssRules, s.href); } catch (e) { skipped++; } }
+			return { rules, skipped };`,
+		);
+		const selfTest = sheets.rules.some(
+			(r) =>
+				splitSelectorList(r.selectorText).includes("button") &&
+				isObsidianSheet(r.href),
+		);
+		if (!selfTest) {
+			return {
+				status: "fail",
+				detail: "probe is inert: the stylesheet scan did not find Obsidian's own button no-drag rule in app.css",
+			};
+		}
+		const coverage = classifyNoDragRules(sheets.rules);
+
+		const failures: string[] = [];
+		if (replica.bad.length > 0)
+			failures.push(`replica still no-drag: ${replica.bad.join(", ")}`);
+		if (live.count > 0)
+			failures.push(
+				`${live.count} chat element(s) in the drag map, first: ${live.bad.join("; ")}`,
+			);
+		if (coverage.failures.length > 0) {
+			failures.push(
+				`uncovered Obsidian no-drag rule(s): ${coverage.failures.join(" | ")}. ${I51_FIX_HINT}`,
+			);
+		}
+		const tail =
+			`${sheets.rules.length} no-drag rule(s) scanned, ${sheets.skipped} sheet(s) unreadable` +
+			(coverage.warnings.length > 0
+				? `; warnings (theme/plugin): ${coverage.warnings.join(" | ")}`
+				: "");
+		return failures.length > 0
+			? { status: "fail", detail: `${failures.join("; ")}. ${tail}` }
+			: {
+					status: "pass",
+					detail: `replica and live chat clear of the drag map; ${tail}`,
+				};
+	},
+};
+
 /** Chat view must exist before DOM probes run. */
 export async function ensureChatViewOpen(cdp: Cdp): Promise<void> {
 	const count = await cdp.evaluate<number>(
@@ -1148,4 +1455,5 @@ export const invariants: Invariant[] = [
 	noDuplicateTooltips,
 	railKeysHaveNoAriaLabel,
 	scrolledUpReadingPositionHolds,
+	chatContentStaysOutOfDragMap,
 ];

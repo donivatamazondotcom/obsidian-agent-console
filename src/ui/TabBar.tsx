@@ -14,7 +14,7 @@ import * as React from "react";
 const { useRef, useEffect, useCallback } = React;
 import { setIcon, setTooltip } from "obsidian";
 import type { TabInfo } from "../types/tab";
-import { TabStateIcon } from "./tab-state-icon";
+import { HelperMark, TabStateIcon, helperParentLabelOf } from "./tab-state-icon";
 import { showTabContextMenu } from "./tab-menus";
 
 // Shared state-icon helpers live in a leaf module (no TabBar ↔ tab-menus
@@ -53,6 +53,12 @@ export interface TabBarProps {
 	onAiRenameTab?: (tabId: string) => void;
 	/** F15 — tabs with an AI rename in flight (shows a working indicator). */
 	aiRenamingTabIds?: ReadonlySet<string>;
+	/**
+	 * A helper tab's parent label for its mark ([[Agent-Spawned Sessions]]
+	 * §2 Marking): the parent's current label while open. Defaults to the
+	 * label at link time.
+	 */
+	helperParentLabel?: (tab: TabInfo) => string;
 	/** I210 — whether Rename with AI can run on a tab (read when the menu opens). */
 	getAiRenameAffordance?: (tabId: string) => AiRenameAffordance;
 	/** Copy a link to the tab's chat, from its right-click menu (Chat ID). */
@@ -92,6 +98,8 @@ interface TabItemProps {
 	onDrop: (e: React.DragEvent) => void;
 	/** F15 — an AI rename is in flight for this tab. */
 	aiRenaming?: boolean;
+	/** A helper tab's parent label; null for an ordinary tab. */
+	helperParent?: string | null;
 }
 
 function TabItem({
@@ -107,6 +115,7 @@ function TabItem({
 	onDragOver,
 	onDrop,
 	aiRenaming = false,
+	helperParent = null,
 }: TabItemProps) {
 	const tabRef = useRef<HTMLDivElement>(null);
 	const closeRef = useRef<HTMLDivElement>(null);
@@ -173,6 +182,7 @@ function TabItem({
 			onDrop={onDrop}
 		>
 			<TabStateIcon state={tab.state} />
+			{helperParent !== null && <HelperMark parentLabel={helperParent} />}
 			<span className="agent-client-tab-label">{tab.label}</span>
 			{aiRenaming && (
 				<span
@@ -225,6 +235,7 @@ export function TabBar({
 	onAddTabWithAgent,
 	onOpenTabList,
 	onRegisterTabListAnchor,
+	helperParentLabel,
 }: TabBarProps) {
 	const addBtnRef = useRef<HTMLButtonElement>(null);
 	const chevronRef = useRef<HTMLButtonElement>(null);
@@ -443,6 +454,7 @@ export function TabBar({
 						onDragOver={handleDragOver}
 						onDrop={handleDrop(index)}
 						aiRenaming={aiRenamingTabIds?.has(tab.tabId) ?? false}
+						helperParent={helperParentLabelOf(tab, helperParentLabel)}
 					/>
 				))}
 			</div>

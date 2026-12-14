@@ -26,6 +26,14 @@
  * Total and side-effect free. No React, no Obsidian, no SDK types.
  */
 
+import type {
+	EngineStopKind,
+	EngineTurnEndCause,
+	TeardownCause,
+} from "../types/session";
+
+export type { EngineTurnEndCause };
+
 export interface EngineTurnState {
 	/** Outstanding `session/prompt` requests for this session. */
 	promptsOutstanding: number;
@@ -44,23 +52,28 @@ export const INITIAL_ENGINE_TURN_STATE: EngineTurnState = {
 	live: null,
 };
 
-/** Why a synthetic turn's UI ended. */
-export type EngineTurnEndCause = "turn_end" | "stop" | "superseded" | "teardown";
-
 export type EngineTurnInput =
 	| { kind: "prompt_start" }
 	| { kind: "prompt_settle" }
 	| { kind: "load_start" }
 	| { kind: "load_settle" }
 	| { kind: "turn_start"; turnId: string }
-	| { kind: "turn_end"; turnId: string }
+	| { kind: "turn_end"; turnId: string; stopKind?: EngineStopKind }
 	| { kind: "stop" }
 	/** Process exit, connection close, detach, retire or restore. */
-	| { kind: "teardown" };
+	| { kind: "teardown"; cause: TeardownCause };
 
 export type EngineTurnEffect =
 	| { kind: "start"; turnId: string }
-	| { kind: "end"; turnId: string; cause: EngineTurnEndCause }
+	| {
+			kind: "end";
+			turnId: string;
+			cause: EngineTurnEndCause;
+			/** On `cause: "turn_end"`, when the marker carried one. */
+			stopKind?: EngineStopKind;
+			/** On `cause: "teardown"`. */
+			teardownCause?: TeardownCause;
+	  }
 	| { kind: "settle"; turnId: string };
 
 export interface EngineTurnResult {
@@ -76,9 +89,12 @@ function without(list: readonly string[], id: string): string[] {
 function closeLive(
 	live: NonNullable<EngineTurnState["live"]>,
 	cause: EngineTurnEndCause,
+	detail: { stopKind?: EngineStopKind; teardownCause?: TeardownCause } = {},
 ): EngineTurnEffect[] {
 	const out: EngineTurnEffect[] = [];
-	if (!live.uiEnded) out.push({ kind: "end", turnId: live.turnId, cause });
+	if (!live.uiEnded) {
+		out.push({ kind: "end", turnId: live.turnId, cause, ...detail });
+	}
 	out.push({ kind: "settle", turnId: live.turnId });
 	return out;
 }
@@ -145,7 +161,11 @@ export function reduceEngineTurn(
 			if (state.live?.turnId === input.turnId) {
 				return {
 					state: { ...state, open, live: null },
-					effects: closeLive(state.live, "turn_end"),
+					effects: closeLive(
+						state.live,
+						"turn_end",
+						input.stopKind ? { stopKind: input.stopKind } : {},
+					),
 				};
 			}
 			return { state: { ...state, open }, effects: [] };
@@ -158,7 +178,9 @@ export function reduceEngineTurn(
 			};
 		}
 		case "teardown": {
-			const effects = state.live ? closeLive(state.live, "teardown") : [];
+			const effects = state.live
+				? closeLive(state.live, "teardown", { teardownCause: input.cause })
+				: [];
 			return { state: INITIAL_ENGINE_TURN_STATE, effects };
 		}
 	}

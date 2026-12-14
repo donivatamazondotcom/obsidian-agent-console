@@ -7,6 +7,7 @@
  * never touch React, Obsidian, or ACP — the `acp/` side-title method and the
  * UI wiring consume them.
  */
+import { AttachedSessionError } from "../utils/error-utils";
 import type { ChatMessage } from "../types/chat";
 import { stripContextBlocks } from "../resolvers/deriveTabLabel";
 import { parseLeadingTitle } from "../utils/titleMarker";
@@ -148,6 +149,8 @@ export type AiTitleResult =
 	| { kind: "agent-stopped" }
 	/** A reset (new chat, agent switch, restart) replaced the wake (I387). */
 	| { kind: "superseded" }
+	/** The tab runs on another tab's process ([[Agent-Spawned Sessions]] §2). */
+	| { kind: "helper-tab" }
 	| { kind: "failed"; error: unknown };
 
 /**
@@ -171,6 +174,7 @@ export async function requestAiTitle(args: {
 			? { kind: "title", title, sideSessionId: reply.sessionId }
 			: { kind: "no-title", sideSessionId: reply.sessionId };
 	} catch (error) {
+		if (error instanceof AttachedSessionError) return { kind: "helper-tab" };
 		return { kind: "failed", error };
 	}
 }

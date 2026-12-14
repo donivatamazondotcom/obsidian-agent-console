@@ -26,7 +26,7 @@ This is a separately-distributed fork that adds tabbed multi-session UX. The cod
 src/
 ├── types/                       # Type definitions (no logic, no dependencies)
 │   ├── chat.ts                  # ChatMessage, MessageContent, PromptContent, AttachedFile, ActivePermission
-│   ├── session.ts               # ChatSession, SessionUpdate (12-type union), SessionInfo, AgentCapabilities (normalized) + RawAgentCapabilities
+│   ├── session.ts               # ChatSession, SessionUpdate (15-type union, incl. EngineTurnEffectUpdate and SessionNotificationUpdate), SessionInfo, AgentCapabilities (normalized) + RawAgentCapabilities
 │   ├── chat-link.ts             # Chat links (Chat ID): OpenChatBridge (boundChatIds/switchTo/openFromHistory), BoundChat, LiveChatLeaf, OpenRecordResult, ChatLinkRateLimitState + the chat-link handler's structural input types
 │   ├── agent.ts                 # AgentConfig, agent settings (Kiro/Claude/Codex/Gemini/OpenCode/Antigravity/Custom)
 │   ├── errors.ts                # AcpError, ProcessError, ErrorInfo
@@ -188,10 +188,11 @@ src/
 │   ├── ChatView.tsx             # Sidebar view (ItemView wrapper)
 │   ├── chat-view-type.ts        # I157: namespaced "agent-console-chat-view" view-type constant (avoids collision with upstream Agent Client)
 │   ├── TabBar.tsx               # Tab bar UI for parallel agent sessions (drag-reorder, +button, status icons)
+│   ├── HelperBanner.tsx         # Banner above a helper tab's messages: "Started by ‹parent›" (a button while the parent tab is open), the shared-folder line and the agent's reported status
 │   ├── TabRail.tsx              # Vertical tab rail (Tab display: Vertical): status-icon keys, piano-key flyouts, resize handle; owns the rail width state ([[Agent Console Vertical Tab Rail]])
 │   ├── TabsLayout.tsx           # One-root, fixed-slot layout for strip or rail + useTabDisplay (primitive subscription) so a display switch never remounts a panel; optional `notice` slot above the panels
 │   ├── WhatsNewCard.tsx         # "What's new" card shown once per chat view after an update (I300) + useWhatsNewNotice (stable element, called above ChatView's zero-tab early return); memoized, three primitive subscriptions
-│   ├── tab-state-icon.tsx       # stateIcon / stateIconClass / stateLabel / TabStateIcon (decorative mode) shared by strip, tab list and rail
+│   ├── tab-state-icon.tsx       # stateIcon / stateIconClass / stateLabel / TabStateIcon (decorative mode) and HelperMark (the helper-tab mark) shared by strip, tab list and rail
 │   ├── tab-menus.ts             # Tab context menu, shared by TabBar and TabRail ('Close below' on the rail)
 │   ├── TabListModal.ts          # Searchable tab list: the chevron panel (SuggestModal anchored under ˅, search, sort Menu, last-activity times, row ✕ and Shift+Delete close) + createTabSnapshotSource (saved records read once per open) – [[Agent Console Type to Filter Tab List]]
 │   ├── useTabListPanel.ts       # Opens ChatView's tab list panel, pushes the live tab list into it, routes close/choose through the latest handlers (ref-backed, T12)
@@ -245,10 +246,12 @@ src/
 │   ├── a2ui-dispatch.ts            # deriveA2uiTabDispatch — pure tab-level resolver for what activating an interactive-surface control does (sendNow / acquireAndSend / refuse+reason); read by BOTH the surface renderer (via deriveSurfaceActionAffordance) and SessionDispatchPort so an enabled button always has a dispatchable port; gates on intent, not connection state (A2UI-I08)
 │   ├── a2ui-surface-refusal.ts     # deriveSurfaceScopedRefusal — answered / pending / superseded / streaming, checked before any tab state; shared by deriveSurfaceActionAffordance and A2uiSurfaceHost (which skips subscribing to turn state when it refuses) (I376)
 │   ├── ai-title-apply.ts           # decideAiTitleApply — F15: apply an AI title only if the user didn't rename meanwhile; suffix on collision
-│   ├── ai-rename-affordance.ts     # deriveAiRenameAffordance — I210: Rename with AI is disabled when the agent can't close the side session (known from the running process or the launch-keyed cache, I387)
+│   ├── ai-rename-affordance.ts     # deriveAiRenameAffordance — I210: Rename with AI is disabled when the agent can't close the side session (known from the running process or the launch-keyed cache, I387); `hidden` in an attached helper tab
 │   ├── ai-rename-notice.ts         # decideAiRenameNotice — I387: apply the title, show one notice, or stay silent (tab closed during the wake, superseded wake)
 │   ├── rail-renaming-mark.ts       # deriveRailRenamingMark — I387: where a rail key shows a running Rename with AI (beside the name, or a corner badge on the icons-only rail; the state icon always stays)
 │   ├── ai-rename-start.ts          # decideAiRenameStart — I387: a Rename with AI click asks now, wakes the tab first (through useLazySession.wakeNow), or reports no-content / unsupported; no lifecycle input
+│   ├── helper-tab.ts               # Agent-Spawned Sessions: engine titles, the helper parent and sender labels, the attachment-epoch guard (decideEpochStop, makeEpochGuard), rowForkBlocked, hasSentUserMessage
+│   ├── turn-prompt.ts              # isTurnPrompt, hasConversation, findTurnStampCarriers — the engine-started turn's anchor row counts as a turn prompt (§11)
 │   ├── closes-sessions.ts          # resolveClosesSessions — I387: can the launch this tab would use close a side session (running process, else agentCapabilityCache by next launch key, else unknown)
 │   ├── agent-picker-options.ts     # deriveAgentPickerOptions — pure landing agent-picker resolver (detection-gated, default-first, shown only on a real choice)
 │   ├── attach-intake.ts            # deriveAttachIntake — may the composer take files now (hidden / open / locked while queued / full); one decision for the attach button, drop, file paste and remove × (I319); returns the tooltip halves
@@ -494,7 +497,10 @@ type SessionUpdate =
   | SessionInfoUpdate        // Session metadata changed
   | UsageUpdate              // Context window usage
   | ConfigOptionUpdate       // Config options changed
-  | ProcessErrorUpdate;      // Process-level error (spawn failure, command not found)
+  | ProcessErrorUpdate       // Process-level error (spawn failure, command not found)
+  | ModelUpdate              // Model changed
+  | EngineTurnEffectUpdate   // Kiro V3: a turn the engine started or ended (Agent-Spawned Sessions §3)
+  | SessionNotificationUpdate; // Kiro V3: a message another session sent this one (§4)
 ```
 
 ### Key Interfaces
@@ -530,7 +536,7 @@ interface ISettingsAccess {
 2. **Services have zero React imports**: Pure functions and classes in `services/`. No useState, useCallback, React.Dispatch, etc.
 3. **ACP isolation**: All `@agentclientprotocol/sdk` imports confined to `acp/`. AcpClient is UI-facing, AcpHandler is SDK-facing.
 4. **Types have zero deps**: No `obsidian`, no SDK, no React in `types/`
-5. **Single event channel**: All agent events (messages, session updates, permissions, errors) flow through `onSessionUpdate`. No special callback paths.
+5. **Single event channel**: All agent events (messages, session updates, permissions, errors) flow through `onSessionUpdate`. No special callback paths. The two connection-scoped exceptions are the MCP auth channel (`types/mcp-auth.ts`) and `onHelperEvent` (a helper session linked to this connection, Agent-Spawned Sessions).
 6. **Context for services**: plugin, acpClient, vaultService, settingsService via ChatContext
 7. **Decision functions live in `resolvers/`**: a new `derive*`/`decide*` goes in `src/resolvers/` — that zone bans React/Obsidian/SDK imports and requires strictly exhaustive switches with no `default`. Writing one outside it fails `src/__tests__/resolver-zone.test.ts` unless grandfathered there with a reason.
 
@@ -614,7 +620,7 @@ Agent Console runs on all three desktop platforms. Shared code must not bake in 
 4. Update `ui/SettingsTab.ts` for configuration UI
 
 ### Modify Message Types
-1. Update `ChatMessage`/`MessageContent` in `types/chat.ts`
+1. Update `ChatMessage`/`MessageContent` in `types/chat.ts`. `Role` has `user`, `assistant` and `system` (rows the plugin writes, §11); a reader that finds a turn's prompt uses `isTurnPrompt` (`resolvers/turn-prompt.ts`), not `role === "user"`
 2. If adding new session update type:
    - Add to `SessionUpdate` union in `types/session.ts`
    - Handle in `hooks/useAgentMessages.ts` (for message-level) or `hooks/useAgentSession.ts` (for session-level)

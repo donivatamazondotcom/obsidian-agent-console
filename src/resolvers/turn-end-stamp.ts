@@ -14,6 +14,7 @@
  * Spec: [[Agent Console Chat Timestamps]] § Prompt and turn-end stamps.
  */
 import type { ChatMessage } from "../types/chat";
+import { isTurnPrompt } from "./turn-prompt";
 
 export type TurnEndStamp =
 	| { kind: "none" }
@@ -25,7 +26,7 @@ function isTime(v: unknown): v is number {
 }
 
 export function deriveTurnEndStamp(prompt: ChatMessage): TurnEndStamp {
-	if (prompt.role !== "user") return { kind: "none" };
+	if (!isTurnPrompt(prompt)) return { kind: "none" };
 	const at = prompt.turnEndedAt;
 	const kind = prompt.turnEndKind;
 	if (!isTime(at) || kind === undefined) return { kind: "none" };

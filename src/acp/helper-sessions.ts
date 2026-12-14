@@ -41,6 +41,16 @@ export interface TrackedSession {
 	title?: string;
 	/** Roster `status`, the agent's own words; never decides anything. */
 	reportedStatus?: string;
+	/** b2: the tab that holds this helper, or null (closed, detached). */
+	tabId?: string | null;
+	/** b2: when the helper was linked (ms). */
+	linkedAt?: number;
+	/**
+	 * b2: the parent named by this ID's first roster row, `null` when that
+	 * row named none; unset until a row arrives. A link whose first row
+	 * already named the parent is an existing helper loaded again (T12).
+	 */
+	firstRowParent?: string | null;
 }
 
 export interface HelperRegistry {
@@ -171,6 +181,9 @@ export function recordRosterRow(
 	const s = get(reg, row.sessionId);
 	return put(reg, row.sessionId, {
 		...s,
+		...(s.firstRowParent === undefined
+			? { firstRowParent: row.parentSessionId ?? null }
+			: {}),
 		...(row.title !== undefined ? { title: row.title } : {}),
 		...(row.status !== undefined ? { reportedStatus: row.status } : {}),
 	});
@@ -181,10 +194,36 @@ export function linkHelper(
 	reg: HelperRegistry,
 	helperId: string,
 	parentSessionId: string,
+	linkedAt?: number,
 ): HelperRegistry {
 	const s = get(reg, helperId);
 	if (s.parentSessionId === parentSessionId) return reg;
-	return put(reg, helperId, { ...s, parentSessionId });
+	return put(reg, helperId, {
+		...s,
+		parentSessionId,
+		tabId: s.tabId ?? null,
+		...(linkedAt !== undefined ? { linkedAt } : {}),
+	});
+}
+
+/** Whether the helper's first roster row named this parent (§1, T12). */
+export function firstRowNamedParent(
+	reg: HelperRegistry,
+	helperId: string,
+	parentSessionId: string,
+): boolean {
+	return reg.sessions[helperId]?.firstRowParent === parentSessionId;
+}
+
+/** Record the tab that holds a linked helper, or null when none does. */
+export function setHelperTab(
+	reg: HelperRegistry,
+	helperId: string,
+	tabId: string | null,
+): HelperRegistry {
+	const s = reg.sessions[helperId];
+	if (!s || s.tabId === tabId) return reg;
+	return put(reg, helperId, { ...s, tabId });
 }
 
 export function isLinked(reg: HelperRegistry, id: string): boolean {

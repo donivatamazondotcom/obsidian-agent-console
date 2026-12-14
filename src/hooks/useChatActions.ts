@@ -8,6 +8,11 @@
 import type { SessionRetirementApi } from "./useSessionRetirement";
 import { useState, useCallback, useRef } from "react";
 import {
+	hasSentUserMessage,
+	makeEpochGuard,
+	type HelperActionName,
+} from "../resolvers/helper-tab";
+import {
 	decideFirstMessage,
 	isFirstMessageOfChat,
 	sendsSystemInstruction as sendsSystemInstructionFor,
@@ -41,6 +46,8 @@ import type { AgentClientPluginSettings } from "../plugin";
 import type { AgentUpdateNotification } from "../services/update-checker";
 import { ChatExporter } from "../services/chat-exporter";
 import { usableChatId } from "../resolvers/chat-target";
+import { hasConversation } from "../resolvers/turn-prompt";
+
 import { getLogger } from "../utils/logger";
 import { buildFileUri } from "../utils/paths";
 import { convertWindowsPathToWsl } from "../utils/platform";
@@ -70,6 +77,24 @@ export interface SendActionOptions {
 	 * attaches ([[Wikilink Note References in the Composer]]).
 	 */
 	attachReferences?: boolean;
+}
+
+/**
+ * The helper-tab facts and steps `handleReload` and the first send read
+ * ([[Agent-Spawned Sessions]] §2 Actions in an attached helper tab).
+ */
+export interface HelperTabActionPorts {
+	isAttached: () => boolean;
+	getEpoch: () => number;
+	/** The helper the tab runs, or null. */
+	helperId: () => string | null;
+	/** The tab carries `spawnedBy`. */
+	isHelperTab: () => boolean;
+	adoptNow: (helperId: string) => void;
+	/** Shows the "Hard reload isn't available…" notice. */
+	refuseHardReload: () => void;
+	/** Writes the "‹Action› stopped" row and clears the carry-over. */
+	stopAction: (kind: "started" | "stopped", action: HelperActionName) => void;
 }
 
 export interface UseChatActionsReturn {
@@ -187,6 +212,8 @@ export function useChatActions(
 	 * session through it, deleting a never-sent one first.
 	 */
 	sessionRetirementRef?: { current: SessionRetirementApi | null },
+	/** [[Agent-Spawned Sessions]] §2: the tab's helper facts, read at call time. */
+	helperTabRef?: { current: HelperTabActionPorts | null },
 ): UseChatActionsReturn {
 	const logger = getLogger();
 
@@ -317,10 +344,15 @@ export function useChatActions(
 			// One decision, two gates (I241, I265): chat-start extras vs the
 			// system instruction a fresh agent session needs.
 			const firstMessage = decideFirstMessage({
-				transcriptLength: messages.length,
+				// §11: a chat holding only system rows starts as a new chat.
+				transcriptLength: hasConversation(messages) ? messages.length : 0,
 				continuesExistingSession:
 					lazyContinuesSessionRef?.current?.() ?? false,
 				freshSessionAfterFallback: fallbackSessionStartRef.current,
+				// §2: a helper never got the system instruction.
+				helperTabUnsent:
+					(helperTabRef?.current?.isHelperTab() ?? false) &&
+					!hasSentUserMessage(messages),
 			});
 			const isFirstMessage = isFirstMessageOfChat(firstMessage);
 			const sendsSystemInstruction = sendsSystemInstructionFor(firstMessage);
@@ -459,6 +491,9 @@ export function useChatActions(
 					contextNotes: notesToSend,
 					mentionPaths,
 					onContextDelivered: contextNotes.markHydrated,
+					// §3: a send that gave up behind an engine-started turn
+					// because the process went goes back into the composer.
+					onDraftReturned: setRestoredMessage,
 					selection,
 					images: images.length > 0 ? images : undefined,
 					resourceLinks:
@@ -660,6 +695,28 @@ export function useChatActions(
 
 	const handleReload = useCallback(
 		async (hard: boolean) => {
+			// [[Agent-Spawned Sessions]] §2: an attached helper tab re-adopts
+			// on a soft reload and refuses a hard one, before anything runs.
+			const helper = helperTabRef?.current ?? null;
+			if (helper?.isAttached()) {
+				if (hard) {
+					helper.refuseHardReload();
+					return;
+				}
+				const helperId = helper.helperId();
+				if (helperId) helper.adoptNow(helperId);
+				return;
+			}
+			// §2 epoch guard: stop when the tab gets attached (or detached)
+			// while this reload waits.
+			const guard = helper ? makeEpochGuard(helper) : null;
+			const action: HelperActionName = hard ? "hardReload" : "reload";
+			const stopped = (): boolean => {
+				const kind = guard?.stop() ?? null;
+				if (!kind) return false;
+				helper?.stopAction(kind, action);
+				return true;
+			};
 			// I259: decided before any await below can clear state.
 			const unsentDiscard = hard
 				? sessionRetirementRef?.current?.snapshot()
@@ -668,14 +725,10 @@ export function useChatActions(
 			// registered even when the resume takes a few seconds.
 			setIsReloading(true);
 			try {
-				// Cancel any in-flight generation first (mirrors handleNewChat).
-				if (agent.isSending) {
-					await agent.cancelOperation();
-				}
-
 				if (hard) {
 					// --- No silent data loss guard ---
-					// Hard reload clears the transcript; confirm first.
+					// Hard reload clears the transcript; confirm first, before
+					// the cancel, so Cancel leaves a running turn running.
 					if (messages.length > 0) {
 						const agentName = session.agentDisplayName || session.agentId;
 						const decision = await confirmSessionIntent(
@@ -686,13 +739,23 @@ export function useChatActions(
 						if (decision === "cancel") {
 							return;
 						}
+						if (stopped()) return;
 					}
+				}
 
+				// Cancel any in-flight generation first (mirrors handleNewChat).
+				if (agent.isSending) {
+					await agent.cancelOperation();
+					if (stopped()) return;
+				}
+
+				if (hard) {
 					// Hard reload (⌘⇧R analog): fresh session under a fresh
 					// harness. Auto-export, tear down, re-acquire via the single
 					// owner (acquireNow), clear transcript.
 					if (messages.length > 0) {
 						await autoExportIfEnabled("newChat", messages, session);
+						if (stopped()) return;
 					}
 					agent.clearMessages();
 					const retirement = sessionRetirementRef?.current;
@@ -710,6 +773,7 @@ export function useChatActions(
 					} else {
 						await agent.closeSession();
 					}
+					if (stopped()) return;
 					const acquired = await lazyAcquireNowRef.current?.({
 						clearedChat: true,
 					});
@@ -737,7 +801,9 @@ export function useChatActions(
 				};
 				const path = await reloadNow(
 					async () => {
-						const result = await agent.reloadSession();
+						const result = await agent.reloadSession(
+							() => guard?.stop() == null,
+						);
 						outcome.result = result;
 						return reloadResultToAcquisition(result);
 					},
@@ -748,6 +814,8 @@ export function useChatActions(
 						teardown: agent.restartForReload,
 					},
 				);
+				// §2: an attach or detach overtook the reload; the row says so.
+				if (stopped()) return;
 				// Already connecting: the tab shows it, and a queued send flushes
 				// on ready. Nothing new started, so say nothing.
 				// A first-run card blocks the start: nothing began, say nothing.
@@ -804,6 +872,7 @@ export function useChatActions(
 			sessionHistory.invalidateCache,
 			logger,
 			plugin.app,
+			helperTabRef,
 		],
 	);
 

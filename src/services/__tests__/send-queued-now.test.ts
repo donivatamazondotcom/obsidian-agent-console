@@ -42,8 +42,8 @@ describe("queueOrchestrationReducer — sendQueuedNow", () => {
 		// The cancel's turn-end edge must NOT flush it (I165 ordering).
 		const atTurnEnd = queueOrchestrationReducer(promoted, {
 			type: "turnEnded",
-			hadError: false,
-			wasCancelled: true,
+			reported: false,
+			outcome: "endTurn",
 		});
 		expect(atTurnEnd.effects).toEqual([]);
 		const settled = queueOrchestrationReducer(atTurnEnd.state, {

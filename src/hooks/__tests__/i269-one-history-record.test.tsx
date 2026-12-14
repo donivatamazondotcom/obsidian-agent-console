@@ -719,7 +719,7 @@ describe("I269 — design-review cases", () => {
 			await settle();
 		});
 		expect(store.records()).toEqual([
-			{ ...claude, title: "Claude chat, renamed", updatedAt: expect.any(String) },
+			{ ...claude, title: "Claude chat, renamed", titleIsCustom: true, updatedAt: expect.any(String) },
 		]);
 	});
 

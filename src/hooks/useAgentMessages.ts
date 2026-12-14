@@ -1,3 +1,7 @@
+import {
+	deriveSenderLabel,
+	type SenderLabelLookups,
+} from "../resolvers/helper-tab";
 import type { PermissionScopeChoice } from "../types/chat";
 import type { LiveTurnClock } from "../types/chat-time";
 /**
@@ -17,11 +21,16 @@ import type {
 	ImagePromptContent,
 	ResourceLinkPromptContent,
 	PromptContent,
+	SystemNoteKind,
 	TurnEndKind,
 } from "../types/chat";
 import type {
 	ChatSession,
+	EngineTurnEffectUpdate,
+	SessionNotificationUpdate,
 	SessionUpdate,
+	TeardownCause,
+	TurnClose,
 	TurnEnd,
 } from "../types/session";
 import type { AcpClient } from "../acp/acp-client";
@@ -45,6 +54,8 @@ import {
 	selectOption,
 	cancelActivePermissions,
 	applyTurnEnd,
+	appendNotifyRow,
+	createSystemNote,
 } from "../services/message-state";
 import { TitleHeadBuffer } from "../utils/titleMarker";
 import { GAP_STAMP_THRESHOLD_MS } from "../utils/time-fields";
@@ -91,6 +102,86 @@ interface QueuedUpdate {
 	 */
 	arrivedAt?: number;
 }
+
+/**
+ * Why a wait on a synthetic turn ended ([[Agent-Spawned Sessions]] §3 One
+ * slot per kind of turn): its `turn_end` or a replacing turn (`ended`), Stop
+ * (`stopped`, then the I203 gate), the process going (`process`), or a reset
+ * owner clearing the slot (`cleared`).
+ */
+type SyntheticWaitResult = "ended" | "stopped" | "process" | "cleared";
+
+function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
+	let resolve!: (v: T) => void;
+	const promise = new Promise<T>((r) => (resolve = r));
+	return { promise, resolve };
+}
+
+/** The live engine-started turn, kept apart from the prompted turn's slot. */
+interface SyntheticTurn {
+	turnId: string;
+	sessionId: string;
+	/** The anchor's message ID: the synthetic prompt ID. */
+	promptId: string;
+	sentAt: number;
+	/** The UI end is written; the slot waits for its settle. */
+	uiEnded: boolean;
+	uiEndedSignal: Promise<SyntheticWaitResult>;
+	resolveUiEnded: (r: SyntheticWaitResult) => void;
+	/** Resolves when the turn settles or the slot is cleared. */
+	settled: Promise<SyntheticWaitResult>;
+	resolveSettled: (r: SyntheticWaitResult) => void;
+	/** Why the UI ended; the settle reports it. */
+	endReason: SyntheticWaitResult;
+	/** Set when the slot settles. */
+	settleReason: SyntheticWaitResult | null;
+}
+
+/** How an engine-started turn's end is recorded (§3, the end table). */
+interface SyntheticEnd {
+	kind: TurnEndKind | null;
+	outcome: TurnEnd["outcome"];
+	/** Apply the pending batch first; false for Stop and a plugin-ended turn. */
+	flush: boolean;
+	reason: SyntheticWaitResult;
+	processEnded?: boolean;
+}
+
+function syntheticEndFor(
+	u: EngineTurnEffectUpdate,
+	attached: boolean,
+): SyntheticEnd {
+	switch (u.cause) {
+		case "stop":
+			return { kind: "stopped", outcome: "cancelled", flush: false, reason: "stopped" };
+		case "superseded":
+			return { kind: null, outcome: "cancelled", flush: true, reason: "ended" };
+		case "teardown":
+			return u.teardownCause === "exited"
+				? {
+						kind: "failed",
+						outcome: "failed",
+						flush: true,
+						reason: "process",
+						processEnded: !attached,
+					}
+				: { kind: "stopped", outcome: "cancelled", flush: false, reason: "process" };
+		default:
+			switch (u.stopKind) {
+				case "cancelled":
+					return { kind: "stopped", outcome: "cancelled", flush: true, reason: "ended" };
+				case "error":
+					return { kind: "failed", outcome: "failed", flush: true, reason: "ended" };
+				case "endTurn":
+				case "maxTokens":
+				case "maxRequests":
+				case "refusal":
+					return { kind: "done", outcome: u.stopKind, flush: true, reason: "ended" };
+				default:
+					return { kind: "done", outcome: "unknown", flush: true, reason: "ended" };
+			}
+	}
+}
 // ============================================================================
 // Types
 // ============================================================================
@@ -135,6 +226,12 @@ export interface SendMessageOptions {
 	 * aborted, or superseded send never calls it, so the next send re-hydrates.
 	 */
 	onContextDelivered?: (paths: string[]) => void;
+	/**
+	 * Called with the text when the send gave up while waiting for an
+	 * engine-started turn because the process went (an exit or a detach), so
+	 * the caller puts it back in the composer ([[Agent-Spawned Sessions]] §3).
+	 */
+	onDraftReturned?: (content: string) => void;
 }
 
 export interface UseAgentMessagesReturn {
@@ -147,6 +244,16 @@ export interface UseAgentMessagesReturn {
 	 * errored. Null until the first turn ends ([[Tab Attention States]]).
 	 */
 	lastTurnEnd: TurnEnd | null;
+	/**
+	 * How the run that just ended closed, written in the same step that turns
+	 * `isSending` false. ChatPanel reads it at that edge for the queue and the
+	 * completion notification ([[Agent-Spawned Sessions]] §3).
+	 */
+	getTurnClose: () => TurnClose | null;
+	/** The user's own prompted turn is in flight (the unseen mark, busy). */
+	promptSending: boolean;
+	/** A turn the engine started is live (the `engineTurn` busy signal). */
+	engineTurnLive: boolean;
 	lastUserMessage: string | null;
 
 	/**
@@ -186,6 +293,28 @@ export interface UseAgentMessagesReturn {
 	 */
 	discardPendingTurn: (settleTimeoutMs?: number) => void;
 
+	/**
+	 * [[Agent-Spawned Sessions]] §2 Detach resets the helper's turn tracking:
+	 * end the tab's own live prompted turn when its parent's process goes.
+	 * `ended-by-plugin` ends it as Stop does (`stopped`, the I203 gate bounded
+	 * by its timeout). `exited` runs the same reset (generation bumped, send
+	 * promise dropped) with `failed` as the stamp and the outcome, no error
+	 * banner and no I203 gate, because a dead process sends no late chunks.
+	 * Returns whether a prompted turn was live. A synthetic turn is ended by
+	 * the client's own teardown effect, not here.
+	 */
+	endTurnForDetach: (cause: TeardownCause) => boolean;
+
+	/** §11 Writing a row: apply the pending batch, then append one system row. */
+	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
+
+	/**
+	 * §4: how a notify row names its sender when it is written. The panel
+	 * sets two lookups, which `deriveSenderLabel` orders (tab label, else
+	 * engine title, else the short ID); null leaves only the short ID.
+	 */
+	setSenderLabelResolver: (lookups: SenderLabelLookups | null) => void;
+
 	// Permission
 	activePermission: ActivePermission | null;
 	hasActivePermission: boolean;
@@ -222,16 +351,44 @@ export function useAgentMessages(
 
 	const [messages, setMessages] = useState<ChatMessage[]>([]);
 	const [isSending, setIsSending] = useState(false);
+	// §3 One slot per kind of turn: the engine-started turn's own flag.
+	const [syntheticLive, setSyntheticLive] = useState(false);
 	const [lastTurnEnd, setLastTurnEnd] = useState<TurnEnd | null>(null);
 	const recordTurnEnd = useCallback(
-		(outcome: TurnEnd["outcome"], errorInfo?: ErrorInfo) =>
-			setLastTurnEnd((prev) => ({
-				seq: (prev?.seq ?? 0) + 1,
-				outcome,
-				...(errorInfo ? { errorInfo } : {}),
-			})),
+		(outcome: TurnEnd["outcome"], errorInfo?: ErrorInfo, synthetic = false) =>
+			setLastTurnEnd((prev) => {
+				// §3: an engine-started end keeps vouching for a failed prompt's
+				// banner, so the tab still reads failed while it is up.
+				const banner = errorInfo ?? (synthetic ? prev?.errorInfo : undefined);
+				return {
+					seq: (prev?.seq ?? 0) + 1,
+					outcome,
+					...(banner ? { errorInfo: banner } : {}),
+					...(synthetic ? { synthetic: true as const } : {}),
+				};
+			}),
 		[],
 	);
+	// §3 A message queued when the turn ends: how the run closed, and whether
+	// it held a turn the user prompted. Refs, so the close is in place before
+	// React commits the isSending edge that reads it.
+	const turnCloseRef = useRef<TurnClose | null>(null);
+	const runPromptedRef = useRef(false);
+	const closeTurn = useCallback(
+		(reported: boolean, outcome: TurnEnd["outcome"] | null, synthetic: boolean): void => {
+			turnCloseRef.current = {
+				reported,
+				outcome,
+				prompted: runPromptedRef.current,
+				synthetic,
+				// Ports faked in older tests lack it; a missing one isn't attached.
+				attached:
+					typeof agentClient.isAttached === "function" && agentClient.isAttached(),
+			};
+		},
+		[agentClient],
+	);
+	const getTurnClose = useCallback((): TurnClose | null => turnCloseRef.current, []);
 	const [lastUserMessage, setLastUserMessage] = useState<string | null>(null);
 
 	// F03 — AI Session Rename. Head buffer for the first reply's leading text;
@@ -305,6 +462,20 @@ export function useAgentMessages(
 		sentAt: number;
 	} | null>(null);
 
+	// [[Agent-Spawned Sessions]] §3: the engine-started turn's slot, and a
+	// `start` that arrived while a prompted turn was live (applied right
+	// after that turn's end is written, in the same step).
+	const syntheticTurnRef = useRef<SyntheticTurn | null>(null);
+	const heldStartRef = useRef<{
+		turnId: string;
+		sessionId: string;
+		sentAt: number;
+	} | null>(null);
+	const isSyntheticLive = (): boolean => {
+		const s = syntheticTurnRef.current;
+		return s !== null && !s.uiEnded;
+	};
+
 	// Chat Timestamps: when the turn's last live update arrived (epoch ms).
 	// Starts at the prompt's send, so a first reply is measured from it.
 	const lastUpdateAtRef = useRef<number | null>(null);
@@ -374,9 +545,227 @@ export function useAgentMessages(
 		});
 	}, []);
 
+	/** The turn is over: content between turns gets no gap stamp. */
+	const resetTurnClocks = useCallback((): void => {
+		lastUpdateAtRef.current = null;
+		heldChunkRef.current = null;
+		hasUpdateRef.current = false;
+		lastOutputAtByCallRef.current.clear();
+	}, []);
+
+	/**
+	 * Write a turn's end onto its prompt (a user message or a synthetic
+	 * anchor) and close its open tool calls. `kind` null closes the calls
+	 * with no stamp. Reads the wait synchronously, before any reset.
+	 */
+	const writeTurnEndAt = useCallback(
+		(promptId: string, kind: TurnEndKind | null): void => {
+			const now = Date.now();
+			const openStretch = waitStartedAtRef.current;
+			// On Stop the permission's falling edge only shows after the turn
+			// has ended, so an open stretch is closed here, at this clock.
+			const waitMs =
+				turnWaitMsRef.current +
+				(openStretch !== null ? Math.max(0, now - openStretch) : 0);
+			waitStartedAtRef.current = null;
+			turnWaitMsRef.current = 0;
+			setMessages((prev) =>
+				applyTurnEnd(prev, { promptId, now, kind, waitMs }),
+			);
+		},
+		[],
+	);
+
+	/** Resolve and drop the synthetic slot (its settle, or a reset owner). */
+	const settleSyntheticSlot = useCallback(
+		(slot: SyntheticTurn, reason: SyntheticWaitResult): void => {
+			if (syntheticTurnRef.current === slot) syntheticTurnRef.current = null;
+			slot.settleReason = reason;
+			slot.resolveUiEnded(reason);
+			slot.resolveSettled(reason);
+		},
+		[],
+	);
+
+	/**
+	 * §3 Turn anchor: append "Kiro started a turn" and make it the live
+	 * prompt of the synthetic slot, as sendMessage does with a user message.
+	 */
+	const startSyntheticTurn = useCallback(
+		(turnId: string, sessionId: string, sentAt: number, continuesRun = false): void => {
+			const prior = syntheticTurnRef.current;
+			// A wake on its own starts a new run; one held behind a prompt, or
+			// one replacing a live wake (rule 4), continues the run.
+			if (!continuesRun && (prior === null || prior.uiEnded)) {
+				runPromptedRef.current = false;
+			}
+			if (prior) settleSyntheticSlot(prior, prior.endReason);
+			// §11 Writing a row: the pending batch goes first.
+			flushPendingUpdates();
+			const promptId = crypto.randomUUID();
+			const anchor = createSystemNote(
+				promptId,
+				"engine_turn",
+				t("chat.messages.engineTurnStarted"),
+				sentAt,
+			);
+			setMessages((prev) => [...prev, anchor]);
+			lastUpdateAtRef.current = sentAt;
+			heldChunkRef.current = null;
+			hasUpdateRef.current = false;
+			lastOutputAtByCallRef.current.clear();
+			waitStartedAtRef.current =
+				hadPermissionRef.current && !restoredPromptActiveRef.current
+					? sentAt
+					: null;
+			turnWaitMsRef.current = 0;
+			const ui = deferred<SyntheticWaitResult>();
+			const done = deferred<SyntheticWaitResult>();
+			syntheticTurnRef.current = {
+				turnId,
+				sessionId,
+				promptId,
+				sentAt,
+				uiEnded: false,
+				uiEndedSignal: ui.promise,
+				resolveUiEnded: ui.resolve,
+				settled: done.promise,
+				resolveSettled: done.resolve,
+				endReason: "ended",
+				settleReason: null,
+			};
+			setSyntheticLive(true);
+			// §3 Stop restores nothing.
+			setLastUserMessage(null);
+		},
+		[flushPendingUpdates, settleSyntheticSlot],
+	);
+
+	/** End the synthetic turn's UI per the end table. A no-op once ended. */
+	const endSyntheticTurn = useCallback(
+		(slot: SyntheticTurn, end: SyntheticEnd): void => {
+			if (slot.uiEnded) return;
+			if (end.flush) flushPendingUpdates();
+			else pendingUpdatesRef.current = [];
+			resetTurnClocks();
+			slot.uiEnded = true;
+			slot.endReason = end.reason;
+			writeTurnEndAt(slot.promptId, end.kind);
+			if (end.processEnded) {
+				const row = createSystemNote(
+					crypto.randomUUID(),
+					"process_ended",
+					t("chat.messages.processEnded"),
+					Date.now(),
+				);
+				setMessages((prev) => [...prev, row]);
+			}
+			setSyntheticLive(false);
+			// Only the engine's own turn_end is reported; Stop and the process
+			// going aren't.
+			closeTurn(end.reason === "ended", end.outcome, true);
+			recordTurnEnd(end.outcome, undefined, true);
+			slot.resolveUiEnded(end.reason);
+		},
+		[flushPendingUpdates, resetTurnClocks, writeTurnEndAt, recordTurnEnd, closeTurn],
+	);
+
+	/** Drop the synthetic slot and any held start (New chat, local restore). */
+	const clearSyntheticSlot = useCallback((): void => {
+		heldStartRef.current = null;
+		const slot = syntheticTurnRef.current;
+		if (slot && !slot.uiEnded) closeTurn(false, null, true);
+		if (slot) settleSyntheticSlot(slot, "cleared");
+		setSyntheticLive(false);
+	}, [settleSyntheticSlot, closeTurn]);
+
+	/**
+	 * Apply one resolver effect (§3 Reaching the tab). Only the synthetic turn
+	 * it names is touched; an effect for a turn the tab doesn't hold changes
+	 * nothing.
+	 */
+	const handleEngineTurnEffect = useCallback(
+		(u: EngineTurnEffectUpdate): void => {
+			const held = heldStartRef.current;
+			const slot = syntheticTurnRef.current;
+			if (u.effect === "start") {
+				// A start the suppression window drops leaves no turn.
+				if (ignoreUpdatesRef.current) return;
+				const sentAt = u.arrivedAt ?? Date.now();
+				if (liveTurnRef.current?.livePromptId != null) {
+					heldStartRef.current = { turnId: u.turnId, sessionId: u.sessionId, sentAt };
+					return;
+				}
+				startSyntheticTurn(u.turnId, u.sessionId, sentAt);
+				return;
+			}
+			if (held?.turnId === u.turnId) {
+				// An end for a held start drops it (a wake a send cut short).
+				heldStartRef.current = null;
+				return;
+			}
+			if (!slot || slot.turnId !== u.turnId) return;
+			if (u.effect === "end") {
+				endSyntheticTurn(slot, syntheticEndFor(u, agentClient.isAttached()));
+				return;
+			}
+			settleSyntheticSlot(slot, slot.endReason);
+		},
+		[agentClient, startSyntheticTurn, endSyntheticTurn, settleSyntheticSlot],
+	);
+
+	const senderLabelResolverRef = useRef<SenderLabelLookups | null>(null);
+	const setSenderLabelResolver = useCallback(
+		(lookups: SenderLabelLookups | null) => {
+			senderLabelResolverRef.current = lookups;
+		},
+		[],
+	);
+
+	/** §4: a notify for this tab's session becomes a row. */
+	const appendNotify = useCallback(
+		(u: SessionNotificationUpdate): void => {
+			flushPendingUpdates();
+			const lookups = senderLabelResolverRef.current;
+			const senderLabel = deriveSenderLabel(
+				u.callerSessionId,
+				lookups ?? { tabLabel: () => null, engineTitle: () => null },
+				t("chat.messages.unknownSender"),
+			);
+			const id = crypto.randomUUID();
+			const at = u.arrivedAt ?? Date.now();
+			setMessages((prev) =>
+				appendNotifyRow(
+					prev,
+					{
+						callerSessionId: u.callerSessionId,
+						senderLabel,
+						severity: u.severity,
+						text: u.message,
+						notifyId: u.notifyId,
+					},
+					id,
+					at,
+				),
+			);
+		},
+		[flushPendingUpdates],
+	);
+
 	const enqueueUpdate = useCallback(
 		(update: SessionUpdate) => {
+			// §3: effects are applied at once, never batched. An end or settle
+			// still applies in the suppression window; it only touches a turn
+			// the tab holds.
+			if (update.type === "engine_turn_effect") {
+				handleEngineTurnEffect(update);
+				return;
+			}
 			if (ignoreUpdatesRef.current) return;
+			if (update.type === "session_notification") {
+				appendNotify(update);
+				return;
+			}
 			// I203: drop the cancelled turn's trailing content chunks.
 			const gate = cancelledTurnRef.current;
 			if (
@@ -405,10 +794,13 @@ export function useAgentMessages(
 			// (after a turn end, or a Stop's own permission cancel) there is
 			// no clock, so nothing gets a gap stamp. Replayed history never
 			// counts.
-			const inTurn = liveTurnRef.current?.livePromptId != null;
+			const inTurn =
+				liveTurnRef.current?.livePromptId != null || isSyntheticLive();
 			const lastUpdateBefore = inTurn ? lastUpdateAtRef.current : null;
-			const arrivedAt = Date.now();
+			// §3 Times of queued items: an adopt-delivered item keeps its time.
+			const arrivedAt = update.arrivedAt ?? Date.now();
 			const queued: QueuedUpdate = { update, lastUpdateBefore };
+			if (update.arrivedAt !== undefined) queued.arrivedAt = update.arrivedAt;
 			if (inTurn && !update.replayed && countsAsActivity(update)) {
 				lastUpdateAtRef.current = arrivedAt;
 				hasUpdateRef.current = true;
@@ -489,7 +881,7 @@ export function useAgentMessages(
 			}
 			flushSchedulerRef.current.schedule();
 		},
-		[flushPendingUpdates],
+		[flushPendingUpdates, handleEngineTurnEffect, appendNotify],
 	);
 
 	/**
@@ -528,30 +920,24 @@ export function useAgentMessages(
 	 * may run twice. A no-op when no turn is live, so a Stop that lands just
 	 * after the success write can't turn done into stopped.
 	 */
-	const writeTurnEnd = useCallback((kind: TurnEndKind): void => {
-		// The turn is over: content that arrives between turns is measured
-		// from nothing, so it gets no gap stamp.
-		lastUpdateAtRef.current = null;
-		heldChunkRef.current = null;
-		hasUpdateRef.current = false;
-		lastOutputAtByCallRef.current.clear();
-		const live = liveTurnRef.current;
-		const promptId = live?.livePromptId ?? null;
-		if (!live || promptId === null) return;
-		live.livePromptId = null;
-		const now = Date.now();
-		const openStretch = waitStartedAtRef.current;
-		// On Stop the permission's falling edge only shows after the turn has
-		// ended, so an open stretch is closed here, at this write's clock.
-		const waitMs =
-			turnWaitMsRef.current +
-			(openStretch !== null ? Math.max(0, now - openStretch) : 0);
-		waitStartedAtRef.current = null;
-		turnWaitMsRef.current = 0;
-		setMessages((prev) =>
-			applyTurnEnd(prev, { promptId, now, kind, waitMs }),
-		);
-	}, []);
+	const writeTurnEnd = useCallback(
+		(kind: TurnEndKind): void => {
+			resetTurnClocks();
+			const live = liveTurnRef.current;
+			const promptId = live?.livePromptId ?? null;
+			if (!live || promptId === null) return;
+			live.livePromptId = null;
+			writeTurnEndAt(promptId, kind);
+			// §3: a start held during this turn starts right after its end,
+			// in the same step, so isSending stays true across the two.
+			const held = heldStartRef.current;
+			if (held) {
+				heldStartRef.current = null;
+				startSyntheticTurn(held.turnId, held.sessionId, held.sentAt, true);
+			}
+		},
+		[resetTurnClocks, writeTurnEndAt, startSyntheticTurn],
+	);
 
 	// Clean up on unmount
 	useEffect(() => {
@@ -585,12 +971,14 @@ export function useAgentMessages(
 		// in-flight `isActive: false` cancellation — deactivate directly in the
 		// source of truth so hasActivePermission deterministically resets.
 		setMessages((prev) => cancelActivePermissions(prev));
+		// A prompted turn still live here wasn't reported (§3).
+		if (liveTurnRef.current?.livePromptId != null) closeTurn(false, "cancelled", false);
 		setIsSending(false);
 		// F03: a cancelled turn discards its pending updates — drop the title
 		// head buffer too (held head text belongs to the cancelled turn).
 		titleBufferRef.current = null;
 		heldChunkRef.current = null;
-	}, []);
+	}, [closeTurn]);
 
 	/**
 	 * Discard the in-flight turn's outcome on a user-initiated interrupt
@@ -612,8 +1000,13 @@ export function useAgentMessages(
 		(settleTimeoutMs: number = CANCEL_SETTLE_TIMEOUT_MS): void => {
 		generationRef.current++;
 		// I203: gate the next turn on the cancelled prompt's answer, bounded
-		// by a timeout because some agents never answer it (I107).
-		const pending = sendPromiseRef.current;
+		// by a timeout because some agents never answer it (I107). In an
+		// engine-started turn the gate waits on its settle instead (§3).
+		const slot = syntheticTurnRef.current;
+		const synthetic = slot !== null && !slot.uiEnded ? slot : null;
+		const pending: Promise<unknown> | null = synthetic
+			? synthetic.settled
+			: sendPromiseRef.current;
 		if (pending) {
 			const gate = {
 				sessionId: session.sessionId,
@@ -641,7 +1034,18 @@ export function useAgentMessages(
 		setMessages((prev) => cancelActivePermissions(prev));
 		// Chat Timestamps: record the stop before liveTurnRef is reset. The
 		// queue is discarded, not flushed: Stop is meant to drop it.
+		const promptLive = liveTurnRef.current?.livePromptId != null;
 		writeTurnEnd("stopped");
+		if (synthetic) {
+			endSyntheticTurn(synthetic, {
+				kind: "stopped",
+				outcome: "cancelled",
+				flush: false,
+				reason: "stopped",
+			});
+		}
+		// §3: a stopped run isn't reported, so a queued message stays a draft.
+		if (promptLive || synthetic) closeTurn(false, "cancelled", synthetic !== null);
 		setIsSending(false);
 		titleBufferRef.current = null;
 		// I257: the stopped turn's echo is now covered by the I203 gate above.
@@ -651,10 +1055,44 @@ export function useAgentMessages(
 		// gate instead).
 		sendPromiseRef.current = null;
 		},
-		[session.sessionId, writeTurnEnd],
+		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn],
+	);
+
+	const endTurnForDetach = useCallback(
+		(cause: TeardownCause): boolean => {
+			if (liveTurnRef.current?.livePromptId == null) return false;
+			// A start held behind this prompt never ran on a live process.
+			heldStartRef.current = null;
+			if (cause === "ended-by-plugin") {
+				discardPendingTurn();
+				return true;
+			}
+			generationRef.current++;
+			flushPendingUpdates();
+			setMessages((prev) => cancelActivePermissions(prev));
+			writeTurnEnd("failed");
+			closeTurn(false, "failed", false);
+			recordTurnEnd("failed");
+			setIsSending(false);
+			titleBufferRef.current = null;
+			liveTurnRef.current = null;
+			sendPromiseRef.current = null;
+			return true;
+		},
+		[discardPendingTurn, flushPendingUpdates, writeTurnEnd, closeTurn, recordTurnEnd],
+	);
+
+	const appendSystemNote = useCallback(
+		(noteKind: SystemNoteKind, text: string): void => {
+			flushPendingUpdates();
+			const row = createSystemNote(crypto.randomUUID(), noteKind, text, Date.now());
+			setMessages((prev) => [...prev, row]);
+		},
+		[flushPendingUpdates],
 	);
 
 	const clearMessages = useCallback((): void => {
+		if (liveTurnRef.current?.livePromptId != null) closeTurn(false, null, false);
 		setMessages([]);
 		toolCallIndexRef.current.clear();
 		streamContinuityRef.current = createStreamContinuity();
@@ -667,6 +1105,8 @@ export function useAgentMessages(
 		setSuggestedTitle(null);
 		// I257: a cleared chat has no prompt in flight to echo.
 		liveTurnRef.current = null;
+		// §3: nor an engine-started turn, nor a held start.
+		clearSyntheticSlot();
 		// Chat Timestamps: a cleared chat has no turn clocks.
 		lastUpdateAtRef.current = null;
 		heldChunkRef.current = null;
@@ -680,11 +1120,13 @@ export function useAgentMessages(
 		// live turn's late result or error from landing on it.
 		resetEpochRef.current++;
 		generationRef.current++;
-	}, [setErrorInfo]);
+	}, [setErrorInfo, clearSyntheticSlot, closeTurn]);
 
 	const setMessagesFromLocal = useCallback(
 		(localMessages: ChatMessage[]): void => {
 			// A restored or forked transcript has no live turn and no clocks.
+			if (liveTurnRef.current?.livePromptId != null) closeTurn(false, null, false);
+			clearSyntheticSlot();
 			lastUpdateAtRef.current = null;
 			heldChunkRef.current = null;
 			hasUpdateRef.current = false;
@@ -697,7 +1139,7 @@ export function useAgentMessages(
 			setIsSending(false);
 			setErrorInfo(null);
 		},
-		[setErrorInfo],
+		[setErrorInfo, clearSyntheticSlot, closeTurn],
 	);
 
 	const clearError = useCallback((): void => {
@@ -708,6 +1150,30 @@ export function useAgentMessages(
 		const settings = settingsAccess.getSnapshot();
 		return Platform.isWin && settings.windowsWslMode;
 	}, [settingsAccess]);
+
+	/**
+	 * §3: wait until no engine-started turn is live (its `turn_end`, or Stop
+	 * and then the I203 gate). Resolves `go`, or why the send must not go.
+	 */
+	const waitForEngineTurn = useCallback(async (): Promise<
+		"go" | "cleared" | "process"
+	> => {
+		for (;;) {
+			const slot = syntheticTurnRef.current;
+			if (slot && !slot.uiEnded) {
+				const why = await Promise.race([slot.uiEndedSignal, slot.settled]);
+				if (why === "cleared" || why === "process") return why;
+				continue;
+			}
+			const gate = cancelledTurnRef.current;
+			if (gate) {
+				await gate.settled;
+				if (slot?.settleReason === "cleared") return "cleared";
+				continue;
+			}
+			return "go";
+		}
+	}, []);
 
 	const sendMessage = useCallback(
 		async (content: string, options: SendMessageOptions): Promise<void> => {
@@ -730,13 +1196,22 @@ export function useAgentMessages(
 			// I203: after a stop/steer, let the cancelled turn finish
 			// streaming before this turn starts, so its late chunks can't
 			// land in this turn's reply.
-			if (cancelledTurnRef.current) {
-				await cancelledTurnRef.current.settled;
+			// §3: never send into an engine-started turn; this also covers the
+			// I203 gate after a Stop. Awaited only when there is something to
+			// wait on, so an ordinary send keeps its timing.
+			const waited =
+				syntheticTurnRef.current || cancelledTurnRef.current
+					? await waitForEngineTurn()
+					: "go";
+			if (waited === "process") {
+				options.onDraftReturned?.(content);
+				return;
 			}
+			if (waited === "cleared") return;
 			if (chatWasReset()) return;
 
 			const currentSessionId = session.sessionId;
-			const generation = ++generationRef.current;
+			let generation = ++generationRef.current;
 
 			// F03: arm the title head buffer for the first message under the
 			// agent-suggested strategy; otherwise ensure it's disarmed so a
@@ -853,6 +1328,19 @@ export function useAgentMessages(
 				}
 			}
 
+			// §3: a wake that started while this send was being prepared runs
+			// to its end first. A Stop during that wait bumps the generation,
+			// so it is taken again.
+			if (syntheticTurnRef.current) {
+				const again = await waitForEngineTurn();
+				if (again === "process") {
+					options.onDraftReturned?.(content);
+					return;
+				}
+				if (again === "cleared" || chatWasReset()) return;
+				generation = ++generationRef.current;
+			}
+
 			// Chat Timestamps: stamped when it is actually sent, so a prompt
 			// queued while the agent connected gets its real send time.
 			const sentAt = Date.now();
@@ -892,6 +1380,7 @@ export function useAgentMessages(
 				sentAt,
 			};
 
+			runPromptedRef.current = true;
 			setIsSending(true);
 			setLastUserMessage(content);
 
@@ -920,6 +1409,7 @@ export function useAgentMessages(
 					flushPendingUpdates();
 
 					if (result.success) {
+						closeTurn(true, result.stopKind ?? "unknown", false);
 						setIsSending(false);
 						setLastUserMessage(null);
 						writeTurnEnd(
@@ -930,6 +1420,7 @@ export function useAgentMessages(
 							options.onContextDelivered?.(prepared.hydratedPaths);
 						}
 					} else {
+						closeTurn(true, "failed", false);
 						setIsSending(false);
 						writeTurnEnd("failed");
 						// I316: one object for both, so the tab can tell this
@@ -951,6 +1442,7 @@ export function useAgentMessages(
 					if (generationRef.current !== generation) return;
 					flushTitleBuffer(currentSessionId);
 					flushPendingUpdates();
+					closeTurn(true, "failed", false);
 					setIsSending(false);
 					writeTurnEnd("failed");
 					const info: ErrorInfo = {
@@ -993,6 +1485,8 @@ export function useAgentMessages(
 			flushPendingUpdates,
 			recordTurnEnd,
 			writeTurnEnd,
+			waitForEngineTurn,
+			closeTurn,
 		],
 	);
 
@@ -1014,7 +1508,7 @@ export function useAgentMessages(
 		const had = hadPermissionRef.current;
 		hadPermissionRef.current = hasActivePermission;
 		if (hasActivePermission && !had) {
-			if (liveTurnRef.current?.livePromptId) {
+			if (liveTurnRef.current?.livePromptId || isSyntheticLive()) {
 				waitStartedAtRef.current = Date.now();
 			}
 		} else if (!hasActivePermission && had) {
@@ -1081,11 +1575,19 @@ export function useAgentMessages(
 	 */
 	const getLiveTurnClock = useCallback((): LiveTurnClock | null => {
 		const live = liveTurnRef.current;
-		if (!live || live.livePromptId === null) return null;
+		const slot = syntheticTurnRef.current;
+		let turn: { promptId: string; sentAt: number };
+		if (live && live.livePromptId !== null) {
+			turn = { promptId: live.livePromptId, sentAt: live.sentAt };
+		} else if (slot && !slot.uiEnded) {
+			turn = { promptId: slot.promptId, sentAt: slot.sentAt };
+		} else {
+			return null;
+		}
 		return {
-			promptId: live.livePromptId,
-			sentAt: live.sentAt,
-			lastUpdateAt: lastUpdateAtRef.current ?? live.sentAt,
+			promptId: turn.promptId,
+			sentAt: turn.sentAt,
+			lastUpdateAt: lastUpdateAtRef.current ?? turn.sentAt,
 			hasUpdate: hasUpdateRef.current,
 			waitStartedAt: waitStartedAtRef.current,
 			turnWaitMs: turnWaitMsRef.current,
@@ -1100,8 +1602,12 @@ export function useAgentMessages(
 
 	return {
 		messages,
-		isSending,
+		// §3: true while either slot is live.
+		isSending: isSending || syntheticLive,
 		lastTurnEnd,
+		getTurnClose,
+		promptSending: isSending,
+		engineTurnLive: syntheticLive,
 		lastUserMessage,
 		suggestedTitle,
 		sendMessage,
@@ -1113,6 +1619,9 @@ export function useAgentMessages(
 		setIgnoreUpdates,
 		clearPendingUpdates,
 		discardPendingTurn,
+		endTurnForDetach,
+		appendSystemNote,
+		setSenderLabelResolver,
 		activePermission,
 		hasActivePermission,
 		approvePermission,

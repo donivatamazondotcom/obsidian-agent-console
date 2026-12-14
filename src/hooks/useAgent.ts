@@ -1,4 +1,5 @@
-import type { PermissionScopeChoice } from "../types/chat";
+import type { SenderLabelLookups } from "../resolvers/helper-tab";
+import type { PermissionScopeChoice, SystemNoteKind } from "../types/chat";
 import type { LiveTurnClock } from "../types/chat-time";
 /**
  * Hook for managing the complete agent interaction lifecycle.
@@ -10,7 +11,7 @@ import type { LiveTurnClock } from "../types/chat-time";
 import * as React from "react";
 const { useState, useCallback, useEffect, useMemo, useRef } = React;
 
-import type { SessionUpdate } from "../types/session";
+import type { SessionUpdate, TeardownCause } from "../types/session";
 import type { AcpClient } from "../acp/acp-client";
 import type { IVaultAccess } from "../services/vault-service";
 import type { ISettingsAccess } from "../services/settings-service";
@@ -18,7 +19,7 @@ import type { ErrorInfo } from "../types/errors";
 import type { IMentionService } from "../utils/mention-parser";
 import { useAgentSession } from "./useAgentSession";
 import { useAgentMessages, type SendMessageOptions } from "./useAgentMessages";
-import type { TurnEnd } from "../types/session";
+import type { TurnClose, TurnEnd } from "../types/session";
 
 // Re-export types that ChatPanel uses
 export type { SendMessageOptions } from "./useAgentMessages";
@@ -29,6 +30,8 @@ export type { AgentDisplayInfo } from "../services/session-helpers";
 // ============================================================================
 
 import type { ChatMessage, ActivePermission } from "../types/chat";
+import { hasConversation } from "../resolvers/turn-prompt";
+
 import type {
 	ChatSession,
 	SessionModeState,
@@ -51,6 +54,12 @@ export interface UseAgentReturn {
 	isSending: boolean;
 	/** How the most recent turn ended ([[Tab Attention States]]). */
 	lastTurnEnd: TurnEnd | null;
+	/** How the run that just ended closed ([[Agent-Spawned Sessions]] §3). */
+	getTurnClose: () => TurnClose | null;
+	/** The user's own prompted turn is in flight. */
+	promptSending: boolean;
+	/** A turn the engine started is live. */
+	engineTurnLive: boolean;
 	lastUserMessage: string | null;
 
 	/** AI-suggested session title (F03), or null. See [[ACP AI Session Rename]]. */
@@ -78,7 +87,18 @@ export interface UseAgentReturn {
 	releaseSession: () => Promise<void>;
 	/** Restart before a reload on an unbound tab (I251); resolves on tree exit. */
 	restartForReload: (stillCurrent: () => boolean) => Promise<void>;
-	reloadSession: () => Promise<ReloadSessionFlowResult>;
+	/**
+	 * [[Agent-Spawned Sessions]] §2 Detaching: the helper tab's attached
+	 * client lost its parent's process. Session state goes `disconnected`
+	 * with no bound ID; the lazy owner keeps the ID for the next send.
+	 */
+	markDetached: () => void;
+	/** §2 helper branch: see `useAgentSession.unbindSessionId`. */
+	unbindSessionId: () => void;
+	/** `stillCurrent` is false once the tab was attached mid-reload (§2). */
+	reloadSession: (
+		stillCurrent?: () => boolean,
+	) => Promise<ReloadSessionFlowResult>;
 	cancelOperation: () => Promise<void>;
 	getAvailableAgents: () => AgentDisplayInfo[];
 	setAgentWithoutSession: (agentId: string) => string | undefined;
@@ -111,6 +131,12 @@ export interface UseAgentReturn {
 	setMessagesFromLocal: (localMessages: ChatMessage[]) => void;
 	clearError: () => void;
 	setIgnoreUpdates: (ignore: boolean) => void;
+	/** §2 Detach: end the tab's own live prompted turn (see useAgentMessages). */
+	endTurnForDetach: (cause: TeardownCause) => boolean;
+	/** §11 Writing a row: one system row after the pending batch. */
+	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
+	/** §4: the notify sender lookup (see useAgentMessages). */
+	setSenderLabelResolver: (lookups: SenderLabelLookups | null) => void;
 	// Permission
 	activePermission: ActivePermission | null;
 	hasActivePermission: boolean;
@@ -213,13 +239,15 @@ export function useAgent(
 	// is constructed after agentSession, so it is wired here at the facade.
 	// I264: whether a transcript is on screen, read when the reload loads
 	// (not when it starts), so an empty load is told from an empty chat.
-	const messageCountRef = useRef(agentMessages.messages.length);
-	messageCountRef.current = agentMessages.messages.length;
+	// §11: system rows alone are not a transcript on screen (hasConversation).
+	const hasConversationRef = useRef(hasConversation(agentMessages.messages));
+	hasConversationRef.current = hasConversation(agentMessages.messages);
 	const reloadSession = useCallback(
-		() =>
+		(stillCurrent?: () => boolean) =>
 			agentSession.reloadSession(
 				agentMessages.setIgnoreUpdates,
-				() => messageCountRef.current > 0,
+				() => hasConversationRef.current,
+				stillCurrent,
 			),
 		[agentSession.reloadSession, agentMessages.setIgnoreUpdates],
 	);
@@ -244,6 +272,9 @@ export function useAgent(
 			messages: agentMessages.messages,
 			isSending: agentMessages.isSending,
 			lastTurnEnd: agentMessages.lastTurnEnd,
+			getTurnClose: agentMessages.getTurnClose,
+			promptSending: agentMessages.promptSending,
+			engineTurnLive: agentMessages.engineTurnLive,
 			lastUserMessage: agentMessages.lastUserMessage,
 			suggestedTitle: agentMessages.suggestedTitle,
 
@@ -258,6 +289,8 @@ export function useAgent(
 			forceRestartAgent: agentSession.forceRestartAgent,
 			releaseSession: agentSession.releaseSession,
 			restartForReload: agentSession.restartForReload,
+			markDetached: agentSession.markDetached,
+			unbindSessionId: agentSession.unbindSessionId,
 			reloadSession,
 			cancelOperation,
 			getAvailableAgents: agentSession.getAvailableAgents,
@@ -279,6 +312,9 @@ export function useAgent(
 			setMessagesFromLocal: agentMessages.setMessagesFromLocal,
 			clearError: agentMessages.clearError,
 			setIgnoreUpdates: agentMessages.setIgnoreUpdates,
+			endTurnForDetach: agentMessages.endTurnForDetach,
+			appendSystemNote: agentMessages.appendSystemNote,
+			setSenderLabelResolver: agentMessages.setSenderLabelResolver,
 
 			// Permission
 			activePermission: agentMessages.activePermission,
@@ -294,6 +330,9 @@ export function useAgent(
 			agentMessages.messages,
 			agentMessages.isSending,
 			agentMessages.lastTurnEnd,
+			agentMessages.getTurnClose,
+			agentMessages.promptSending,
+			agentMessages.engineTurnLive,
 			agentMessages.lastUserMessage,
 			agentMessages.suggestedTitle,
 			errorInfo,
@@ -304,6 +343,8 @@ export function useAgent(
 			agentSession.forceRestartAgent,
 			agentSession.releaseSession,
 			agentSession.restartForReload,
+			agentSession.markDetached,
+			agentSession.unbindSessionId,
 			reloadSession,
 			cancelOperation,
 			agentSession.getAvailableAgents,
@@ -321,6 +362,9 @@ export function useAgent(
 			agentMessages.setMessagesFromLocal,
 			agentMessages.clearError,
 			agentMessages.setIgnoreUpdates,
+			agentMessages.endTurnForDetach,
+			agentMessages.appendSystemNote,
+			agentMessages.setSenderLabelResolver,
 			agentMessages.activePermission,
 			agentMessages.hasActivePermission,
 			agentMessages.approvePermission,

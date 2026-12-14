@@ -10,6 +10,7 @@ import { Notice, setIcon } from "obsidian";
 import { MessageBubble, type A2uiBubbleContext } from "./MessageBubble";
 import { TimeStamp, useStampHoverAges } from "./TimeStamp";
 import { deriveTurnEndStamp } from "../resolvers/turn-end-stamp";
+import { findTurnStampCarriers, isTurnPrompt } from "../resolvers/turn-prompt";
 import type { ToolRunState } from "../resolvers/turn-activity";
 import { useTurnActivitySlice } from "./turn-activity-context";
 import type { TurnActivitySnapshot } from "../services/turn-activity-store";
@@ -496,14 +497,16 @@ export function MessageList({
 	}
 
 	// Chat Timestamps: a turn's end stamp goes under its last agent message,
-	// or under the prompt when the turn produced none. Found in this one pass:
-	// carry the current prompt, and check the next message's role.
+	// or under the prompt when the turn produced none; a system row that
+	// isn't a turn prompt never carries it (§11). One backward pass finds the
+	// carriers; the render pass carries the current prompt for tool rows.
+	const stampCarriers = findTurnStampCarriers(messages);
 	let currentPrompt: ChatMessage | null = null;
 	// Chat Timestamps PR 3: the latest prompt's turn is live while sending,
 	// so its tool rows tick. Found by one backward scan before the pass.
 	let lastPromptIndex = -1;
 	for (let i = messages.length - 1; i >= 0; i--) {
-		if (messages[i].role === "user") {
+		if (isTurnPrompt(messages[i])) {
 			lastPromptIndex = i;
 			break;
 		}
@@ -529,18 +532,16 @@ export function MessageList({
 					<McpFailureNotice manager={plugin.mcpAuthManager} viewId={viewId} />
 				)}
 				{messages.map((message, messageIndex) => {
-					if (message.role === "user") currentPrompt = message;
+					if (isTurnPrompt(message)) currentPrompt = message;
 					const toolRunState: ToolRunState =
 						message.role === "assistant" && holdsToolCall(message)
 							? isSending && messageIndex > lastPromptIndex
 								? "live"
 								: (currentPrompt?.turnEndKind ?? undefined)
 							: undefined;
-					const next = messages[messageIndex + 1];
+					const stampPrompt = stampCarriers.get(messageIndex);
 					const endStamp =
-						currentPrompt !== null && (next === undefined || next.role === "user")
-							? deriveTurnEndStamp(currentPrompt)
-							: null;
+						stampPrompt !== undefined ? deriveTurnEndStamp(stampPrompt) : null;
 					return (
 					<div key={message.id} data-message-id={message.id} className={`agent-client-message-row${message.pending ? " agent-client-message-pending" : ""}`}>
 						<MemoMessageBubble

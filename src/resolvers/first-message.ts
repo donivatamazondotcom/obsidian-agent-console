@@ -28,6 +28,12 @@ export interface FirstMessageInput {
 	continuesExistingSession: boolean;
 	/** The bound session was started by a fallback and hasn't been sent to yet. */
 	freshSessionAfterFallback: boolean;
+	/**
+	 * A helper tab (`spawnedBy`) whose transcript holds no user message the
+	 * plugin sent: the helper never got the system instruction
+	 * ([[Agent-Spawned Sessions]] §2 First send by the user).
+	 */
+	helperTabUnsent?: boolean;
 }
 
 export type FirstMessageKind = "new-chat" | "new-agent-session" | "continuing";
@@ -36,7 +42,9 @@ export function decideFirstMessage(input: FirstMessageInput): FirstMessageKind {
 	if (input.transcriptLength === 0 && !input.continuesExistingSession) {
 		return "new-chat";
 	}
-	if (input.freshSessionAfterFallback) return "new-agent-session";
+	if (input.freshSessionAfterFallback || input.helperTabUnsent) {
+		return "new-agent-session";
+	}
 	return "continuing";
 }
 

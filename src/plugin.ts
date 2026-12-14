@@ -1089,10 +1089,12 @@ export default class AgentClientPlugin extends Plugin {
 		// Stop watching the Quick Prompts folder.
 		this.quickPromptLibrary?.destroy();
 
-		// Disconnect all ACP clients (kill agent processes)
+		// Disconnect all ACP clients (kill agent processes). Retire every
+		// client first (I388: no initialize still in flight may respawn it),
+		// so a helper tab whose parent disconnects before it sees itself
+		// retired and writes no detach row ([[Agent-Spawned Sessions]] §2).
+		for (const [, client] of this._acpClients) client.retire();
 		for (const [, client] of this._acpClients) {
-			// I388: no initialize still in flight may respawn it.
-			client.retire();
 			client.disconnect().catch(() => {});
 		}
 		this._acpClients.clear();
@@ -1106,8 +1108,17 @@ export default class AgentClientPlugin extends Plugin {
 	/**
 	 * Get or create an AcpClient for a specific view.
 	 * Each ChatView has its own AcpClient for independent sessions.
+	 *
+	 * `trackMcpAuth: false` creates a helper tab's client, which will run
+	 * attached to its parent tab's process ([[Agent-Spawned Sessions]] §2):
+	 * MCP auth events arrive on the parent's connection, so the MCP auth
+	 * manager doesn't track it. It is still in the map, so unload and
+	 * `updateAllAutoAllow` reach it.
 	 */
-	getOrCreateAcpClient(viewId: string): AcpClient {
+	getOrCreateAcpClient(
+		viewId: string,
+		opts: { trackMcpAuth?: boolean } = {},
+	): AcpClient {
 		let client = this._acpClients.get(viewId);
 		// I388: a retired client (its tab closed, retirement still finishing)
 		// is never handed out; this id gets a fresh client.
@@ -1116,10 +1127,12 @@ export default class AgentClientPlugin extends Plugin {
 			this.mcpAuthUnsubscribers.delete(viewId);
 			client = new AcpClient(this);
 			this._acpClients.set(viewId, client);
-			this.mcpAuthUnsubscribers.set(
-				viewId,
-				this.mcpAuthManager.trackClient(viewId, client),
-			);
+			if (opts.trackMcpAuth !== false) {
+				this.mcpAuthUnsubscribers.set(
+					viewId,
+					this.mcpAuthManager.trackClient(viewId, client),
+				);
+			}
 		}
 		return client;
 	}
@@ -1546,6 +1559,16 @@ export default class AgentClientPlugin extends Plugin {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Dev only ([[Agent-Spawned Sessions]] b2 smoke): turn helper sessions on
+	 * for tabs opened after this call. In memory; a reload clears it. Called
+	 * from the console as
+	 * `app.plugins.plugins["agent-console"].setDevSessionToolsOverride({ local: true })`.
+	 */
+	setDevSessionToolsOverride(override: { local?: boolean } | null): void {
+		this.settingsService.setDevSessionToolsOverride(override);
 	}
 
 	/**

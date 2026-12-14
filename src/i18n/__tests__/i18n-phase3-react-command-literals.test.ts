@@ -146,6 +146,9 @@ const PER_FILE_ALLOW: Record<string, string[]> = {
 		// Error class names, set as literals so minification keeps them.
 		"InitializeSupersededError",
 		"ClientRetiredError",
+		// Agent-Spawned Sessions §2: internal; the restore flow shows its own row.
+		"Not available on a helper tab's attached client:",
+		"AttachedSessionError",
 		"API key is missing",
 		"LoadAPIKeyError",
 		"empty response text",

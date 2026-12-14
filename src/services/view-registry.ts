@@ -19,6 +19,36 @@ import type { ChatInputState } from "../types/chat";
 import type { QuickPrompt } from "../types/quick-prompt";
 import type { QuickPromptGesture } from "./quick-prompts-logic";
 import { getLogger } from "../utils/logger";
+import type { AcpClient } from "../acp/acp-client";
+import type { SpawnedBy } from "../types/tab";
+
+/**
+ * A tab that holds a session ID: open, restored, released or detached
+ * ([[Agent-Spawned Sessions]] §1 holder lookup). Read at the moment of a
+ * link, a notify sender click or a parent-label click, never at render.
+ */
+export interface SessionHolder {
+	readonly viewId: string;
+	readonly tabId: string;
+	readonly label: string;
+	/** Switch to this tab (and focus its view). */
+	reveal(): void;
+	/**
+	 * Attach this tab's existing client to `parent` as `helperId`'s tab, in
+	 * place. `spawnedBy` marks a tab that had no mark yet (§2 Marking).
+	 */
+	attachHelper(
+		parent: AcpClient,
+		helperId: string,
+		spawnedBy: SpawnedBy | null,
+		opts?: {
+			/** The parent's process generation read at the link (§1 recheck). */
+			parentGeneration?: number;
+			/** The helper record's rename, applied as a custom label with the mark. */
+			renamedTitle?: string | null;
+		},
+	): void;
+}
 
 // ============================================================================
 // Port Types (from chat-view-container.port.ts)
@@ -168,6 +198,11 @@ export interface IChatViewContainer {
 	 * ID of this view's currently active tab (the broadcast source).
 	 */
 	getActiveTabId(): string;
+
+	/** §1 holder lookup: the tab of this view that holds `sessionId`, if any. */
+	findSessionHolder?(sessionId: string): SessionHolder | null;
+	/** The tab with this ID, if this view has it (§2 Marking: the banner's parent). */
+	findTab?(tabId: string): SessionHolder | null;
 
 	// ============================================================
 	// Quick Prompts
@@ -374,6 +409,30 @@ export class ChatViewRegistry {
 	 */
 	getAllTabHandles(): IChatTabHandle[] {
 		return this.getAll().flatMap((v) => v.getTabHandles());
+	}
+
+	/**
+	 * The tab with `tabId` in any view ([[Agent-Spawned Sessions]] §2
+	 * Marking): read when a helper banner renders and again on its click.
+	 */
+	findTab(tabId: string): SessionHolder | null {
+		for (const view of this.views.values()) {
+			const found = view.findTab?.(tabId) ?? null;
+			if (found) return found;
+		}
+		return null;
+	}
+
+	/**
+	 * §1 holder lookup across all chat views: the first tab, in any view,
+	 * that holds `sessionId`. Null when none does.
+	 */
+	findSessionHolder(sessionId: string): SessionHolder | null {
+		for (const view of this.views.values()) {
+			const holder = view.findSessionHolder?.(sessionId) ?? null;
+			if (holder) return holder;
+		}
+		return null;
 	}
 
 	/**

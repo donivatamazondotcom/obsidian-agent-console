@@ -336,3 +336,29 @@ describe("placement", () => {
 		expect(decideAnchorWait({ previous: null, current: null, elapsedMs: 300, timeoutMs: 300 })).toBe("centered");
 	});
 });
+
+describe("helper mark on a tab-list row ([[Agent-Spawned Sessions]] §2 Marking)", () => {
+	it("a tab with spawnedBy carries the parent label from its snapshot", () => {
+		const helper: TabInfo = {
+			...tab("h", "Lint"),
+			spawnedBy: { tabId: "p", sessionId: "sp", label: "Parent at link" },
+		};
+		const [c] = candidates([[helper, { helperParentLabel: "Parent now" }]]);
+		expect(c.helperParentLabel).toBe("Parent now");
+	});
+
+	it("falls back to the link-time label when the snapshot has none", () => {
+		const helper: TabInfo = {
+			...tab("h", "Lint"),
+			spawnedBy: { tabId: "p", sessionId: "sp", label: "Parent at link" },
+		};
+		const [c] = candidates([[helper, {}]]);
+		expect(c.helperParentLabel).toBe("Parent at link");
+	});
+
+	it("an ordinary tab carries none, and the mark is not a search field", () => {
+		const [c] = candidates([[tab("a", "Chat"), { helperParentLabel: "ignored" }]]);
+		expect(c.helperParentLabel).toBeNull();
+		expect(Object.values(c.fields)).not.toContain("ignored");
+	});
+});
