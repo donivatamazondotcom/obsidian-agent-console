@@ -52,3 +52,52 @@ export function builtInAgentCommandsKey(
 		.map((agent) => agent.command)
 		.join("\u0000");
 }
+
+/** The settings fields an agent's detection result depends on. */
+type DetectionInputSettings = Pick<
+	AgentClientPluginSettings,
+	BuiltInAgentKey | "customAgents" | "nodePath" | "windowsWslMode"
+>;
+
+/**
+ * The PATH value an agent's env sets, as the spawn sees it: the exact `PATH`
+ * key, last row wins (`toAgentConfig` folds rows into an object). Undefined
+ * when the agent sets none.
+ */
+export function agentEnvPath(agent: BaseAgentSettings): string | undefined {
+	let path: string | undefined;
+	for (const row of agent.env) {
+		if (row.key === "PATH") path = row.value;
+	}
+	return path;
+}
+
+/**
+ * One agent's detection input key: its command, the PATH its env sets, the
+ * global `nodePath` and WSL mode. A detection answer for the agent holds only
+ * while this key is unchanged (first-run card § 6).
+ */
+export function agentDetectionInputKey(
+	agent: BaseAgentSettings,
+	settings: Pick<AgentClientPluginSettings, "nodePath" | "windowsWslMode">,
+): string {
+	return [
+		agent.id,
+		agent.command,
+		agentEnvPath(agent) ?? "\u0002",
+		settings.nodePath,
+		settings.windowsWslMode ? "wsl" : "",
+	].join("\u0001");
+}
+
+/**
+ * Every configured agent's detection input key, joined — built-ins and
+ * customs, since detection probes both (I171). The first-run store clears
+ * detection when this string changes (I-FRO5), compared as a string because
+ * custom agents are edited in place.
+ */
+export function detectionInputKey(settings: DetectionInputSettings): string {
+	return [...builtInAgentSettings(settings), ...settings.customAgents]
+		.map((agent) => agentDetectionInputKey(agent, settings))
+		.join("\u0000");
+}

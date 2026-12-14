@@ -151,45 +151,6 @@ export function shouldShowGettingStarted(params: {
 }
 
 /**
- * A session cache for an agent-detection probe that can be **invalidated**.
- *
- * Detection costs a login-shell spawn per agent, so the result is memoized and
- * shared across first-run onboarding and the getting-started empty state. The
- * crucial difference from a plain promise field is `clear()`: when the user
- * fixes a built-in's command in settings (I-FRO5) or an in-plugin install
- * succeeds, the cache must be invalidated so the NEXT `get()` re-probes and the
- * panel clears without a reload. Without `clear()`, a once-empty probe stays
- * empty for the whole session and re-detection silently no-ops.
- *
- * Fail-soft: a probe rejection resolves to an empty set rather than rejecting,
- * so one bad probe never sinks detection (and is not cached as a rejection).
- *
- * @param probe - The (expensive) detection function to memoize
- * @returns A cache with a memoizing `get()` and an invalidating `clear()`
- */
-export interface DetectionCache {
-	get(): Promise<Set<string>>;
-	clear(): void;
-}
-
-export function createDetectionCache(
-	probe: () => Promise<Set<string>>,
-): DetectionCache {
-	let cached: Promise<Set<string>> | null = null;
-	return {
-		get(): Promise<Set<string>> {
-			if (!cached) {
-				cached = probe().catch(() => new Set<string>());
-			}
-			return cached;
-		},
-		clear(): void {
-			cached = null;
-		},
-	};
-}
-
-/**
  * Compose detection + priority-selection into the first-run default agent id.
  * Thin, awaitable seam over `chooseFirstRunDefault` so the onboarding wiring
  * (detect → choose) is unit-testable with a mocked detector, without standing

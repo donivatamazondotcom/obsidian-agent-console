@@ -4,7 +4,6 @@ import {
 	pickDefaultAgentId,
 	chooseFirstRunDefault,
 	shouldShowGettingStarted,
-	createDetectionCache,
 	resolveFirstRunDefaultAgent,
 	DEFAULT_AGENT_PRIORITY,
 	type AgentCandidate,
@@ -194,54 +193,6 @@ describe("Flow #1: chooseFirstRunDefault when every agent is installed", () => {
 			"claude-code-acp",
 		);
 		expect(chosen).toBe("kiro-cli");
-	});
-});
-
-describe("I-FRO5: createDetectionCache memoizes and re-probes after clear()", () => {
-	it("probes once across repeated get() calls (session memoization)", async () => {
-		const probe = vi.fn(async () => new Set<string>());
-		const cache = createDetectionCache(probe);
-
-		await cache.get();
-		await cache.get();
-		await cache.get();
-
-		expect(probe).toHaveBeenCalledTimes(1);
-	});
-
-	it("re-probes after clear() — the I-FRO5 fix; a once-empty probe must not stay empty forever", async () => {
-		// Models the bug: first probe finds nothing (bogus command); the user
-		// fixes the command; clear() must force the next get() to re-probe and
-		// see the now-installed agent. Without clear() (the old memoized field)
-		// the second result would still be empty.
-		let installed = false;
-		const probe = vi.fn(async () =>
-			installed ? new Set(["kiro-cli"]) : new Set<string>(),
-		);
-		const cache = createDetectionCache(probe);
-
-		expect((await cache.get()).size).toBe(0);
-
-		installed = true; // user fixes the path / install succeeds
-		expect((await cache.get()).size).toBe(0); // still cached — no reload, no re-probe
-
-		cache.clear(); // I-FRO5 / install-success invalidation
-		expect(await cache.get()).toEqual(new Set(["kiro-cli"]));
-		expect(probe).toHaveBeenCalledTimes(2);
-	});
-
-	it("does not cache a probe rejection (fail-soft yields an empty set)", async () => {
-		let shouldThrow = true;
-		const probe = vi.fn(async () => {
-			if (shouldThrow) throw new Error("boom");
-			return new Set(["kiro-cli"]);
-		});
-		const cache = createDetectionCache(probe);
-
-		expect(await cache.get()).toEqual(new Set()); // fail-soft, not a rejection
-		shouldThrow = false;
-		cache.clear();
-		expect(await cache.get()).toEqual(new Set(["kiro-cli"]));
 	});
 });
 

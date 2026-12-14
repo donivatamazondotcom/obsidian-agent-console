@@ -79,12 +79,21 @@ import {
 } from "./services/session-helpers";
 import {
 	detectAvailableAgents,
-	createDetectionCache,
 	resolveFirstRunDefaultAgent,
 	type AgentCandidate,
-	type DetectionCache,
 } from "./services/agent-detection";
-import { builtInAgentIds } from "./services/builtin-agents";
+import {
+	createFirstRunStore,
+	type FirstRunSnapshot,
+	type FirstRunStore,
+} from "./services/first-run-store";
+import type { PathMissingFact, SetupAction } from "./resolvers/first-run-card";
+import { installAgent } from "./services/agent-installer";
+import { BUILTIN_AGENT_INSTALLS } from "./services/agent-packages";
+import {
+	builtInAgentIds,
+	builtInAgentSettings,
+} from "./services/builtin-agents";
 import {
 	AgentEnvVar,
 	GeminiAgentSettings,
@@ -434,16 +443,12 @@ export default class AgentClientPlugin extends Plugin {
 	readonly whatsNewForced: WhatsNewForcedStore = createWhatsNewForcedStore();
 
 	/**
-	 * Session-cached agent-detection result, **invalidatable**. Detection costs
-	 * a login-shell spawn per agent, so it runs at most once per session and is
-	 * shared by first-run onboarding and the getting-started empty state. Lazy:
-	 * never started in onload. `clear()` (via {@link clearAgentDetectionCache})
-	 * forces a re-probe when the user fixes a built-in's command (I-FRO5) or an
-	 * in-plugin install succeeds, so the panel clears without a reload.
+	 * First-run facts store (design C): owns every detection cache, the
+	 * detection epoch, each agent's own answer and the first-run setup
+	 * registry. Created in onload once settings exist; probes are lazy (never
+	 * started in onload). See `services/first-run-store.ts`.
 	 */
-	private _agentDetectionCache: DetectionCache = createDetectionCache(() =>
-		this.probeInstalledAgents(),
-	);
+	private firstRunStore: FirstRunStore | null = null;
 
 	/**
 	 * Create a quick-prompt note (clobber-safe) and open it for editing. Used by
@@ -764,6 +769,7 @@ export default class AgentClientPlugin extends Plugin {
 
 		// Initialize settings store
 		this.settingsService = createSettingsService(this.settings, this);
+		this.firstRunStore = this.createFirstRunStore();
 
 		// Quick Prompts library — scan + watch the configured folder. Created
 		// before registerView so any ChatPanel that mounts can read it (it
@@ -1035,6 +1041,10 @@ export default class AgentClientPlugin extends Plugin {
 	}
 
 	onunload() {
+		// First-run store: cancel the Settings debounce, unsubscribe from
+		// settings and drop the setup registry.
+		this.firstRunStore?.dispose();
+
 		// I400: drop restores that never mounted.
 		this.toggleRestore?.clear();
 
@@ -2235,7 +2245,39 @@ export default class AgentClientPlugin extends Plugin {
 	 * yields an empty set rather than rejecting.
 	 */
 	detectAgents(): Promise<Set<string>> {
-		return this._agentDetectionCache.get();
+		return this.requireFirstRunStore().detectAgents();
+	}
+
+	/** The first-run facts store's current snapshot (synchronous). */
+	firstRunFacts(): FirstRunSnapshot {
+		return this.requireFirstRunStore().getSnapshot();
+	}
+
+	/** Start the facts a first-run card needs, when none exist or run. */
+	ensureFirstRunFacts(): void {
+		this.requireFirstRunStore().ensure();
+	}
+
+	/** Subscribe to first-run store changes; returns the unsubscribe. */
+	onFirstRunFactsChange(listener: () => void): () => void {
+		return this.requireFirstRunStore().subscribe(listener);
+	}
+
+	/** Start a first-run setup step (Add connector, Install, Use default). */
+	startFirstRunSetup(agentId: string, action: SetupAction): void {
+		this.requireFirstRunStore().startSetup(agentId, action);
+	}
+
+	/** The first-run store (created in onload, before any view mounts). */
+	getFirstRunStore(): FirstRunStore {
+		return this.requireFirstRunStore();
+	}
+
+	private requireFirstRunStore(): FirstRunStore {
+		if (!this.firstRunStore) {
+			throw new Error("first-run store used before onload");
+		}
+		return this.firstRunStore;
 	}
 
 	/**
@@ -2245,8 +2287,54 @@ export default class AgentClientPlugin extends Plugin {
 	 * the composer re-enables without a reload. Without this, a once-empty probe
 	 * stays empty for the whole session and re-detection silently no-ops.
 	 */
-	clearAgentDetectionCache(): void {
-		this._agentDetectionCache.clear();
+	clearAgentDetectionCache(origin?: string): void {
+		this.requireFirstRunStore().clear(origin);
+	}
+
+	/**
+	 * Build the first-run store over the raw, uncached probes. The `cliOnly`,
+	 * Node and path probes answer "nothing measured" until their detection
+	 * lands (first-run card slice c); nothing reads them before the card UI.
+	 */
+	private createFirstRunStore(): FirstRunStore {
+		return createFirstRunStore({
+			probeReady: () => this.probeInstalledAgents(),
+			probeCliOnly: () => Promise.resolve(new Set<string>()),
+			probeNode: () => Promise.resolve(false),
+			probePathMissing: () =>
+				Promise.resolve(new Map<string, PathMissingFact>()),
+			getSettings: () => this.settingsService.getSnapshot(),
+			updateSettings: (updates) =>
+				this.settingsService.updateSettings(updates),
+			subscribeSettings: (listener) =>
+				this.settingsService.subscribe(listener),
+			install: (agentId) => {
+				const pkg = BUILTIN_AGENT_INSTALLS.find(
+					(a) => a.id === agentId,
+				)?.npmPackage;
+				if (!pkg) {
+					return Promise.resolve({
+						ok: false,
+						exitCode: null,
+						message: "",
+					});
+				}
+				return installAgent(pkg);
+			},
+			defaultCommandFor: (agentId) =>
+				builtInAgentSettings(DEFAULT_SETTINGS).find(
+					(a) => a.id === agentId,
+				)?.command ?? null,
+			notifyDefaultAgent: (agentId) => {
+				const name =
+					getAvailableAgentsFromSettings(this.settings).find(
+						(a) => a.id === agentId,
+					)?.displayName ?? agentId;
+				new Notice(t("firstRun.notice.defaultAgent", { agent: name }));
+			},
+			setTimer: (fn, ms) => window.setTimeout(fn, ms),
+			clearTimer: (id) => window.clearTimeout(id),
+		});
 	}
 
 	/**

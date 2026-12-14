@@ -806,6 +806,7 @@ export const en = {
 	"firstRun.fact.pathMissing": "Not where settings point",
 	"firstRun.fact.oneStep": "Installs in one step",
 	"firstRun.fact.website": "Installs from its website",
+	"firstRun.notice.defaultAgent": "{agent} is now your default agent. Change in Settings.",
 	"chat.landing.zeroTab": "No chat open. Type below to start a new one.",
 	"chat.landing.newChatWithAgent": "New chat with an agent",
 	"chat.landing.openSessionHistory": "Open session history",

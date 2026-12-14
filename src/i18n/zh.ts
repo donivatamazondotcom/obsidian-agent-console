@@ -673,6 +673,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"firstRun.fact.pathMissing": "不在设置指向的位置",
 	"firstRun.fact.oneStep": "一步安装",
 	"firstRun.fact.website": "从网站安装",
+	"firstRun.notice.defaultAgent": "{agent} 现在是你的默认智能体。可在设置中更改。",
 	"chat.landing.zeroTab": "没有打开的聊天。在下方输入即可开始。",
 	"chat.landing.newChatWithAgent": "与代理开始新聊天",
 	"chat.landing.openSessionHistory": "打开会话历史",

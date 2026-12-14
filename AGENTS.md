@@ -82,9 +82,10 @@ src/
 │   ├── settings-normalizer.ts   # Validation helpers + DEFAULT_SETTINGS + normalizeRawSettings (raw→typed mapping)
 │   ├── session-helpers.ts       # Agent config building, API key injection (pure functions)
 │   ├── agent-detection.ts       # First-run agent detection (probe commands) + default-by-priority selection (pure)
+│   ├── first-run-store.ts       # First-run facts store (design C): the detection caches, detection epoch, per-agent ready answers, setup registry and its settlement, the 600 ms Settings re-detect debounce; injected deps, `plugin.ts` delegates to it
 │   ├── agent-installer.ts       # In-plugin agent install (first-run): one-line npm -g install via login-shell PATH; summarizeInstallFailure → guidance
 │   ├── agent-packages.ts        # Built-in agent install metadata (npm package, docs setup slug, install-command form) — single source of truth
-│   ├── builtin-agents.ts        # The one list of built-in agents (settings keys in presentation order) + ids and commands key derived from it (I313); type-only imports, so the normalizer can use it
+│   ├── builtin-agents.ts        # The one list of built-in agents (settings keys in presentation order) + ids, commands key and per-agent detection input key (`detectionInputKey`) derived from it (I313); type-only imports, so the normalizer can use it
 │   ├── session-state.ts         # Session state updates (legacy mode/model, config restore)
 │   ├── message-state.ts         # Message array transforms (upsert, merge, streaming apply); replayed user text is stripped of injected blocks here (I222)
 │   ├── message-sender.ts        # Prompt preparation + sending (pure functions)

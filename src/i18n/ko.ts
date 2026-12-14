@@ -688,6 +688,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"firstRun.fact.pathMissing": "설정의 위치에 없음",
 	"firstRun.fact.oneStep": "한 번에 설치",
 	"firstRun.fact.website": "웹사이트에서 설치",
+	"firstRun.notice.defaultAgent": "이제 {agent}이(가) 기본 에이전트입니다. 설정에서 바꿀 수 있습니다.",
 	"chat.landing.zeroTab": "열린 채팅이 없습니다. 아래에 입력해 새로 시작하세요.",
 	"chat.landing.newChatWithAgent": "에이전트와 새 채팅",
 	"chat.landing.openSessionHistory": "세션 기록 열기",

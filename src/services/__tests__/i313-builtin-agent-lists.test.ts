@@ -35,6 +35,7 @@ import {
 	builtInAgentIds,
 	builtInAgentSettings,
 	builtInAgentCommandsKey,
+	detectionInputKey,
 } from "../builtin-agents";
 
 /** Every DEFAULT_SETTINGS entry that is an agent (an object with an id). */
@@ -57,6 +58,11 @@ describe("I313: built-in agents come from one list", () => {
 		expect(findAgentSettings(DEFAULT_SETTINGS, id)?.id).toBe(id);
 		expect(collectAgentIdsExcept(DEFAULT_SETTINGS, -1)).toContain(id);
 		expect(builtInAgentCommandsKey(DEFAULT_SETTINGS).split("\u0000")).toContain(agent.command);
+		expect(
+			detectionInputKey(DEFAULT_SETTINGS)
+				.split("\u0000")
+				.map((k) => k.split("\u0001").slice(0, 2).join(" ")),
+		).toContain(`${id} ${agent.command}`);
 	});
 
 	it.each(BUILT_INS.map((a) => [a.id] as const))("a %s default survives a settings load", (id) => {
@@ -111,5 +117,16 @@ describe("I313: built-in agents come from one list", () => {
 	it("ChatPanel lists no built-in by hand (only the Kiro check stays)", () => {
 		const src = readFileSync(join(__dirname, "../../ui/ChatPanel.tsx"), "utf8");
 		expect(src).not.toMatch(/settings\.(claude|codex|gemini|opencode|antigravity)\./);
+	});
+});
+
+describe("T16: detectionInputKey covers every configured agent", () => {
+	it("includes a custom agent's command, and changes when it is edited in place", () => {
+		const custom = { id: "my-agent", displayName: "Mine", command: "mine", args: [], env: [] };
+		const settings = { ...DEFAULT_SETTINGS, customAgents: [custom] };
+		const before = detectionInputKey(settings);
+		expect(before).toContain("my-agent\u0001mine\u0001");
+		custom.command = "mine2";
+		expect(detectionInputKey(settings)).not.toBe(before);
 	});
 });

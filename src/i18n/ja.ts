@@ -724,6 +724,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"firstRun.fact.pathMissing": "設定の場所にありません",
 	"firstRun.fact.oneStep": "ワンステップでインストール",
 	"firstRun.fact.website": "ウェブサイトからインストール",
+	"firstRun.notice.defaultAgent": "{agent} がデフォルトのエージェントになりました。設定で変更できます。",
 	"chat.landing.zeroTab":
 		"開いているチャットがありません。下に入力して新しく始めましょう。",
 	"chat.landing.newChatWithAgent": "エージェントと新しいチャット",
