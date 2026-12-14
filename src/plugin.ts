@@ -1086,8 +1086,17 @@ export default class AgentClientPlugin extends Plugin {
 	/**
 	 * Get or create an AcpClient for a specific view.
 	 * Each ChatView has its own AcpClient for independent sessions.
+	 *
+	 * `trackMcpAuth: false` creates a helper tab's client, which will run
+	 * attached to its parent tab's process ([[Agent-Spawned Sessions]] §2):
+	 * MCP auth events arrive on the parent's connection, so the MCP auth
+	 * manager doesn't track it. It is still in the map, so unload and
+	 * `updateAllAutoAllow` reach it.
 	 */
-	getOrCreateAcpClient(viewId: string): AcpClient {
+	getOrCreateAcpClient(
+		viewId: string,
+		opts: { trackMcpAuth?: boolean } = {},
+	): AcpClient {
 		let client = this._acpClients.get(viewId);
 		// I388: a retired client (its tab closed, retirement still finishing)
 		// is never handed out; this id gets a fresh client.
@@ -1096,10 +1105,12 @@ export default class AgentClientPlugin extends Plugin {
 			this.mcpAuthUnsubscribers.delete(viewId);
 			client = new AcpClient(this);
 			this._acpClients.set(viewId, client);
-			this.mcpAuthUnsubscribers.set(
-				viewId,
-				this.mcpAuthManager.trackClient(viewId, client),
-			);
+			if (opts.trackMcpAuth !== false) {
+				this.mcpAuthUnsubscribers.set(
+					viewId,
+					this.mcpAuthManager.trackClient(viewId, client),
+				);
+			}
 		}
 		return client;
 	}

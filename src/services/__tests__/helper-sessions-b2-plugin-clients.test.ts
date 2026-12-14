@@ -1,0 +1,61 @@
+/**
+ * Agent-Spawned Sessions b2 (§2 Attached client): the plugin creates a helper
+ * tab's client without MCP auth tracking (its auth events arrive on the
+ * parent's connection), and the client stays in the plugin's map so
+ * `updateAllAutoAllow` and unload still reach it.
+ *
+ * Seam: the real `AgentClientPlugin.getOrCreateAcpClient`,
+ * `updateAllAutoAllow` and `onunload` on an `Object.create` instance (the
+ * I388 pattern). Faked: the MCP auth manager (R4). Assertions: which clients
+ * the manager tracks, the client's Auto-allow and its retirement (R3).
+ */
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("obsidian", async (importOriginal) => {
+	const real = (await importOriginal()) as Record<string | symbol, unknown>;
+	return new Proxy(real, {
+		get(target, key) {
+			if (key in target) return target[key];
+			if (typeof key !== "string" || key === "then" || key.startsWith("__"))
+				return undefined;
+			return class {};
+		},
+		has: () => true,
+	});
+});
+
+import AgentClientPlugin from "../../plugin";
+
+function makePlugin() {
+	const plugin = Object.create(AgentClientPlugin.prototype) as AgentClientPlugin;
+	const trackClient = vi.fn(() => vi.fn());
+	const seams = plugin as unknown as Record<string, unknown>;
+	seams._acpClients = new Map();
+	seams.mcpAuthUnsubscribers = new Map();
+	seams.mcpAuthManager = { trackClient, destroy: vi.fn() };
+	seams.settings = { autoAllowPermissions: false, windowsWslMode: false };
+	seams.viewRegistry = { clear: vi.fn() };
+	return { plugin, trackClient };
+}
+
+describe("b2: the plugin's helper tab clients", () => {
+	it("a helper tab's client isn't tracked for MCP auth; an ordinary tab's is", () => {
+		const { plugin, trackClient } = makePlugin();
+		const helper = plugin.getOrCreateAcpClient("tab-H", { trackMcpAuth: false });
+		expect(trackClient).not.toHaveBeenCalled();
+		const ordinary = plugin.getOrCreateAcpClient("tab-P");
+		expect(trackClient).toHaveBeenCalledTimes(1);
+		expect(trackClient).toHaveBeenCalledWith("tab-P", ordinary);
+		expect(plugin.getOrCreateAcpClient("tab-H")).toBe(helper);
+	});
+
+	it("updateAllAutoAllow and unload reach a helper tab's client", () => {
+		const { plugin } = makePlugin();
+		const helper = plugin.getOrCreateAcpClient("tab-H", { trackMcpAuth: false });
+		plugin.updateAllAutoAllow(true);
+		const internals = helper as unknown as { permissionManager: { getAutoAllow: () => boolean } };
+		expect(internals.permissionManager.getAutoAllow()).toBe(true);
+		plugin.onunload();
+		expect(helper.isRetired()).toBe(true);
+	});
+});

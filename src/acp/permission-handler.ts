@@ -86,6 +86,10 @@ export class PermissionManager {
 		this.autoAllow = autoAllow;
 	}
 
+	getAutoAllow(): boolean {
+		return this.autoAllow;
+	}
+
 	/**
 	 * Handle a permission request from the agent (ACP protocol).
 	 *

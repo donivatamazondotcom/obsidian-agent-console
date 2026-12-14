@@ -2,6 +2,7 @@ import * as acp from "@agentclientprotocol/sdk";
 
 import type {
 	EngineTurnEffectUpdate,
+	SessionConfigOption,
 	SessionUpdate,
 	TeardownCause,
 } from "../types/session";
@@ -261,6 +262,26 @@ export class AcpHandler {
 
 	isAdoptQueueing(): boolean {
 		return this.adopt !== null;
+	}
+
+	/**
+	 * §2 Adopt: the helper's config options from its latest queued
+	 * `config_option_update`, or undefined when none is queued.
+	 */
+	adoptConfigOptions(): SessionConfigOption[] | undefined {
+		const items = this.adopt?.items ?? [];
+		for (let i = items.length - 1; i >= 0; i--) {
+			const item = items[i];
+			if (
+				item?.kind === "update" &&
+				item.params.update.sessionUpdate === "config_option_update"
+			) {
+				return AcpTypeConverter.toSessionConfigOptions(
+					item.params.update.configOptions,
+				);
+			}
+		}
+		return undefined;
 	}
 
 	/**
