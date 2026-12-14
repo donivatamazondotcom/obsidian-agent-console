@@ -780,6 +780,46 @@ button.agent-client-message-tool-call-summary:focus-visible {
 	overflow: hidden;
 }
 
+/* I51: keep chat controls out of the window's drag map. Obsidian gives
+   buttons, icons and inputs app-region: no-drag, and Electron does not clip
+   those rectangles to their scroll container, so a control scrolled up under
+   the title bar (a tool-call row is a full-width button) cut a hole in the
+   drag strip above this leaf. Nothing in this view's content sits under a
+   real drag area, so `none` is safe. A plain selector list (not :is()) keeps
+   each selector in its own tag or class bucket. */
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	button,
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	.clickable-icon,
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	.text-icon-button,
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	select,
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	.combobox-button,
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	.dropdown,
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	textarea,
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	input,
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	.multi-select-container,
+.workspace-leaf-content[data-type="agent-console-chat-view"]
+	> .view-content
+	.checkbox-container {
+	-webkit-app-region: none;
+}
+
 /* Off-screen probe used by Settings to measure the effective chat font size
    (carries .agent-client-chat-view-container so it inherits the same
    --ac-chat-font-size cascade as real chat messages). */
