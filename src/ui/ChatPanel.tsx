@@ -2929,7 +2929,8 @@ export function ChatPanel({
 		release: async (recheck) => {
 			try {
 				const ran = await runIdleRelease({
-					recheck,
+					// §7: read the client, not the last render's snapshot.
+					recheck: () => !acpClient.isAttached() && recheck(),
 					flush: flushSessionSave,
 					// I237: keep the id only when there is something to resume —
 					// a transcript, or an id the lazy owner still holds. Read
