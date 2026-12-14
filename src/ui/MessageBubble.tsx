@@ -5,7 +5,7 @@ import {
 } from "../utils/mention-parser";
 import * as React from "react";
 const { useState, useCallback } = React;
-import { setIcon } from "obsidian";
+import { Notice, setIcon } from "obsidian";
 import type { ChatMessage, MessageContent, Role } from "../types/chat";
 import { isTurnPrompt } from "../resolvers/turn-prompt";
 import type { AcpClient } from "../acp/acp-client";
@@ -509,9 +509,11 @@ function ContentBlock({
 			return (
 				<div className="agent-client-system-notify">
 					<div className="agent-client-system-notify-head">
-						<span className="agent-client-system-notify-sender">
-							{t("chat.messages.messageFrom", { sender: content.senderLabel })}
-						</span>
+						<NotifySender
+							plugin={plugin}
+							callerSessionId={content.callerSessionId}
+							senderLabel={content.senderLabel}
+						/>
 						{content.severity !== null && content.severity !== "" && (
 							<span className="agent-client-system-notify-severity">
 								{content.severity}
@@ -525,6 +527,54 @@ function ContentBlock({
 		default:
 			return <span>{t("chat.messages.unsupportedContent")}</span>;
 	}
+}
+
+/**
+ * §4 sender line: "Message from ‹sender›". With a caller ID the sender is a
+ * native button that switches to the tab holding that session (the §1
+ * holder lookup, read on click, never at render), or says the chat isn't
+ * open in a tab. Without one it is plain text.
+ */
+function NotifySender({
+	plugin,
+	callerSessionId,
+	senderLabel,
+}: {
+	plugin: AgentClientPlugin;
+	callerSessionId: string | null;
+	senderLabel: string;
+}) {
+	const MARK = "\u0000";
+	const [before, after = ""] = t("chat.messages.messageFrom", {
+		sender: MARK,
+	}).split(MARK);
+	if (!callerSessionId) {
+		return (
+			<span className="agent-client-system-notify-from">
+				{before}
+				<span className="agent-client-system-notify-sender">{senderLabel}</span>
+				{after}
+			</span>
+		);
+	}
+	return (
+		<span className="agent-client-system-notify-from">
+			{before}
+			<button
+				type="button"
+				className="agent-client-system-notify-sender"
+				onClick={() => {
+					const holder =
+						plugin.viewRegistry?.findSessionHolder(callerSessionId) ?? null;
+					if (holder) holder.reveal();
+					else new Notice(t("notices.chatNotOpenInTab"));
+				}}
+			>
+				{senderLabel}
+			</button>
+			{after}
+		</span>
+	);
 }
 
 // ---------------------------------------------------------------------------

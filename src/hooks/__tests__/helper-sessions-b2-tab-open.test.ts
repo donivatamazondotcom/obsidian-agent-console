@@ -197,6 +197,7 @@ describe("planHelperLink — the view's link decision (§1, §2)", () => {
 			kind: "attach-in-place",
 			holder: h,
 			spawnedBy: { tabId: "p", sessionId: "sess-p", label: "Parent chat" },
+			renamedTitle: null,
 		});
 	});
 
@@ -207,6 +208,7 @@ describe("planHelperLink — the view's link decision (§1, §2)", () => {
 			kind: "open-tab",
 			insertAfter: "p",
 			label: "Review the tests",
+			labelIsCustom: false,
 			spawnedBy: { tabId: "p", sessionId: "sess-p", label: "Parent chat" },
 		});
 	});
@@ -216,5 +218,36 @@ describe("planHelperLink — the view's link decision (§1, §2)", () => {
 		expect(plan.kind === "open-tab" && plan.label).toBe("Helper of Parent chat");
 		const blank = planHelperLink({ holder: null, parent, title: "  " });
 		expect(blank.kind === "open-tab" && blank.label).toBe("Helper of Parent chat");
+	});
+});
+
+describe("step 4c: a renamed helper keeps its title, and the registry finds a tab (§2 Label, Marking)", () => {
+	const parent = { tabId: "p", label: "Parent chat", sessionId: "sess-p" };
+
+	it("a new tab for a record the user renamed takes that title as a custom label", () => {
+		const plan = planHelperLink({ holder: null, parent, title: "Engine title", renamedTitle: "My rename" });
+		expect(plan).toMatchObject({ kind: "open-tab", label: "My rename", labelIsCustom: true });
+	});
+
+	it("without a rename the engine title is a non-custom label", () => {
+		const plan = planHelperLink({ holder: null, parent, title: "Engine title", renamedTitle: null });
+		expect(plan).toMatchObject({ kind: "open-tab", label: "Engine title", labelIsCustom: false });
+	});
+
+	it("an attach in place carries the renamed title for the tab it marks", () => {
+		const h = holder("v1", "t1");
+		const plan = planHelperLink({ holder: h, parent, title: null, renamedTitle: "My rename" });
+		expect(plan).toMatchObject({ kind: "attach-in-place", renamedTitle: "My rename" });
+	});
+
+	it("findTab finds a tab by ID in whichever view holds it", () => {
+		const registry = new ChatViewRegistry();
+		const found = holder("v2", "P");
+		const a = { ...viewStub("v1", {}), findTab: () => null };
+		const b = { ...viewStub("v2", {}), findTab: (id: string) => (id === "P" ? found : null) };
+		registry.register(a);
+		registry.register(b);
+		expect(registry.findTab("P")).toBe(found);
+		expect(registry.findTab("gone")).toBeNull();
 	});
 });

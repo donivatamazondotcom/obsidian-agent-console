@@ -41,6 +41,12 @@ export interface SessionHolder {
 		parent: AcpClient,
 		helperId: string,
 		spawnedBy: SpawnedBy | null,
+		opts?: {
+			/** The parent's process generation read at the link (§1 recheck). */
+			parentGeneration?: number;
+			/** The helper record's rename, applied as a custom label with the mark. */
+			renamedTitle?: string | null;
+		},
 	): void;
 }
 
@@ -195,6 +201,8 @@ export interface IChatViewContainer {
 
 	/** §1 holder lookup: the tab of this view that holds `sessionId`, if any. */
 	findSessionHolder?(sessionId: string): SessionHolder | null;
+	/** The tab with this ID, if this view has it (§2 Marking: the banner's parent). */
+	findTab?(tabId: string): SessionHolder | null;
 
 	// ============================================================
 	// Quick Prompts
@@ -401,6 +409,18 @@ export class ChatViewRegistry {
 	 */
 	getAllTabHandles(): IChatTabHandle[] {
 		return this.getAll().flatMap((v) => v.getTabHandles());
+	}
+
+	/**
+	 * The tab with `tabId` in any view ([[Agent-Spawned Sessions]] §2
+	 * Marking): read when a helper banner renders and again on its click.
+	 */
+	findTab(tabId: string): SessionHolder | null {
+		for (const view of this.views.values()) {
+			const found = view.findTab?.(tabId) ?? null;
+			if (found) return found;
+		}
+		return null;
 	}
 
 	/**

@@ -33,7 +33,13 @@ const {
 import { setIcon } from "obsidian";
 import type { TabInfo } from "../types/tab";
 import type { TabBarProps } from "./TabBar";
-import { TabStateIcon, stateLabel } from "./tab-state-icon";
+import {
+	HelperMark,
+	TabStateIcon,
+	helperMarkLabel,
+	helperParentLabelOf,
+	stateLabel,
+} from "./tab-state-icon";
 import { showTabContextMenu } from "./tab-menus";
 import { isKeyboardFocus } from "./keyboard-focus";
 import { holdNextActivationRefocus } from "./composer-focus";
@@ -124,6 +130,7 @@ export function TabRail(props: TabRailProps) {
 		onOpenTabList,
 		onRegisterTabListAnchor,
 		settingsStore,
+		helperParentLabel,
 	} = props;
 
 	const uid = useId();
@@ -778,6 +785,7 @@ export function TabRail(props: TabRailProps) {
 					}).kind;
 					const status = stateLabel(tab.state);
 					const nameId = `${uid}-name-${index}`;
+					const helperParent = helperParentLabelOf(tab, helperParentLabel);
 					return (
 						<div
 							key={tab.tabId}
@@ -833,6 +841,9 @@ export function TabRail(props: TabRailProps) {
 								}
 							>
 								<TabStateIcon state={tab.state} decorative />
+								{helperParent !== null && (
+									<HelperMark parentLabel={helperParent} decorative />
+								)}
 								{renamingMark === "corner-badge" && <RailRenamingBadge />}
 								{named && (
 									<span className="agent-client-tab-rail-key-label">
@@ -853,6 +864,8 @@ export function TabRail(props: TabRailProps) {
 												label: tab.label,
 												status,
 											})}
+									{helperParent !== null &&
+										`, ${helperMarkLabel(helperParent)}`}
 								</span>
 							</button>
 							{closeShown && (
@@ -882,6 +895,13 @@ export function TabRail(props: TabRailProps) {
 							<div className="agent-client-tab-rail-flyout-status">
 								{stateLabel(shownTab.state)}
 							</div>
+							{shownTab.spawnedBy && (
+								<div className="agent-client-tab-rail-flyout-helper">
+									{helperMarkLabel(
+										helperParentLabelOf(shownTab, helperParentLabel) ?? "",
+									)}
+								</div>
+							)}
 							{aiRenamingTabIds?.has(shownTab.tabId) && (
 								<div className="agent-client-tab-rail-flyout-renaming">
 									{t("chat.tabBar.renamingWithAi")}

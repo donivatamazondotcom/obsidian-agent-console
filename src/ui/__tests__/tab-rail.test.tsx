@@ -1378,3 +1378,19 @@ describe("TabRail – Rename with AI on the icons-only rail (I387)", () => {
 		).toBeNull();
 	});
 });
+
+describe("TabRail – helper mark ([[Agent-Spawned Sessions]] §2 Marking)", () => {
+	it("a helper key shows a decorative mark and names its parent", () => {
+		const helper: TabInfo = {
+			...tab("t2", "Lint"),
+			spawnedBy: { tabId: "t1", sessionId: "s1", label: "Alpha" },
+		};
+		const { keys } = renderRail({ tabs: [tab("t1", "Alpha"), helper] });
+		expect(keys()[0].querySelector(".agent-client-helper-mark")).toBeNull();
+		const mark = keys()[1].querySelector(".agent-client-helper-mark");
+		expect(mark?.getAttribute("aria-hidden")).toBe("true");
+		expect(keys()[1].querySelectorAll("[aria-label]")).toHaveLength(0);
+		const name = document.getElementById(keys()[1].getAttribute("aria-labelledby")!)?.textContent;
+		expect(name).toBe("Lint, Ready, Started by Alpha");
+	});
+});

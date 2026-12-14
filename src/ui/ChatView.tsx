@@ -1,3 +1,4 @@
+import { deriveHelperParent } from "../resolvers/helper-tab";
 import {
 	FileSystemAdapter,
 	ItemView,
@@ -263,11 +264,19 @@ export function persistedToRuntime(persisted: PersistedTabInfo[]): TabInfo[] {
 
 /** What a view does with a `linked` helper event ([[Agent-Spawned Sessions]] §1, §2). */
 export type HelperLinkPlan =
-	| { kind: "attach-in-place"; holder: SessionHolder; spawnedBy: SpawnedBy }
+	| {
+			kind: "attach-in-place";
+			holder: SessionHolder;
+			spawnedBy: SpawnedBy;
+			/** The user's rename of the helper's record, for the tab it marks. */
+			renamedTitle: string | null;
+	  }
 	| {
 			kind: "open-tab";
 			insertAfter: string;
 			label: string;
+			/** The label is the user's rename of the helper's record (§2 Label). */
+			labelIsCustom: boolean;
 			spawnedBy: SpawnedBy;
 	  };
 
@@ -281,14 +290,31 @@ export function planHelperLink(input: {
 	holder: SessionHolder | null;
 	parent: { tabId: string; sessionId: string; label: string };
 	title: string | null;
+	/** The helper record's title when the user renamed it (`titleIsCustom`). */
+	renamedTitle?: string | null;
 }): HelperLinkPlan {
 	const spawnedBy: SpawnedBy = {
 		tabId: input.parent.tabId,
 		sessionId: input.parent.sessionId,
 		label: input.parent.label,
 	};
+	const renamed = input.renamedTitle?.trim() ? input.renamedTitle : null;
 	if (input.holder) {
-		return { kind: "attach-in-place", holder: input.holder, spawnedBy };
+		return {
+			kind: "attach-in-place",
+			holder: input.holder,
+			spawnedBy,
+			renamedTitle: renamed,
+		};
+	}
+	if (renamed) {
+		return {
+			kind: "open-tab",
+			insertAfter: input.parent.tabId,
+			label: renamed,
+			labelIsCustom: true,
+			spawnedBy,
+		};
 	}
 	const title = input.title?.trim();
 	return {
@@ -297,6 +323,7 @@ export function planHelperLink(input: {
 		label: title
 			? title
 			: t("chat.helperSessions.defaultLabel", { parent: input.parent.label }),
+		labelIsCustom: false,
 		spawnedBy,
 	};
 }
@@ -1311,17 +1338,32 @@ function ChatComponent({
 					tabManager.setActiveTab(tabId);
 					view.revealOwningLeaf();
 				},
-				attachHelper: (parent, helperId, spawnedBy) => {
+				attachHelper: (parent, helperId, spawnedBy, opts = {}) => {
 					const client = getOrCreateClient(tabId);
 					void client
-						.attach(parent, helperId, { tabId })
+						.attach(parent, helperId, {
+							tabId,
+							parentGeneration: opts.parentGeneration,
+						})
+						.then(() => {
+							// §2 Marking: only once the client reports the attach,
+							// so an attach that stopped at the §1 recheck leaves no mark.
+							if (
+								!client.isAttached() ||
+								client.getAttachedHelperId() !== helperId
+							) {
+								return;
+							}
+							const current = tabsRef.current.find((t) => t.tabId === tabId);
+							if (!spawnedBy || !current || current.spawnedBy) return;
+							tabManager.setSpawnedBy(tabId, spawnedBy);
+							if (opts.renamedTitle) {
+								tabManager.setTabLabel(tabId, opts.renamedTitle, true);
+							}
+						})
 						.catch((err: unknown) =>
 							getLogger().warn("[ChatView] Attach in place failed:", err),
 						);
-					const current = tabsRef.current.find((t) => t.tabId === tabId);
-					if (spawnedBy && current && !current.spawnedBy) {
-						tabManager.setSpawnedBy(tabId, spawnedBy);
-					}
 				},
 			};
 		},
@@ -1333,8 +1375,37 @@ function ChatComponent({
 			const tabId = findHolderTabId(sessionId);
 			return tabId ? sessionHolderFor(tabId) : null;
 		});
-		return () => view.setSessionHolderSource(null);
+		view.setTabHolderSource((tabId) => sessionHolderFor(tabId));
+		return () => {
+			view.setSessionHolderSource(null);
+			view.setTabHolderSource(null);
+		};
 	}, [view, findHolderTabId, sessionHolderFor]);
+
+	/**
+	 * A helper tab's parent (§2 Marking): open in this view (read from its
+	 * tabs, reactive), else in another view through the registry when the
+	 * banner renders.
+	 */
+	const helperParentFor = (tab: TabInfo): { label: string; open: boolean } | null => {
+		if (!tab.spawnedBy) return null;
+		const parentId = tab.spawnedBy.tabId;
+		const here = tabManager.tabs.find((t) => t.tabId === parentId);
+		const open = here
+			? { label: here.label }
+			: (plugin.viewRegistry.findTab(parentId) ?? null);
+		return deriveHelperParent(tab.spawnedBy, open);
+	};
+	const helperParentLabel = (tab: TabInfo): string =>
+		helperParentFor(tab)?.label ?? tab.spawnedBy?.label ?? "";
+	const revealHelperParent = (tab: TabInfo): void => {
+		const parentId = tab.spawnedBy?.tabId;
+		if (!parentId) return;
+		const holder =
+			sessionHolderFor(parentId) ?? plugin.viewRegistry.findTab(parentId);
+		if (holder) holder.reveal();
+		else new Notice(t("notices.chatNotOpenInTab"));
+	};
 
 	/**
 	 * A `linked` event from a tab client of this view: attach the tab that
@@ -1344,10 +1415,21 @@ function ChatComponent({
 	const handleHelperLinked = useCallback(
 		async (emitterTabId: string, parentClient: AcpClient, event: HelperEvent) => {
 			if (event.kind !== "linked") return;
+			// §1 recheck: read before any await, so a parent process that
+			// ends during the record load is seen.
+			const parentGeneration = parentClient.getProcessGeneration();
 			const parentTabId =
 				findHolderTabId(event.parentSessionId) ?? emitterTabId;
 			const parentTab = tabsRef.current.find((t) => t.tabId === parentTabId);
 			if (!parentTab) return;
+			// The local record that holds the helper's ID: its rename (§2
+			// Label) and, for a new tab, its transcript.
+			const record = findSessionRecord(
+				plugin.settingsService.getSavedSessions(),
+				{ by: "sessionId", id: event.helperId },
+			);
+			const renamedTitle =
+				record?.titleIsCustom === true ? (record.title ?? null) : null;
 			const plan = planHelperLink({
 				holder: plugin.viewRegistry.findSessionHolder(event.helperId),
 				parent: {
@@ -1356,17 +1438,15 @@ function ChatComponent({
 					label: parentTab.label,
 				},
 				title: event.title,
+				renamedTitle,
 			});
 			if (plan.kind === "attach-in-place") {
-				plan.holder.attachHelper(parentClient, event.helperId, plan.spawnedBy);
+				plan.holder.attachHelper(parentClient, event.helperId, plan.spawnedBy, {
+					parentGeneration,
+					renamedTitle: plan.renamedTitle,
+				});
 				return;
 			}
-			// Seed from the local record that holds the helper's ID, so the
-			// tab's first save can't overwrite a longer saved transcript.
-			const record = findSessionRecord(
-				plugin.settingsService.getSavedSessions(),
-				{ by: "sessionId", id: event.helperId },
-			);
 			const [messages, contextNotes] = record
 				? await Promise.all([
 						persistenceStorage.loadSessionMessages(
@@ -1380,9 +1460,14 @@ function ChatComponent({
 					])
 				: [null, null];
 			// The await may have let another link or a holder appear.
+			// §1: the parent's process ended during the load; open no tab.
+			if (parentClient.getProcessGeneration() !== parentGeneration) return;
 			const late = plugin.viewRegistry.findSessionHolder(event.helperId);
 			if (late) {
-				late.attachHelper(parentClient, event.helperId, plan.spawnedBy);
+				late.attachHelper(parentClient, event.helperId, plan.spawnedBy, {
+					parentGeneration,
+					renamedTitle,
+				});
 				return;
 			}
 			if (!tabsRef.current.some((t) => t.tabId === parentTabId)) return;
@@ -1394,10 +1479,15 @@ function ChatComponent({
 				false,
 				{ insertAfter: plan.insertAfter, spawnedBy: plan.spawnedBy },
 			);
+			// The user's rename sticks as a custom label (§2 Label).
+			if (plan.labelIsCustom) tabManager.setTabLabel(newTabId, plan.label, true);
 			// Attach before the panel mounts, so it never spawns its own process.
 			const client = getOrCreateClient(newTabId, { trackMcpAuth: false });
 			void client
-				.attach(parentClient, event.helperId, { tabId: newTabId })
+				.attach(parentClient, event.helperId, {
+					tabId: newTabId,
+					parentGeneration,
+				})
 				.catch((err: unknown) =>
 					getLogger().warn("[ChatView] Helper attach failed:", err),
 				);
@@ -1415,6 +1505,8 @@ function ChatComponent({
 					sessionId: event.helperId,
 					messages: messages ?? [],
 					contextNotes: contextNotes ?? [],
+					// §11: the record is created with the engine's title.
+					...(event.title?.trim() ? { agentTitle: event.title.trim() } : {}),
 				},
 			}));
 		},
@@ -1918,6 +2010,8 @@ function ChatComponent({
 						? resolveCwdForAgent(plugin.settings, agentId, vaultRoot).dir
 						: null,
 				isSameDirectory,
+				helperParentLabel: (tab) =>
+					tab.spawnedBy ? helperParentLabel(tab) : null,
 			});
 		},
 		getSort: () => plugin.settings.tabListSort,
@@ -2023,6 +2117,7 @@ function ChatComponent({
 		onAddTabWithAgent: handleAddTabWithAgent,
 		onOpenTabList: openTabList,
 		onRegisterTabListAnchor: handleRegisterTabListAnchor,
+		helperParentLabel,
 	};
 
 	return (
@@ -2065,6 +2160,10 @@ function ChatComponent({
 								tabOrigin={tab.origin}
 								tabLabel={tab.label}
 								tabLabelIsDefault={tab.labelIsDefault === true}
+								tabLabelIsCustom={tab.labelIsCustom === true}
+								spawnedBy={tab.spawnedBy ?? null}
+								helperParent={helperParentFor(tab)}
+								onRevealHelperParent={() => revealHelperParent(tab)}
 								workingDirectory={
 									restoredCwdByTabId[tab.tabId] ??
 									helperCwdByTabId[tab.tabId]
@@ -2367,6 +2466,18 @@ export class ChatView extends ItemView implements IChatViewContainer {
 
 	findSessionHolder(sessionId: string): SessionHolder | null {
 		return this.sessionHolderSource?.(sessionId) ?? null;
+	}
+
+	private tabHolderSource: ((tabId: string) => SessionHolder | null) | null =
+		null;
+
+	/** [[Agent-Spawned Sessions]] §2 Marking: registered by ChatComponent. */
+	setTabHolderSource(fn: ((tabId: string) => SessionHolder | null) | null): void {
+		this.tabHolderSource = fn;
+	}
+
+	findTab(tabId: string): SessionHolder | null {
+		return this.tabHolderSource?.(tabId) ?? null;
 	}
 
 	private liveSessionIdsSource: (() => string[]) | null = null;

@@ -1,3 +1,7 @@
+import {
+	deriveSenderLabel,
+	type SenderLabelLookups,
+} from "../resolvers/helper-tab";
 import type { PermissionScopeChoice } from "../types/chat";
 import type { LiveTurnClock } from "../types/chat-time";
 /**
@@ -303,6 +307,13 @@ export interface UseAgentMessagesReturn {
 
 	/** §11 Writing a row: apply the pending batch, then append one system row. */
 	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
+
+	/**
+	 * §4: how a notify row names its sender when it is written. The panel
+	 * sets two lookups, which `deriveSenderLabel` orders (tab label, else
+	 * engine title, else the short ID); null leaves only the short ID.
+	 */
+	setSenderLabelResolver: (lookups: SenderLabelLookups | null) => void;
 
 	// Permission
 	activePermission: ActivePermission | null;
@@ -703,13 +714,24 @@ export function useAgentMessages(
 		[agentClient, startSyntheticTurn, endSyntheticTurn, settleSyntheticSlot],
 	);
 
+	const senderLabelResolverRef = useRef<SenderLabelLookups | null>(null);
+	const setSenderLabelResolver = useCallback(
+		(lookups: SenderLabelLookups | null) => {
+			senderLabelResolverRef.current = lookups;
+		},
+		[],
+	);
+
 	/** §4: a notify for this tab's session becomes a row. */
 	const appendNotify = useCallback(
 		(u: SessionNotificationUpdate): void => {
 			flushPendingUpdates();
-			const senderLabel = u.callerSessionId
-				? u.callerSessionId.slice(0, 8)
-				: t("chat.messages.unknownSender");
+			const lookups = senderLabelResolverRef.current;
+			const senderLabel = deriveSenderLabel(
+				u.callerSessionId,
+				lookups ?? { tabLabel: () => null, engineTitle: () => null },
+				t("chat.messages.unknownSender"),
+			);
 			const id = crypto.randomUUID();
 			const at = u.arrivedAt ?? Date.now();
 			setMessages((prev) =>
@@ -1599,6 +1621,7 @@ export function useAgentMessages(
 		discardPendingTurn,
 		endTurnForDetach,
 		appendSystemNote,
+		setSenderLabelResolver,
 		activePermission,
 		hasActivePermission,
 		approvePermission,

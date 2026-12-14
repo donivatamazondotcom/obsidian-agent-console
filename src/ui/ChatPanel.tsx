@@ -1,3 +1,7 @@
+import { findSessionRecord } from "../utils/session-record-key";
+import type { SpawnedBy } from "../types/tab";
+import { HelperBanner } from "./HelperBanner";
+import { decideEngineTitle, helpersStoppedParentLabel } from "../resolvers/helper-tab";
 import * as React from "react";
 import {
 	decideTabSend,
@@ -351,6 +355,17 @@ export interface ChatPanelProps {
 	 * save; never overrides an existing title.
 	 */
 	restoredAgentTitle?: string;
+	/**
+	 * A helper tab's parent ([[Agent-Spawned Sessions]] §2 Marking): the
+	 * banner and the engine title read it. Absent on an ordinary tab.
+	 */
+	spawnedBy?: SpawnedBy | null;
+	/** The tab label is the user's rename (`TabInfo.labelIsCustom`). */
+	tabLabelIsCustom?: boolean;
+	/** The banner's parent: its label, and whether its tab is open now. */
+	helperParent?: { label: string; open: boolean } | null;
+	/** Switch to the parent tab, or say it isn't open any more. */
+	onRevealHelperParent?: () => void;
 	/** Restored message history for this tab (from tab persistence). Seeded into the message list on async arrival while idle (I43). */
 	restoredMessages?: ChatMessage[];
 	/** Restored context notes for this tab (from tab persistence). Rehydrates the context strip on async arrival while idle (I61). */
@@ -525,6 +540,82 @@ export function runHelperDetach(
 	ports.commitAfterRender();
 }
 
+/** What the panel's attach step drives ([[Agent-Spawned Sessions]] §2 Attach signal). */
+export interface HelperAttachPorts {
+	/** The step initializeAgentForTab does for an ordinary tab. */
+	applyInitCapabilities: () => void;
+	adoptNow: (helperId: string) => void;
+	appendRow: (noteKind: SystemNoteKind, text: string) => void;
+	/** The §1 holder lookup: the label of the tab holding this session. */
+	parentLabel: (sessionId: string) => string | null;
+}
+
+/**
+ * §2 Attach signal, tab side: apply capabilities, write the attach-in-place
+ * "Stopped" row when the holder's own process had working helpers (§1), then
+ * adopt, so the row comes before the helper's items.
+ */
+export function runHelperAttach(
+	change: Extract<AttachChange, { attached: true }>,
+	ports: HelperAttachPorts,
+): void {
+	ports.applyInitCapabilities();
+	if (change.stoppedHelpers > 0) {
+		const parent = helpersStoppedParentLabel(
+			change.parentSessionId,
+			change.parentSessionId ? ports.parentLabel(change.parentSessionId) : null,
+		);
+		if (parent) {
+			ports.appendRow(
+				"helpers_stopped",
+				change.stoppedHelpers === 1
+					? t("chat.messages.helpersStopped_one", { parent })
+					: t("chat.messages.helpersStopped_other", {
+							count: change.stoppedHelpers,
+							parent,
+						}),
+			);
+		}
+	}
+	ports.adoptNow(change.helperId);
+}
+
+/** What an engine title reaches ([[Agent-Spawned Sessions]] §2 Label). */
+export interface EngineTitlePorts {
+	isHelperTab: () => boolean;
+	labelIsCustom: () => boolean;
+	/** The tab's saved record carries the user's rename (`titleIsCustom`). */
+	recordMarked: () => boolean;
+	/** The tab label, as a non-custom label. */
+	applyLabel: (title: string) => void;
+	/** The record title, through `applySessionTitle` with `keepCustom`. */
+	applyRecordTitle: (title: string) => void;
+}
+
+/**
+ * One applier per panel for every engine title (roster title, titled
+ * `session_info_update`): it reads the ports at call time and skips a title
+ * it already applied.
+ */
+export function makeEngineTitleApplier(
+	ports: EngineTitlePorts,
+): (title: string | null | undefined) => void {
+	let lastApplied: string | null = null;
+	return (title) => {
+		const decision = decideEngineTitle({
+			title,
+			isHelperTab: ports.isHelperTab(),
+			labelIsCustom: ports.labelIsCustom(),
+			recordMarked: ports.recordMarked(),
+			lastApplied,
+		});
+		if (decision.kind !== "apply") return;
+		lastApplied = decision.title;
+		ports.applyLabel(decision.title);
+		ports.applyRecordTitle(decision.title);
+	};
+}
+
 export function ChatPanel({
 	viewId,
 	tabOrigin,
@@ -552,6 +643,10 @@ export function ChatPanel({
 	restoredForkSessionId,
 	restoredForkTitle,
 	restoredAgentTitle,
+	spawnedBy = null,
+	tabLabelIsCustom = false,
+	helperParent = null,
+	onRevealHelperParent,
 	restoredMessages,
 	restoredContextNotes,
 	historyRecoverable,
@@ -2426,14 +2521,102 @@ export function ChatPanel({
 	// ============================================================
 	// Set by the detach step; read after React commits its row and turn end.
 	const [detachCommitSeq, setDetachCommitSeq] = useState(0);
+
+	// §2 Label and Marking: the helper's roster facts. The status line keeps
+	// the last value after a detach (the agent's words, not a state).
+	const [helperStatus, setHelperStatus] = useState<string | null>(null);
+	const spawnedByRef = useRef(spawnedBy);
+	spawnedByRef.current = spawnedBy;
+	const agentCwdRef = useRef(agentCwd);
+	agentCwdRef.current = agentCwd;
+	const applySessionTitleRef = useRef(sessionHistory.applySessionTitle);
+	applySessionTitleRef.current = sessionHistory.applySessionTitle;
+	const tabLabelIsCustomRef = useRef(tabLabelIsCustom);
+	tabLabelIsCustomRef.current = tabLabelIsCustom;
+	const applyEngineTitle = useMemo(
+		() =>
+			makeEngineTitleApplier({
+				isHelperTab: () => spawnedByRef.current != null,
+				labelIsCustom: () => tabLabelIsCustomRef.current,
+				recordMarked: () => {
+					const sid = acpClient.getSessionId();
+					if (!sid) return false;
+					return (
+						findSessionRecord(plugin.settingsService.getSavedSessions(), {
+							by: "sessionId",
+							id: sid,
+						})?.titleIsCustom === true
+					);
+				},
+				applyLabel: (title) => onLabelChangeRef.current?.(title),
+				applyRecordTitle: (title) => {
+					const sid = acpClient.getSessionId();
+					if (sid) {
+						applySessionTitleRef.current(sid, title, agentCwdRef.current, {
+							keepCustom: true,
+						});
+					}
+				},
+			}),
+		[acpClient, plugin],
+	);
+	const syncHelperInfoRef = useRef<() => void>(() => {});
+	syncHelperInfoRef.current = () => {
+		if (!spawnedByRef.current) return;
+		const info = acpClient.getHelperInfo?.() ?? null;
+		if (!info) return;
+		setHelperStatus(info.reportedStatus);
+		applyEngineTitle(info.title);
+	};
+	useEffect(() => {
+		if (typeof acpClient.onHelperInfo !== "function") return;
+		const unsubInfo = acpClient.onHelperInfo((info) => {
+			if (!spawnedByRef.current) return;
+			setHelperStatus(info.reportedStatus);
+			applyEngineTitle(info.title);
+		});
+		// A titled session_info_update on the helper's own stream.
+		const unsubUpdates = acpClient.onSessionUpdate((update) => {
+			if (update.type !== "session_info_update") return;
+			if (update.sessionId !== acpClient.getSessionId()) return;
+			applyEngineTitle(update.title);
+		});
+		return () => {
+			unsubInfo();
+			unsubUpdates();
+		};
+	}, [acpClient, applyEngineTitle]);
+	// §4: a notify row names its sender by the tab holding that session,
+	// else its engine title on this connection, else the short ID.
+	const setSenderLabelResolver = agent.setSenderLabelResolver;
+	useEffect(() => {
+		setSenderLabelResolver({
+			tabLabel: (id) => plugin.viewRegistry.findSessionHolder(id)?.label ?? null,
+			engineTitle: (id) =>
+				typeof acpClient.getSessionTitle === "function"
+					? acpClient.getSessionTitle(id)
+					: null,
+		});
+		return () => setSenderLabelResolver(null);
+	}, [acpClient, plugin, setSenderLabelResolver]);
+	// An attach in place marks the tab after the attach signal (§2 Marking).
+	const spawnedByTabId = spawnedBy?.tabId ?? null;
+	useEffect(() => {
+		if (spawnedByTabId) syncHelperInfoRef.current();
+	}, [spawnedByTabId]);
 	const helperAttachChangeRef = useRef<(change: AttachChange) => void>(
 		() => {},
 	);
 	helperAttachChangeRef.current = (change) => {
 		if (change.attached) {
-			// The step initializeAgentForTab does for an ordinary tab.
-			agent.applyInitCapabilities();
-			void lazySession.adoptNow(change.helperId);
+			runHelperAttach(change, {
+				applyInitCapabilities: agent.applyInitCapabilities,
+				adoptNow: (id) => void lazySession.adoptNow(id),
+				appendRow: agent.appendSystemNote,
+				parentLabel: (id) =>
+					plugin.viewRegistry.findSessionHolder(id)?.label ?? null,
+			});
+			syncHelperInfoRef.current();
 			return;
 		}
 		runHelperDetach(change, {
@@ -3242,6 +3425,9 @@ export function ChatPanel({
 				deriveAiRenameAffordance({
 					closesSessions: aiRenameDeps.closesSessions(),
 					inFlight,
+					attached:
+						typeof acpClient.isAttached === "function" &&
+						acpClient.isAttached(),
 				}),
 		});
 	}, [onRegisterCallbacks, activeAgentLabel, agentCwd, acpClient, plugin]);
@@ -3658,6 +3844,14 @@ export function ChatPanel({
 						initialModeRequest
 					}
 					onDismiss={linkOriginTab.dismissBanner}
+				/>
+			) : null}
+			{spawnedBy && helperParent ? (
+				<HelperBanner
+					parentLabel={helperParent.label}
+					parentOpen={helperParent.open}
+					onRevealParent={() => onRevealHelperParent?.()}
+					reportedStatus={helperStatus}
 				/>
 			) : null}
 			{messageListElement}

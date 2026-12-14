@@ -226,3 +226,74 @@ describe("export", () => {
 		expect(md).toContain("Kiro started a turn");
 	});
 });
+
+describe("§4 notify sender (step 4c)", () => {
+	async function senderPlugin(holder: { reveal: () => void } | null) {
+		return makeMessageListPlugin({
+			app: { workspace: { getActiveFile: () => null } },
+			settings: { displaySettings: { showEmojis: false } },
+			viewRegistry: { findSessionHolder: vi.fn(() => holder) },
+		});
+	}
+	function senderRow(callerSessionId: string | null): ChatMessage {
+		return {
+			id: "n1",
+			role: "system",
+			content: [
+				{
+					type: "session_notification",
+					callerSessionId,
+					senderLabel: "Lint helper",
+					severity: null,
+					text: "done",
+					notifyId: null,
+				},
+			],
+			timestamp: TS,
+		};
+	}
+	function renderWith(plugin: ReturnType<typeof makeMessageListPlugin>, m: ChatMessage) {
+		return render(
+			<MessageList
+				lastTurnEnd={null}
+				messages={[m]}
+				isSending={false}
+				lazyState="ready"
+				isRestoringSession={false}
+				agentLabel="Kiro"
+				plugin={plugin}
+				view={VIEW}
+				hasActivePermission={false}
+			/>,
+		);
+	}
+
+	it("a sender with a caller ID is a native button that switches to the holder's tab", async () => {
+		const reveal = vi.fn();
+		const plugin = await senderPlugin({ reveal });
+		const { container } = renderWith(plugin, senderRow("helper-1"));
+		const button = container.querySelector("button.agent-client-system-notify-sender");
+		expect(button?.textContent).toBe("Lint helper");
+		(button as HTMLButtonElement).click();
+		expect(reveal).toHaveBeenCalledTimes(1);
+	});
+
+	it("a click when no tab holds the sender shows the notice", async () => {
+		const { Notice } = await import("obsidian");
+		const notices = (Notice as unknown as { instances: Array<{ message: unknown }> }).instances;
+		notices.length = 0;
+		const plugin = await senderPlugin(null);
+		const { container } = renderWith(plugin, senderRow("helper-1"));
+		(container.querySelector("button.agent-client-system-notify-sender") as HTMLButtonElement).click();
+		expect(notices.map((n) => n.message)).toEqual(["[Agent Console] That chat isn't open in a tab."]);
+	});
+
+	it("a sender with no caller ID is plain text, not a button", async () => {
+		const plugin = await senderPlugin(null);
+		const { container } = renderWith(plugin, senderRow(null));
+		expect(container.querySelector("button.agent-client-system-notify-sender")).toBeNull();
+		expect(container.querySelector(".agent-client-system-notify-head")?.textContent).toContain(
+			"Message from Lint helper",
+		);
+	});
+});

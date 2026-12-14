@@ -576,6 +576,26 @@ describe("notify rows", () => {
 		expect(row.senderLabel).toBe("another session");
 	});
 
+	it("the sender label comes from the panel's resolver: tab label, else engine title, else short ID", async () => {
+		const { result } = setup();
+		act(() =>
+			result.current.setSenderLabelResolver({
+				tabLabel: (id) => (id === "tab-holder" ? "Helper tab" : id === "titled" ? "  " : null),
+				engineTitle: (id) => (id === "titled" ? "Roster title" : id === "tab-holder" ? "unused" : null),
+			}),
+		);
+		await feed(
+			result,
+			notify("a", "n1", "tab-holder"),
+			notify("b", "n2", "titled"),
+			notify("c", "n3", "abcdef1234567"),
+		);
+		const labels = result.current.messages.map(
+			(m) => (m.content[0] as { senderLabel: string }).senderLabel,
+		);
+		expect(labels).toEqual(["Helper tab", "Roster title", "abcdef12"]);
+	});
+
 	it("a notify row ends the current assistant message", async () => {
 		const { result } = setup();
 		await feed(result, start("t1"), chunk("before"));

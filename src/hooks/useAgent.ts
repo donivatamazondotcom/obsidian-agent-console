@@ -1,3 +1,4 @@
+import type { SenderLabelLookups } from "../resolvers/helper-tab";
 import type { PermissionScopeChoice, SystemNoteKind } from "../types/chat";
 import type { LiveTurnClock } from "../types/chat-time";
 /**
@@ -128,6 +129,8 @@ export interface UseAgentReturn {
 	endTurnForDetach: (cause: TeardownCause) => boolean;
 	/** §11 Writing a row: one system row after the pending batch. */
 	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
+	/** §4: the notify sender lookup (see useAgentMessages). */
+	setSenderLabelResolver: (lookups: SenderLabelLookups | null) => void;
 	// Permission
 	activePermission: ActivePermission | null;
 	hasActivePermission: boolean;
@@ -303,6 +306,7 @@ export function useAgent(
 			setIgnoreUpdates: agentMessages.setIgnoreUpdates,
 			endTurnForDetach: agentMessages.endTurnForDetach,
 			appendSystemNote: agentMessages.appendSystemNote,
+			setSenderLabelResolver: agentMessages.setSenderLabelResolver,
 
 			// Permission
 			activePermission: agentMessages.activePermission,
@@ -351,6 +355,7 @@ export function useAgent(
 			agentMessages.setIgnoreUpdates,
 			agentMessages.endTurnForDetach,
 			agentMessages.appendSystemNote,
+			agentMessages.setSenderLabelResolver,
 			agentMessages.activePermission,
 			agentMessages.hasActivePermission,
 			agentMessages.approvePermission,

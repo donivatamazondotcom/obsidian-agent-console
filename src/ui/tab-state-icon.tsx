@@ -7,7 +7,7 @@
 import * as React from "react";
 const { useRef, useEffect } = React;
 import { setIcon } from "obsidian";
-import type { TabState } from "../types/tab";
+import type { TabInfo, TabState } from "../types/tab";
 import { t } from "../i18n";
 
 /**
@@ -91,6 +91,56 @@ export function stateLabel(state: TabState): string {
 		case "failed":
 			return t("chat.tabBar.state.failed");
 	}
+}
+
+/** Lucide icon of the helper-tab mark ([[Agent-Spawned Sessions]] §2 Marking). */
+export const HELPER_MARK_ICON = "bot";
+
+/** The mark's tooltip: "Started by ‹parent tab label›". */
+export function helperMarkLabel(parentLabel: string): string {
+	return t("chat.helperSessions.startedBy", { parent: parentLabel });
+}
+
+/**
+ * The parent label a helper tab's mark names: the view's lookup (the
+ * parent's current label while it is open), else the label at link time.
+ */
+export function helperParentLabelOf(
+	tab: TabInfo,
+	lookup?: (tab: TabInfo) => string,
+): string | null {
+	if (!tab.spawnedBy) return null;
+	return lookup?.(tab) ?? tab.spawnedBy.label;
+}
+
+/**
+ * The bot mark before a helper tab's label, in the strip and the rail.
+ * `decorative` (the rail) carries no label, because the rail's key names
+ * itself and shows no aria-label tooltips.
+ */
+export function HelperMark({
+	parentLabel,
+	decorative = false,
+}: {
+	parentLabel: string;
+	decorative?: boolean;
+}) {
+	const ref = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		if (ref.current) setIcon(ref.current, HELPER_MARK_ICON);
+	}, []);
+	if (decorative) {
+		return <span ref={ref} className="agent-client-helper-mark" aria-hidden="true" />;
+	}
+	// Obsidian shows aria-label as the hover tooltip.
+	return (
+		<span
+			ref={ref}
+			className="agent-client-helper-mark"
+			aria-label={helperMarkLabel(parentLabel)}
+			role="img"
+		/>
+	);
 }
 
 /**

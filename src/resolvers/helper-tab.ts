@@ -1,0 +1,87 @@
+/**
+ * Helper-tab decisions ([[Agent-Spawned Sessions]] §1, §2 Label and
+ * Marking, §4). Pure and total: no React, no Obsidian.
+ */
+import type { SpawnedBy } from "../types/tab";
+
+/** A session's short ID, as rows and labels show it. */
+export function shortSessionId(id: string): string {
+	return id.slice(0, 8);
+}
+
+export type EngineTitleDecision =
+	| { kind: "apply"; title: string }
+	| { kind: "skip" };
+
+/**
+ * Whether an engine title (a roster `title` or a titled
+ * `session_info_update`) becomes the tab label and the record title. Only
+ * in a tab with `spawnedBy`, never over a custom label or a record the
+ * user renamed, and never for an empty or already-applied title.
+ */
+export function decideEngineTitle(input: {
+	title: string | null | undefined;
+	isHelperTab: boolean;
+	labelIsCustom: boolean;
+	recordMarked: boolean;
+	lastApplied: string | null;
+}): EngineTitleDecision {
+	const title = input.title?.trim();
+	if (!title) return { kind: "skip" };
+	if (!input.isHelperTab || input.labelIsCustom || input.recordMarked) {
+		return { kind: "skip" };
+	}
+	if (title === input.lastApplied) return { kind: "skip" };
+	return { kind: "apply", title };
+}
+
+/**
+ * The parent a helper tab's mark and banner name. While the parent tab is
+ * open: its current label, as a button. Once it is gone: the label at link
+ * time, as plain text.
+ */
+export function deriveHelperParent(
+	spawnedBy: SpawnedBy,
+	openParent: { label: string } | null,
+): { label: string; open: boolean } {
+	if (!openParent) return { label: spawnedBy.label, open: false };
+	const label = openParent.label.trim() ? openParent.label : spawnedBy.label;
+	return { label, open: true };
+}
+
+/** §4: the two lookups a sender label is resolved from. */
+export interface SenderLabelLookups {
+	/** The label of the tab holding the session (the §1 holder lookup). */
+	tabLabel: (id: string) => string | null;
+	/** The session's engine title on this connection. */
+	engineTitle: (id: string) => string | null;
+}
+
+/**
+ * §4 sender label, resolved when the row is written: the tab label, else
+ * the engine title, else the short ID; `unknown` when no caller is given.
+ */
+export function deriveSenderLabel(
+	callerSessionId: string | null,
+	lookup: SenderLabelLookups,
+	unknown: string,
+): string {
+	if (!callerSessionId) return unknown;
+	const tab = lookup.tabLabel(callerSessionId)?.trim();
+	if (tab) return tab;
+	const title = lookup.engineTitle(callerSessionId)?.trim();
+	if (title) return title;
+	return shortSessionId(callerSessionId);
+}
+
+/**
+ * §1: the parent the attach-in-place "Stopped" row names: the holder tab's
+ * label, else the parent's short ID; null when the parent is unknown.
+ */
+export function helpersStoppedParentLabel(
+	parentSessionId: string | null,
+	holderLabel: string | null,
+): string | null {
+	if (holderLabel?.trim()) return holderLabel;
+	return parentSessionId ? shortSessionId(parentSessionId) : null;
+}

@@ -43,7 +43,12 @@ import type {
 } from "../types/tab-search";
 import { registerOpenMenu, showMenuBelowElement } from "../utils/menu-registry";
 import { holdNextActivationRefocus } from "./composer-focus";
-import { stateIcon, stateIconClass } from "./tab-state-icon";
+import {
+	HELPER_MARK_ICON,
+	helperMarkLabel,
+	stateIcon,
+	stateIconClass,
+} from "./tab-state-icon";
 
 /** Unique id suffix for each panel's hidden search-box label. */
 let labelSeq = 0;
@@ -125,6 +130,8 @@ export function createTabSnapshotSource(input: {
 	/** The agent's default working directory, or null if unknown. */
 	defaultCwdFor: (agentId: string) => string | null;
 	isSameDirectory: (a: string, b: string) => boolean;
+	/** A helper tab's parent label for its mark (§2 Marking). */
+	helperParentLabel?: (tab: TabInfo) => string | null;
 }): (tab: TabInfo) => TabSnapshot {
 	const index = indexSessionRecords(input.getSavedSessions());
 	const byTab = new Map<string, TabSnapshot>();
@@ -147,6 +154,7 @@ export function createTabSnapshotSource(input: {
 			cwd,
 			isDefaultCwd: !!cwd && !!def && input.isSameDirectory(cwd, def),
 			agentName: input.agentName(tab.agentId),
+			helperParentLabel: input.helperParentLabel?.(tab) ?? null,
 		};
 		byTab.set(tab.tabId, snap);
 		return snap;
@@ -541,6 +549,16 @@ export class TabListModal extends SuggestModal<RankedTabSearchResult> {
 		icon.setAttribute("aria-hidden", "true");
 		setIcon(icon, stateIcon(candidate.state));
 		el.appendChild(icon);
+
+		// [[Agent-Spawned Sessions]] §2 Marking: a helper tab's mark.
+		if (candidate.helperParentLabel !== null) {
+			const mark = doc.createElement("span");
+			mark.className = "agent-client-helper-mark";
+			mark.setAttribute("role", "img");
+			mark.setAttribute("aria-label", helperMarkLabel(candidate.helperParentLabel));
+			setIcon(mark, HELPER_MARK_ICON);
+			el.appendChild(mark);
+		}
 
 		const title = doc.createElement(candidate.isActive ? "strong" : "span");
 		title.className = "agent-client-tab-list-row-title";
