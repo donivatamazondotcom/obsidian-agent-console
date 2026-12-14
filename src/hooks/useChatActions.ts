@@ -453,6 +453,9 @@ export function useChatActions(
 					contextNotes: notesToSend,
 					mentionPaths,
 					onContextDelivered: contextNotes.markHydrated,
+					// §3: a send that gave up behind an engine-started turn
+					// because the process went goes back into the composer.
+					onDraftReturned: setRestoredMessage,
 					selection,
 					images: images.length > 0 ? images : undefined,
 					resourceLinks:

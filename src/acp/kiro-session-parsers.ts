@@ -89,7 +89,8 @@ export function parseSessionNotify(params: unknown): KiroSessionNotifyParams {
 	return {
 		sessionId,
 		message,
-		callerSessionId: optString(params.callerSessionId),
+		// §4: an empty caller names no session, so it is read as absent.
+		callerSessionId: optString(params.callerSessionId) || undefined,
 		severity: optString(params.severity),
 		notifyId: optString(params.notifyId),
 	};
