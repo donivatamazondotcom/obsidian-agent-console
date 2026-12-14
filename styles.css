@@ -3615,6 +3615,7 @@ button.agent-client-helper-banner-parent:focus-visible {
 }
 
 .agent-client-tab-rail-flyout-status,
+.agent-client-tab-rail-flyout-helper,
 .agent-client-tab-rail-flyout-renaming {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -3643,6 +3644,24 @@ button.agent-client-helper-banner-parent:focus-visible {
 }
 
 .agent-client-tab-rail-renaming-badge svg {
+	width: 8px;
+	height: 8px;
+}
+
+/* Agent-Spawned Sessions §2 Marking: the helper mark on an icons-only key,
+   at the bottom-right of the state icon (the AI-rename badge is top-right). */
+.agent-client-tab-rail-helper-badge {
+	position: absolute;
+	bottom: 2px;
+	left: calc(50% + 5px);
+	display: inline-flex;
+	color: var(--text-muted);
+	pointer-events: none;
+	filter: drop-shadow(0 0 1px var(--background-secondary))
+		drop-shadow(0 0 1px var(--background-secondary));
+}
+
+.agent-client-tab-rail-helper-badge svg {
 	width: 8px;
 	height: 8px;
 }

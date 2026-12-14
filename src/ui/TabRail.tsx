@@ -34,6 +34,7 @@ import { setIcon } from "obsidian";
 import type { TabInfo } from "../types/tab";
 import type { TabBarProps } from "./TabBar";
 import {
+	HELPER_MARK_ICON,
 	HelperMark,
 	TabStateIcon,
 	helperMarkLabel,
@@ -841,9 +842,12 @@ export function TabRail(props: TabRailProps) {
 								}
 							>
 								<TabStateIcon state={tab.state} decorative />
-								{helperParent !== null && (
-									<HelperMark parentLabel={helperParent} decorative />
-								)}
+								{helperParent !== null &&
+									(named ? (
+										<HelperMark parentLabel={helperParent} decorative />
+									) : (
+										<RailHelperBadge />
+									))}
 								{renamingMark === "corner-badge" && <RailRenamingBadge />}
 								{named && (
 									<span className="agent-client-tab-rail-key-label">
@@ -965,6 +969,25 @@ function RailRenamingBadge() {
 		<span
 			ref={ref}
 			className="agent-client-tab-rail-renaming-badge"
+			aria-hidden="true"
+		/>
+	);
+}
+
+/**
+ * The helper mark on an icons-only key ([[Agent-Spawned Sessions]] §2
+ * Marking): a small badge at the bottom-right of the state icon, so the key
+ * keeps one centered icon. The key's name and flyout carry "Started by".
+ */
+function RailHelperBadge() {
+	const ref = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		if (ref.current) setIcon(ref.current, HELPER_MARK_ICON);
+	}, []);
+	return (
+		<span
+			ref={ref}
+			className="agent-client-tab-rail-helper-badge"
 			aria-hidden="true"
 		/>
 	);
