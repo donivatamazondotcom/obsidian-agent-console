@@ -22,6 +22,7 @@ import type {
 	IChatViewContainer,
 	IChatTabHandle,
 	ChatViewType,
+	SessionHolder,
 } from "../services/view-registry";
 import * as React from "react";
 const { useEffect, useMemo, useCallback, useRef, useState } = React;
@@ -35,6 +36,7 @@ import type {
 	TabState,
 	PerLeafTabState,
 	PersistedTabInfo,
+	SpawnedBy,
 } from "../types/tab";
 import type { NewTabPromptOpts, QuickPrompt } from "../types/quick-prompt";
 import type { QuickPromptGesture } from "../services/quick-prompts-logic";
@@ -107,7 +109,8 @@ import {
 	matchPromptsForNote,
 	type NoteMatchContext,
 } from "../services/quick-prompts-logic";
-import type { AcpClient } from "../acp/acp-client";
+import type { AcpClient, HelperEvent } from "../acp/acp-client";
+import { findSessionRecord } from "../services/session-record";
 import { VIEW_TYPE_CHAT } from "./chat-view-type";
 import { useTabListPanel } from "./useTabListPanel";
 import {
@@ -258,6 +261,46 @@ export function persistedToRuntime(persisted: PersistedTabInfo[]): TabInfo[] {
 	}));
 }
 
+/** What a view does with a `linked` helper event ([[Agent-Spawned Sessions]] §1, §2). */
+export type HelperLinkPlan =
+	| { kind: "attach-in-place"; holder: SessionHolder; spawnedBy: SpawnedBy }
+	| {
+			kind: "open-tab";
+			insertAfter: string;
+			label: string;
+			spawnedBy: SpawnedBy;
+	  };
+
+/**
+ * One tab per helper, on every link: a tab holding the helper ID in any
+ * view is attached in place; otherwise a tab opens after the parent,
+ * labelled with the engine's title, or "Helper of ‹parent tab label›"
+ * before one arrives.
+ */
+export function planHelperLink(input: {
+	holder: SessionHolder | null;
+	parent: { tabId: string; sessionId: string; label: string };
+	title: string | null;
+}): HelperLinkPlan {
+	const spawnedBy: SpawnedBy = {
+		tabId: input.parent.tabId,
+		sessionId: input.parent.sessionId,
+		label: input.parent.label,
+	};
+	if (input.holder) {
+		return { kind: "attach-in-place", holder: input.holder, spawnedBy };
+	}
+	const title = input.title?.trim();
+	return {
+		kind: "open-tab",
+		insertAfter: input.parent.tabId,
+		label: title
+			? title
+			: t("chat.helperSessions.defaultLabel", { parent: input.parent.label }),
+		spawnedBy,
+	};
+}
+
 /**
  * Build the quick-prompt match context from the workspace's active note, for
  * the zero-tab landing's quick-prompt chips. No active note → empty context
@@ -379,6 +422,11 @@ function ChatComponent({
 		}
 		return map;
 	}, [restoredLeaf]);
+
+	// Helper tabs work in their parent's folder ([[Agent-Spawned Sessions]] §2).
+	const [helperCwdByTabId, setHelperCwdByTabId] = useState<
+		Record<string, string>
+	>({});
 
 	// Per-tab restored session mode, keyed by tabId (I231). Validated at the
 	// deserialize edge: only a non-empty string is passed on; anything else
@@ -568,12 +616,28 @@ function ChatComponent({
 		});
 	}, [plugin, viewId]);
 
+	// [[Agent-Spawned Sessions]] §1 Telling the view: one `onHelperEvent`
+	// subscription per tab client this view creates. The handler is read
+	// through a ref because it closes over the latest tabs.
+	const helperEventRef = useRef<
+		(tabId: string, client: AcpClient, event: HelperEvent) => void
+	>(() => {});
+	const helperUnsubsRef = useRef(new Map<string, () => void>());
+
 	const getOrCreateClient = useCallback(
-		(tabId: string): AcpClient => {
+		(tabId: string, opts?: { trackMcpAuth?: boolean }): AcpClient => {
 			let client = acpClientsRef.current.get(tabId);
 			if (!client) {
-				client = plugin.getOrCreateAcpClient(tabId);
-				acpClientsRef.current.set(tabId, client);
+				const created = plugin.getOrCreateAcpClient(tabId, opts);
+				client = created;
+				acpClientsRef.current.set(tabId, created);
+				helperUnsubsRef.current.get(tabId)?.();
+				helperUnsubsRef.current.set(
+					tabId,
+					created.onHelperEvent((event) =>
+						helperEventRef.current(tabId, created, event),
+					),
+				);
 			}
 			return client;
 		},
@@ -586,6 +650,8 @@ function ChatComponent({
 			// call removeAcpClient a second time mid-discard and this view
 			// never hands out the retiring client.
 			acpClientsRef.current.delete(tabId);
+			helperUnsubsRef.current.get(tabId)?.();
+			helperUnsubsRef.current.delete(tabId);
 			await plugin.removeAcpClient(tabId, unsentDiscard);
 			tabSessionIdsRef.current.delete(tabId);
 			tabRecordIdsRef.current.delete(tabId);
@@ -596,6 +662,8 @@ function ChatComponent({
 	// Cleanup all clients on unmount
 	useEffect(() => {
 		return () => {
+			for (const unsub of helperUnsubsRef.current.values()) unsub();
+			helperUnsubsRef.current.clear();
 			for (const tabId of acpClientsRef.current.keys()) {
 				void plugin.removeAcpClient(tabId);
 			}
@@ -1210,6 +1278,160 @@ function ChatComponent({
 		},
 		[],
 	);
+
+	// ============================================================
+	// [[Agent-Spawned Sessions]] §1 holder lookup and §2 opening
+	// ============================================================
+
+	/**
+	 * The tab of this view that holds `sessionId`: open, restored, released
+	 * or detached. Reads the live and persisted session maps and the tab's
+	 * client, which keeps its session ID across a detach.
+	 */
+	const findHolderTabId = useCallback((sessionId: string): string | null => {
+		for (const tab of tabsRef.current) {
+			const held =
+				tabSessionIdsRef.current.get(tab.tabId) === sessionId ||
+				persistedSessionIdsRef.current.get(tab.tabId) === sessionId ||
+				acpClientsRef.current.get(tab.tabId)?.getSessionId() === sessionId;
+			if (held) return tab.tabId;
+		}
+		return null;
+	}, []);
+
+	const sessionHolderFor = useCallback(
+		(tabId: string): SessionHolder | null => {
+			const tab = tabsRef.current.find((t) => t.tabId === tabId);
+			if (!tab) return null;
+			return {
+				viewId: view.viewId,
+				tabId,
+				label: tab.label,
+				reveal: () => {
+					tabManager.setActiveTab(tabId);
+					view.revealOwningLeaf();
+				},
+				attachHelper: (parent, helperId, spawnedBy) => {
+					const client = getOrCreateClient(tabId);
+					void client
+						.attach(parent, helperId, { tabId })
+						.catch((err: unknown) =>
+							getLogger().warn("[ChatView] Attach in place failed:", err),
+						);
+					const current = tabsRef.current.find((t) => t.tabId === tabId);
+					if (spawnedBy && current && !current.spawnedBy) {
+						tabManager.setSpawnedBy(tabId, spawnedBy);
+					}
+				},
+			};
+		},
+		[view, tabManager, getOrCreateClient],
+	);
+
+	useEffect(() => {
+		view.setSessionHolderSource((sessionId) => {
+			const tabId = findHolderTabId(sessionId);
+			return tabId ? sessionHolderFor(tabId) : null;
+		});
+		return () => view.setSessionHolderSource(null);
+	}, [view, findHolderTabId, sessionHolderFor]);
+
+	/**
+	 * A `linked` event from a tab client of this view: attach the tab that
+	 * already holds the helper, in any view, or open a background tab after
+	 * the parent, attached before its panel mounts.
+	 */
+	const handleHelperLinked = useCallback(
+		async (emitterTabId: string, parentClient: AcpClient, event: HelperEvent) => {
+			if (event.kind !== "linked") return;
+			const parentTabId =
+				findHolderTabId(event.parentSessionId) ?? emitterTabId;
+			const parentTab = tabsRef.current.find((t) => t.tabId === parentTabId);
+			if (!parentTab) return;
+			const plan = planHelperLink({
+				holder: plugin.viewRegistry.findSessionHolder(event.helperId),
+				parent: {
+					tabId: parentTabId,
+					sessionId: event.parentSessionId,
+					label: parentTab.label,
+				},
+				title: event.title,
+			});
+			if (plan.kind === "attach-in-place") {
+				plan.holder.attachHelper(parentClient, event.helperId, plan.spawnedBy);
+				return;
+			}
+			// Seed from the local record that holds the helper's ID, so the
+			// tab's first save can't overwrite a longer saved transcript.
+			const record = findSessionRecord(
+				plugin.settingsService.getSavedSessions(),
+				{ by: "sessionId", id: event.helperId },
+			);
+			const [messages, contextNotes] = record
+				? await Promise.all([
+						persistenceStorage.loadSessionMessages(
+							record.sessionId,
+							record.recordId,
+						),
+						persistenceStorage.loadSessionContextNotes(
+							record.sessionId,
+							record.recordId,
+						),
+					])
+				: [null, null];
+			// The await may have let another link or a holder appear.
+			const late = plugin.viewRegistry.findSessionHolder(event.helperId);
+			if (late) {
+				late.attachHelper(parentClient, event.helperId, plan.spawnedBy);
+				return;
+			}
+			if (!tabsRef.current.some((t) => t.tabId === parentTabId)) return;
+			const newTabId = tabManager.addTab(
+				parentTab.agentId,
+				plan.label,
+				false,
+				"fresh",
+				false,
+				{ insertAfter: plan.insertAfter, spawnedBy: plan.spawnedBy },
+			);
+			// Attach before the panel mounts, so it never spawns its own process.
+			const client = getOrCreateClient(newTabId, { trackMcpAuth: false });
+			void client
+				.attach(parentClient, event.helperId, { tabId: newTabId })
+				.catch((err: unknown) =>
+					getLogger().warn("[ChatView] Helper attach failed:", err),
+				);
+			const cwd = getWorkingDirectoryForTab(parentTabId);
+			if (cwd) {
+				setHelperCwdByTabId((prev) => ({ ...prev, [newTabId]: cwd }));
+			}
+			persistedSessionIdsRef.current.set(newTabId, event.helperId);
+			if (record?.recordId) {
+				persistedRecordIdsRef.current.set(newTabId, record.recordId);
+			}
+			setReopenPayload((prev) => ({
+				...prev,
+				[newTabId]: {
+					sessionId: event.helperId,
+					messages: messages ?? [],
+					contextNotes: contextNotes ?? [],
+				},
+			}));
+		},
+		[
+			plugin,
+			tabManager,
+			findHolderTabId,
+			getOrCreateClient,
+			getWorkingDirectoryForTab,
+			persistenceStorage,
+		],
+	);
+	helperEventRef.current = (tabId, client, event) => {
+		void handleHelperLinked(tabId, client, event).catch((err: unknown) =>
+			getLogger().warn("[ChatView] Helper link failed:", err),
+		);
+	};
 
 	/** Find a tab that owns the given session ID (for I20: avoid restoring an already-open session) */
 	const findTabBySessionId = useCallback(
@@ -1843,7 +2065,10 @@ function ChatComponent({
 								tabOrigin={tab.origin}
 								tabLabel={tab.label}
 								tabLabelIsDefault={tab.labelIsDefault === true}
-								workingDirectory={restoredCwdByTabId[tab.tabId]}
+								workingDirectory={
+									restoredCwdByTabId[tab.tabId] ??
+									helperCwdByTabId[tab.tabId]
+								}
 								restoredModeId={restoredModeByTabId[tab.tabId]}
 								restoredKiroEngine={restoredEngineByTabId[tab.tabId]}
 								restoredRecordId={persistedRecordIdsRef.current.get(
@@ -2127,6 +2352,21 @@ export class ChatView extends ItemView implements IChatViewContainer {
 	/** Reopen the most-recently-closed tab and restore its conversation (F13). */
 	reopenClosedTab(): void {
 		this.reopenClosedTabFn?.();
+	}
+
+	private sessionHolderSource:
+		| ((sessionId: string) => SessionHolder | null)
+		| null = null;
+
+	/** [[Agent-Spawned Sessions]] §1: registered by ChatComponent. */
+	setSessionHolderSource(
+		fn: ((sessionId: string) => SessionHolder | null) | null,
+	): void {
+		this.sessionHolderSource = fn;
+	}
+
+	findSessionHolder(sessionId: string): SessionHolder | null {
+		return this.sessionHolderSource?.(sessionId) ?? null;
 	}
 
 	private liveSessionIdsSource: (() => string[]) | null = null;
