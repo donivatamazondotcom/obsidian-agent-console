@@ -164,12 +164,15 @@ describe("system row render", () => {
 		expect(container.querySelectorAll(".agent-client-stamp-prompt")).toHaveLength(1);
 	});
 
-	it("a notify row shows the sender line, its severity and its text", () => {
+	// Smoke F1: Kiro marks a routine task hand-off "warning", so the engine's
+	// severity token is kept in the record but never shown.
+	it("a notify row shows the sender line and its text, not the engine's severity token", () => {
 		const { container } = renderList([notify("n1")]);
 		const row = container.querySelector(".agent-client-message-system");
 		expect(row?.textContent).toContain("Message from Test runner");
-		expect(row?.textContent).toContain("info");
 		expect(row?.textContent).toContain("please run the tests");
+		expect(row?.textContent).not.toContain("info");
+		expect(row?.querySelector(".agent-client-system-notify-severity")).toBeNull();
 	});
 
 	it("a notify's text renders as markdown, never as an a2ui surface host", () => {

@@ -503,7 +503,9 @@ function ContentBlock({
 			return <span className="agent-client-system-row-text">{content.text}</span>;
 
 		case "session_notification":
-			// A message from another session (§4). Its text renders as
+			// A message from another session (§4). The engine's severity is
+			// kept in the record but not shown: Kiro marks a routine task
+			// hand-off "warning". Its text renders as
 			// markdown and never as a2ui surfaces: only assistant text is
 			// split into surfaces, and buttons answer this tab's own agent.
 			return (
@@ -514,11 +516,6 @@ function ContentBlock({
 							callerSessionId={content.callerSessionId}
 							senderLabel={content.senderLabel}
 						/>
-						{content.severity !== null && content.severity !== "" && (
-							<span className="agent-client-system-notify-severity">
-								{content.severity}
-							</span>
-						)}
 					</div>
 					<MarkdownRenderer text={content.text} plugin={plugin} />
 				</div>

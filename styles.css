@@ -2114,10 +2114,6 @@ del.acp-header-branded-profile {
 	font-weight: var(--font-semibold);
 }
 
-.agent-client-system-notify-severity {
-	color: var(--text-faint);
-}
-
 /* §4: a sender with a caller ID, and a helper banner's open parent, are
  * native buttons shown as inline links (Agent-Spawned Sessions §2, §4). */
 button.agent-client-system-notify-sender,
