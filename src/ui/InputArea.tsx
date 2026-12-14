@@ -230,6 +230,8 @@ export interface InputAreaProps {
 	sessionGone?: boolean;
 	/** Whether a session is being restored (load/resume/fork) */
 	isRestoringSession: boolean;
+	/** A first-run card is visible: typing stays, sending doesn't (design C § 6). */
+	setupNeeded?: boolean;
 	/** Display name of the active agent */
 	agentLabel: string;
 	/** Available slash commands */
@@ -386,6 +388,7 @@ export function InputArea({
 	lazyState,
 	sessionGone = false,
 	isRestoringSession,
+	setupNeeded = false,
 	agentLabel,
 	availableCommands,
 	restoredMessage,
@@ -1383,6 +1386,7 @@ export function InputArea({
 		isQueued,
 		hasContent: inputValue.trim() !== "" || attachedFiles.length > 0,
 		isRestoringSession,
+		setupNeeded,
 	});
 
 	/**

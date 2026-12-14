@@ -392,7 +392,10 @@ describe("useChatActions handleReload — single lazy owner (I229)", () => {
 		it("soft reload the owner blocks shows no notice", async () => {
 			noticeMessages.length = 0;
 			const { result, reloadNow } = setup({}, [msg()]);
-			reloadNow.mockImplementation(async () => ({ kind: "blocked" as const }));
+			// The lazy owner's gate said no (ReloadNowOutcome `blocked`).
+			reloadNow.mockImplementation(
+				async () => ({ kind: "blocked" }) as unknown as Awaited<ReturnType<typeof reloadNow>>,
+			);
 			await result.current.handleReload(false);
 			expect(noticeMessages).toEqual([]);
 		});

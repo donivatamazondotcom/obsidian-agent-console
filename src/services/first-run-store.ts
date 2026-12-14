@@ -169,22 +169,26 @@ export function createFirstRunStore(deps: FirstRunStoreDeps): FirstRunStore {
 			const s = findAgentSettings(settings, a.id);
 			if (s) keys.set(a.id, agentDetectionInputKey(s, settings));
 		}
-		const record = (id: string, found: boolean) => {
+		// `notify`: an answer that lands mid-probe emits, so a stored prompt
+		// waiting on its target fires on that agent's own answer, not the
+		// slowest one's (§ 6). The settle loop below emits once instead.
+		const record = (id: string, found: boolean, notify = true) => {
 			if (disposed || runEpoch !== epoch) return;
 			const prev = readyById.get(id);
 			if (prev && prev.epoch === runEpoch) return;
 			readyById.set(id, { epoch: runEpoch, found, inputKey: keys.get(id) ?? "" });
+			if (notify) emit();
 		};
 		const run = {
 			epoch: runEpoch,
 			settled: false,
 			promise: deps
-				.probeReady(record)
+				.probeReady((id, found) => record(id, found))
 				.catch(() => new Set<string>())
 				.then((ready) => {
 					run.settled = true;
 					if (disposed || runEpoch !== epoch) return ready;
-					for (const id of keys.keys()) record(id, ready.has(id));
+					for (const id of keys.keys()) record(id, ready.has(id), false);
 					facts = {
 						epoch: runEpoch,
 						ready,

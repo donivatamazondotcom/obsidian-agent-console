@@ -656,3 +656,19 @@ describe("searchInputsFor", () => {
 	});
 });
 
+
+describe("per-agent answers notify subscribers (§ 6 stored first prompt)", () => {
+	it("an agent's answer that lands mid-probe notifies, before the probe settles", () => {
+		const h = harness();
+		let calls = 0;
+		h.store.subscribe(() => {
+			calls++;
+		});
+		void h.store.detectAgents();
+		const before = calls;
+		h.readyCalls[0].onResult("claude-code-acp", true);
+		expect(calls).toBe(before + 1);
+		expect(h.store.currentReadyAnswer("claude-code-acp")?.found).toBe(true);
+		expect(h.store.getSnapshot().probing).toBe(true);
+	});
+});
