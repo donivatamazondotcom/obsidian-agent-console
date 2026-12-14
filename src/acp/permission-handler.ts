@@ -41,6 +41,23 @@ interface PendingPermission {
 	rawKinds: Map<string, string | null | undefined>;
 	/** The request's `_meta`, for V3 consent replies (S5). */
 	requestMeta: unknown;
+	/** The original request, so it can move to another manager (b3 §5). */
+	params: acp.RequestPermissionRequest;
+	/** When the request first arrived (epoch ms), kept across a move. */
+	arrivedAt: number;
+}
+
+/**
+ * A pending request taken out of one manager to be shown and answered in
+ * another ([[Agent-Spawned Sessions – b3 delta, helper tabs on demand]] §5:
+ * closing a helper tab moves its requests to the parent; §1: a request
+ * queued before the link moves to the parent at link). The resolver is the
+ * agent's original one, so the move answers nothing.
+ */
+export interface MovedPermission {
+	params: acp.RequestPermissionRequest;
+	resolve: (response: acp.RequestPermissionResponse) => void;
+	arrivedAt: number;
 }
 
 /**
@@ -71,6 +88,9 @@ export class PermissionManager {
 		options: PermissionOption[];
 		sessionId: string;
 	}> = [];
+
+	/** b3: listeners told which sessions' pending sets changed. */
+	private pendingListeners = new Set<(sessionId: string) => void>();
 
 	constructor(callbacks: PermissionManagerCallbacks, autoAllow: boolean) {
 		this.logger = getLogger();
@@ -130,19 +150,83 @@ export class PermissionManager {
 			});
 		}
 
-		// Generate unique ID for this permission request
+		return new Promise((resolve) => {
+			this.enqueue(params, display, resolve, Date.now());
+		});
+	}
+
+	/**
+	 * Show requests taken from another manager and wait for the user here,
+	 * in their order, under `display` (b3 §1, §5). Never auto-allowed: each
+	 * was already waiting for the user, and a move must not answer it.
+	 */
+	adoptPending(entries: readonly MovedPermission[], display: PermissionDisplay): void {
+		for (const entry of entries) {
+			this.enqueue(entry.params, display, entry.resolve, entry.arrivedAt);
+		}
+	}
+
+	/**
+	 * Take out every request one session asked, in queue order, without
+	 * answering it or changing its row (b3 §5: the requests move with their
+	 * resolvers). The next request becomes active when the active one left.
+	 */
+	takePendingFor(sessionId: string): MovedPermission[] {
+		const taken: MovedPermission[] = [];
+		const activeId = this.requestQueue[0]?.requestId;
+		let removedActive = false;
+		for (const entry of this.requestQueue) {
+			const request = this.pendingRequests.get(entry.requestId);
+			if (!request || request.askedBy !== sessionId) continue;
+			taken.push({
+				params: request.params,
+				resolve: request.resolve,
+				arrivedAt: request.arrivedAt,
+			});
+			this.pendingRequests.delete(entry.requestId);
+			if (entry.requestId === activeId) removedActive = true;
+		}
+		if (taken.length === 0) return taken;
+		this.requestQueue = this.requestQueue.filter((entry) =>
+			this.pendingRequests.has(entry.requestId),
+		);
+		if (removedActive) this.activateNext();
+		this.notifyPending([sessionId]);
+		return taken;
+	}
+
+	/**
+	 * Listen for changes to a session's pending requests (b3 §12 data path,
+	 * and the permission-wait effect). Called once per changed session per
+	 * operation, after the change. Returns the unsubscribe.
+	 */
+	onPendingChange(listener: (sessionId: string) => void): () => void {
+		this.pendingListeners.add(listener);
+		return () => {
+			this.pendingListeners.delete(listener);
+		};
+	}
+
+	private notifyPending(sessionIds: Iterable<string>): void {
+		const seen = new Set<string>();
+		for (const id of sessionIds) {
+			if (seen.has(id)) continue;
+			seen.add(id);
+			for (const listener of [...this.pendingListeners]) listener(id);
+		}
+	}
+
+	/** Add one request to the queue, show its row and keep its resolver. */
+	private enqueue(
+		params: acp.RequestPermissionRequest,
+		display: PermissionDisplay | undefined,
+		resolve: (response: acp.RequestPermissionResponse) => void,
+		arrivedAt: number,
+	): void {
 		const requestId = crypto.randomUUID();
 		const { sessionId, toolCallId } = rowKey(params, display);
 		const normalizedOptions = normalizeOptions(params);
-
 		const isFirstRequest = this.requestQueue.length === 0;
-
-		// Prepare permission request data
-		const permissionRequestData = {
-			requestId: requestId,
-			options: normalizedOptions,
-			isActive: isFirstRequest,
-		};
 
 		this.requestQueue.push({
 			requestId,
@@ -156,23 +240,27 @@ export class PermissionManager {
 		this.callbacks.onSessionUpdate({
 			...requestRow(params, sessionId, toolCallId, display),
 			status: toolCallInfo?.status || "pending",
-			permissionRequest: permissionRequestData,
+			permissionRequest: {
+				requestId,
+				options: normalizedOptions,
+				isActive: isFirstRequest,
+			},
 			// Chat Timestamps: lets the row leave its wait out of its duration.
 			requestedAt: Date.now(),
 		});
 
-		// Return a Promise that will be resolved when user clicks a button
-		return new Promise((resolve) => {
-			this.pendingRequests.set(requestId, {
-				resolve,
-				toolCallId,
-				options: normalizedOptions,
-				sessionId,
-				askedBy: params.sessionId,
-				rawKinds: new Map(params.options.map((o) => [o.optionId, o.kind])),
-				requestMeta: params._meta,
-			});
+		this.pendingRequests.set(requestId, {
+			resolve,
+			toolCallId,
+			options: normalizedOptions,
+			sessionId,
+			askedBy: params.sessionId,
+			rawKinds: new Map(params.options.map((o) => [o.optionId, o.kind])),
+			requestMeta: params._meta,
+			params,
+			arrivedAt,
 		});
+		this.notifyPending([params.sessionId]);
 	}
 
 	/**
@@ -198,6 +286,7 @@ export class PermissionManager {
 				isActive: false,
 			},
 		});
+		this.notifyPending([params.sessionId]);
 	}
 
 	/** Whether a request from this session is waiting for an answer. */
@@ -222,11 +311,14 @@ export class PermissionManager {
 
 		const { resolve, toolCallId, options, sessionId, rawKinds, requestMeta } = request;
 
-		// Reflect the selection in the UI via session update
+		// Reflect the selection in the UI via session update. A row shown
+		// under another session is never one of that tab's own calls, so its
+		// final state comes only from here and the settle paths (b3 §1).
 		this.callbacks.onSessionUpdate({
 			type: "tool_call_update",
 			sessionId,
 			toolCallId,
+			...(sessionId !== request.askedBy && { status: "completed" as const }),
 			permissionRequest: {
 				requestId,
 				options,
@@ -249,6 +341,7 @@ export class PermissionManager {
 			(entry) => entry.requestId !== requestId,
 		);
 		this.activateNext();
+		this.notifyPending([request.askedBy]);
 	}
 
 	/**
@@ -262,11 +355,39 @@ export class PermissionManager {
 		this.logger.log(
 			`[PermissionManager] Cancelling ${this.pendingRequests.size} pending permission requests`,
 		);
+		const askers = [...this.pendingRequests.values()].map((r) => r.askedBy);
 		this.pendingRequests.forEach((request, requestId) =>
 			this.settleCancelled(requestId, request),
 		);
 		this.pendingRequests.clear();
 		this.requestQueue = [];
+		this.notifyPending(askers);
+	}
+
+	/**
+	 * Cancel every pending request except those the named sessions asked
+	 * (b3 §1: parent Stop cancels the parent's own requests and unknown,
+	 * unlinked IDs' requests, never a linked helper's, because a helper is
+	 * stopped from its own row).
+	 */
+	cancelExcept(keepSessionIds: Iterable<string>): void {
+		const keep = new Set(keepSessionIds);
+		const activeId = this.requestQueue[0]?.requestId;
+		let removedActive = false;
+		const askers: string[] = [];
+		for (const entry of [...this.requestQueue]) {
+			const request = this.pendingRequests.get(entry.requestId);
+			if (!request || keep.has(request.askedBy)) continue;
+			this.settleCancelled(entry.requestId, request);
+			this.pendingRequests.delete(entry.requestId);
+			askers.push(request.askedBy);
+			if (entry.requestId === activeId) removedActive = true;
+		}
+		this.requestQueue = this.requestQueue.filter((entry) =>
+			this.pendingRequests.has(entry.requestId),
+		);
+		if (removedActive) this.activateNext();
+		this.notifyPending(askers);
 	}
 
 	/**
@@ -279,16 +400,19 @@ export class PermissionManager {
 	cancelForSession(sessionId: string): void {
 		const activeId = this.requestQueue[0]?.requestId;
 		let removedActive = false;
+		let removed = false;
 		for (const [requestId, request] of [...this.pendingRequests]) {
 			if (request.askedBy !== sessionId) continue;
 			this.settleCancelled(requestId, request);
 			this.pendingRequests.delete(requestId);
+			removed = true;
 			if (requestId === activeId) removedActive = true;
 		}
 		this.requestQueue = this.requestQueue.filter((entry) =>
 			this.pendingRequests.has(entry.requestId),
 		);
 		if (removedActive) this.activateNext();
+		if (removed) this.notifyPending([sessionId]);
 	}
 
 	/** Show one request as cancelled and answer it `cancelled`. */
@@ -369,6 +493,9 @@ function requestRow(
 		kind: (toolCallInfo?.kind as acp.ToolKind | undefined) ?? undefined,
 		content: AcpTypeConverter.toToolCallContent(toolCallInfo?.content),
 		rawInput: toolCallInfo?.rawInput as { [k: string]: unknown } | undefined,
+		// b3 §1: a row shown under another session names who asked, so the
+		// tab never treats it as one of its own calls.
+		...(sessionId !== params.sessionId && { askedBy: params.sessionId }),
 	};
 }
 

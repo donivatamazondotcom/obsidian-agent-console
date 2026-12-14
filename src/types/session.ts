@@ -490,6 +490,12 @@ export interface ToolCall extends SessionUpdateBase {
 	requestedAt?: number;
 	/** When the permission was answered (epoch ms). Cancel paths set none. */
 	answeredAt?: number;
+	/**
+	 * b3: the session that asked, set only when the request's row is shown
+	 * under another session (a helper's request in its parent's chat). Such
+	 * a row is never one of the tab's own calls.
+	 */
+	askedBy?: string;
 }
 
 /**
