@@ -289,26 +289,39 @@ export function FirstRunCardView({ card, onAction, copied = false }: FirstRunCar
 			{(primary || links.length > 0) && (
 				<div className="agent-client-first-run-actions">
 					{primary && (
-						<button
-							type="button"
-							className="mod-cta agent-client-first-run-primary"
-							disabled={primary.busy === true}
-							onClick={() => onAction(primary.action)}
-						>
-							{buttonLabel(primary, copied)}
-						</button>
+						<div className="agent-client-first-run-primary-row">
+							<button
+								type="button"
+								className="mod-cta agent-client-first-run-primary"
+								disabled={primary.busy === true}
+								onClick={() => onAction(primary.action)}
+							>
+								{buttonLabel(primary, copied)}
+							</button>
+						</div>
 					)}
-					{links.map((link, i) => (
-						<button
-							key={`${link.action.kind}-${i}`}
-							type="button"
-							className="agent-client-first-run-link"
-							disabled={link.busy === true}
-							onClick={() => onAction(link.action)}
-						>
-							{buttonLabel(link, copied)}
-						</button>
-					))}
+					{links.length > 0 && (
+						<div className="agent-client-first-run-links">
+							{links.map((link, i) => (
+								<React.Fragment key={`${link.action.kind}-${i}`}>
+									{/* A visual separator only; each link is its own button. */}
+									{i > 0 && (
+										<span className="agent-client-first-run-sep" aria-hidden="true">
+											·
+										</span>
+									)}
+									<button
+										type="button"
+										className="agent-client-first-run-link"
+										disabled={link.busy === true}
+										onClick={() => onAction(link.action)}
+									>
+										{buttonLabel(link, copied)}
+									</button>
+								</React.Fragment>
+							))}
+						</div>
+					)}
 				</div>
 			)}
 		</div>

@@ -1381,9 +1381,23 @@ del.acp-header-branded-profile {
 
 .agent-client-first-run-actions {
 	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+/* Secondary links on their own row, a muted dot between each pair. */
+.agent-client-first-run-links {
+	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--size-4-2);
+	column-gap: var(--size-4-2);
+	row-gap: var(--size-2-2);
+}
+
+.agent-client-first-run-sep {
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
 }
 
 .agent-client-first-run-actions .agent-client-first-run-primary {

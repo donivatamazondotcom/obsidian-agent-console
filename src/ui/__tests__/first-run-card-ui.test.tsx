@@ -130,6 +130,31 @@ describe("FirstRunCardView rendering", () => {
 		for (const wbr of Array.from(breaks)) expect(wbr.previousSibling?.textContent?.endsWith("/")).toBe(true);
 	});
 
+	it("links sit on their own row after the primary, with a dot between each pair that screen readers skip", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		await warmFacts(s, []);
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		await flush();
+		const actions = container.querySelector(".agent-client-first-run-actions") as HTMLElement;
+		const rows = Array.from(actions.children);
+		expect(rows).toHaveLength(2);
+		expect(rows[0].querySelector(".agent-client-first-run-primary")?.textContent).toBe("Add connector");
+		const links = rows[1].querySelectorAll(".agent-client-first-run-link");
+		expect(Array.from(links).map((l) => l.textContent)).toEqual([
+			"Copy command",
+			"Try starting Claude Code anyway",
+			"Use another agent",
+		]);
+		const seps = rows[1].querySelectorAll(".agent-client-first-run-sep");
+		expect(seps).toHaveLength(2);
+		for (const sep of Array.from(seps)) {
+			expect(sep.getAttribute("aria-hidden")).toBe("true");
+			expect(sep.textContent).toBe("·");
+			expect(sep.previousElementSibling?.classList.contains("agent-client-first-run-link")).toBe(true);
+			expect(sep.nextElementSibling?.classList.contains("agent-client-first-run-link")).toBe(true);
+		}
+	});
+
 	it("the landing has no Try starting <Target> anyway", async () => {
 		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
 		await warmFacts(s, []);
