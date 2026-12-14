@@ -26,6 +26,7 @@ import { decideProcessHold } from "../../resolvers/process-hold";
 import { deriveSendAffordance, isSessionLive } from "../../resolvers/send-affordance";
 import { createQuickPromptBridge } from "../../ui/quick-prompt-bridge";
 import { useFirstRunCard } from "../../ui/FirstRunCard";
+import { runHelperAttach } from "../../ui/ChatPanel";
 import {
 	createFirstRunStore,
 	type FirstRunStore,
@@ -135,7 +136,7 @@ function mountTab(
 	props: TabProps,
 	opts: { eager?: boolean; acquire?: () => Promise<SessionAcquisitionResult> } = {},
 ) {
-	const spawn = { initialize: 0, acquire: 0 };
+	const spawn = { initialize: 0, acquire: 0, load: 0 };
 	const sent: string[] = [];
 	const hook = renderHook(
 		(p: TabProps) => {
@@ -175,7 +176,10 @@ function mountTab(
 					spawn.acquire++;
 					return opts.acquire ? opts.acquire() : { ok: true, sessionId: "s1" };
 				},
-				loadExistingSession: async () => ({ ok: true, sessionId: "r1" }),
+				loadExistingSession: async (id: string) => {
+					spawn.load++;
+					return { ok: true, sessionId: id };
+				},
 				sendPrompt: async () => {},
 				eagerAcquire: opts.eager ?? true,
 				canStart: gate.canStart,
@@ -299,7 +303,7 @@ describe("rendered boundary: nothing spawns under a card (T11)", () => {
 			hook.result.current.lazy.onAttachIntent();
 			await new Promise((r) => setTimeout(r, 300));
 		});
-		expect(spawn).toEqual({ initialize: 0, acquire: 0 });
+		expect(spawn).toEqual({ initialize: 0, acquire: 0, load: 0 });
 		expect(hook.result.current.send("hello")).toMatchObject({
 			canSend: false,
 			buttonDisabled: true,
@@ -437,7 +441,7 @@ describe("stored first prompt (T6d, T6f, T6g)", () => {
 		await flush();
 		expect(hook.result.current.composer).toBe("plan my week");
 		expect(sent).toEqual([]);
-		expect(spawn).toEqual({ initialize: 0, acquire: 0 });
+		expect(spawn).toEqual({ initialize: 0, acquire: 0, load: 0 });
 	});
 
 	it("cold store: waits for the target's own answer, then fires before the slowest agent answers (T6f)", async () => {
@@ -613,5 +617,36 @@ describe("the card in a tab", () => {
 		const { hook } = mountTab(s, { agentId: CLAUDE, messages: [{ id: "m1" }] }, { eager: false });
 		await flush();
 		expect(hook.result.current.card).toBeNull();
+	});
+});
+
+// ── Helper tabs (Agent-Spawned Sessions) meet the gate ────────────────────
+
+describe("an attached helper tab", () => {
+	it("an attach counts as a measured start: the helper loads, no card, send allowed (review round 7 M1)", async () => {
+		const s = makeStore();
+		// Settled facts that lack the agent the helper's process is running.
+		await warm(s, [KIRO]);
+		const { hook, spawn } = mountTab(s, { agentId: CLAUDE, messages: [] }, { eager: false });
+		await flush();
+		expect(hook.result.current.card).not.toBeNull();
+		await act(async () => {
+			runHelperAttach(
+				{ attached: true, helperId: "helper-1", epoch: 1, stoppedHelpers: 0, parentSessionId: null },
+				{
+					applyInitCapabilities: () => {},
+					markStarted: () => hook.result.current.gate.markReachedReady(CLAUDE),
+					adoptNow: (id) => void hook.result.current.lazy.adoptNow(id),
+					appendRow: () => {},
+					parentLabel: () => null,
+				},
+			);
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		await flush();
+		expect(spawn.load).toBe(1);
+		expect(hook.result.current.card).toBeNull();
+		expect(hook.result.current.gate.isSetupNeeded()).toBe(false);
+		expect(hook.result.current.send("hello").reason).not.toBe("setup-needed");
 	});
 });

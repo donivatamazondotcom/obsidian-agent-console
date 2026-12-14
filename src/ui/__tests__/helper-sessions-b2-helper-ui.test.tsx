@@ -87,6 +87,7 @@ describe("runHelperAttach (§1 Stopped row, §2 Attach signal)", () => {
 		const rows: Array<[string, string]> = [];
 		const p: HelperAttachPorts = {
 			applyInitCapabilities: () => calls.push("caps"),
+			markStarted: () => calls.push("started"),
 			adoptNow: (id) => calls.push(`adopt:${id}`),
 			appendRow: (kind, text) => {
 				calls.push(`row:${kind}`);
@@ -108,13 +109,13 @@ describe("runHelperAttach (§1 Stopped row, §2 Attach signal)", () => {
 	it("with no stopped helpers: capabilities, then adopt, and no row", () => {
 		const { p, calls } = ports();
 		runHelperAttach(change(0), p);
-		expect(calls).toEqual(["caps", "adopt:H"]);
+		expect(calls).toEqual(["caps", "started", "adopt:H"]);
 	});
 
 	it("writes the Stopped row naming the parent tab, before adopt", () => {
 		const { p, calls, rows } = ports();
 		runHelperAttach(change(2), p);
-		expect(calls).toEqual(["caps", "row:helpers_stopped", "adopt:H"]);
+		expect(calls).toEqual(["caps", "row:helpers_stopped", "started", "adopt:H"]);
 		expect(rows[0]?.[1]).toBe(
 			"Stopped 2 helper sessions because Plan the release's Kiro process loaded this session.",
 		);

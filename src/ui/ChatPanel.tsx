@@ -563,6 +563,12 @@ export function runHelperDetach(
 export interface HelperAttachPorts {
 	/** The step initializeAgentForTab does for an ordinary tab. */
 	applyInitCapabilities: () => void;
+	/**
+	 * The helper runs on a parent's live process, so the tab's agent is
+	 * running: a measured start (first-run card design C § 3). Recorded before
+	 * adopting, so the start gate lets the load through and no card shows.
+	 */
+	markStarted: () => void;
 	adoptNow: (helperId: string) => void;
 	appendRow: (noteKind: SystemNoteKind, text: string) => void;
 	/** The §1 holder lookup: the label of the tab holding this session. */
@@ -596,6 +602,7 @@ export function runHelperAttach(
 			);
 		}
 	}
+	ports.markStarted();
 	ports.adoptNow(change.helperId);
 }
 
@@ -2882,6 +2889,8 @@ export function ChatPanel({
 			setCarriedOver(null);
 			runHelperAttach(change, {
 				applyInitCapabilities: agent.applyInitCapabilities,
+				markStarted: () =>
+					firstRunGateRef.current.markReachedReady(tabAgentIdRef.current),
 				adoptNow: (id) => void lazySession.adoptNow(id),
 				appendRow: agent.appendSystemNote,
 				parentLabel: (id) =>
