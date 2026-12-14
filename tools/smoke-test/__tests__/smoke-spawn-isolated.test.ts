@@ -107,6 +107,41 @@ describe("smoke-test-spawn.sh flags and non-isolated mode guard", () => {
 		expect(stubCalls()).not.toMatch(/^(open|obsidian) /m);
 	});
 
+	it("first-run card marker flags write their marker files on a redeploy (design C smoke markers)", () => {
+		const wt = join(repo, ".trees/wt");
+		for (const f of ["main.js", "styles.css", "manifest.json"]) writeFileSync(join(wt, f), "x");
+		mkdirSync(join(wt, "node_modules"), { recursive: true });
+		writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "npm $*" >> "${join(bin, "calls.log")}"\nexit 0\n`);
+		const plug = join(studio, ".obsidian/plugins/agent-console");
+		mkdirSync(plug, { recursive: true });
+		const stub = join(repo, "st-stub");
+		writeFileSync(
+			stub,
+			`#!/bin/bash\nshift\ncase "$1" in\n status) echo "ST-wt                            up pid 1 port 2 socket ok" ;;\n eval) case "$3" in *getName*) echo '"ST-wt"' ;; *plugins*) echo true ;; *) echo '"ok"' ;; esac ;;\nesac\nexit 0\n`,
+		);
+		chmodSync(stub, 0o755);
+		const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ""}`, ST_TSX: stub };
+		const r = spawnSync(
+			"bash",
+			[script, "wt", "--isolated", "--cli-only=kiro-cli,opencode-acp", "--no-node", "--path-missing=gemini-cli:1,codex-acp:0", "--install-ok", "--slow-detect"],
+			{ encoding: "utf8", timeout: 20_000, env },
+		);
+		expect(r.status, r.stderr).toBe(0);
+		expect(readFileSync(join(plug, ".force-cli-only"), "utf8").trim().split(/\s+/)).toEqual(["kiro-cli", "opencode-acp"]);
+		expect(existsSync(join(plug, ".force-no-node"))).toBe(true);
+		expect(readFileSync(join(plug, ".force-path-missing"), "utf8").trim().split("\n")).toEqual(["gemini-cli 1", "codex-acp 0"]);
+		expect(existsSync(join(plug, ".force-install-ok"))).toBe(true);
+		expect(existsSync(join(plug, ".force-slow-detect"))).toBe(true);
+		expect(stubCalls()).not.toMatch(/^(open|obsidian) /m);
+	});
+
+	it("rejects a malformed --path-missing entry before any build", () => {
+		const r = run("wt", "--path-missing=gemini-cli");
+		expect(r.status).toBe(2);
+		expect(r.stderr).toMatch(/--path-missing expects <id>:<0\|1> entries/);
+		expect(stubCalls()).toBe("");
+	});
+
 	it("refuses a non-isolated spawn while the studio has isolated instance state", () => {
 		mkdirSync(join(repo, "tools/smoke-test/studios/.instances/ST-wt"), { recursive: true });
 		writeFileSync(join(repo, "tools/smoke-test/studios/.instances/ST-wt/state.json"), "{}");

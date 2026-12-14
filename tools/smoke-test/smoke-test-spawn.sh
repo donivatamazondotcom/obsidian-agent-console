@@ -31,7 +31,7 @@
 # persisted for future startups), so every later redeploy/reload/teardown is
 # hands-off.
 #
-# Usage:   tools/smoke-test/smoke-test-spawn.sh <worktree-name> [--isolated] [--first-run] [--no-agents]
+# Usage:   tools/smoke-test/smoke-test-spawn.sh <worktree-name> [--isolated] [--first-run] [--no-agents] [--cli-only=<ids>] [--no-node] [--path-missing=<id>:<0|1>,…] [--install-ok] [--slow-detect]
 #   --isolated    run the studio in its own background Obsidian instance (fake
 #                 HOME, own user data) driven by tools/smoke-test/st.ts, instead
 #                 of a window in your Obsidian. Nothing is registered in your
@@ -42,6 +42,16 @@
 #   --no-agents   drop the vault-local .force-no-agents marker so detection is
 #                 forced empty even on a machine with agents installed. Flow #2.
 #                 Composable with --first-run for a genuine fresh-install/no-agent.
+#   First-run card markers (design C; read by the plugin on every probe, so
+#   writing or removing a file and then Re-detect also switches states):
+#   --cli-only=<ids>  .force-cli-only: the listed ids (comma-separated) report
+#                 ready; Claude Code and Codex have their CLI found; Node found.
+#   --no-node     .force-no-node: npm not found (wins over --cli-only for Node).
+#   --path-missing=<id>:<0|1>,…  .force-path-missing: each id's configured path
+#                 is missing; 1 = its default command resolves (row 6a), 0 = not.
+#   --install-ok  .force-install-ok: Add connector / Install succeed after 1.5 s
+#                 without running npm.
+#   --slow-detect .force-slow-detect: the ready probe takes 2 s (see Checking…).
 #                 Flags trigger an action; a plain redeploy preserves studio state
 #                 (reset a marker/first-run via teardown + fresh re-spawn).
 # Teardown: tools/smoke-test/smoke-test-teardown.sh <worktree-name>
@@ -57,14 +67,26 @@ WORKTREE_NAME=""
 FIRST_RUN=false
 NO_AGENTS=false
 ISOLATED=false
+CLI_ONLY=""
+CLI_ONLY_SET=false
+NO_NODE=false
+PATH_MISSING=""
+PATH_MISSING_SET=false
+INSTALL_OK=false
+SLOW_DETECT=false
 for arg in "$@"; do
 	case "$arg" in
 		--first-run) FIRST_RUN=true ;;
 		--no-agents) NO_AGENTS=true ;;
 		--isolated) ISOLATED=true ;;
+		--cli-only=*) CLI_ONLY="${arg#--cli-only=}"; CLI_ONLY_SET=true ;;
+		--no-node) NO_NODE=true ;;
+		--path-missing=*) PATH_MISSING="${arg#--path-missing=}"; PATH_MISSING_SET=true ;;
+		--install-ok) INSTALL_OK=true ;;
+		--slow-detect) SLOW_DETECT=true ;;
 		--*)
 			echo "unknown flag: $arg" >&2
-			echo "usage: $0 <worktree-name> [--isolated] [--first-run] [--no-agents]" >&2
+			echo "usage: $0 <worktree-name> [--isolated] [--first-run] [--no-agents] [--cli-only=<ids>] [--no-node] [--path-missing=<id>:<0|1>,…] [--install-ok] [--slow-detect]" >&2
 			exit 2
 			;;
 		*)
@@ -78,11 +100,26 @@ for arg in "$@"; do
 	esac
 done
 if [ -z "$WORKTREE_NAME" ]; then
-	echo "usage: $0 <worktree-name> [--isolated] [--first-run] [--no-agents]" >&2
+	echo "usage: $0 <worktree-name> [--isolated] [--first-run] [--no-agents] [--cli-only=<ids>] [--no-node] [--path-missing=<id>:<0|1>,…] [--install-ok] [--slow-detect]" >&2
 	echo "  --isolated    run the studio in its own background Obsidian instance (st.ts)" >&2
 	echo "  --first-run   remove data.json + clear sessions/ so isFirstRun triggers (Flow #1)" >&2
 	echo "  --no-agents   drop the .force-no-agents marker so detection is forced empty (Flow #2)" >&2
+	echo "  first-run card markers: --cli-only=<ids> --no-node --path-missing=<id>:<0|1>,… --install-ok --slow-detect" >&2
 	exit 2
+fi
+
+# Validate --path-missing before any build: each entry is <id>:<0|1>.
+if [ "$PATH_MISSING_SET" = true ]; then
+	IFS=',' read -r -a PM_ENTRIES <<< "$PATH_MISSING"
+	for entry in "${PM_ENTRIES[@]}"; do
+		case "$entry" in
+			?*:0|?*:1) ;;
+			*)
+				echo "✗ --path-missing expects <id>:<0|1> entries, got: $entry" >&2
+				exit 2
+				;;
+		esac
+	done
 fi
 
 if [ "$ISOLATED" = true ] && [ "$FIRST_RUN" = true ]; then
@@ -149,6 +186,30 @@ apply_flow_mode() {
 	if [ "$NO_AGENTS" = true ]; then
 		touch "$PLUGIN_DIR/.force-no-agents"
 		echo "  --no-agents: dropped .force-no-agents marker (detection forced empty)"
+	fi
+	if [ "$CLI_ONLY_SET" = true ]; then
+		printf '%s\n' "${CLI_ONLY//,/ }" > "$PLUGIN_DIR/.force-cli-only"
+		echo "  --cli-only: .force-cli-only (ready: ${CLI_ONLY:-none})"
+	fi
+	if [ "$NO_NODE" = true ]; then
+		touch "$PLUGIN_DIR/.force-no-node"
+		echo "  --no-node: .force-no-node (npm not found)"
+	fi
+	if [ "$PATH_MISSING_SET" = true ]; then
+		: > "$PLUGIN_DIR/.force-path-missing"
+		IFS=',' read -r -a PM_ENTRIES <<< "$PATH_MISSING"
+		for entry in "${PM_ENTRIES[@]}"; do
+			printf '%s %s\n' "${entry%:*}" "${entry##*:}" >> "$PLUGIN_DIR/.force-path-missing"
+		done
+		echo "  --path-missing: .force-path-missing ($PATH_MISSING)"
+	fi
+	if [ "$INSTALL_OK" = true ]; then
+		touch "$PLUGIN_DIR/.force-install-ok"
+		echo "  --install-ok: .force-install-ok (setup succeeds without npm)"
+	fi
+	if [ "$SLOW_DETECT" = true ]; then
+		touch "$PLUGIN_DIR/.force-slow-detect"
+		echo "  --slow-detect: .force-slow-detect (ready probe +2 s)"
 	fi
 	if [ "$FIRST_RUN" = true ]; then
 		rm -f "$PLUGIN_DIR/data.json" "$PLUGIN_DIR/data.json.bak"
