@@ -731,22 +731,6 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 		"開いているチャットがありません。下に入力して新しく始めましょう。",
 	"chat.landing.newChatWithAgent": "エージェントと新しいチャット",
 	"chat.landing.openSessionHistory": "セッション履歴を開く",
-	"chat.landing.pickAgent": "エージェントを選んで始めましょう",
-	"chat.landing.detected": "このマシンで検出済み:",
-	"chat.landing.install": "インストール",
-	"chat.landing.installing": "インストール中…",
-	"chat.landing.copyCommand": "コマンドをコピー",
-	"chat.landing.copied": "コピーしました！",
-	"chat.landing.setupGuide": "セットアップガイド",
-	"chat.landing.installDidntFinish": "インストールが完了しませんでした。",
-	"chat.landing.orSeparator": "、または ",
-	"chat.landing.listSeparator": "、",
-	"chat.landing.openSettings": "設定を開く",
-	"chat.landing.redetect": "再検出",
-	"chat.landing.pathHint":
-		"別の場所にインストール済みですか？設定でパスを指定してください。",
-	"chat.landing.needAgentPrefix":
-		"エージェントがまだインストールされていません。Agent Console にはパソコン上の AI エージェントが必要です – ",
 	// ---- Phase 3: context strip ----
 	"chat.contextStrip.noActiveNote": "ピン留めできるアクティブノートがありません",
 	"chat.contextStrip.alreadyInContext": "{name} はすでにコンテキストにあります",

@@ -812,22 +812,6 @@ export const en = {
 	"chat.landing.zeroTab": "No chat open. Type below to start a new one.",
 	"chat.landing.newChatWithAgent": "New chat with an agent",
 	"chat.landing.openSessionHistory": "Open session history",
-	"chat.landing.pickAgent": "Pick an agent to get started",
-	"chat.landing.detected": "Detected on your machine:",
-	"chat.landing.install": "Install",
-	"chat.landing.installing": "Installing…",
-	"chat.landing.copyCommand": "Copy command",
-	"chat.landing.copied": "Copied!",
-	"chat.landing.setupGuide": "Setup guide",
-	"chat.landing.installDidntFinish": "The install didn't finish.",
-	"chat.landing.orSeparator": ", or ",
-	"chat.landing.openSettings": "Open settings",
-	"chat.landing.redetect": "Re-detect",
-	"chat.landing.pathHint":
-		"Already have one installed elsewhere? Set its path in settings.",
-	"chat.landing.needAgentPrefix":
-		"No agent is installed yet. Agent Console needs an AI agent on your computer – ",
-	"chat.landing.listSeparator": ", ",
 	// ---- Phase 3: context strip ----
 	"chat.contextStrip.mentionsCapped_one":
 		"Added {added} of {total} linked note to the context strip. It holds {cap}.",

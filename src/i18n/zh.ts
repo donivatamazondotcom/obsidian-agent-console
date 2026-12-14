@@ -679,21 +679,6 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.landing.zeroTab": "没有打开的聊天。在下方输入即可开始。",
 	"chat.landing.newChatWithAgent": "与代理开始新聊天",
 	"chat.landing.openSessionHistory": "打开会话历史",
-	"chat.landing.pickAgent": "选择一个代理开始",
-	"chat.landing.detected": "在这台电脑上检测到：",
-	"chat.landing.install": "安装",
-	"chat.landing.installing": "安装中…",
-	"chat.landing.copyCommand": "复制命令",
-	"chat.landing.copied": "已复制！",
-	"chat.landing.setupGuide": "设置指南",
-	"chat.landing.installDidntFinish": "安装未完成。",
-	"chat.landing.orSeparator": "，或 ",
-	"chat.landing.listSeparator": "，",
-	"chat.landing.openSettings": "打开设置",
-	"chat.landing.redetect": "重新检测",
-	"chat.landing.pathHint": "已经安装在其他位置？在设置中指定其路径。",
-	"chat.landing.needAgentPrefix":
-		"尚未安装任何代理。Agent Console 需要电脑上有一个 AI 代理 – ",
 	// ---- Phase 3: context strip ----
 	"chat.contextStrip.mentionsCapped_one":
 		"已将 {total} 个链接笔记中的 {added} 个添加到上下文栏。上下文栏最多 {cap} 个。",

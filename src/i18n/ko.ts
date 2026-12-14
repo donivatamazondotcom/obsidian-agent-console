@@ -694,22 +694,6 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.landing.zeroTab": "열린 채팅이 없습니다. 아래에 입력해 새로 시작하세요.",
 	"chat.landing.newChatWithAgent": "에이전트와 새 채팅",
 	"chat.landing.openSessionHistory": "세션 기록 열기",
-	"chat.landing.pickAgent": "에이전트를 선택해 시작하세요",
-	"chat.landing.detected": "이 컴퓨터에서 감지됨:",
-	"chat.landing.install": "설치",
-	"chat.landing.installing": "설치 중…",
-	"chat.landing.copyCommand": "명령 복사",
-	"chat.landing.copied": "복사됨!",
-	"chat.landing.setupGuide": "설정 가이드",
-	"chat.landing.installDidntFinish": "설치가 끝나지 않았습니다.",
-	"chat.landing.orSeparator": " 또는 ",
-	"chat.landing.listSeparator": ", ",
-	"chat.landing.openSettings": "설정 열기",
-	"chat.landing.redetect": "다시 감지",
-	"chat.landing.pathHint":
-		"다른 곳에 이미 설치되어 있나요? 설정에서 경로를 지정하세요.",
-	"chat.landing.needAgentPrefix":
-		"아직 설치된 에이전트가 없습니다. Agent Console을 사용하려면 컴퓨터에 AI 에이전트가 필요합니다 – ",
 	// ---- Phase 3: context strip ----
 	"chat.contextStrip.noActiveNote": "고정할 활성 노트가 없습니다",
 	"chat.contextStrip.alreadyInContext": "{name}은(는) 이미 컨텍스트에 있습니다",
