@@ -36,7 +36,9 @@ export type BusySignal =
 	| "history-loading"
 	| "ai-rename"
 	| "terminals"
-	| "draft";
+	| "draft"
+	/** A turn the engine started is live ([[Agent-Spawned Sessions]] §3). */
+	| "engineTurn";
 
 export interface ProcessHoldInput {
 	/** The tab is the visible tab in its view. */

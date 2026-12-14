@@ -69,8 +69,9 @@ function useSteerHarness(handleRef: React.MutableRefObject<HarnessHandle | null>
 		if (wasSending && !isSending) {
 			queue.dispatch({
 				type: "turnEnded",
-				hadError: false,
-				wasCancelled: cancelledRef.current,
+				// A Stop closes the turn unreported (message state's turn close).
+				reported: !cancelledRef.current,
+				outcome: "endTurn",
 			});
 		}
 	}, [isSending, queue.dispatch]);

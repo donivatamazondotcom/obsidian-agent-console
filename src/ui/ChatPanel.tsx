@@ -4,7 +4,8 @@ import {
 	flushSendOptions,
 	type TabSendOptions,
 } from "../resolvers/detached-send";
-import { deriveHeaderSegments } from "../resolvers/header-segments";import { hasConversation } from "../resolvers/turn-prompt";
+import { deriveHeaderSegments } from "../resolvers/header-segments";
+import { hasConversation, hasMessagesToKeep } from "../resolvers/turn-prompt";
 
 import {
 	deriveComposerPickers,
@@ -1544,11 +1545,6 @@ export function ChatPanel({
 		cancelTurn: () => queueEffectsRef.current.cancelTurn(),
 	});
 
-	// Tracks whether the in-flight turn was cancelled by the user so the
-	// turn-end flush HOLDS (does not auto-fire) per Decision 5. Reset at turn
-	// start.
-	const cancelledRef = useRef(false);
-
 	// D2: the engine of the session this tab holds, for tab persistence
 	// (none for a non-Kiro agent, I250). See useKeptKiroEngine.
 	const keptKiroEngineRef = useKeptKiroEngine(restoredKiroEngine, {
@@ -2015,7 +2011,7 @@ export function ChatPanel({
 	// ============================================================
 	// Queue Next Message (#82) — handlers
 	// ============================================================
-	// (the queue adapter + cancelledRef are declared earlier, above lazySession.)
+	// (the queue adapter is declared earlier, above lazySession.)
 
 	// Queue the composer's current content. Used for BOTH streaming (flushes on
 	// turn-end) and pre-ready/connecting (flushes on connect — Decision 9). The
@@ -2080,15 +2076,6 @@ export function ChatPanel({
 		},
 		[queue.dispatch],
 	);
-
-	// Stop wrapper: mark the in-flight turn as user-cancelled so the reducer
-	// turns any queued message into an editable draft (Decision 5 / I204)
-	// instead of firing it into the cancelled turn. Used by every stop entry point (button, hotkey,
-	// broadcast-cancel) via handleStopGenerationRef.
-	const handleStopWithCancelFlag = useCallback(async () => {
-		cancelledRef.current = true;
-		await handleStopGeneration();
-	}, [handleStopGeneration]);
 
 	// Mirror the agent's server-session metadata into the local cache on
 	// connect (Session History Source Model Decision 1). One session/list of
@@ -2291,11 +2278,15 @@ export function ChatPanel({
 			// notification a fresh tag: reusing the tab id made the OS replace a
 			// tab's earlier notification, and the replacement lost its late
 			// click (I52 round 9).
+			// §3: an engine-started run notifies only when it ended endTurn or
+			// unknown, and never in an attached helper tab.
+			const close = agent.getTurnClose();
 			if (
 				shouldNotifySystem({
 					visibilityState: activeDocument.visibilityState,
 					hasFocus: activeDocument.hasFocus(),
 					enabled: settings.enableSystemNotifications,
+					...(close ? { turnEnd: close } : {}),
 				})
 			) {
 				const { title, body } = buildCompletionNotificationContent({
@@ -2350,7 +2341,8 @@ export function ChatPanel({
 	// Busy signals hold the process (spec § 1). Order matters only for the
 	// reported signal; any one holds.
 	const idleBusy: BusySignal[] = [];
-	if (agent.isSending || lazySession.state === "busy") idleBusy.push("streaming");
+	if (agent.promptSending || lazySession.state === "busy") idleBusy.push("streaming");
+	if (agent.engineTurnLive) idleBusy.push("engineTurn");
 	if (agent.hasActivePermission || lazySession.state === "permission")
 		idleBusy.push("permission");
 	if (queue.isQueued) idleBusy.push("queued");
@@ -2388,7 +2380,7 @@ export function ChatPanel({
 					...idleReleaseDiscardSteps({
 						keepSessionId: () =>
 							decideKeepSessionId({
-								hasMessages: messageCountRef.current > 0,
+								hasMessages: hasMessagesToKeep(messagesRef.current),
 								holdsKeptId: lazySession.continuesExistingSession(),
 							}),
 						retirement: () => retirementRef.current,
@@ -2479,7 +2471,8 @@ export function ChatPanel({
 	const containerRef = useRef<HTMLDivElement>(null);
 	const unseen = useTabUnseen({
 		lastTurnEnd: agent.lastTurnEnd,
-		isSending,
+		// §3: a turn the engine started doesn't clear the mark.
+		isUserSending: agent.promptSending,
 		isActive: isActive ?? false,
 		containerRef,
 	});
@@ -2643,7 +2636,7 @@ export function ChatPanel({
 	const handleNewChatWithPersistRef = useRef(handleNewChatWithPersist);
 	const approveActivePermissionRef = useRef(agent.approveActivePermission);
 	const rejectActivePermissionRef = useRef(agent.rejectActivePermission);
-	const handleStopGenerationRef = useRef(handleStopWithCancelFlag);
+	const handleStopGenerationRef = useRef(handleStopGeneration);
 	const handleExportChatRef = useRef(handleExportChat);
 	// Degrade a queued message to a preserved draft on reload (soft = resume,
 	// hard = respawn) so it does NOT flush into the just-reloaded session, which
@@ -2664,7 +2657,7 @@ export function ChatPanel({
 	handleNewChatWithPersistRef.current = handleNewChatWithPersist;
 	approveActivePermissionRef.current = agent.approveActivePermission;
 	rejectActivePermissionRef.current = agent.rejectActivePermission;
-	handleStopGenerationRef.current = handleStopWithCancelFlag;
+	handleStopGenerationRef.current = handleStopGeneration;
 	handleExportChatRef.current = handleExportChat;
 	handleReloadRef.current = handleReloadWithQueue;
 
@@ -2960,37 +2953,29 @@ export function ChatPanel({
 	// ============================================================
 	// Effects - Flush queued message on turn completion (#82)
 	// ============================================================
-	// Reset the cancel flag at turn start; on turn end (isSending true -> false)
-	// dispatch `turnEnded` to the queue-orchestration reducer, which owns the
-	// flush-vs-draft decision (error/cancel → editable draft — Decision 5 /
-	// I204) and emits a
-	// RAW flushDispatch on flush, after clearing the composer so
-	// draft-preservation persists "" (no stale-draft resurrection).
+	// On turn end (isSending true -> false) dispatch `turnEnded` to the
+	// queue-orchestration reducer, which owns the flush-vs-draft decision and
+	// emits a RAW flushDispatch on flush, after clearing the composer so
+	// draft-preservation persists "" (no stale-draft resurrection). The facts
+	// come from message state's turn close, written in the same step that
+	// turned isSending false ([[Agent-Spawned Sessions]] §3, Decision 17): it
+	// sends only after a reported end that didn't fail; Stop, a process exit,
+	// a detach and the resets leave an editable draft.
 	const prevIsSendingForQueueRef = useRef(false);
 	useEffect(() => {
 		const wasSending = prevIsSendingForQueueRef.current;
 		prevIsSendingForQueueRef.current = isSending;
-
-		// Turn start: clear the cancel flag for the new turn.
-		if (!wasSending && isSending) {
-			cancelledRef.current = false;
-			return;
-		}
-
-		// Turn end: hand the outcome to the reducer, which owns flush-vs-draft
-		// (error/cancel → editable draft — Decision 5 / I204) and, on flush,
-		// emits clearComposer +
-		// a RAW flushDispatch. The reducer effect carries no dispatch choice, so
-		// the re-enqueuing wrapper can't be used — closing Q4 by construction.
-		const turnEnded = wasSending && !isSending;
-		if (turnEnded) {
+		// The reducer effect carries no dispatch choice, so the re-enqueuing
+		// wrapper can't be used — closing Q4 by construction.
+		if (wasSending && !isSending) {
+			const close = agent.getTurnClose();
 			queue.dispatch({
 				type: "turnEnded",
-				hadError: errorInfo !== null,
-				wasCancelled: cancelledRef.current,
+				reported: close?.reported ?? false,
+				outcome: close?.outcome ?? null,
 			});
 		}
-	}, [isSending, errorInfo, queue.dispatch]);
+	}, [isSending, agent.getTurnClose, queue.dispatch]);
 
 	useEffect(() => {
 		// I387: built once here, read at call time (refs and functions), so the
@@ -3410,7 +3395,7 @@ export function ChatPanel({
 				);
 			}}
 			onStopGeneration={async () => {
-				await handleStopWithCancelFlag();
+				await handleStopGeneration();
 				focusAfter("stop");
 			}}
 			onRestoredMessageConsumed={handleRestoredMessageConsumed}

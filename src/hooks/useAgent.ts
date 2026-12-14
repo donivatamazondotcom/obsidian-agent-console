@@ -18,7 +18,7 @@ import type { ErrorInfo } from "../types/errors";
 import type { IMentionService } from "../utils/mention-parser";
 import { useAgentSession } from "./useAgentSession";
 import { useAgentMessages, type SendMessageOptions } from "./useAgentMessages";
-import type { TurnEnd } from "../types/session";
+import type { TurnClose, TurnEnd } from "../types/session";
 
 // Re-export types that ChatPanel uses
 export type { SendMessageOptions } from "./useAgentMessages";
@@ -52,6 +52,12 @@ export interface UseAgentReturn {
 	isSending: boolean;
 	/** How the most recent turn ended ([[Tab Attention States]]). */
 	lastTurnEnd: TurnEnd | null;
+	/** How the run that just ended closed ([[Agent-Spawned Sessions]] §3). */
+	getTurnClose: () => TurnClose | null;
+	/** The user's own prompted turn is in flight. */
+	promptSending: boolean;
+	/** A turn the engine started is live. */
+	engineTurnLive: boolean;
 	lastUserMessage: string | null;
 
 	/** AI-suggested session title (F03), or null. See [[ACP AI Session Rename]]. */
@@ -246,6 +252,9 @@ export function useAgent(
 			messages: agentMessages.messages,
 			isSending: agentMessages.isSending,
 			lastTurnEnd: agentMessages.lastTurnEnd,
+			getTurnClose: agentMessages.getTurnClose,
+			promptSending: agentMessages.promptSending,
+			engineTurnLive: agentMessages.engineTurnLive,
 			lastUserMessage: agentMessages.lastUserMessage,
 			suggestedTitle: agentMessages.suggestedTitle,
 
@@ -296,6 +305,9 @@ export function useAgent(
 			agentMessages.messages,
 			agentMessages.isSending,
 			agentMessages.lastTurnEnd,
+			agentMessages.getTurnClose,
+			agentMessages.promptSending,
+			agentMessages.engineTurnLive,
 			agentMessages.lastUserMessage,
 			agentMessages.suggestedTitle,
 			errorInfo,

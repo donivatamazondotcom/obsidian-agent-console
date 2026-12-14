@@ -4,7 +4,8 @@
  * A turn that ends while the user isn't looking at the tab marks it, so the
  * strip can show "finished" (tick) or "stopped early". Looking at the tab, or
  * starting another send, clears the mark. A cancelled turn never marks it:
- * the user stopped it on purpose.
+ * the user stopped it on purpose. A turn the engine started never clears a
+ * mark ([[Agent-Spawned Sessions]] §3).
  *
  * Pure — no React, no Obsidian. ChatPanel owns the state and feeds events in.
  * "Being viewed" is one function too, because VS Code's unread marks broke
@@ -14,7 +15,13 @@ import type { TabUnseen } from "../types/tab";
 import type { TurnStopKind } from "../types/session";
 
 export type TabUnseenEvent =
-	| { type: "turnEnded"; outcome: TurnStopKind | "failed"; viewed: boolean }
+	| {
+			type: "turnEnded";
+			outcome: TurnStopKind | "failed";
+			viewed: boolean;
+			/** An engine-started turn: it never clears a mark (§3). */
+			synthetic?: boolean;
+	  }
 	| { type: "viewed" }
 	| { type: "sendStarted" };
 
@@ -28,6 +35,18 @@ export function nextTabUnseen(
 			return null;
 		case "turnEnded": {
 			if (event.viewed) return null;
+			// [[Agent-Spawned Sessions]] §3 The unseen mark across a wake: an
+			// engine-started end that gives no mark keeps the mark there, and a
+			// "finished" one leaves a "stopped early" mark in place.
+			if (event.synthetic) {
+				if (event.outcome === "cancelled") return prev;
+				if (
+					(event.outcome === "endTurn" || event.outcome === "unknown") &&
+					prev?.kind === "stopped"
+				) {
+					return prev;
+				}
+			}
 			switch (event.outcome) {
 				case "cancelled":
 					return null;

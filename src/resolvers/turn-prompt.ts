@@ -34,6 +34,16 @@ export function hasConversation(messages: readonly ChatMessage[]): boolean {
 }
 
 /**
+ * A transcript gives a released tab something to resume: any message, system
+ * rows included. A session that got a message or ran a turn must never be
+ * deleted as never-sent (§11 Counting messages), so the idle-release keep
+ * rule counts every message, unlike {@link hasConversation}.
+ */
+export function hasMessagesToKeep(messages: readonly ChatMessage[]): boolean {
+	return messages.length > 0;
+}
+
+/**
  * Where each turn's end stamp goes: under the turn's last assistant message,
  * or under its turn prompt when the turn has none. A system row that isn't a
  * turn prompt never carries a stamp. Messages before the first prompt belong

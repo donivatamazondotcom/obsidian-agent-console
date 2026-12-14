@@ -26,6 +26,7 @@
  */
 
 import type { QueuedMessage } from "../types/chat";
+import type { TurnEnd } from "../types/session";
 
 // ============================================================================
 // State
@@ -96,8 +97,16 @@ export type QueueEvent =
 	 *  acquisition; flushes on `acquisitionComplete`. */
 	| { type: "sendWhilePreReady"; message: QueuedMessage }
 	/** The streaming turn ended (isSending true -> false). Flush the pending
-	 *  message ONLY if the turn completed normally (Decision 5). */
-	| { type: "turnEnded"; hadError: boolean; wasCancelled: boolean }
+	 *  message ONLY after a reported end that didn't fail ([[Agent-Spawned
+	 *  Sessions]] Decision 17, amending Decision 5): `reported` is the
+	 *  engine's own `turn_end` or the prompt's response on a live process;
+	 *  Stop, a process exit, a detach, retire, restore and the resets give
+	 *  false. */
+	| {
+			type: "turnEnded";
+			reported: boolean;
+			outcome: TurnEnd["outcome"] | null;
+	  }
 	/** #81: the steer's cancel has fully settled (handleStopGeneration resolved,
 	 *  including cancelOperation's trailing clearPendingUpdates). Flush the
 	 *  steer-held redirect NOW so its send is the last `isSending` write — the
@@ -274,7 +283,9 @@ export function queueOrchestrationReducer(
 				return { state, effects: NO_EFFECTS };
 			}
 			const shouldFlush =
-				state.pending !== null && !event.hadError && !event.wasCancelled;
+				state.pending !== null &&
+				event.reported &&
+				event.outcome !== "failed";
 			if (shouldFlush) {
 				return flush(state.pending);
 			}

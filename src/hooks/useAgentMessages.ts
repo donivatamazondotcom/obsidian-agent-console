@@ -24,6 +24,7 @@ import type {
 	EngineTurnEffectUpdate,
 	SessionNotificationUpdate,
 	SessionUpdate,
+	TurnClose,
 	TurnEnd,
 } from "../types/session";
 import type { AcpClient } from "../acp/acp-client";
@@ -237,6 +238,16 @@ export interface UseAgentMessagesReturn {
 	 * errored. Null until the first turn ends ([[Tab Attention States]]).
 	 */
 	lastTurnEnd: TurnEnd | null;
+	/**
+	 * How the run that just ended closed, written in the same step that turns
+	 * `isSending` false. ChatPanel reads it at that edge for the queue and the
+	 * completion notification ([[Agent-Spawned Sessions]] §3).
+	 */
+	getTurnClose: () => TurnClose | null;
+	/** The user's own prompted turn is in flight (the unseen mark, busy). */
+	promptSending: boolean;
+	/** A turn the engine started is live (the `engineTurn` busy signal). */
+	engineTurnLive: boolean;
 	lastUserMessage: string | null;
 
 	/**
@@ -316,14 +327,40 @@ export function useAgentMessages(
 	const [syntheticLive, setSyntheticLive] = useState(false);
 	const [lastTurnEnd, setLastTurnEnd] = useState<TurnEnd | null>(null);
 	const recordTurnEnd = useCallback(
-		(outcome: TurnEnd["outcome"], errorInfo?: ErrorInfo) =>
-			setLastTurnEnd((prev) => ({
-				seq: (prev?.seq ?? 0) + 1,
-				outcome,
-				...(errorInfo ? { errorInfo } : {}),
-			})),
+		(outcome: TurnEnd["outcome"], errorInfo?: ErrorInfo, synthetic = false) =>
+			setLastTurnEnd((prev) => {
+				// §3: an engine-started end keeps vouching for a failed prompt's
+				// banner, so the tab still reads failed while it is up.
+				const banner = errorInfo ?? (synthetic ? prev?.errorInfo : undefined);
+				return {
+					seq: (prev?.seq ?? 0) + 1,
+					outcome,
+					...(banner ? { errorInfo: banner } : {}),
+					...(synthetic ? { synthetic: true as const } : {}),
+				};
+			}),
 		[],
 	);
+	// §3 A message queued when the turn ends: how the run closed, and whether
+	// it held a turn the user prompted. Refs, so the close is in place before
+	// React commits the isSending edge that reads it.
+	const turnCloseRef = useRef<TurnClose | null>(null);
+	const runPromptedRef = useRef(false);
+	const closeTurn = useCallback(
+		(reported: boolean, outcome: TurnEnd["outcome"] | null, synthetic: boolean): void => {
+			turnCloseRef.current = {
+				reported,
+				outcome,
+				prompted: runPromptedRef.current,
+				synthetic,
+				// Ports faked in older tests lack it; a missing one isn't attached.
+				attached:
+					typeof agentClient.isAttached === "function" && agentClient.isAttached(),
+			};
+		},
+		[agentClient],
+	);
+	const getTurnClose = useCallback((): TurnClose | null => turnCloseRef.current, []);
 	const [lastUserMessage, setLastUserMessage] = useState<string | null>(null);
 
 	// F03 — AI Session Rename. Head buffer for the first reply's leading text;
@@ -527,8 +564,13 @@ export function useAgentMessages(
 	 * prompt of the synthetic slot, as sendMessage does with a user message.
 	 */
 	const startSyntheticTurn = useCallback(
-		(turnId: string, sessionId: string, sentAt: number): void => {
+		(turnId: string, sessionId: string, sentAt: number, continuesRun = false): void => {
 			const prior = syntheticTurnRef.current;
+			// A wake on its own starts a new run; one held behind a prompt, or
+			// one replacing a live wake (rule 4), continues the run.
+			if (!continuesRun && (prior === null || prior.uiEnded)) {
+				runPromptedRef.current = false;
+			}
 			if (prior) settleSyntheticSlot(prior, prior.endReason);
 			// §11 Writing a row: the pending batch goes first.
 			flushPendingUpdates();
@@ -591,19 +633,23 @@ export function useAgentMessages(
 				setMessages((prev) => [...prev, row]);
 			}
 			setSyntheticLive(false);
-			recordTurnEnd(end.outcome);
+			// Only the engine's own turn_end is reported; Stop and the process
+			// going aren't.
+			closeTurn(end.reason === "ended", end.outcome, true);
+			recordTurnEnd(end.outcome, undefined, true);
 			slot.resolveUiEnded(end.reason);
 		},
-		[flushPendingUpdates, resetTurnClocks, writeTurnEndAt, recordTurnEnd],
+		[flushPendingUpdates, resetTurnClocks, writeTurnEndAt, recordTurnEnd, closeTurn],
 	);
 
 	/** Drop the synthetic slot and any held start (New chat, local restore). */
 	const clearSyntheticSlot = useCallback((): void => {
 		heldStartRef.current = null;
 		const slot = syntheticTurnRef.current;
+		if (slot && !slot.uiEnded) closeTurn(false, null, true);
 		if (slot) settleSyntheticSlot(slot, "cleared");
 		setSyntheticLive(false);
-	}, [settleSyntheticSlot]);
+	}, [settleSyntheticSlot, closeTurn]);
 
 	/**
 	 * Apply one resolver effect (§3 Reaching the tab). Only the synthetic turn
@@ -848,7 +894,7 @@ export function useAgentMessages(
 			const held = heldStartRef.current;
 			if (held) {
 				heldStartRef.current = null;
-				startSyntheticTurn(held.turnId, held.sessionId, held.sentAt);
+				startSyntheticTurn(held.turnId, held.sessionId, held.sentAt, true);
 			}
 		},
 		[resetTurnClocks, writeTurnEndAt, startSyntheticTurn],
@@ -886,12 +932,14 @@ export function useAgentMessages(
 		// in-flight `isActive: false` cancellation — deactivate directly in the
 		// source of truth so hasActivePermission deterministically resets.
 		setMessages((prev) => cancelActivePermissions(prev));
+		// A prompted turn still live here wasn't reported (§3).
+		if (liveTurnRef.current?.livePromptId != null) closeTurn(false, "cancelled", false);
 		setIsSending(false);
 		// F03: a cancelled turn discards its pending updates — drop the title
 		// head buffer too (held head text belongs to the cancelled turn).
 		titleBufferRef.current = null;
 		heldChunkRef.current = null;
-	}, []);
+	}, [closeTurn]);
 
 	/**
 	 * Discard the in-flight turn's outcome on a user-initiated interrupt
@@ -947,6 +995,7 @@ export function useAgentMessages(
 		setMessages((prev) => cancelActivePermissions(prev));
 		// Chat Timestamps: record the stop before liveTurnRef is reset. The
 		// queue is discarded, not flushed: Stop is meant to drop it.
+		const promptLive = liveTurnRef.current?.livePromptId != null;
 		writeTurnEnd("stopped");
 		if (synthetic) {
 			endSyntheticTurn(synthetic, {
@@ -956,6 +1005,8 @@ export function useAgentMessages(
 				reason: "stopped",
 			});
 		}
+		// §3: a stopped run isn't reported, so a queued message stays a draft.
+		if (promptLive || synthetic) closeTurn(false, "cancelled", synthetic !== null);
 		setIsSending(false);
 		titleBufferRef.current = null;
 		// I257: the stopped turn's echo is now covered by the I203 gate above.
@@ -965,10 +1016,11 @@ export function useAgentMessages(
 		// gate instead).
 		sendPromiseRef.current = null;
 		},
-		[session.sessionId, writeTurnEnd, endSyntheticTurn],
+		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn],
 	);
 
 	const clearMessages = useCallback((): void => {
+		if (liveTurnRef.current?.livePromptId != null) closeTurn(false, null, false);
 		setMessages([]);
 		toolCallIndexRef.current.clear();
 		streamContinuityRef.current = createStreamContinuity();
@@ -996,11 +1048,12 @@ export function useAgentMessages(
 		// live turn's late result or error from landing on it.
 		resetEpochRef.current++;
 		generationRef.current++;
-	}, [setErrorInfo, clearSyntheticSlot]);
+	}, [setErrorInfo, clearSyntheticSlot, closeTurn]);
 
 	const setMessagesFromLocal = useCallback(
 		(localMessages: ChatMessage[]): void => {
 			// A restored or forked transcript has no live turn and no clocks.
+			if (liveTurnRef.current?.livePromptId != null) closeTurn(false, null, false);
 			clearSyntheticSlot();
 			lastUpdateAtRef.current = null;
 			heldChunkRef.current = null;
@@ -1014,7 +1067,7 @@ export function useAgentMessages(
 			setIsSending(false);
 			setErrorInfo(null);
 		},
-		[setErrorInfo, clearSyntheticSlot],
+		[setErrorInfo, clearSyntheticSlot, closeTurn],
 	);
 
 	const clearError = useCallback((): void => {
@@ -1255,6 +1308,7 @@ export function useAgentMessages(
 				sentAt,
 			};
 
+			runPromptedRef.current = true;
 			setIsSending(true);
 			setLastUserMessage(content);
 
@@ -1283,6 +1337,7 @@ export function useAgentMessages(
 					flushPendingUpdates();
 
 					if (result.success) {
+						closeTurn(true, result.stopKind ?? "unknown", false);
 						setIsSending(false);
 						setLastUserMessage(null);
 						writeTurnEnd(
@@ -1293,6 +1348,7 @@ export function useAgentMessages(
 							options.onContextDelivered?.(prepared.hydratedPaths);
 						}
 					} else {
+						closeTurn(true, "failed", false);
 						setIsSending(false);
 						writeTurnEnd("failed");
 						// I316: one object for both, so the tab can tell this
@@ -1314,6 +1370,7 @@ export function useAgentMessages(
 					if (generationRef.current !== generation) return;
 					flushTitleBuffer(currentSessionId);
 					flushPendingUpdates();
+					closeTurn(true, "failed", false);
 					setIsSending(false);
 					writeTurnEnd("failed");
 					const info: ErrorInfo = {
@@ -1357,6 +1414,7 @@ export function useAgentMessages(
 			recordTurnEnd,
 			writeTurnEnd,
 			waitForEngineTurn,
+			closeTurn,
 		],
 	);
 
@@ -1475,6 +1533,9 @@ export function useAgentMessages(
 		// §3: true while either slot is live.
 		isSending: isSending || syntheticLive,
 		lastTurnEnd,
+		getTurnClose,
+		promptSending: isSending,
+		engineTurnLive: syntheticLive,
 		lastUserMessage,
 		suggestedTitle,
 		sendMessage,

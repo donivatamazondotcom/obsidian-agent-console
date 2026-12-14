@@ -52,7 +52,39 @@ export type TurnStopKind =
 export interface TurnEnd {
 	seq: number;
 	outcome: TurnStopKind | "failed";
+	/**
+	 * The banner this record vouches for. A failed prompted turn sets it; an
+	 * engine-started turn's end carries the previous record's, so the tab
+	 * still reads failed while a failed prompt's banner is up
+	 * ([[Agent-Spawned Sessions]] §3).
+	 */
 	errorInfo?: ErrorInfo;
+	/** The turn was started by the engine, not the user (§3). */
+	synthetic?: true;
+}
+
+/**
+ * How the run that just ended closed ([[Agent-Spawned Sessions]] §3 A
+ * message queued when the turn ends). Message state writes it in the same
+ * step that turns `isSending` false, so ChatPanel's edge never reads the turn
+ * before. A run is every turn from `isSending` true to false (a prompted turn
+ * and the wake held behind it are one run).
+ */
+export interface TurnClose {
+	/**
+	 * The end was the engine's own `turn_end`, or the prompt's response or
+	 * error. False for Stop, a process exit, a detach, retire, restore and
+	 * the two resets.
+	 */
+	reported: boolean;
+	/** The last turn's outcome; null for a reset. */
+	outcome: TurnEnd["outcome"] | null;
+	/** The run held a turn the user prompted. */
+	prompted: boolean;
+	/** The run's last turn was started by the engine. */
+	synthetic: boolean;
+	/** The tab was an attached helper tab when the run closed. */
+	attached: boolean;
 }
 
 // ============================================================================
