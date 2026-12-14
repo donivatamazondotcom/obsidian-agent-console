@@ -1056,4 +1056,13 @@ export type KiroEngineFallback = "old-cli";
  * failed to connect, replaced by a reset, or a bound session whose agent
  * process has exited.
  */
-export type WakeOutcome = "ready" | "failed" | "superseded" | "agent-stopped";
+/**
+ * `blocked`: a first-run card is visible and the start wasn't explicit, so
+ * nothing started (design C § 6). Callers don't report it as a failure.
+ */
+export type WakeOutcome =
+	| "ready"
+	| "failed"
+	| "superseded"
+	| "agent-stopped"
+	| "blocked";

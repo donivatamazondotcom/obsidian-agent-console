@@ -378,4 +378,23 @@ describe("useChatActions handleReload — single lazy owner (I229)", () => {
 		expect(reloadSession).not.toHaveBeenCalled();
 		expect(noticeMessages).toContain("[Agent Console] Failed to reload session");
 	});
+
+	describe("under a first-run card (design C T15)", () => {
+		it("hard reload whose acquisition is blocked shows no restart notice", async () => {
+			noticeMessages.length = 0;
+			const { result, acquireNow } = setup({}, []);
+			acquireNow.mockResolvedValue("blocked");
+			await result.current.handleReload(true);
+			expect(acquireNow).toHaveBeenCalledWith({ clearedChat: true });
+			expect(noticeMessages).toEqual([]);
+		});
+
+		it("soft reload the owner blocks shows no notice", async () => {
+			noticeMessages.length = 0;
+			const { result, reloadNow } = setup({}, [msg()]);
+			reloadNow.mockImplementation(async () => ({ kind: "blocked" as const }));
+			await result.current.handleReload(false);
+			expect(noticeMessages).toEqual([]);
+		});
+	});
 });

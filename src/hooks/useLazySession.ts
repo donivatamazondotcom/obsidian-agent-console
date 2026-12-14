@@ -203,6 +203,18 @@ export interface UseLazySessionOptions {
 	 * for testing and future tuning.
 	 */
 	debounceMs?: number;
+
+	/**
+	 * First-run card gate (design C § 6): may this tab start its agent now?
+	 * Read at call time from live sources, never from a flag written during
+	 * render, because New chat clears messages and calls `acquireNow` in the
+	 * same tick. `clearedChat` asks about the chat as it will be once the
+	 * caller's clear lands (New chat, New chat in directory, hard reload).
+	 * When false, every acquisition path returns `"blocked"` without
+	 * acquiring; only `wakeNow(..., { explicit: true })` bypasses it.
+	 * Absent means always allowed.
+	 */
+	canStart?: (opts: { clearedChat?: boolean }) => boolean;
 }
 
 export interface UseLazySessionApi {
@@ -296,7 +308,7 @@ export interface UseLazySessionApi {
 	 * tears down the subprocess (disconnect) first so the acquisition
 	 * re-initializes a fresh harness.
 	 */
-	acquireNow: () => Promise<void>;
+	acquireNow: (opts?: AcquireNowOptions) => Promise<AcquisitionOutcome>;
 	/**
 	 * Soft reload through the single owner (I229). Runs `run` (which tears
 	 * the subprocess down, re-initializes and resumes — or falls back to a
@@ -357,9 +369,14 @@ export interface UseLazySessionApi {
 	 *    `processUp()` says the process exited (a restart of a bound session
 	 *    is a reload, which this does not start)
 	 *  - otherwise (released, restored, fresh, error) → acquires as a send would
+	 * Under a first-run card it returns `"blocked"` unless `explicit` is set
+	 * (Try starting <Target> anyway, design C § 3).
 	 * Never throws; never waits on a promise that can't settle.
 	 */
-	wakeNow: (processUp: () => boolean) => Promise<WakeOutcome>;
+	wakeNow: (
+		processUp: () => boolean,
+		opts?: WakeNowOptions,
+	) => Promise<WakeOutcome>;
 
 	/**
 	 * An acquisition is in flight or about to fire (the typing debounce is
@@ -389,14 +406,26 @@ export interface UseLazySessionApi {
 /**
  * How a `fireAcquisition` run ended (I251). `skipped`: another acquisition
  * was already in flight. `superseded`: a reset or agent switch moved the
- * generation while it ran, so nothing was bound.
+ * generation while it ran, so nothing was bound. `blocked`: the `canStart`
+ * gate said no (a first-run card is visible), so nothing started.
  */
 export type AcquisitionOutcome =
 	| "bound"
 	| "fellBack"
 	| "failed"
 	| "superseded"
-	| "skipped";
+	| "skipped"
+	| "blocked";
+
+export interface AcquireNowOptions {
+	/** Evaluate the start gate for the chat after the caller's clear. */
+	clearedChat?: boolean;
+}
+
+export interface WakeNowOptions {
+	/** An explicit user start (Try starting <Target> anyway): bypass the gate. */
+	explicit?: boolean;
+}
 
 export interface ReloadNowOptions {
 	/** Called once a reload or connect actually starts (not when busy). */
@@ -410,6 +439,7 @@ export interface ReloadNowOptions {
 }
 
 export type ReloadNowOutcome =
+	| { kind: "blocked" }
 	| { kind: "busy" }
 	| { kind: "reloaded"; superseded: boolean }
 	| { kind: "connected"; result: AcquisitionOutcome };
@@ -421,6 +451,8 @@ function acquisitionToWake(outcome: AcquisitionOutcome): WakeOutcome {
 			return "ready";
 		case "superseded":
 			return "superseded";
+		case "blocked":
+			return "blocked";
 		case "failed":
 		case "skipped":
 			return "failed";
@@ -452,6 +484,14 @@ export function useLazySession(
 		haveLocalHistory,
 		debounceMs = DEFAULT_DEBOUNCE_MS,
 	} = options;
+	// Latest gate, read at call time (design C § 6).
+	const canStartRef = useRef(options.canStart);
+	canStartRef.current = options.canStart;
+	const startAllowed = useCallback(
+		(opts: { clearedChat?: boolean } = {}) =>
+			canStartRef.current ? canStartRef.current(opts) : true,
+		[],
+	);
 
 	// State machine from Slice 2 — single source of truth for state value.
 	const tabState = useTabSessionState();
@@ -679,13 +719,25 @@ export function useLazySession(
 	const fireAcquisition = useCallback(
 		(opts?: {
 			beforeAcquire?: (stillCurrent: () => boolean) => Promise<void>;
+			/** Evaluate the gate for the chat after the caller's clear. */
+			clearedChat?: boolean;
+			/** Try starting <Target> anyway: the one start under a card. */
+			bypassGate?: boolean;
 		}): Promise<AcquisitionOutcome> => {
 			if (isAcquiringRef.current) return Promise.resolve("skipped");
+			// First-run gate (design C § 6), before anything is published or
+			// claimed, so a blocked call leaves the tab exactly as it was.
+			if (
+				opts?.bypassGate !== true &&
+				!startAllowed({ clearedChat: opts?.clearedChat })
+			) {
+				return Promise.resolve("blocked");
+			}
 			const p = runAcquisition(opts);
 			publishInFlight(p.then(acquisitionToWake, () => "failed" as const));
 			return p;
 		},
-		[runAcquisition, publishInFlight],
+		[runAcquisition, publishInFlight, startAllowed],
 	);
 
 	// ============================================================================
@@ -854,7 +906,9 @@ export function useLazySession(
 	// acquireNow — explicit eager acquisition through the single owner
 	// ============================================================================
 
-	const acquireNow = useCallback(async () => {
+	const acquireNow = useCallback(async (
+		opts?: AcquireNowOptions,
+	): Promise<AcquisitionOutcome> => {
 		// Reset any prior session/queue/restored-id state, then immediately
 		// fire a fresh acquisition — no keystroke, no queued message. The
 		// "respawn now" intents (Restart agent / hard reload) route through
@@ -862,7 +916,7 @@ export function useLazySession(
 		// caller disconnects the subprocess first so this re-initializes.
 		// Returns the acquisition promise so callers can await readiness.
 		reset();
-		await fireAcquisition();
+		return fireAcquisition({ clearedChat: opts?.clearedChat });
 	}, [reset, fireAcquisition]);
 
 	// ============================================================================
@@ -977,7 +1031,9 @@ export function useLazySession(
 			const path = decideReloadPath({
 				hasBoundSession: sessionIdRef.current !== null,
 				acquisitionInFlight: isAcquiringRef.current,
+				blocked: !startAllowed(),
 			});
+			if (path.kind === "blocked") return { kind: "blocked" };
 			if (path.kind === "busy") return { kind: "busy" };
 			if (debounceTimerRef.current !== null) {
 				window.clearTimeout(debounceTimerRef.current);
@@ -1007,7 +1063,7 @@ export function useLazySession(
 			);
 			return bound.then((r) => r.outcome);
 		},
-		[fireAcquisition, publishInFlight, runBoundReload],
+		[fireAcquisition, publishInFlight, runBoundReload, startAllowed],
 	);
 
 	// ============================================================================
@@ -1015,7 +1071,10 @@ export function useLazySession(
 	// ============================================================================
 
 	const wakeNow = useCallback(
-		async (processUp: () => boolean): Promise<WakeOutcome> => {
+		async (
+			processUp: () => boolean,
+			opts?: WakeNowOptions,
+		): Promise<WakeOutcome> => {
 			try {
 				if (isAcquiringRef.current) {
 					const inFlight = inFlightRef.current;
@@ -1028,7 +1087,9 @@ export function useLazySession(
 					window.clearTimeout(debounceTimerRef.current);
 					debounceTimerRef.current = null;
 				}
-				return acquisitionToWake(await fireAcquisition());
+				return acquisitionToWake(
+					await fireAcquisition({ bypassGate: opts?.explicit === true }),
+				);
 			} catch {
 				return "failed";
 			}

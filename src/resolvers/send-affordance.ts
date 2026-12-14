@@ -41,6 +41,7 @@ export type SendAffordanceReason =
 	| "empty" // no text and no attachments
 	| "queued" // a message is held in the queue-of-one (composer is locked)
 	| "restoring" // session history is loading
+	| "setup-needed" // a first-run card shows: the agent can't start yet
 	| "error" // the lazy session is in the error state
 	| "sending"; // a turn is in flight (button shows Stop, not disabled)
 
@@ -55,6 +56,12 @@ export interface SendAffordanceInput {
 	hasContent: boolean;
 	/** Session history is being restored/loaded. */
 	isRestoringSession: boolean;
+	/**
+	 * A first-run card is visible for this tab (design C § 6). Blocks every
+	 * send, including the I232 error retry, so nothing spawns a missing
+	 * agent. Typing stays allowed. Ranked after `sending` and `restoring`.
+	 */
+	setupNeeded?: boolean;
 }
 
 export interface SendAffordance {
@@ -74,6 +81,7 @@ export function deriveSendAffordance(
 ): SendAffordance {
 	const { lazyState, isSending, isQueued, hasContent, isRestoringSession } =
 		input;
+	const setupNeeded = input.setupNeeded === true;
 
 	// Reason — priority order. `sending` first: a live turn means the button is
 	// the Stop control (enabled), and a new send is not possible.
@@ -82,6 +90,8 @@ export function deriveSendAffordance(
 		reason = "sending";
 	} else if (isRestoringSession) {
 		reason = "restoring";
+	} else if (setupNeeded) {
+		reason = "setup-needed";
 	} else if (lazyState === "error") {
 		reason = "error";
 	} else if (!hasContent) {
@@ -98,6 +108,7 @@ export function deriveSendAffordance(
 	// is a downstream guard and broadcast filters queued tabs separately.
 	const canSend =
 		hasContent &&
+		!setupNeeded &&
 		lazyState !== "error" &&
 		!isRestoringSession &&
 		!isSending;
@@ -109,7 +120,8 @@ export function deriveSendAffordance(
 	// failed session start is never a dead end (I232). `canSend` above stays
 	// false in error, so broadcast/programmatic sends never retry on their own.
 	const buttonDisabled =
-		!isSending && (isQueued || !hasContent || isRestoringSession);
+		!isSending &&
+		(isQueued || !hasContent || isRestoringSession || setupNeeded);
 
 	return { canSend, buttonDisabled, reason };
 }

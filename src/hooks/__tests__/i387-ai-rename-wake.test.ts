@@ -535,7 +535,7 @@ describe("I387 supersede and failure outcomes", () => {
 			});
 		});
 		await settle();
-		let restart: Promise<void> = Promise.resolve();
+		let restart: Promise<unknown> = Promise.resolve();
 		act(() => {
 			restart = hook.result.current.acquireNow(); // Restart agent path
 		});

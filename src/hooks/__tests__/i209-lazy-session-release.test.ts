@@ -129,7 +129,7 @@ describe("I209 useLazySession.release", () => {
 			),
 		});
 		const { result } = renderHook(() => useLazySession(options));
-		let done: Promise<void> = Promise.resolve();
+		let done: Promise<unknown> = Promise.resolve();
 		act(() => {
 			done = result.current.acquireNow();
 		});

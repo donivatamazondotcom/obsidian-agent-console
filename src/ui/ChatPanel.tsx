@@ -841,7 +841,9 @@ export function ChatPanel({
 	// ============================================================
 	// Forward ref to useLazySession.acquireNow (created later). restart-agent
 	// and hard-reload route their re-acquisition through the single owner.
-	const lazyAcquireNowRef = useRef<(() => Promise<void>) | null>(null);
+	const lazyAcquireNowRef = useRef<UseLazySessionApi["acquireNow"] | null>(
+		null,
+	);
 	// I259: forward ref to useSessionRetirement (created after the queue).
 	const retirementRef = useRef<SessionRetirementApi | null>(null);
 	// Forward ref to useLazySession.reloadNow (created later): soft reload
@@ -1177,7 +1179,8 @@ export function ChatPanel({
 					);
 				}
 				if (decision.kind === "recreate-eager") {
-					void lazyAcquireNowRef.current?.();
+					// The card is judged for the chat after this clear (design C § 6).
+					void lazyAcquireNowRef.current?.({ clearedChat: true });
 				} else {
 					lazyResetRef.current?.();
 				}
@@ -1310,7 +1313,7 @@ export function ChatPanel({
 				acquisitionCwdOverrideRef.current = directory;
 				// I296: same tick as the reset below (see handleNewChatWithPersist).
 				agent.setAgentWithoutSession(decision.agentId);
-				void lazyAcquireNowRef.current?.();
+				void lazyAcquireNowRef.current?.({ clearedChat: true });
 				sessionHistory.invalidateCache();
 
 				// I166: new-chat-in-directory is composer-terminal (in place,
