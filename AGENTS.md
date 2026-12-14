@@ -81,11 +81,12 @@ src/
 │   ├── mcp-auth-manager.ts      # Single owner of pending MCP sign-in state + queue-aware Notice lifecycle
 │   ├── settings-normalizer.ts   # Validation helpers + DEFAULT_SETTINGS + normalizeRawSettings (raw→typed mapping)
 │   ├── session-helpers.ts       # Agent config building, API key injection (pure functions)
-│   ├── agent-detection.ts       # First-run agent detection (probe commands) + default-by-priority selection (pure)
+│   ├── agent-detection.ts       # First-run agent detection: detectAvailableAgents (probe commands; checkExistence for absolute commands incl. Windows PATHEXT; per-agent onResult), the pure fact probes detectReadyAgents / detectCliOnlyAgents / detectNodeAvailable / detectPathMissingAgents with the smoke markers (parseDetectionMarkers), and default-by-priority selection (pure)
 │   ├── first-run-store.ts       # First-run facts store (design C): the detection caches, detection epoch, per-agent ready answers, setup registry and its settlement, the 600 ms Settings re-detect debounce; injected deps, `plugin.ts` delegates to it
-│   ├── agent-installer.ts       # In-plugin agent install (first-run): one-line npm -g install via login-shell PATH; summarizeInstallFailure → guidance
+│   ├── first-run-gate.ts        # First-run gate (design C): buildFirstRunCardInput / isFirstRunCardVisible (one definition of "a card is visible" for the card and every start and send gate), firstRunAgentsFrom, isBuiltInAgent, shouldHoldWhatsNew (pure)
+│   ├── agent-installer.ts       # In-plugin agent install (first-run): one-line npm -g install; buildInstallEnv builds the PATH with buildAgentSearchPath from the store's global search inputs; called only from the first-run store; summarizeInstallFailure → guidance
 │   ├── agent-packages.ts        # Built-in agent install metadata (npm package, docs setup slug, install-command form) — single source of truth
-│   ├── builtin-agents.ts        # The one list of built-in agents (settings keys in presentation order) + ids, commands key and per-agent detection input key (`detectionInputKey`) derived from it (I313); type-only imports, so the normalizer can use it
+│   ├── builtin-agents.ts        # The one list of built-in agents (settings keys in presentation order) + ids and the per-agent detection input key (`detectionInputKey`) derived from it (I313); type-only imports, so the normalizer can use it
 │   ├── session-state.ts         # Session state updates (legacy mode/model, config restore)
 │   ├── message-state.ts         # Message array transforms (upsert, merge, streaming apply); replayed user text is stripped of injected blocks here (I222)
 │   ├── message-sender.ts        # Prompt preparation + sending (pure functions)
@@ -131,7 +132,8 @@ src/
 │       └── context-validator.bench.ts  # context-validator throughput benchmark
 ├── hooks/                       # React custom hooks (state + logic)
 │   ├── useAgent.ts              # Facade: composes useAgentSession + useAgentMessages
-│   ├── useLazySession.ts        # Typing-as-intent session lifecycle (debounce + queued send); wakeNow starts the agent for an explicit intent such as Rename with AI on an asleep tab (I387)
+│   ├── useLazySession.ts        # Typing-as-intent session lifecycle (debounce + queued send); a call-time canStart gate returns "blocked" under a first-run card; wakeNow starts the agent for an explicit intent such as Rename with AI on an asleep tab (I387) or Try starting <Target> anyway (explicit bypass)
+│   ├── useFirstRunTabGate.ts    # First-run gates for one tab (design C § 6): useFirstRunTabGate (store subscription, setupNeeded, canStart, measured start), useFirstRunTabEffects (queued message back to a draft), useStoredFirstPrompt (a stored first prompt waits for its target's own ready answer)
 │   ├── useQueueOrchestration.ts # #82 React adapter over queueOrchestrationReducer: owns the pending slot, runs effects (acquire / flushDispatch=raw / clearComposer)
 │   ├── useTabPersistence.ts     # Save/restore per-leaf tab state across restarts
 │   ├── useTabSessionState.ts    # Six-state per-tab session state machine
@@ -195,7 +197,8 @@ src/
 │   ├── keyboard-focus.ts        # isKeyboardFocus (:focus-visible) — rail flyouts open on keyboard focus only
 │   ├── tab-rename.ts            # commitTabRename — save step of the tab rename flow: duplicate check → label → single-writer persist → rename-tab focus contract (TS-I09)
 │   ├── TabErrorBoundary.tsx     # Per-tab React error boundary with Retry
-│   ├── ZeroTabLanding.tsx       # Zero-tab landing screen shown when every tab is closed (minimal placeholder in Slice 1; reason-tagged empty-state shell in Slice 2)
+│   ├── ZeroTabLanding.tsx       # Zero-tab landing screen shown when every tab is closed and the default agent is usable (the first-run card takes its place otherwise)
+│   ├── FirstRunCard.tsx         # First-run card (design C): useFirstRunFacts (store subscription + probe start at zero tabs), useFirstRunCard (resolver input via buildFirstRunCardInput, card-local view state, clicks to the plugin store), FirstRunCardView (real buttons, aria-live body)
 │   ├── ChatHeader.tsx           # Header (sidebar chat view)
 │   ├── MessageList.tsx          # Message list (native browser scroll; inactive tabs render a placeholder, so no bubbles mount while hidden) + JumpToReplyStartAnchor (sticky zero-height wrapper, IntersectionObserver visibility, up chevron) and the "Jump to start of latest reply" command listener; Chat Timestamps PR 3: TurnStatusLine (Waiting on you, or the ticker's title + facts) and toolRunState for tool bubbles
 │   ├── A2uiSurfaceHost.tsx      # Agent-emitted buttons-v0 surface host: validate-at-edge, native buttons, resolver-gated enablement, inert fallback
@@ -253,7 +256,7 @@ src/
 │   ├── composer-focus.ts           # Focus composer textarea + caret at end (restored-draft mount, TP-I03); send→refocus timing seam (I173)
 │   ├── deriveTabLabel.ts           # Derive tab label from session / first message
 │   ├── conversation-empty-state.ts # deriveConversationEmptyState — the tab's empty conversation copy (restoring > session gone > lazy state; I40, I249, I282) + shouldShowRecoverableHistory (I72 banner, hidden once gone)
-│   ├── empty-state-view.ts         # deriveEmptyStateView — pure empty-state affordance resolver (location × hasDetectedAgent → reason + redetect/installRows/agentPicks/landingActions/settings/hint); shared by GettingStarted (in-tab) and the zero-tab landing so the two can't drift
+│   ├── first-run-card.ts           # resolveFirstRunCard — the first-run card (design C): one step per facts × target × setup entry × view, rows 2 > 6a > 3 > 3′ > 6b > 4 > 5; settlePending (a probe older than the setup's epoch never settles it); install command and first-run priority
 │   ├── mention-attachments.ts      # decideMentionAttachments — which referenced notes attach on a send: one budget for pills and inlining, pinned refs free, auto-default slot reserved
 │   ├── detached-send.ts            # heldSendMessage / flushSendOptions — button (A2UI) sends stay detached when held, so they attach no notes and keep the composer draft
 │   ├── first-message.ts            # isFirstMessageOfSession — a send is a first message only on an empty transcript of a session that does not already exist (restored/forked tabs never are; I241)
@@ -320,7 +323,7 @@ src/
 │   ├── toolCallSummary.ts       # One-row tool-call summary derivation
 │   ├── toolCallDiff.ts          # Pure unified-diff computation shared by ToolCallBlock + the line-count badge
 │   ├── args.ts                  # Forgiving Arguments-field parse/format (shell-tokenize spaces+newlines, round-trip quoting) — I162
-│   ├── paths.ts                 # Path resolution, file:// URI
+│   ├── paths.ts                 # Path resolution, file:// URI; buildAgentSearchPath / withSearchPath / readEnvPath — the PATH the spawn builds, shared by the spawn, the installer and detection; resolveCommandPath(command, { searchPath, nodeDir })
 │   ├── error-utils.ts           # ACP error conversion
 │   ├── mention-parser.ts        # Note references, both `@[[note]]` and bare `[[note]]`: picker trigger detection (line-bounded), no-padding replacement, findNoteReferences (outside code), resolveNoteReference (empty source path, .md only)
 │   ├── picker-sources.ts        # Pure projections of mentions / slash / quick-prompts into the unified PickerItem model + per-source footer instructions (Unified Picker Control)
@@ -467,7 +470,7 @@ Thin wrapper that:
 **settings-normalizer**: Validation helpers (str, bool, num, enumVal, obj, strRecord, xyPoint) + toAgentConfig + parseChatFontSize + DEFAULT_SETTINGS + normalizeRawSettings (the single raw→typed settings mapping, shared by loadSettings and the import adapter)
 **import/**: Cross-plugin settings migration. ImportSource interface + agentClientAdapter (reads the upstream agent-client data.json, reuses normalizeRawSettings, ports API keys by reference or migrates legacy plaintext) + registry (createImportSources).
 **session-helpers**: Pure functions — buildAgentConfigWithApiKey, findAgentSettings, getAvailableAgents
-**agent-detection**: Pure functions — detectAvailableAgents (parallel command probes via injected resolver), pickDefaultAgentId / chooseFirstRunDefault (priority-ordered first-run default). Used by plugin.detectAgents() (session-cached) for first-run default selection and the getting-started empty state.
+**agent-detection**: Pure functions — detectAvailableAgents (parallel command probes via injected resolver, with the spawn's search path per agent), the first-run fact probes, pickDefaultAgentId / chooseFirstRunDefault (priority-ordered first-run default). The probes run inside the first-run facts store (first-run-store), which owns the caches and the detection epoch; plugin.detectAgents() delegates to it, so onboarding, the landing picker and the first-run card share one probe per epoch.
 **session-state**: Pure functions — applyLegacyValue, tryRestoreConfigOption, restoreLegacyConfig
 **message-state**: Pure functions — applySingleUpdate, applyUpsertToolCall, mergeToolCallContent, findActivePermission, selectOption
 **message-sender**: Pure functions — preparePrompt (embedded context vs XML text, shared helpers), sendPreparedPrompt (auth retry)

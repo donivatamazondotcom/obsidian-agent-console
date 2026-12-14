@@ -3901,19 +3901,34 @@ describe("captureEntry — layout overrides don't leak into later entries", () =
 });
 
 describe("captureEntry — forceGettingStarted doesn't leak into later entries", () => {
-	it("puts the plugin's agent detection back after the entry, even when the capture throws", async () => {
+	it("stubs the raw first-run probes for the shot and puts them back after, even when the capture throws", async () => {
+		// Mirrors the plugin: the facts store calls the probe methods at probe
+		// time, so detectAgents() reads whatever the instance holds then.
 		class FakePlugin {
-			_detectedAgentsPromise: Promise<Set<string>> | null = null;
 			settings: Record<string, unknown> = { defaultAgentId: "claude-code-acp" };
 			manifest = { version: "2.4.0" };
+			clears = 0;
 			settingsService = { updateSettings: (p: Record<string, unknown>) => { Object.assign(this.settings, p); return Promise.resolve(); } };
-			detectAgents(): Promise<Set<string>> {
+			probeInstalledAgents(): Promise<Set<string>> {
 				return Promise.resolve(new Set(["claude-code-acp"]));
+			}
+			probeCliOnly(): Promise<Set<string>> {
+				return Promise.resolve(new Set(["codex-acp"]));
+			}
+			probeNode(): Promise<boolean> {
+				return Promise.resolve(false);
+			}
+			probePathMissing(): Promise<Map<string, unknown>> {
+				return Promise.resolve(new Map([["gemini-cli", {}]]));
+			}
+			clearAgentDetectionCache(): void {
+				this.clears++;
+			}
+			detectAgents(): Promise<Set<string>> {
+				return this.probeInstalledAgents();
 			}
 		}
 		const plugin = new FakePlugin();
-		const original = Promise.resolve(new Set(["claude-code-acp"]));
-		plugin._detectedAgentsPromise = original;
 		const app = { plugins: { plugins: { "agent-console": plugin } }, vault: { setConfig: () => {} }, workspace: { openLinkText: () => {}, detachLeavesOfType: () => {} } };
 		const doc = { querySelectorAll: () => [], querySelector: () => null, body: { classList: { add() {}, remove() {} } } };
 		const deps = makeDeps();
@@ -3925,18 +3940,30 @@ describe("captureEntry — forceGettingStarted doesn't leak into later entries",
 				return Promise.resolve(undefined);
 			}
 		});
-		let detectedAtShot: Set<string> | undefined;
+		let atShot: { ready: Set<string>; cli: Set<string>; node: boolean; path: Map<string, unknown>; clears: number } | undefined;
 		(deps.cdp.screenshot as ReturnType<typeof vi.fn>).mockImplementation(async () => {
-			detectedAtShot = await plugin.detectAgents();
+			atShot = {
+				ready: await plugin.detectAgents(),
+				cli: await plugin.probeCliOnly(),
+				node: await plugin.probeNode(),
+				path: await plugin.probePathMissing(),
+				clears: plugin.clears,
+			};
 			throw new Error("boom");
 		});
 		await expect(
 			captureEntry(makeEntry({ initialState: { forceGettingStarted: { defaultAgentId: "kiro-cli", detectedAgentIds: [] } } }), deps),
 		).rejects.toThrow();
-		expect(detectedAtShot?.size).toBe(0);
-		expect(Object.prototype.hasOwnProperty.call(plugin, "detectAgents")).toBe(false);
+		expect(atShot?.ready.size).toBe(0);
+		expect(atShot?.cli.size).toBe(0);
+		expect(atShot?.node).toBe(true);
+		expect(atShot?.path.size).toBe(0);
+		expect(atShot?.clears).toBe(1);
+		for (const m of ["probeInstalledAgents", "probeCliOnly", "probeNode", "probePathMissing"]) {
+			expect(Object.prototype.hasOwnProperty.call(plugin, m)).toBe(false);
+		}
 		expect((await plugin.detectAgents()).has("claude-code-acp")).toBe(true);
-		expect(plugin._detectedAgentsPromise).toBe(original);
+		expect(plugin.clears).toBe(2);
 		expect(plugin.settings.defaultAgentId).toBe("claude-code-acp");
 	});
 });

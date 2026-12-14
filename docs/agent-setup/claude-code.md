@@ -4,6 +4,10 @@ Claude Code is Anthropic's AI coding assistant. You can use it with either an **
 
 ## Install and Configure
 
+::: tip Already use `claude`?
+If Agent Console found a `claude` command but not its connector, an empty Claude Code tab shows **Add connector**, which runs step 1 for you. See [First Run](/getting-started/first-run).
+:::
+
 Open a terminal (Terminal on macOS/Linux, PowerShell on Windows) and run the following commands.
 
 1. Install claude-agent-acp:

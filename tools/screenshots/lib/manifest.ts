@@ -171,9 +171,10 @@ export interface InitialState {
 	 */
 	forceUpdateAvailable?: boolean;
 	/**
-	 * Force the Layer-2 getting-started empty state: stub detectAgents() to
-	 * resolve `detectedAgentIds` and set the default agent to `defaultAgentId`
-	 * (a built-in NOT in that set) before the panel mounts.
+	 * Force the first-run card: stub the plugin's raw detection probes so
+	 * only `detectedAgentIds` are found (no CLI or path facts, Node found),
+	 * set the default agent to `defaultAgentId` (a built-in NOT in that set)
+	 * and clear the facts store, before the panel mounts.
 	 */
 	forceGettingStarted?: {
 		defaultAgentId: string;
