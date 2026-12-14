@@ -433,8 +433,9 @@ function entryCard(ctx: StepCtx, entry: SetupEntry): FirstRunCard {
 				links: [],
 			};
 		case "unreachable": {
-			// Name only a command that is really configured (Signals tenet).
-			const command = ctx.rest.pathMissing.get(agent.id)?.configured ?? agent.command;
+			// Name the command configured now (Signals tenet). `ctx.rest` can be
+			// an earlier epoch's (§ 4), from before Use the default command wrote it.
+			const command = agent.command?.trim() || undefined;
 			return {
 				state: "unreachable",
 				agentId: agent.id,
