@@ -62,6 +62,14 @@ On V2, starting a new chat in the same tab restarts Kiro, so it takes a few seco
 
 Pick the model, the [effort level](../usage/thought-level-selection.md) and other Kiro options (such as Autopilot or Supervised) from the dropdowns below the message box. The effort dropdown only shows for models that support it. Agent Console remembers your model and effort picks for the next chat. If a model you saved is no longer offered, the chat switches to the first model on the list and tells you. When you reopen an earlier chat from history or after a restart, it keeps the model, effort and mode it was using.
 
+## Content collection
+
+Kiro can use your chat content to improve its service, and that's on unless you opt out. The **Content Collection** dropdown below the message box changes only the current chat. To opt out for every new chat, in Agent Console and in your terminal, run this once:
+
+```bash
+kiro-cli settings codeWhisperer.shareCodeWhispererContentWithAWS false
+```
+
 ## Verify Setup
 
 1. Click the robot icon in the ribbon or use the command palette: **"Open chat"**
