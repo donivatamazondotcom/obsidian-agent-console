@@ -258,7 +258,7 @@ export class AcpClient {
 		this.handler = new AcpHandler(
 			this.permissionManager,
 			this.terminalManager,
-			() => this.currentConfig?.workingDirectory ?? "",
+			() => this.launch().currentConfig?.workingDirectory ?? "",
 			() => this.currentSessionId,
 			this.logger,
 			() =>
@@ -267,7 +267,7 @@ export class AcpClient {
 					loginShell: Platform.isWin ? "" : getLoginShell(),
 					wslMode: this.plugin.settings.windowsWslMode,
 				}),
-			() => this.currentConfig?.kiroEngine === "v3",
+			() => this.launch().currentConfig?.kiroEngine === "v3",
 		);
 	}
 
@@ -824,7 +824,7 @@ export class AcpClient {
 	 * for those options. See kiro-v3.ts `acceptsInitialConfigPicks`.
 	 */
 	acceptsInitialConfigPicks(): boolean {
-		return acceptsInitialConfigPicks(this.currentConfig);
+		return acceptsInitialConfigPicks(this.launch().currentConfig);
 	}
 
 	/**
@@ -833,7 +833,7 @@ export class AcpClient {
 	 * user's last-used picks on load. See kiro-v3.ts `storesSessionConfig`.
 	 */
 	storesSessionConfig(): boolean {
-		return storesSessionConfig(this.currentConfig);
+		return storesSessionConfig(this.launch().currentConfig);
 	}
 
 	/**
@@ -853,7 +853,7 @@ export class AcpClient {
 				cwd: this.toSessionCwd(workingDirectory),
 				mcpServers: [],
 				// Kiro V3 selects the agent (and model/effort) per session.
-				...kiroV3SessionMeta(this.currentConfig, initialPicks, sessionTools),
+				...kiroV3SessionMeta(this.launch().currentConfig, initialPicks, sessionTools),
 			});
 
 			this.logger.log(
@@ -1056,7 +1056,7 @@ export class AcpClient {
 		try {
 			// Convert domain PromptContent to ACP ContentBlock
 			// I220: V3 drops resource_link blocks; adapt before converting.
-			const acpContent = adaptPromptForEngine(this.currentConfig, content).map((c) =>
+			const acpContent = adaptPromptForEngine(this.launch().currentConfig, content).map((c) =>
 				AcpTypeConverter.toAcpContentBlock(c),
 			);
 
@@ -1099,7 +1099,7 @@ export class AcpClient {
 				// Allow pending stderr data events to flush before checking
 				await new Promise((r) => window.setTimeout(r, 100));
 
-				const stderrHint = extractStderrErrorHint(this.recentStderr);
+				const stderrHint = extractStderrErrorHint(this.launch().recentStderr);
 				if (stderrHint) {
 					this.logger.warn(
 						"Agent returned end_turn with no session updates — detected error in stderr",
@@ -1131,7 +1131,8 @@ export class AcpClient {
 		// §3: Stop ends a synthetic turn's UI at once; its settle waits for
 		// the engine's `cancelled` turn_end.
 		this.handler.reportStop(sessionId);
-		if (!this.connection) {
+		const connection = this.conn();
+		if (!connection) {
 			this.cancelAllOperations();
 			return;
 		}
@@ -1139,7 +1140,7 @@ export class AcpClient {
 			this.logger.log(
 				"Sending session/cancel notification...",
 			);
-			await this.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId });
+			await connection.agent.notify(acp.methods.agent.session.cancel, { sessionId });
 			this.logger.log(
 				"Cancellation request sent successfully",
 			);
@@ -1328,10 +1329,9 @@ export class AcpClient {
 	 * Check if the agent connection is initialized and ready.
 	 */
 	isInitialized(): boolean {
+		const l = this.launch();
 		return (
-			this.isInitializedFlag &&
-			this.connection !== null &&
-			this.agentProcess !== null
+			l.isInitializedFlag && this.conn() !== null && l.agentProcess !== null
 		);
 	}
 
@@ -1347,20 +1347,21 @@ export class AcpClient {
 	 * relaunch on an older CLI, whose engine isn't verified.
 	 */
 	getLaunchKey(): string | null {
-		if (!this.currentConfig) return null;
-		if (this.currentConfig.kiroEngine && !this.currentLaunchPinned) return null;
-		return agentLaunchKey(this.currentConfig);
+		const l = this.launch();
+		if (!l.currentConfig) return null;
+		if (l.currentConfig.kiroEngine && !l.currentLaunchPinned) return null;
+		return agentLaunchKey(l.currentConfig);
 	}
 
 	getInitializeResult(): InitializeResult | null {
-		return this.cachedInitResult;
+		return this.launch().cachedInitResult;
 	}
 
 	/**
 	 * Get the ID of the currently connected agent.
 	 */
 	getCurrentAgentId(): string | null {
-		return this.currentAgentId;
+		return this.launch().currentAgentId;
 	}
 
 	/**
@@ -1398,7 +1399,7 @@ export class AcpClient {
 	 */
 	async setSessionModel(sessionId: string, modelId: string): Promise<void> {
 		// Kiro CLI V3 rejects session/set_model; never put it on the wire.
-		if (!allowsLegacySetModel(this.currentConfig)) {
+		if (!allowsLegacySetModel(this.launch().currentConfig)) {
 			throw new Error(
 				"session/set_model is not supported on Kiro CLI V3; use the model config option",
 			);
@@ -1493,7 +1494,7 @@ export class AcpClient {
 	 * finishes the reset, which can take as long as the sign-in itself.
 	 */
 	async resetMcpServer(serverName: string): Promise<void> {
-		if (this.currentConfig?.kiroEngine !== "v3") {
+		if (this.launch().currentConfig?.kiroEngine !== "v3") {
 			throw new Error("MCP sign-in through resetServer needs the Kiro V3 engine");
 		}
 		const connection = this.requireConnection();
@@ -1531,12 +1532,30 @@ export class AcpClient {
 	 * @throws Error if connection is not available
 	 */
 	private requireConnection(): acp.ClientConnection {
-		if (!this.connection) {
+		const connection = this.conn();
+		if (!connection) {
 			throw new Error(
 				"Connection not initialized. Call initialize() first.",
 			);
 		}
+		return connection;
+	}
+
+	/**
+	 * The connection every request goes through ([[Agent-Spawned Sessions]]
+	 * §2 Attached client). Writes to the client's own process fields
+	 * (initialize, teardown) never go through it.
+	 */
+	private conn(): acp.ClientConnection | null {
 		return this.connection;
+	}
+
+	/**
+	 * The client whose launch state is read: config, engine, initialize
+	 * result, agent ID, recent stderr (§2 Attached client). Reads only.
+	 */
+	private launch(): AcpClient {
+		return this;
 	}
 
 	/**
