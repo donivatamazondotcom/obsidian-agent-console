@@ -45,7 +45,7 @@ export interface InstallProcess {
 export type InstallSpawn = (
 	command: string,
 	args: string[],
-	options: { env: NodeJS.ProcessEnv; shell?: boolean },
+	options: { env: NodeJS.ProcessEnv; shell?: boolean; windowsHide?: boolean },
 ) => InstallProcess;
 
 /** The command + args for a global npm install of `npmPackage@latest`. */
@@ -68,8 +68,12 @@ export function summarizeInstallFailure(
 	const text = output.toLowerCase();
 	if (
 		exitCode === 127 ||
+		// cmd.exe's not-found code when run as a batch; through Node's shell
+		// spawn cmd exits 1 instead (probed on Windows 11), so the text decides.
+		exitCode === 9009 ||
 		text.includes("command not found") ||
 		text.includes("npm: not found") ||
+		text.includes("is not recognized as an internal or external command") ||
 		text.includes("enoent")
 	) {
 		return t("chat.installer.noNpm");
@@ -138,7 +142,8 @@ export async function installAgent(
 		let output = "";
 		let proc: InstallProcess;
 		try {
-			proc = doSpawn(command, args, { env, shell });
+			// windowsHide: no console window flashes for the install's cmd.
+			proc = doSpawn(command, args, { env, shell, windowsHide: true });
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
 			resolve({
