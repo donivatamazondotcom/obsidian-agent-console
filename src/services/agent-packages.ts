@@ -5,13 +5,13 @@
  *
  * Used by:
  *  - the settings tab install hints (`SettingsTab.addInstallHint`), and
- *  - the first-run getting-started empty state (`MessageList.GettingStarted`)
- *    and the first-run card's detection (`cliProbe`),
+ *  - the first-run card (`FirstRunCard.tsx`: Install, Add connector, Open
+ *    setup guide) and its detection (`cliProbe`),
  *
  * so the package strings and the `npm install -g …@latest` form live in ONE
  * place. Kiro has no npm package (it ships through its own installer), so its
- * `npmPackage` is null — the empty state shows a setup-guide link, not an
- * Install button.
+ * `npmPackage` is null — the card offers its setup guide, not an Install
+ * button.
  */
 
 /** Base URL for the docs-site agent setup guides (one page per agent slug). */

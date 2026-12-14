@@ -1740,6 +1740,7 @@ export function InputArea({
 		isQueued,
 		queueKeyLabel,
 		steerKeyLabel,
+		setupNeeded,
 	});
 
 	return (

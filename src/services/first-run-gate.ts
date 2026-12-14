@@ -97,3 +97,28 @@ export function isFirstRunCardVisible(
 		null
 	);
 }
+
+export interface WhatsNewHoldArgs {
+	/** The active tab's agent, or the default agent at zero tabs. */
+	targetAgentId: string;
+	/** The active tab's session reached ready for this agent (a measured start). */
+	sessionReachedReady: boolean;
+}
+
+/**
+ * The What's new hold (§ 7): held while the agent the user would talk to is
+ * a built-in missing from the store's facts (kept across clears until new
+ * facts answer). A measured start releases it whatever detection says; with
+ * no facts yet nothing is held.
+ */
+export function shouldHoldWhatsNew(
+	snapshot: FirstRunSnapshot,
+	settings: AgentClientPluginSettings,
+	args: WhatsNewHoldArgs,
+): boolean {
+	const ready = snapshot.facts?.ready ?? null;
+	if (ready === null) return false;
+	if (args.sessionReachedReady) return false;
+	if (!isBuiltInAgent(settings, args.targetAgentId)) return false;
+	return !ready.has(args.targetAgentId);
+}

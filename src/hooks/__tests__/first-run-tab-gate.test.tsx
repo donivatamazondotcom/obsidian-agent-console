@@ -25,6 +25,7 @@ import { useQueueOrchestration } from "../useQueueOrchestration";
 import { decideProcessHold } from "../../resolvers/process-hold";
 import { deriveSendAffordance, isSessionLive } from "../../resolvers/send-affordance";
 import { createQuickPromptBridge } from "../../ui/quick-prompt-bridge";
+import { useFirstRunCard } from "../../ui/FirstRunCard";
 import {
 	createFirstRunStore,
 	type FirstRunStore,
@@ -244,7 +245,39 @@ function mountTab(
 				});
 				return a;
 			};
-			return { gate, lazy, queue, composer, setComposer, bridge, send };
+			// The card, wired as ChatPanel wires it: same snapshot, same
+			// measured start, Try anyway through wakeNow({ explicit }).
+			const firstRunCard = useFirstRunCard({
+				store: s.store,
+				getSettings: () => s.settings,
+				snapshot: gate.snapshot,
+				surface: {
+					targetAgentId: p.agentId,
+					surface: "tab",
+					messageCount: p.messages.length,
+					sessionReachedReady: gate.reachedReady,
+				},
+				actions: {
+					chat: () => {},
+					openSettings: () => {},
+					openUrl: () => {},
+					copyText: async () => {},
+					tryAnyway: () => {
+						void liveRef.current.lazy.wakeNow(() => true, { explicit: true });
+					},
+				},
+			});
+			return {
+				gate,
+				lazy,
+				queue,
+				composer,
+				setComposer,
+				bridge,
+				send,
+				card: firstRunCard.card,
+				onCardAction: firstRunCard.onAction,
+			};
 		},
 		{ initialProps: props },
 	);
@@ -503,5 +536,53 @@ describe("stored first prompt (T6d, T6f, T6g)", () => {
 		});
 		await flush();
 		expect(hook.result.current.queue.isQueued || sent.includes("go")).toBe(true);
+	});
+});
+
+// ── The card in the tab (T2d, T2f UI part) ────────────────────────────────
+
+describe("the card in a tab", () => {
+	it("shows exactly when the gate blocks; Try anyway from the card starts once and removes it (T2d)", async () => {
+		const s = makeStore();
+		await warm(s, [KIRO]);
+		const { hook, spawn } = mountTab(s, { agentId: CLAUDE, messages: [] });
+		await flush();
+		expect(hook.result.current.card).not.toBeNull();
+		expect(hook.result.current.gate.setupNeeded).toBe(true);
+		await act(async () => {
+			hook.result.current.onCardAction({ kind: "try-anyway", agentId: CLAUDE });
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		await flush();
+		expect(spawn.acquire).toBe(1);
+		expect(hook.result.current.card).toBeNull();
+		expect(hook.result.current.gate.setupNeeded).toBe(false);
+	});
+
+	it("after a measured start an idle release brings no card back (T2f)", async () => {
+		const s = makeStore();
+		await warm(s, [KIRO]);
+		const { hook } = mountTab(s, { agentId: CLAUDE, messages: [] });
+		await act(async () => {
+			hook.result.current.onCardAction({ kind: "try-anyway", agentId: CLAUDE });
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		await flush();
+		act(() => {
+			hook.result.current.lazy.release();
+		});
+		await flush();
+		expect(hook.result.current.card).toBeNull();
+		hook.rerender({ agentId: CODEX, messages: [] });
+		await flush();
+		expect(hook.result.current.card).not.toBeNull();
+	});
+
+	it("a chat with messages never shows a card", async () => {
+		const s = makeStore();
+		await warm(s, [KIRO]);
+		const { hook } = mountTab(s, { agentId: CLAUDE, messages: [{ id: "m1" }] }, { eager: false });
+		await flush();
+		expect(hook.result.current.card).toBeNull();
 	});
 });

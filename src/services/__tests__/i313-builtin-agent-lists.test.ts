@@ -34,7 +34,6 @@ const normalizeRawSettings = (raw: Record<string, unknown>) =>
 import {
 	builtInAgentIds,
 	builtInAgentSettings,
-	builtInAgentCommandsKey,
 	detectionInputKey,
 } from "../builtin-agents";
 
@@ -57,7 +56,6 @@ describe("I313: built-in agents come from one list", () => {
 		expect(getAvailableAgentsFromSettings(DEFAULT_SETTINGS).map((a) => a.id)).toContain(id);
 		expect(findAgentSettings(DEFAULT_SETTINGS, id)?.id).toBe(id);
 		expect(collectAgentIdsExcept(DEFAULT_SETTINGS, -1)).toContain(id);
-		expect(builtInAgentCommandsKey(DEFAULT_SETTINGS).split("\u0000")).toContain(agent.command);
 		expect(
 			detectionInputKey(DEFAULT_SETTINGS)
 				.split("\u0000")

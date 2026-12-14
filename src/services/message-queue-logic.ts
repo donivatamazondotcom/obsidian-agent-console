@@ -204,7 +204,10 @@ export function buildComposerPlaceholder(params: {
 	queueKeyLabel?: string;
 	/** Platform-labeled key that steers while streaming (e.g. "⌘Enter", "⌘⇧Enter"). */
 	steerKeyLabel?: string;
+	/** A first-run card blocks send for this tab (design C § 6). */
+	setupNeeded?: boolean;
 }): string {
+	if (params.setupNeeded) return t("firstRun.placeholder");
 	if (params.isStreaming && !params.isQueued) {
 		// #81: once both keybinding labels are supplied, teach queue AND steer.
 		// Falls back to the queue-only wording when labels aren't provided, so

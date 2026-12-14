@@ -1,0 +1,269 @@
+/**
+ * First-run card UI (design C § 3–§ 5): `useFirstRunCard` + `FirstRunCardView`
+ * over a REAL facts store (`createFirstRunStore`) with fake probes and a fake
+ * installer (R4: declared boundaries only). Assertions are on what renders
+ * (titles, `<code>`, enabled/disabled buttons) and on persisted outcomes
+ * (the default-agent write, the clipboard), never on internal calls (R3).
+ *
+ * Spec: 04-initiatives/Agent Console/Spec – First-run card (design C).
+ */
+import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import * as React from "react";
+import {
+	FirstRunCardView,
+	useFirstRunCard,
+	type FirstRunCardActions,
+} from "../FirstRunCard";
+import {
+	CLAUDE,
+	CODEX,
+	KIRO,
+	answerReady,
+	flush,
+	makeFakeFirstRunStore,
+	warmFacts,
+	type FakeFirstRunStore,
+} from "../../__test_stubs__/first-run-store-fake";
+import { useSyncExternalStore } from "react";
+
+function makeActions(): FirstRunCardActions & {
+	chats: string[];
+	urls: string[];
+	copied: string[];
+	settingsOpened: number;
+	tries: number;
+} {
+	const a = {
+		chats: [] as string[],
+		urls: [] as string[],
+		copied: [] as string[],
+		settingsOpened: 0,
+		tries: 0,
+		chat: (id: string) => {
+			a.chats.push(id);
+		},
+		openSettings: () => {
+			a.settingsOpened++;
+		},
+		openUrl: (url: string) => {
+			a.urls.push(url);
+		},
+		copyText: async (text: string) => {
+			a.copied.push(text);
+		},
+		tryAnyway: () => {
+			a.tries++;
+		},
+	};
+	return a;
+}
+
+function Surface(props: {
+	s: FakeFirstRunStore;
+	target: string;
+	surface?: "tab" | "landing";
+	actions: FirstRunCardActions;
+	testId?: string;
+}) {
+	const snapshot = useSyncExternalStore(props.s.store.subscribe, props.s.store.getSnapshot);
+	const { card, onAction, copied } = useFirstRunCard({
+		store: props.s.store,
+		getSettings: () => props.s.settings,
+		snapshot,
+		surface: {
+			targetAgentId: props.target,
+			surface: props.surface ?? "tab",
+			messageCount: 0,
+			sessionReachedReady: false,
+		},
+		actions: props.actions,
+	});
+	return (
+		<div data-testid={props.testId ?? "surface"}>
+			{card ? (
+				<FirstRunCardView card={card} onAction={onAction} copied={copied} />
+			) : (
+				<span>no card</span>
+			)}
+		</div>
+	);
+}
+
+afterEach(cleanup);
+
+const button = (root: HTMLElement, name: string | RegExp) =>
+	within(root).getByRole("button", { name });
+
+describe("FirstRunCardView rendering", () => {
+	it("row 3: title, body with the CLI as code, real buttons, body polite (T2 UI)", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		await warmFacts(s, []);
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		await flush();
+		expect(screen.getByText("Set up Claude Code")).toBeTruthy();
+		const code = container.querySelector(".agent-client-first-run-body code");
+		expect(code?.textContent).toBe("claude");
+		const body = container.querySelector(".agent-client-first-run-body");
+		expect(body?.getAttribute("aria-live")).toBe("polite");
+		const primary = button(container, "Add connector");
+		expect(primary.tagName).toBe("BUTTON");
+		expect((primary as HTMLButtonElement).disabled).toBe(false);
+		expect(button(container, "Copy command").tagName).toBe("BUTTON");
+		expect(button(container, "Try starting Claude Code anyway")).toBeTruthy();
+		expect(button(container, "Use another agent")).toBeTruthy();
+	});
+
+	it("the landing has no Try starting <Target> anyway", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		await warmFacts(s, []);
+		const { container } = render(
+			<Surface s={s} target={CLAUDE} surface="landing" actions={makeActions()} />,
+		);
+		await flush();
+		expect(button(container, "Add connector")).toBeTruthy();
+		expect(within(container).queryByRole("button", { name: /anyway/ })).toBeNull();
+	});
+
+	it("Checking for agents… while the rest of the facts are pending: no buttons", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		act(() => {
+			void s.store.detectAgents();
+		});
+		await answerReady(s, []);
+		// `ensure` hasn't run: `ready` answered without the target, rest pending.
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		expect(screen.getByText("Checking for agents…")).toBeTruthy();
+		expect(within(container).queryAllByRole("button")).toHaveLength(0);
+	});
+});
+
+describe("clicks go to the plugin store", () => {
+	it("Add connector: running in every surface, then checking, then no card once found (T7c)", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		await warmFacts(s, []);
+		render(
+			<>
+				<Surface s={s} target={CLAUDE} actions={makeActions()} testId="one" />
+				<Surface s={s} target={CLAUDE} actions={makeActions()} testId="two" />
+			</>,
+		);
+		await flush();
+		const one = screen.getByTestId("one");
+		const two = screen.getByTestId("two");
+		fireEvent.click(button(one, "Add connector"));
+		await flush();
+		for (const root of [one, two]) {
+			const running = button(root, "Adding connector…") as HTMLButtonElement;
+			expect(running.disabled).toBe(true);
+			expect(within(root).queryByRole("button", { name: "Add connector" })).toBeNull();
+		}
+		expect(s.installs).toHaveLength(1);
+
+		await act(async () => {
+			s.installs[0].d.resolve({ ok: true, exitCode: 0 });
+			for (let i = 0; i < 10; i++) await Promise.resolve();
+		});
+		for (const root of [one, two]) {
+			expect((button(root, "Checking…") as HTMLButtonElement).disabled).toBe(true);
+		}
+		await answerReady(s, [CLAUDE]);
+		expect(within(one).getByText("no card")).toBeTruthy();
+		expect(within(two).getByText("no card")).toBeTruthy();
+	});
+
+	it("row 2: Chat with <Found> makes it the default once, notifies once, and starts the chat", async () => {
+		const s = makeFakeFirstRunStore();
+		await warmFacts(s, [KIRO]);
+		const actions = makeActions();
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={actions} />);
+		await flush();
+		expect(screen.getByText("Claude Code isn't set up")).toBeTruthy();
+		fireEvent.click(button(container, "Chat with Kiro CLI"));
+		await flush();
+		expect(actions.chats).toEqual([KIRO]);
+		expect(s.settings.defaultAgentId).toBe(KIRO);
+		expect(s.notices).toEqual([KIRO]);
+	});
+
+	it("Set up <Target> shows the target's own step in place", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		await warmFacts(s, [KIRO]);
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		await flush();
+		fireEvent.click(button(container, "Set up Claude Code"));
+		expect(button(container, "Add connector")).toBeTruthy();
+	});
+
+	it("Use another agent: chooser rows with facts; picking one shows its card; Back returns", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CODEX] });
+		await warmFacts(s, [KIRO]);
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={makeActions()} />);
+		await flush();
+		fireEvent.click(button(container, "Use another agent"));
+		const kiroRow = button(container, /Kiro CLI/);
+		expect(kiroRow.textContent).toContain("Found");
+		expect(button(container, /Codex/).textContent).toContain("codex");
+
+		fireEvent.click(kiroRow);
+		expect(screen.getByText("Use Kiro CLI")).toBeTruthy();
+		expect(button(container, "Chat with Kiro CLI")).toBeTruthy();
+
+		fireEvent.click(button(container, "Back"));
+		expect(button(container, /Codex/)).toBeTruthy();
+		fireEvent.click(button(container, "Back"));
+		expect(screen.getByText("Claude Code isn't set up")).toBeTruthy();
+	});
+
+	it("Copy command copies the install command and says Copied", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		await warmFacts(s, []);
+		const actions = makeActions();
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={actions} />);
+		await flush();
+		fireEvent.click(button(container, "Copy command"));
+		await flush();
+		expect(actions.copied).toHaveLength(1);
+		expect(actions.copied[0]).toMatch(/^npm install -g /);
+		expect(button(container, "Copied")).toBeTruthy();
+	});
+
+	it("row 5: Open setup guide opens the agent's setup page; Re-detect starts a fresh probe", async () => {
+		const s = makeFakeFirstRunStore({ defaultAgentId: KIRO }, { node: false });
+		await warmFacts(s, []);
+		const actions = makeActions();
+		const { container } = render(<Surface s={s} target={KIRO} actions={actions} />);
+		await flush();
+		fireEvent.click(button(container, "Open setup guide"));
+		expect(actions.urls).toHaveLength(1);
+		expect(actions.urls[0]).toContain("kiro-cli");
+		const before = s.readyCalls.length;
+		fireEvent.click(button(container, "Re-detect"));
+		await flush();
+		expect(s.readyCalls.length).toBe(before + 1);
+	});
+
+	it("Try starting <Target> anyway calls the tab's explicit start", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE] });
+		await warmFacts(s, []);
+		const actions = makeActions();
+		const { container } = render(<Surface s={s} target={CLAUDE} actions={actions} />);
+		await flush();
+		fireEvent.click(button(container, "Try starting Claude Code anyway"));
+		expect(actions.tries).toBe(1);
+	});
+
+	it("the view resets when the target agent changes", async () => {
+		const s = makeFakeFirstRunStore({}, { cliOnly: [CLAUDE, CODEX] });
+		await warmFacts(s, [KIRO]);
+		const actions = makeActions();
+		const { container, rerender } = render(
+			<Surface s={s} target={CLAUDE} actions={actions} />,
+		);
+		await flush();
+		fireEvent.click(button(container, "Use another agent"));
+		expect(within(container).queryByText("Claude Code isn't set up")).toBeNull();
+		rerender(<Surface s={s} target={CODEX} actions={actions} />);
+		expect(screen.getByText("Codex isn't set up")).toBeTruthy();
+	});
+});

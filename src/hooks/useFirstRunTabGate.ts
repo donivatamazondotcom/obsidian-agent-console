@@ -57,6 +57,8 @@ export interface FirstRunTabGate {
 	canStart: (opts: { clearedChat?: boolean }) => boolean;
 	/** The session reached ready for `agentId` (a measured start). */
 	markReachedReady: (agentId: string) => void;
+	/** This tab's session reached ready for this render's agent. The card reads it, so the card and the gates agree. */
+	reachedReady: boolean;
 }
 
 export function useFirstRunTabGate(args: FirstRunTabGateArgs): FirstRunTabGate {
@@ -127,7 +129,14 @@ export function useFirstRunTabGate(args: FirstRunTabGateArgs): FirstRunTabGate {
 		else if (!readyCurrent) void store.detectAgents().catch(() => {});
 	}, [couldShowCard, targetMissing, readyCurrent, snapshot.epoch, store]);
 
-	return { snapshot, setupNeeded, isSetupNeeded, canStart, markReachedReady };
+	return {
+		snapshot,
+		setupNeeded,
+		isSetupNeeded,
+		canStart,
+		markReachedReady,
+		reachedReady: reachedReady(args.agentId),
+	};
 }
 
 export interface FirstRunTabEffectsArgs {
@@ -138,16 +147,22 @@ export interface FirstRunTabEffectsArgs {
 	isQueued: boolean;
 	/** The queue's `editQueued`: unlock the composer, keep the text. */
 	releaseQueued: () => void;
+	/** Told once per measured start (ChatView's What's new hold, § 7). */
+	onReachedReady?: (agentId: string) => void;
 }
 
 export function useFirstRunTabEffects(args: FirstRunTabEffectsArgs): void {
 	const { gate, lazyState, agentIdRef, isQueued, releaseQueued } = args;
 	const { markReachedReady, setupNeeded } = gate;
+	const onReachedReadyRef = useRef(args.onReachedReady);
+	onReachedReadyRef.current = args.onReachedReady;
 
 	// A measured start removes the card for this agent, and an idle release
 	// doesn't bring it back (§ 3 Visible).
 	useEffect(() => {
-		if (isSessionLive(lazyState)) markReachedReady(agentIdRef.current);
+		if (!isSessionLive(lazyState)) return;
+		markReachedReady(agentIdRef.current);
+		onReachedReadyRef.current?.(agentIdRef.current);
 	}, [lazyState, markReachedReady, agentIdRef]);
 
 	// A message queued on a cold store before the card appeared goes back to

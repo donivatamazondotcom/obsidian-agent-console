@@ -21,10 +21,6 @@ import type { KiroEngineFallback, TurnEnd } from "../types/session";
 import { useWorkingIndicatorPhase, type IndicatorPhase } from "../hooks/useWorkingIndicatorPhase";
 import { WorkingFace } from "./WorkingFace";
 import { deriveConversationEmptyState } from "../resolvers/conversation-empty-state";
-import {
-	deriveEmptyStateView,
-	type EmptyStateLocation,
-} from "../resolvers/empty-state-view";
 import type { TabSessionState } from "../hooks/useTabSessionState";
 import { useAutoScrollPin } from "./use-auto-scroll-pin";
 import {
@@ -35,13 +31,6 @@ import {
 	type ReplyStartTarget,
 	type ReplyStartTargetKind,
 } from "../resolvers/reply-start-target";
-import {
-	BUILTIN_AGENT_INSTALLS,
-	buildInstallCommand,
-	docsSetupUrl,
-	type BuiltInAgentInstall,
-} from "../services/agent-packages";
-import type { InstallResult } from "../services/agent-installer";
 import { t } from "../i18n";
 import { scheduleViewRefocus } from "./composer-focus";
 
@@ -149,229 +138,6 @@ function findReplyStartElement(
 }
 
 /**
- * Data for the Layer 2 getting-started empty state — shown when the chat is
- * empty and the current agent is not connectable (fresh install or
- * misconfiguration), so the panel is never a dead end. See
- * [[Agent Console Command Palette Rationalization]] § First-run / onboarding.
- */
-export interface GettingStartedInfo {
-	/**
-	 * Where this empty-state panel renders. Drives affordance gating via
-	 * deriveEmptyStateView. Defaults to "in-tab" (the first-run dead-end
-	 * panel); the zero-tab landing passes "no-tabs".
-	 */
-	location?: EmptyStateLocation;
-	/** Agents detected as installed on the machine, shown as one-click picks. */
-	detectedAgents: { id: string; displayName: string }[];
-	/** Switch the panel to the chosen agent and start a fresh chat. */
-	onPickAgent: (agentId: string) => void;
-	/** Open the plugin settings tab. */
-	onOpenSettings: () => void;
-	/** Re-run agent detection (clears the cached probe). Clears a stale
-	 * getting-started dead end when an agent was installed outside the plugin
-	 * or configured via env only, so its command never changed (I-FRO6). */
-	onRedetect: () => void;
-	/**
-	 * Run the one-line install for an npm-backed built-in agent, streaming
-	 * output to `onOutput`. Resolves with a structured result (never throws).
-	 */
-	onInstall: (
-		npmPackage: string,
-		onOutput: (chunk: string) => void,
-	) => Promise<InstallResult>;
-}
-
-/**
- * Getting-started panel content: a heading, detected-agent one-click picks
- * (or an honest "none detected" line), an always-present open-settings escape
- * hatch, and a manual-path hint. Built from elements + CSS classes only
- * (no inline styles), sentence case per Obsidian plugin guidelines.
- */
-function InstallRow({
-	agent,
-	onInstall,
-}: {
-	agent: BuiltInAgentInstall;
-	onInstall: GettingStartedInfo["onInstall"];
-}) {
-	const [installing, setInstalling] = useState(false);
-	const [output, setOutput] = useState("");
-	const [error, setError] = useState<string | null>(null);
-	const [copied, setCopied] = useState(false);
-
-	// Kiro has no npm one-liner — offer its setup guide, no Install button.
-	if (!agent.npmPackage) {
-		return (
-			<div className="agent-client-install-row">
-				<span className="agent-client-install-name">
-					{agent.displayName}
-				</span>
-				<a
-					className="agent-client-install-guide"
-					href={docsSetupUrl(agent.docsSlug)}
-					target="_blank"
-					rel="noopener noreferrer"
-				>
-					{t("chat.landing.setupGuide")}
-				</a>
-			</div>
-		);
-	}
-
-	const npmPackage = agent.npmPackage;
-	const command = buildInstallCommand(npmPackage);
-
-	const runInstall = async () => {
-		setInstalling(true);
-		setError(null);
-		setOutput("");
-		const result = await onInstall(npmPackage, (chunk) =>
-			setOutput((prev) => prev + chunk),
-		);
-		setInstalling(false);
-		if (!result.ok) {
-			setError(result.message ?? t("chat.landing.installDidntFinish"));
-		}
-		// On success the agent is detected on re-probe and this whole panel
-		// unmounts — nothing else to do here.
-	};
-
-	const copyCommand = () => {
-		void navigator.clipboard.writeText(command).then(
-			() => {
-				setCopied(true);
-				window.setTimeout(() => setCopied(false), 1500);
-			},
-			() => undefined,
-		);
-	};
-
-	return (
-		<div className="agent-client-install-row">
-			<span className="agent-client-install-name">{agent.displayName}</span>
-			<button
-				type="button"
-				className="agent-client-install-run"
-				disabled={installing}
-				onClick={() => void runInstall()}
-			>
-				{installing
-					? t("chat.landing.installing")
-					: t("chat.landing.install")}
-			</button>
-			<button
-				type="button"
-				className="agent-client-install-copy"
-				onClick={copyCommand}
-			>
-				{copied
-					? t("chat.landing.copied")
-					: t("chat.landing.copyCommand")}
-			</button>
-			{(error || output) && (
-				<pre className="agent-client-install-output">
-					{error ? `${error}\n\n${command}` : output}
-				</pre>
-			)}
-		</div>
-	);
-}
-
-export function GettingStarted({ info }: { info: GettingStartedInfo }) {
-	const { detectedAgents, onPickAgent, onOpenSettings, onRedetect, onInstall } = info;
-	// Single source of truth for which affordances this empty state shows
-	// (deriveEmptyStateView / § Harmonization with I-FRO6). The in-tab
-	// first-run panel passes location "in-tab" (default); the zero-tab landing
-	// passes "no-tabs". Re-detect, install rows, picks, settings, and the hint
-	// are all gated by the resolver so the two surfaces cannot drift.
-	const view = deriveEmptyStateView({
-		location: info.location ?? "in-tab",
-		hasDetectedAgent: detectedAgents.length > 0,
-	});
-	return (
-		<div className="agent-client-chat-empty-state agent-client-getting-started">
-			<div className="agent-client-getting-started-heading">
-				{t("chat.landing.pickAgent")}
-			</div>
-			{view.showAgentPicks && (
-				<>
-					<div className="agent-client-getting-started-subtext">
-						{t("chat.landing.detected")}
-					</div>
-					<div className="agent-client-getting-started-picks">
-						{detectedAgents.map((agent) => (
-							<button
-								key={agent.id}
-								type="button"
-								className="agent-client-getting-started-pick"
-								onClick={() => onPickAgent(agent.id)}
-							>
-								{agent.displayName}
-							</button>
-						))}
-					</div>
-				</>
-			)}
-			{view.showInstallRows && (
-				<>
-					<div className="agent-client-getting-started-subtext">
-						{t("chat.landing.needAgentPrefix")}
-						{BUILTIN_AGENT_INSTALLS.map((agent, i) => (
-							<React.Fragment key={agent.id}>
-								{i > 0 &&
-									(i === BUILTIN_AGENT_INSTALLS.length - 1
-										? t("chat.landing.orSeparator")
-										: t("chat.landing.listSeparator"))}
-								<a
-									href={docsSetupUrl(agent.docsSlug)}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									{agent.displayName}
-								</a>
-							</React.Fragment>
-						))}
-						.
-					</div>
-					<div className="agent-client-getting-started-installs">
-						{BUILTIN_AGENT_INSTALLS.map((agent) => (
-							<InstallRow
-								key={agent.id}
-								agent={agent}
-								onInstall={onInstall}
-							/>
-						))}
-					</div>
-				</>
-			)}
-			{view.showSettings && (
-				<button
-					type="button"
-					className="agent-client-getting-started-settings"
-					onClick={onOpenSettings}
-				>
-					{t("chat.landing.openSettings")}
-				</button>
-			)}
-			{view.showRedetect && (
-				<button
-					type="button"
-					className="agent-client-getting-started-redetect"
-					onClick={onRedetect}
-				>
-					{t("chat.landing.redetect")}
-				</button>
-			)}
-			{view.showManualPathHint && (
-				<div className="agent-client-getting-started-hint">
-					{t("chat.landing.pathHint")}
-				</div>
-			)}
-		</div>
-	);
-}
-
-/**
  * Props for MessageList component
  */
 export interface MessageListProps {
@@ -436,11 +202,10 @@ export interface MessageListProps {
 	 */
 	viewId?: string;
 	/**
-	 * When present, the empty state renders the Layer 2 getting-started block
-	 * (detected-agent picks + open-settings) instead of the plain connecting
-	 * text — used when the current agent is not connectable.
+	 * The first-run card (design C § 3), rendered in place of the plain
+	 * empty-state text when the tab's agent isn't usable. Built by the tab.
 	 */
-	gettingStarted?: GettingStartedInfo;
+	firstRunCard?: React.ReactNode;
 }
 
 /**
@@ -515,7 +280,7 @@ export function MessageList({
 	sessionGone = false,
 	onCloseSessionGone,
 	viewId,
-	gettingStarted,
+	firstRunCard,
 }: MessageListProps) {
 	// ============================================================
 	// Auto-scroll (single owner)
@@ -699,8 +464,10 @@ export function MessageList({
 								{t("chat.sessionGone.close")}
 							</button>
 						</div>
-					) : gettingStarted ? (
-						<GettingStarted info={gettingStarted} />
+					) : firstRunCard ? (
+						<div className="agent-client-chat-empty-state agent-client-first-run-slot">
+							{firstRunCard}
+						</div>
 					) : (
 						<div className="agent-client-chat-empty-state">
 							{emptyState.kind === "restoring"

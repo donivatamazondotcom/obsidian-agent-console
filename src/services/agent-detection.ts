@@ -191,39 +191,6 @@ export function chooseFirstRunDefault(
 }
 
 /**
- * Decide whether the Layer 2 getting-started "dead end" empty state should
- * show for the current chat panel.
- *
- * It shows only when the chat is empty AND the current agent is a **built-in**
- * that detection did not find installed — i.e. a genuine "no working agent"
- * situation for a fresh install. It must NOT show for:
- *  - a chat that already has messages,
- *  - a **custom** agent the user configured deliberately. The guard is the
- *    `builtInIds` membership check below, NOT the detected set: since I171
- *    detection probes custom agents too, a custom id CAN appear in
- *    `detectedIds`, so gating on detection membership alone would be wrong.
- *    Short-circuiting on `!builtInIds.has(currentAgentId)` keeps a custom-agent
- *    default from ever being flagged as a dead end (the I-FRO2 bug), or
- *  - while detection is still pending (`detectedIds === null`).
- *
- * A custom agent with a broken command still surfaces the normal inline
- * connection error, exactly as before onboarding — it is not a dead end the
- * getting-started picks can resolve.
- */
-export function shouldShowGettingStarted(params: {
-	messageCount: number;
-	currentAgentId: string;
-	builtInIds: ReadonlySet<string>;
-	detectedIds: ReadonlySet<string> | null;
-}): boolean {
-	const { messageCount, currentAgentId, builtInIds, detectedIds } = params;
-	if (messageCount > 0) return false;
-	if (detectedIds === null) return false; // detection pending
-	if (!builtInIds.has(currentAgentId)) return false; // custom agent → not a dead end
-	return !detectedIds.has(currentAgentId); // built-in not detected → dead end
-}
-
-/**
  * Compose detection + priority-selection into the first-run default agent id.
  * Thin, awaitable seam over `chooseFirstRunDefault` so the onboarding wiring
  * (detect → choose) is unit-testable with a mocked detector, without standing

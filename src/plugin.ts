@@ -2248,11 +2248,11 @@ export default class AgentClientPlugin extends Plugin {
 	}
 
 	/**
-	 * Detect which known built-in agents are installed, login-shell aware
-	 * (inherits the I01 shim-resolution fix). Memoized for the session so
-	 * the shell spawns happen at most once and onboarding + the
-	 * getting-started empty state share one probe. Fail-soft: a probe error
-	 * yields an empty set rather than rejecting.
+	 * Which configured agents' commands resolve, login-shell aware (inherits
+	 * the I01 shim-resolution fix). Delegates to the first-run facts store, so
+	 * onboarding, the landing picker and the first-run card share one probe
+	 * per detection epoch. Fail-soft: a probe error yields an empty set rather
+	 * than rejecting.
 	 */
 	detectAgents(): Promise<Set<string>> {
 		return this.requireFirstRunStore().detectAgents();
@@ -2291,11 +2291,10 @@ export default class AgentClientPlugin extends Plugin {
 	}
 
 	/**
-	 * Invalidate the session detection cache so the next `detectAgents()`
-	 * re-probes. Called when a built-in's command changes in settings (I-FRO5)
-	 * or an in-plugin install succeeds, so the getting-started panel clears and
-	 * the composer re-enables without a reload. Without this, a once-empty probe
-	 * stays empty for the whole session and re-detection silently no-ops.
+	 * Invalidate the detection caches so the next probe runs fresh (a new
+	 * detection epoch). The store calls it after a settled Settings edit and
+	 * after its own setup steps, and the card's Re-detect goes through it, so
+	 * the first-run card and the send block clear without a reload.
 	 */
 	clearAgentDetectionCache(origin?: string): void {
 		this.requireFirstRunStore().clear(origin);

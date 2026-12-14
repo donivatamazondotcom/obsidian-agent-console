@@ -3,7 +3,7 @@
  *
  * Every place that needs "all built-ins" — the agent pickers, settings
  * lookup, the custom-id uniqueness check, the normalizer's default-agent
- * check, ChatPanel's getting-started check and detection-cache key — derives
+ * check, the first-run card and the detection input key — derives
  * from {@link builtInAgentSettings}. Before this, each kept its own list and
  * a new built-in (OpenCode, #218) reached only some of them.
  *
@@ -38,19 +38,6 @@ export function builtInAgentIds(
 	settings: Pick<AgentClientPluginSettings, BuiltInAgentKey>,
 ): string[] {
 	return builtInAgentSettings(settings).map((agent) => agent.id);
-}
-
-/**
- * Every built-in's command, joined. ChatPanel resets agent detection when
- * this changes, so fixing a built-in's path clears a stale "not installed"
- * result (I-FRO5).
- */
-export function builtInAgentCommandsKey(
-	settings: Pick<AgentClientPluginSettings, BuiltInAgentKey>,
-): string {
-	return builtInAgentSettings(settings)
-		.map((agent) => agent.command)
-		.join("\u0000");
 }
 
 /** The settings fields an agent's detection result depends on. */
