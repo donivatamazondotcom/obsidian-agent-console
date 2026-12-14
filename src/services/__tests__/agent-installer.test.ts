@@ -142,3 +142,42 @@ describe("first-run card: install env from the shared search PATH", () => {
 		expect(seen?.PATH?.split(":")[0]).toBe("/opt/node/bin");
 	});
 });
+
+describe("installAgent on Windows spawns npm through the shell (I405)", () => {
+	// Node can't spawn `npm` on Windows without a shell: there is only
+	// `npm.cmd`, which needs one (ENOENT without, EINVAL for `npm.cmd`).
+	it("Windows: shell on, the package argument quoted for cmd", async () => {
+		const { Platform } = await import("obsidian");
+		const was = Platform.isWin;
+		(Platform as { isWin: boolean }).isWin = true;
+		try {
+			let seen: { command: string; args: string[]; shell?: boolean } | undefined;
+			const spawnFn: InstallSpawn = (command, args, opts) => {
+				seen = { command, args, shell: opts.shell };
+				return fakeSpawn({ close: 0 })(command, args, opts);
+			};
+			const result = await installAgent("@scope/pkg", { env: {}, spawnFn });
+			expect(result.ok).toBe(true);
+			expect(seen).toEqual({ command: "npm", args: ["install", "-g", "@scope/pkg@latest"], shell: true });
+		} finally {
+			(Platform as { isWin: boolean }).isWin = was;
+		}
+	});
+
+	it("macOS and Linux: no shell, arguments unchanged", async () => {
+		const { Platform } = await import("obsidian");
+		const was = Platform.isWin;
+		(Platform as { isWin: boolean }).isWin = false;
+		try {
+			let shell: boolean | undefined = true;
+			const spawnFn: InstallSpawn = (command, args, opts) => {
+				shell = opts.shell;
+				return fakeSpawn({ close: 0 })(command, args, opts);
+			};
+			await installAgent("@scope/pkg", { env: {}, spawnFn });
+			expect(shell).toBeFalsy();
+		} finally {
+			(Platform as { isWin: boolean }).isWin = was;
+		}
+	});
+});

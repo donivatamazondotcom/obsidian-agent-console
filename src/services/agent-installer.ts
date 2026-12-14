@@ -23,6 +23,7 @@ import {
 	type AgentSearchInputs,
 } from "../utils/paths";
 import { t } from "../i18n";
+import { prepareShimSpawn } from "../utils/platform";
 
 export interface InstallResult {
 	/** True only on a clean exit (code 0). */
@@ -44,7 +45,7 @@ export interface InstallProcess {
 export type InstallSpawn = (
 	command: string,
 	args: string[],
-	options: { env: NodeJS.ProcessEnv },
+	options: { env: NodeJS.ProcessEnv; shell?: boolean },
 ) => InstallProcess;
 
 /** The command + args for a global npm install of `npmPackage@latest`. */
@@ -126,7 +127,9 @@ export async function installAgent(
 		searchInputs?: AgentSearchInputs;
 	} = {},
 ): Promise<InstallResult> {
-	const { command, args } = buildInstallArgs(npmPackage);
+	// npm is a `.cmd` shim on Windows, which only a shell can start (I405).
+	const install = buildInstallArgs(npmPackage);
+	const { command, args, shell } = prepareShimSpawn(install.command, install.args);
 	const env = opts.env ?? (await buildInstallEnv(opts.searchInputs));
 	const doSpawn =
 		opts.spawnFn ?? (spawn);
@@ -135,7 +138,7 @@ export async function installAgent(
 		let output = "";
 		let proc: InstallProcess;
 		try {
-			proc = doSpawn(command, args, { env });
+			proc = doSpawn(command, args, { env, shell });
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
 			resolve({
