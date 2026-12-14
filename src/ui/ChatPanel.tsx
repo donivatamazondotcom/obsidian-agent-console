@@ -4,7 +4,8 @@ import {
 	flushSendOptions,
 	type TabSendOptions,
 } from "../resolvers/detached-send";
-import { deriveHeaderSegments } from "../resolvers/header-segments";
+import { deriveHeaderSegments } from "../resolvers/header-segments";import { hasConversation } from "../resolvers/turn-prompt";
+
 import {
 	deriveComposerPickers,
 	type ComposerPickers,
@@ -1480,6 +1481,10 @@ export function ChatPanel({
 	// "is a transcript on screen NOW", not at mount).
 	const messageCountRef = useRef(messages.length);
 	messageCountRef.current = messages.length;
+	// §11: "is a transcript on screen" ignores system rows; the kept-ID save,
+	// the idle-release keep rule and retirement keep counting every message.
+	const hasConversationRef = useRef(hasConversation(messages));
+	hasConversationRef.current = hasConversation(messages);
 
 	// I209: a reconnect that starts while an idle release is in flight waits
 	// for the old tree to exit (Kiro V2 rejects session/load until then).
@@ -1661,7 +1666,7 @@ export function ChatPanel({
 					// screen; otherwise let it through (I43 #12). Read now, not
 					// from the mount snapshot (I209: a fresh tab that released
 					// has messages but no restoredMessages).
-					haveLocalHistory: () => messageCountRef.current > 0,
+					haveLocalHistory: () => hasConversationRef.current,
 					// I282: without a record, opening the row is the import, so
 					// a load that replays nothing is empty.
 					hasLocalRecord: () => sessionHistory.getRecordId() !== null,
@@ -1826,7 +1831,7 @@ export function ChatPanel({
 		// and nothing on screen has no transcript to carry over, so a failed
 		// load says the session is gone instead of falling back.
 		hasLocalRecord: () => sessionHistory.getRecordId() !== null,
-		haveLocalHistory: () => messageCountRef.current > 0,
+		haveLocalHistory: () => hasConversationRef.current,
 
 		sendPrompt: useCallback(async () => {
 			// Queue flush is owned by ChatPanel's connect-flush effect

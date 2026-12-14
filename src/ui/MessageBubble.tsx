@@ -6,7 +6,8 @@ import {
 import * as React from "react";
 const { useState, useCallback } = React;
 import { setIcon } from "obsidian";
-import type { ChatMessage, MessageContent } from "../types/chat";
+import type { ChatMessage, MessageContent, Role } from "../types/chat";
+import { isTurnPrompt } from "../resolvers/turn-prompt";
 import type { AcpClient } from "../acp/acp-client";
 import type AgentClientPlugin from "../plugin";
 import { deriveNewLeaf } from "../utils/link-leaf";
@@ -340,7 +341,7 @@ function UserTextWithActions({
 interface ContentBlockProps {
 	content: MessageContent;
 	plugin: AgentClientPlugin;
-	messageRole?: "user" | "assistant";
+	messageRole?: Role;
 	terminalClient?: AcpClient;
 	/** a2ui wiring (optional — absent for consumers without the feature). */
 	a2ui?: A2uiBubbleContext;
@@ -494,6 +495,30 @@ function ContentBlock({
 					<span className="agent-client-message-resource-link-name">
 						{content.name}
 					</span>
+				</div>
+			);
+
+		case "system_note":
+			// A row the plugin wrote (§11): shown as stored.
+			return <span className="agent-client-system-row-text">{content.text}</span>;
+
+		case "session_notification":
+			// A message from another session (§4). Its text renders as
+			// markdown and never as a2ui surfaces: only assistant text is
+			// split into surfaces, and buttons answer this tab's own agent.
+			return (
+				<div className="agent-client-system-notify">
+					<div className="agent-client-system-notify-head">
+						<span className="agent-client-system-notify-sender">
+							{t("chat.messages.messageFrom", { sender: content.senderLabel })}
+						</span>
+						{content.severity !== null && content.severity !== "" && (
+							<span className="agent-client-system-notify-severity">
+								{content.severity}
+							</span>
+						)}
+					</div>
+					<MarkdownRenderer text={content.text} plugin={plugin} />
 				</div>
 			);
 
@@ -668,9 +693,12 @@ export const MessageBubble = React.memo(function MessageBubble({
 	const roleClass =
 		message.role === "user"
 			? "agent-client-message-user"
-			: "agent-client-message-assistant";
+			: message.role === "system"
+				? "agent-client-message-system"
+				: "agent-client-message-assistant";
 
-	const sentAt = message.role === "user" && isTime(message.sentAt) ? message.sentAt : null;
+	// A turn prompt (a user message or the engine-turn anchor) shows its sent time.
+	const sentAt = isTurnPrompt(message) && isTime(message.sentAt) ? message.sentAt : null;
 	const hoverTime = hoverTimeOf(message);
 
 	return (

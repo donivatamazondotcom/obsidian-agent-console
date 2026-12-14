@@ -17,6 +17,7 @@
  * Spec: [[Jump to Start of Latest Reply]] § Behavior 2-4, § Mechanism.
  */
 import type { ChatMessage, MessageContent } from "../types/chat";
+import { isTurnPrompt } from "./turn-prompt";
 
 export type ReplyStartTarget =
 	| { kind: "text"; messageId: string }
@@ -42,7 +43,7 @@ export function deriveReplyStartTarget(messages: ChatMessage[]): ReplyStartTarge
 	let firstAssistantId: string | null = null;
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const message = messages[i];
-		if (message.role === "user") break;
+		if (isTurnPrompt(message)) break;
 		if (message.role !== "assistant") continue;
 		if (hasNonEmptyText(message.content)) {
 			return { kind: "text", messageId: message.id };

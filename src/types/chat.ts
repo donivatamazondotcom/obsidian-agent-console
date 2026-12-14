@@ -15,8 +15,26 @@
  * Message role in a conversation.
  * - assistant: AI agent's messages
  * - user: User's messages
+ * - system: a row the plugin wrote (Agent-Spawned Sessions §11). Holds
+ *   exactly one `system_note` or `session_notification` item.
  */
-export type Role = "assistant" | "user";
+export type Role = "assistant" | "user" | "system";
+
+/**
+ * The fact a `system_note` row states. `engine_turn` is the anchor of a turn
+ * the engine started (it is a turn prompt, `isTurnPrompt`); the others are
+ * plain rows. Stored as written, so a later build's kind still loads.
+ */
+export type SystemNoteKind =
+	| "engine_turn"
+	| "detached"
+	| "loaded_again"
+	| "queue_dropped"
+	| "action_stopped"
+	| "attach_failed"
+	| "now_runs_in"
+	| "helpers_stopped"
+	| "process_ended";
 
 /**
  * Status of a tool call execution.
@@ -212,6 +230,7 @@ export interface ContentTiming {
  * - plan: Agent's task breakdown
  * - permission_request: Request for user approval
  * - terminal: Reference to a terminal session
+ * - system_note / session_notification: rows the plugin wrote (system role)
  */
 export type MessageContent = (
 	| {
@@ -293,6 +312,22 @@ export type MessageContent = (
 	| {
 			type: "terminal";
 			terminalId: string;
+	  }
+	| {
+			/** A row the plugin wrote; `text` is shown as stored (§11). */
+			type: "system_note";
+			noteKind: SystemNoteKind;
+			text: string;
+	  }
+	| {
+			/** A message another session sent this one (`_kiro/session/notify`, §4). */
+			type: "session_notification";
+			callerSessionId: string | null;
+			/** Resolved when the row is written: tab label, engine title, short ID. */
+			senderLabel: string;
+			severity: string | null;
+			text: string;
+			notifyId: string | null;
 	  }
 ) &
 	ContentTiming;

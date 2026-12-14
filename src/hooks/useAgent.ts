@@ -28,7 +28,8 @@ export type { AgentDisplayInfo } from "../services/session-helpers";
 // Types
 // ============================================================================
 
-import type { ChatMessage, ActivePermission } from "../types/chat";
+import type { ChatMessage, ActivePermission } from "../types/chat";import { hasConversation } from "../resolvers/turn-prompt";
+
 import type {
 	ChatSession,
 	SessionModeState,
@@ -213,13 +214,14 @@ export function useAgent(
 	// is constructed after agentSession, so it is wired here at the facade.
 	// I264: whether a transcript is on screen, read when the reload loads
 	// (not when it starts), so an empty load is told from an empty chat.
-	const messageCountRef = useRef(agentMessages.messages.length);
-	messageCountRef.current = agentMessages.messages.length;
+	// §11: system rows alone are not a transcript on screen (hasConversation).
+	const hasConversationRef = useRef(hasConversation(agentMessages.messages));
+	hasConversationRef.current = hasConversation(agentMessages.messages);
 	const reloadSession = useCallback(
 		() =>
 			agentSession.reloadSession(
 				agentMessages.setIgnoreUpdates,
-				() => messageCountRef.current > 0,
+				() => hasConversationRef.current,
 			),
 		[agentSession.reloadSession, agentMessages.setIgnoreUpdates],
 	);

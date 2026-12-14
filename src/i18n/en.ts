@@ -765,6 +765,7 @@ export const en = {
 	"chat.messages.jumpToLatest": "Jump to latest",
 	"chat.messages.attachedImage": "Attached image",
 	"chat.messages.unsupportedContent": "Unsupported content type",
+	"chat.messages.messageFrom": "Message from {sender}",
 	"chat.landing.zeroTab": "No chat open. Type below to start a new one.",
 	"chat.landing.newChatWithAgent": "New chat with an agent",
 	"chat.landing.openSessionHistory": "Open session history",
