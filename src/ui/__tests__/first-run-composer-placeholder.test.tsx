@@ -135,4 +135,15 @@ describe("InputArea under a first-run card", () => {
 		expect(button.disabled).toBe(false);
 		expect(button.querySelector("svg")?.classList.contains("agent-client-icon-active")).toBe(true);
 	});
+
+	it.each([
+		["queued", { isQueued: true }, false],
+		["restoring", { isRestoringSession: true }, false],
+		["error retry", { lazyState: "error" as const }, true],
+	])("send icon with text, %s: active only when the button is enabled", (_n, extra, active) => {
+		const { container } = render(<InputArea {...baseProps({ setupNeeded: false, inputValue: "hello", ...extra })} />);
+		const button = container.querySelector(".agent-client-chat-send-button") as HTMLButtonElement;
+		expect(button.disabled).toBe(!active);
+		expect(button.querySelector("svg")?.classList.contains("agent-client-icon-active")).toBe(active);
+	});
 });

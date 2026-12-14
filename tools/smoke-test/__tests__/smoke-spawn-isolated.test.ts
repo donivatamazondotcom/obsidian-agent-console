@@ -142,6 +142,13 @@ describe("smoke-test-spawn.sh flags and non-isolated mode guard", () => {
 		expect(stubCalls()).toBe("");
 	});
 
+	it("rejects an empty --path-missing under the shebang's bash", () => {
+		const r = spawnSync("/bin/bash", [script, "wt", "--path-missing="], { encoding: "utf8", timeout: 20_000, env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ""}` } });
+		expect(r.status).toBe(2);
+		expect(r.stderr).toMatch(/--path-missing expects <id>:<0\|1> entries/);
+		expect(stubCalls()).toBe("");
+	});
+
 	it("refuses a non-isolated spawn while the studio has isolated instance state", () => {
 		mkdirSync(join(repo, "tools/smoke-test/studios/.instances/ST-wt"), { recursive: true });
 		writeFileSync(join(repo, "tools/smoke-test/studios/.instances/ST-wt/state.json"), "{}");

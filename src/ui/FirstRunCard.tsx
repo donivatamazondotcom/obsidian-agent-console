@@ -218,18 +218,15 @@ export function useFirstRunCard(args: UseFirstRunCardArgs): UseFirstRunCardResul
 
 // ── Rendering ──────────────────────────────────────────────────────────────
 
-/** Long paths and commands may break after a `/`, never mid-word. */
+/** Long paths and commands may break after a `/` or `\`, never mid-word. */
 function withSlashBreaks(value: string): React.ReactNode {
-	const parts = value.split("/");
-	return parts.map((part, i) =>
-		i < parts.length - 1 ? (
-			<React.Fragment key={i}>
-				{part}/<wbr />
-			</React.Fragment>
-		) : (
-			<React.Fragment key={i}>{part}</React.Fragment>
-		),
-	);
+	const parts = value.split(/(?<=[/\\])/);
+	return parts.map((part, i) => (
+		<React.Fragment key={i}>
+			{part}
+			{i < parts.length - 1 && <wbr />}
+		</React.Fragment>
+	));
 }
 
 /** A translated message; params named in `code` render inside `<code>`. */

@@ -110,6 +110,10 @@ fi
 
 # Validate --path-missing before any build: each entry is <id>:<0|1>.
 if [ "$PATH_MISSING_SET" = true ]; then
+	if [ -z "$PATH_MISSING" ]; then
+		echo "✗ --path-missing expects <id>:<0|1> entries, got nothing" >&2
+		exit 2
+	fi
 	IFS=',' read -r -a PM_ENTRIES <<< "$PATH_MISSING"
 	for entry in "${PM_ENTRIES[@]}"; do
 		case "$entry" in
