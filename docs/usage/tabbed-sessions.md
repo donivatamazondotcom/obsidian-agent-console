@@ -36,7 +36,7 @@ The tab bar appears at the top of the chat sidebar. Each tab shows:
   | Moon | Asleep to save memory, or reopened and not yet woken (see [Sleeping tabs](#sleeping-tabs)) |
   | Empty circle | Not connected yet |
 
-  The tick and the circle with `!` only appear on a tab you weren't looking at when the reply ended – a background tab, or any tab while Obsidian was in the background. They clear as soon as you switch to the tab, come back to the window, or send again. Stopping a reply yourself never leaves a mark. A failed message you've already seen shows the speech bubble instead, for as long as its error is on screen – even on a sleeping tab.
+  The tick and the circle with `!` only appear on a tab you weren't looking at when the reply ended – a background tab, or any tab while Obsidian was in the background. They clear as soon as you switch to the tab, come back to the window, or send again. They survive reloading Agent Console or restarting Obsidian, so a sleeping tab that finished while you were away still shows the tick instead of the moon. Stopping a reply yourself never leaves a mark. A failed message you've already seen shows the speech bubble instead, for as long as its error is on screen – even on a sleeping tab.
 - **Close button** (×) — appears on hover
 
 A `+` button on the right of the tab bar opens a new tab.

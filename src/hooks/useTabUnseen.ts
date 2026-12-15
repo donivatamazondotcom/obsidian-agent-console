@@ -10,11 +10,16 @@
  * focus inside the panel (e.g. after revealing a collapsed sidebar).
  */
 import * as React from "react";
-import { isBeingViewed, nextTabUnseen } from "../resolvers/tab-unseen";
+import {
+	isBeingViewed,
+	nextTabUnseen,
+	pickUnseenSeed,
+	unseenSignature,
+} from "../resolvers/tab-unseen";
 import type { TabUnseen } from "../types/tab";
 import type { TurnEnd } from "../types/session";
 
-const { useCallback, useEffect, useReducer, useRef } = React;
+const { useCallback, useEffect, useReducer, useRef, useState } = React;
 
 export interface UseTabUnseenInput {
 	lastTurnEnd: TurnEnd | null;
@@ -26,11 +31,17 @@ export interface UseTabUnseenInput {
 	isUserSending: boolean;
 	isActive: boolean;
 	containerRef: React.RefObject<HTMLElement | null>;
+	/**
+	 * The mark this tab starts with: its saved mark after a reload or restart,
+	 * or its live mark when the same tab remounts (I406). Read once, at mount.
+	 */
+	initialUnseen?: TabUnseen;
 }
 
 export function useTabUnseen(input: UseTabUnseenInput): TabUnseen {
-	const { lastTurnEnd, isUserSending, isActive, containerRef } = input;
-	const [unseen, dispatch] = useReducer(nextTabUnseen, null);
+	const { lastTurnEnd, isUserSending, isActive, containerRef, initialUnseen } =
+		input;
+	const [unseen, dispatch] = useReducer(nextTabUnseen, initialUnseen ?? null);
 
 	const isActiveRef = useRef(isActive);
 	isActiveRef.current = isActive;
@@ -85,4 +96,113 @@ export function useTabUnseen(input: UseTabUnseenInput): TabUnseen {
 	}, [isActive, viewedNow, containerRef]);
 
 	return unseen;
+}
+
+// ============================================================================
+// useUnseenPersistence — ChatView's half of I406
+// ============================================================================
+
+/**
+ * Delay between a mark changing and the save it triggers. Same value and
+ * pattern as the draft save (`DRAFT_SAVE_DEBOUNCE_MS` in ChatView): several
+ * background tabs finishing together share one save, and the clear that
+ * follows switching to a marked tab is saved outside the switch itself.
+ */
+export const UNSEEN_SAVE_DEBOUNCE_MS = 800;
+
+export interface UseUnseenPersistenceInput {
+	/** Marks read from the saved tab state at mount, keyed by tab id. */
+	restoredUnseenByTabId: Readonly<Record<string, TabUnseen>>;
+	/** The leaf's current tab ids, in any order. */
+	tabIds: readonly string[];
+}
+
+export interface UseUnseenPersistenceReturn {
+	/** A tab's panel reports its current mark (from `useTabUnseen`). */
+	report: (tabId: string, unseen: TabUnseen) => void;
+	/** The mark to save for a tab: live once reported, else the saved one. */
+	getUnseen: (tabId: string) => TabUnseen;
+	/** The mark a tab's panel starts from when it mounts. */
+	seedFor: (tabId: string) => TabUnseen;
+	/**
+	 * Save trigger for `useTabPersistence`: the marked tabs as sorted
+	 * `tabId:kind` pairs, updated after the debounce and only when it changes.
+	 */
+	signature: string;
+}
+
+/**
+ * Keeps the leaf's live unread marks, and turns their changes into a
+ * debounced save trigger ([[Persist Unread Tab Mark Across Reload]] steps 4–6).
+ *
+ * - A tab's entry lives as long as the tab is in `tabIds`, whichever path
+ *   removes it. It survives the panel unmounting, so a Retry remount seeds
+ *   from it.
+ * - A restored tab that hasn't reported yet (for example one that crashed on
+ *   its first render) keeps its saved mark on the next save.
+ * - The startup signature is built from the saved marks, so restored tabs
+ *   re-reporting them don't cause a save.
+ */
+export function useUnseenPersistence(
+	input: UseUnseenPersistenceInput,
+): UseUnseenPersistenceReturn {
+	const { restoredUnseenByTabId, tabIds } = input;
+	const liveRef = useRef(new Map<string, TabUnseen>());
+	const restoredRef = useRef(restoredUnseenByTabId);
+	restoredRef.current = restoredUnseenByTabId;
+	const tabIdsRef = useRef(tabIds);
+	tabIdsRef.current = tabIds;
+
+	const marksNow = useCallback((): Map<string, TabUnseen> => {
+		const marks = new Map<string, TabUnseen>();
+		for (const id of tabIdsRef.current) {
+			marks.set(id, pickUnseenSeed(liveRef.current, restoredRef.current, id));
+		}
+		return marks;
+	}, []);
+
+	const [signature, setSignature] = useState(() => unseenSignature(marksNow()));
+	const lastSigRef = useRef(signature);
+	const timerRef = useRef<number | null>(null);
+
+	const report = useCallback(
+		(tabId: string, unseen: TabUnseen) => {
+			liveRef.current.set(tabId, unseen);
+			if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+			timerRef.current = window.setTimeout(() => {
+				timerRef.current = null;
+				const next = unseenSignature(marksNow());
+				if (next === lastSigRef.current) return;
+				lastSigRef.current = next;
+				setSignature(next);
+			}, UNSEEN_SAVE_DEBOUNCE_MS);
+		},
+		[marksNow],
+	);
+
+	const getUnseen = useCallback(
+		(tabId: string) =>
+			pickUnseenSeed(liveRef.current, restoredRef.current, tabId),
+		[],
+	);
+
+	// Drop entries for tabs that left the leaf. Keyed on the joined ids so
+	// tab icon flips (which replace the `tabs` array) don't re-run it. No
+	// state is set: the tab-list change already saved.
+	const tabIdsKey = tabIds.join("\u0000");
+	useEffect(() => {
+		const present = new Set(tabIdsRef.current);
+		for (const id of Array.from(liveRef.current.keys())) {
+			if (!present.has(id)) liveRef.current.delete(id);
+		}
+		lastSigRef.current = unseenSignature(marksNow());
+	}, [tabIdsKey, marksNow]);
+
+	useEffect(() => {
+		return () => {
+			if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+		};
+	}, []);
+
+	return { report, getUnseen, seedFor: getUnseen, signature };
 }
