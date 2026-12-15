@@ -94,10 +94,12 @@ export function normalizeSavedSessions(
 			warn("[SessionRecord] Dropped a saved session with a bad recordId", entry);
 			continue;
 		}
-		parsed.push({
+		const record: SavedSessionInfo = {
 			...(e as unknown as SavedSessionInfo),
 			recordId: isNonEmptyString(e.recordId) ? e.recordId : e.sessionId,
-		});
+		};
+		dropInvalidHelperFields(record, e, warn);
+		parsed.push(record);
 	}
 	// Duplicates: keep the most recently updated, preserving input order.
 	const time = (r: SavedSessionInfo) => {
@@ -121,4 +123,45 @@ export function normalizeSavedSessions(
 		}
 	}
 	return parsed.filter((r) => winners.has(r));
+}
+
+/**
+ * b3: the helper fields of a saved record are checked at the load edge. An
+ * invalid value is dropped with a warning and the record kept; nothing is
+ * coerced ([[Agent-Spawned Sessions – b3 delta, helper tabs on demand]] §2).
+ */
+function dropInvalidHelperFields(
+	record: SavedSessionInfo,
+	raw: Record<string, unknown>,
+	warn: (message: string, entry: unknown) => void,
+): void {
+	if (raw.helperOf !== undefined && !isNonEmptyString(raw.helperOf)) {
+		warn("[SessionRecord] Dropped an invalid helperOf", raw);
+		delete record.helperOf;
+	}
+	for (const key of ["helperStale", "helperSynced"] as const) {
+		const v = raw[key];
+		if (v === undefined) continue;
+		if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+			warn(`[SessionRecord] Dropped an invalid ${key}`, raw);
+			delete record[key];
+		}
+	}
+}
+
+/**
+ * b3: a helper's record is stale while a link or a release happened that no
+ * save has caught up with (`helperStale > helperSynced`, absent means 0).
+ */
+export function isHelperRecordStale(record: SavedSessionInfo): boolean {
+	return (record.helperStale ?? 0) > (record.helperSynced ?? 0);
+}
+
+/** The record without its helper fields (it no longer is that helper). */
+export function withoutHelperFields(record: SavedSessionInfo): SavedSessionInfo {
+	const next = { ...record };
+	delete next.helperOf;
+	delete next.helperStale;
+	delete next.helperSynced;
+	return next;
 }

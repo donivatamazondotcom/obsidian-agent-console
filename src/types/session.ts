@@ -846,6 +846,13 @@ export interface SessionResult {
 	 * never had with success and 0 here (I264).
 	 */
 	replayedConversationUpdates?: number;
+
+	/**
+	 * b3 §2 step 5: set by a helper's `session/load` when its replay ended
+	 * inside an open turn: the ID of the last replayed user message after the
+	 * last replayed `turn_end`. The open turn takes it as its prompt.
+	 */
+	openTurnPromptId?: string;
 }
 
 /**
@@ -901,6 +908,24 @@ export interface SavedSessionInfo {
 	 * `parseSessionEngine`. Absent on records saved before D2.
 	 */
 	kiroEngine?: "v2" | "v3";
+	/**
+	 * b3: the parent session this chat was linked to as a helper
+	 * ([[Agent-Spawned Sessions – b3 delta, helper tabs on demand]] §1).
+	 * Set by `SessionStore.recordHelperLink`; cleared by a save that moves the
+	 * record to another session.
+	 */
+	helperOf?: string;
+	/**
+	 * b3: raised by one at every link and every release of the helper's tab;
+	 * values never repeat. With `helperSynced`, says whether the record has
+	 * caught up with the engine's copy (§2 "When the record is replaced").
+	 */
+	helperStale?: number;
+	/**
+	 * b3: the highest `helperStale` value a save caught up with (absent means
+	 * 0). Only rises. The record is stale while `helperStale > helperSynced`.
+	 */
+	helperSynced?: number;
 }
 /**
  * Domain Models for Agent Initialization Results
