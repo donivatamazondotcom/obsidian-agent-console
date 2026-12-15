@@ -42,9 +42,11 @@ import {
 	recordRosterRow,
 	releaseHeldTurnStarts,
 	setHelperTab,
+	setLastActivity,
 	settlePendingApprovals,
 	takePending,
 	type HelperRegistry,
+	type TrackedSession,
 	type PendingItem,
 	type PendingQueue,
 } from "./helper-sessions";
@@ -164,6 +166,18 @@ export class AcpHandler {
 	 * Items for a routed ID go to that handler's routed entries.
 	 */
 	private routes = new Map<string, AcpHandler>();
+	/**
+	 * b3: helper IDs whose tab is attaching in place (the attach awaits
+	 * before it adds the route). Their items keep waiting in the pending
+	 * queue; when the attach ends without a route the helper is tab-less.
+	 */
+	private expectedRoutes = new Set<string>();
+	/**
+	 * b3 §1 Terminals: each linked helper's own terminal manager, created at
+	 * link and killed on its Stop and when the process ends.
+	 */
+	private helperTerminals = new Map<string, TerminalManager>();
+	private helperRowsListeners = new Set<() => void>();
 	private helperListeners = new Set<(event: HelperEvent) => void>();
 	private helperInfoListeners = new Map<string, Set<(info: HelperInfo) => void>>();
 	/**
@@ -197,7 +211,18 @@ export class AcpHandler {
 		private getShellType: () => string = () => "unknown",
 		/** Agent-Spawned Sessions: track Kiro V3 session facts (b1). */
 		private isKiroV3: () => boolean = () => false,
-	) {}
+		/**
+		 * b3 §1 Terminals: makes a linked helper's own terminal manager.
+		 * Without one, a helper's terminals use this client's manager.
+		 */
+		private createHelperTerminals: (() => TerminalManager) | null = null,
+	) {
+		// b3 §12: a held request opening or settling in this manager is a
+		// fact a helper's tray row reads.
+		this.permissionManager.onPendingChange?.((sessionId) => {
+			if (isLinked(this.helperRegistry, sessionId)) this.emitHelperRows();
+		});
+	}
 
 	// ====================================================================
 	// Agent-Spawned Sessions (slice (b), PR b1): facts only
@@ -247,6 +272,125 @@ export class AcpHandler {
 	/** Record the tab that holds a linked helper (§1, §5: null when none). */
 	setHelperTab(helperId: string, tabId: string | null): void {
 		this.helperRegistry = setHelperTab(this.helperRegistry, helperId, tabId);
+	}
+
+	/**
+	 * b3 §12: fires when a fact a Helpers tray row reads changes (a link, a
+	 * marker, a held request, a title, `lastActivity`), at most once per
+	 * update. Returns an unsubscribe fn.
+	 */
+	onHelperRowsChange(callback: () => void): () => void {
+		this.helperRowsListeners.add(callback);
+		return () => this.helperRowsListeners.delete(callback);
+	}
+
+	private emitHelperRows(): void {
+		for (const listener of [...this.helperRowsListeners]) listener();
+	}
+
+	/**
+	 * Replace the registry, telling the tray when a linked helper's row
+	 * facts changed. A streaming chunk never changes the registry, so it
+	 * costs one identity check.
+	 */
+	private setRegistry(next: HelperRegistry): void {
+		const prev = this.helperRegistry;
+		if (next === prev) return;
+		this.helperRegistry = next;
+		for (const [id, s] of Object.entries(next.sessions)) {
+			if (s.parentSessionId === undefined) continue;
+			const before = prev.sessions[id];
+			if (before === s) continue;
+			if (!before || rowFactsChanged(before, s)) {
+				this.emitHelperRows();
+				return;
+			}
+		}
+	}
+
+	/**
+	 * b3 §1: a linked helper no tab holds or is attaching. Its items reach
+	 * no tab; its approvals go to this client's manager.
+	 */
+	isTabless(helperId: string): boolean {
+		return (
+			isLinked(this.helperRegistry, helperId) &&
+			!this.routes.has(helperId) &&
+			!this.expectedRoutes.has(helperId)
+		);
+	}
+
+	/**
+	 * A tab is attaching in place for `helperId` (b2 §1): keep its items in
+	 * the pending queue until the route is added.
+	 */
+	expectRoute(helperId: string): void {
+		this.expectedRoutes.add(helperId);
+	}
+
+	/**
+	 * The attach ended. With no route, the helper is tab-less and its queue
+	 * is drained (§1 step 2).
+	 */
+	cancelExpectedRoute(helperId: string): void {
+		if (!this.expectedRoutes.delete(helperId)) return;
+		if (this.isTabless(helperId)) this.drainToTabless(helperId);
+	}
+
+	/**
+	 * §1 step 2: discard the pending queue for a tab-less helper, apart from
+	 * approvals, which go to this client's manager in arrival order; one
+	 * already answered `cancelled` is shown with `addSettled`.
+	 */
+	private drainToTabless(helperId: string): void {
+		const taken = takePending(this.pendingQueue, helperId);
+		this.pendingQueue = taken.queue;
+		for (const item of taken.items) {
+			if (item.kind !== "approval") continue;
+			const a = item.payload as QueuedApproval;
+			const display = this.tablessDisplay(a.params);
+			if (item.settled) {
+				this.permissionManager.addSettled(a.params, "cancelled", display);
+			} else {
+				void this.permissionManager.request(a.params, display).then(a.resolve);
+			}
+		}
+	}
+
+	/** Where a tab-less helper's request shows: this tab, labelled (§1). */
+	private tablessDisplay(
+		params: acp.RequestPermissionRequest,
+	): { sessionId: string; title: string } | undefined {
+		const current = this.getCurrentSessionId();
+		if (current === null) return undefined;
+		const id = params.sessionId;
+		const title =
+			this.helperRegistry.sessions[id]?.title?.trim() || shortSessionId(id);
+		return {
+			sessionId: current,
+			title: t("helperSessions.helperAsks", {
+				title,
+				tool: params.toolCall?.title ?? "",
+			}),
+		};
+	}
+
+	/** b3 §1 Terminals: the helper's own terminal manager, if it has one. */
+	getHelperTerminals(helperId: string): TerminalManager | undefined {
+		return this.helperTerminals.get(helperId);
+	}
+
+	/** True when any linked helper's manager has a live terminal (I209). */
+	hasLiveHelperTerminals(): boolean {
+		for (const m of this.helperTerminals.values()) {
+			if (m.hasLiveTerminals()) return true;
+		}
+		return false;
+	}
+
+	/** The helper was stopped: kill its terminals (§1 Terminals). */
+	killHelperTerminals(helperId: string): void {
+		this.helperTerminals.get(helperId)?.killAllTerminals();
 	}
 
 	// ---------------------------------------------------------------- routes
@@ -489,7 +633,12 @@ export class AcpHandler {
 		this.engineTurns.clear();
 		this.loadsOutstanding.clear();
 		this.trackingGeneration++;
+		const hadHelpers = Object.keys(this.helperRegistry.sessions).length > 0;
 		this.helperRegistry = EMPTY_HELPER_REGISTRY;
+		this.expectedRoutes.clear();
+		for (const m of this.helperTerminals.values()) m.killAllTerminals();
+		this.helperTerminals.clear();
+		if (hadHelpers) this.emitHelperRows();
 		// Nobody can answer a dead process's queued approvals.
 		for (const id of this.pendingQueue.order) {
 			for (const item of this.pendingQueue.items[id] ?? []) {
@@ -558,13 +707,13 @@ export class AcpHandler {
 	 */
 	private link(helperId: string, parentSessionId: string): void {
 		if (isLinked(this.helperRegistry, helperId)) return;
-		this.helperRegistry = linkHelper(
-			this.helperRegistry,
-			helperId,
-			parentSessionId,
-			Date.now(),
+		this.setRegistry(
+			linkHelper(this.helperRegistry, helperId, parentSessionId, Date.now()),
 		);
 		this.heldTurnStarts.delete(helperId);
+		if (this.createHelperTerminals && !this.helperTerminals.has(helperId)) {
+			this.helperTerminals.set(helperId, this.createHelperTerminals());
+		}
 		const event: HelperEvent = {
 			kind: "linked",
 			helperId,
@@ -582,6 +731,8 @@ export class AcpHandler {
 			queued: this.pendingQueue.items[helperId]?.length ?? 0,
 		});
 		for (const listener of this.helperListeners) listener(event);
+		// b3 §1: no tab took the helper (no route, no attach in progress).
+		if (this.isTabless(helperId)) this.drainToTabless(helperId);
 	}
 
 	/** Add an item to the pending queue, answering any approval the cap evicts. */
@@ -622,7 +773,11 @@ export class AcpHandler {
 	}
 
 	/** Record Kiro V3 facts from one `session/update` (never emits). */
-	private trackKiroUpdate(sessionId: string, update: unknown): void {
+	private trackKiroUpdate(
+		sessionId: string,
+		update: unknown,
+		arrivedAt: number,
+	): void {
 		const marker = readEngineMarker(update);
 		if (marker) {
 			const owned = this.isOwned(sessionId);
@@ -642,8 +797,8 @@ export class AcpHandler {
 					this.logger.log("unownedSessionWorking:", { id: sessionId });
 				}
 			}
-			const r = recordMarker(this.helperRegistry, sessionId, marker);
-			this.helperRegistry = r.registry;
+			const r = recordMarker(this.helperRegistry, sessionId, marker, arrivedAt);
+			this.setRegistry(r.registry);
 			if (r.settleApprovals) this.settleApprovalsEverywhere(sessionId);
 			// A turn_end or a new turn_start can close spawns (§1 Working).
 			if (marker.type === "engine_turn") this.releaseHeld();
@@ -653,10 +808,7 @@ export class AcpHandler {
 			if (helperId) this.link(helperId, sessionId);
 			const closed = readToolCallClose(update);
 			if (closed) {
-				this.helperRegistry = closeSpawn(
-					this.helperRegistry,
-					closed.toolCallId,
-				);
+				this.setRegistry(closeSpawn(this.helperRegistry, closed.toolCallId));
 				this.releaseHeld();
 			}
 		}
@@ -667,7 +819,7 @@ export class AcpHandler {
 		if (!this.isKiroV3()) return Promise.resolve();
 		for (const row of params.upserted) {
 			const before = this.getHelperInfo(row.sessionId);
-			this.helperRegistry = recordRosterRow(this.helperRegistry, row);
+			this.setRegistry(recordRosterRow(this.helperRegistry, row));
 			const after = this.getHelperInfo(row.sessionId);
 			const listeners = this.helperInfoListeners.get(row.sessionId);
 			if (
@@ -704,6 +856,8 @@ export class AcpHandler {
 			route.routedNotify(params, arrivedAt);
 			return Promise.resolve();
 		}
+		// §4: a tab-less helper's notify reaches no tab.
+		if (this.isTabless(id)) return Promise.resolve();
 		this.enqueue(id, { kind: "notify", payload: { params, arrivedAt } });
 		return Promise.resolve();
 	}
@@ -827,13 +981,22 @@ export class AcpHandler {
 		}
 		if (this.isKiroV3()) {
 			const arrivedAt = Date.now();
-			this.trackKiroUpdate(sessionId, update);
+			this.trackKiroUpdate(sessionId, update, arrivedAt);
 			// Helper traffic, linked or not, doesn't count toward this tab's
 			// empty-response check (Agent-Spawned Sessions § Hot-path cost).
 			if (sessionId !== this.getCurrentSessionId()) {
 				const route = this.routes.get(sessionId);
 				if (route) route.routedSessionUpdate(params, arrivedAt);
-				else {
+				else if (this.isTabless(sessionId)) {
+					// §1: a tab-less helper's conversation reaches no tab; the
+					// engine replays it when a tab opens. A tool call's title
+					// is the tray row's tooltip.
+					if (update.sessionUpdate === "tool_call" && update.title) {
+						this.setRegistry(
+							setLastActivity(this.helperRegistry, sessionId, update.title),
+						);
+					}
+				} else {
 					this.enqueue(sessionId, {
 						kind: "update",
 						payload: { params, arrivedAt },
@@ -1016,11 +1179,7 @@ export class AcpHandler {
 				isAllowAnswer(params, res) &&
 				this.isOwned(owner)
 			) {
-				this.helperRegistry = openSpawn(
-					this.helperRegistry,
-					owner,
-					spawnToolCallId,
-				);
+				this.setRegistry(openSpawn(this.helperRegistry, owner, spawnToolCallId));
 			}
 			return res;
 		});
@@ -1043,6 +1202,14 @@ export class AcpHandler {
 		const arrivedAt = Date.now();
 		const route = this.routes.get(id);
 		if (route) return route.routedRequestPermission(params, arrivedAt);
+		if (this.isTabless(id)) {
+			const title = params.toolCall?.title;
+			if (title) {
+				this.setRegistry(setLastActivity(this.helperRegistry, id, title));
+			}
+			const display = this.tablessDisplay(params);
+			return this.permissionManager.request(params, display);
+		}
 		if (isLinked(this.helperRegistry, id)) {
 			return new Promise((resolve) => {
 				this.enqueue(id, {
@@ -1067,6 +1234,18 @@ export class AcpHandler {
 			return undefined;
 		}
 		return this.routes.get(sessionId);
+	}
+
+	/**
+	 * The manager a non-routed terminal request uses: a linked helper's own
+	 * (b3 §1 Terminals), else this client's.
+	 */
+	private terminalsFor(sessionId: string): TerminalManager {
+		if (sessionId !== this.getCurrentSessionId()) {
+			const own = this.helperTerminals.get(sessionId);
+			if (own) return own;
+		}
+		return this.terminalManager;
 	}
 
 	// ====================================================================
@@ -1184,7 +1363,7 @@ export class AcpHandler {
 			params,
 		);
 
-		const terminalId = this.terminalManager.createTerminal({
+		const terminalId = this.terminalsFor(params.sessionId).createTerminal({
 			command: params.command,
 			args: params.args,
 			cwd: params.cwd || this.getWorkingDirectory(),
@@ -1199,7 +1378,7 @@ export class AcpHandler {
 	): Promise<acp.TerminalOutputResponse> {
 		const route = this.terminalRoute(params.sessionId);
 		if (route) return route.terminalOutput(params);
-		const result = this.terminalManager.getOutput(params.terminalId);
+		const result = this.terminalsFor(params.sessionId).getOutput(params.terminalId);
 		if (!result) {
 			throw new Error(`Terminal ${params.terminalId} not found`);
 		}
@@ -1211,7 +1390,7 @@ export class AcpHandler {
 	): Promise<acp.WaitForTerminalExitResponse> {
 		const route = this.terminalRoute(params.sessionId);
 		if (route) return await route.waitForTerminalExit(params);
-		return await this.terminalManager.waitForExit(params.terminalId);
+		return await this.terminalsFor(params.sessionId).waitForExit(params.terminalId);
 	}
 
 	killTerminal(
@@ -1219,7 +1398,7 @@ export class AcpHandler {
 	): Promise<acp.KillTerminalResponse> {
 		const route = this.terminalRoute(params.sessionId);
 		if (route) return route.killTerminal(params);
-		const success = this.terminalManager.killTerminal(params.terminalId);
+		const success = this.terminalsFor(params.sessionId).killTerminal(params.terminalId);
 		if (!success) {
 			throw new Error(`Terminal ${params.terminalId} not found`);
 		}
@@ -1231,7 +1410,7 @@ export class AcpHandler {
 	): Promise<acp.ReleaseTerminalResponse> {
 		const route = this.terminalRoute(params.sessionId);
 		if (route) return route.releaseTerminal(params);
-		const success = this.terminalManager.releaseTerminal(params.terminalId);
+		const success = this.terminalsFor(params.sessionId).releaseTerminal(params.terminalId);
 		if (!success) {
 			this.logger.log(
 				`releaseTerminal: Terminal ${params.terminalId} not found (may have been already cleaned up)`,
@@ -1284,5 +1463,19 @@ function isConversationUpdate(kind: string): boolean {
 		kind === "agent_message_chunk" ||
 		kind === "agent_thought_chunk" ||
 		kind === "tool_call"
+	);
+}
+
+/** Whether a tracked session's Helpers tray row facts differ (b3 §12). */
+function rowFactsChanged(a: TrackedSession, b: TrackedSession): boolean {
+	return (
+		a.currentTurnId !== b.currentTurnId ||
+		a.openInteractions.join("\n") !== b.openInteractions.join("\n") ||
+		a.turnStartedAt !== b.turnStartedAt ||
+		a.lastTurnEnd !== b.lastTurnEnd ||
+		a.title !== b.title ||
+		a.reportedStatus !== b.reportedStatus ||
+		a.lastActivity !== b.lastActivity ||
+		a.parentSessionId !== b.parentSessionId
 	);
 }

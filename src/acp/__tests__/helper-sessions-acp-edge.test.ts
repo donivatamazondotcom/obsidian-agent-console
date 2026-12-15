@@ -55,12 +55,12 @@ describe("acp/ edge, b1 (facts only)", () => {
 		expect(handler.getPendingQueue().items.H).toHaveLength(1);
 	});
 
-	it("T5: a roster row naming an owned parent links the helper; its queue waits for a route (b2)", async () => {
+	it("T5: a roster row naming an owned parent links the helper; with no tab taking it, its queue is discarded (b3 §1)", async () => {
 		const { handler } = makeHandler();
 		await handler.sessionUpdate(upd("H", chunk));
 		await handler.sessionsChanged({ upserted: [{ sessionId: "H", parentSessionId: "P" }] });
 		expect(handler.getHelperRegistry().sessions.H.parentSessionId).toBe("P");
-		expect(handler.getPendingQueue().items.H).toHaveLength(1);
+		expect(handler.getPendingQueue().items.H).toBeUndefined();
 	});
 
 	it("T5: the create_session tool output links too; a replayed one doesn't", async () => {

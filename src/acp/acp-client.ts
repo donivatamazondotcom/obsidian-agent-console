@@ -319,6 +319,8 @@ export class AcpClient {
 					wslMode: this.plugin.settings.windowsWslMode,
 				}),
 			() => this.launch().currentConfig?.kiroEngine === "v3",
+			// b3 §1 Terminals: each linked helper gets its own manager.
+			() => new TerminalManager(plugin),
 		);
 	}
 
@@ -887,6 +889,21 @@ export class AcpClient {
 		if (this.attachedTo === parent && this.attachedHelperId === helperId) {
 			return;
 		}
+		// b3 §1: while this attach awaits, the helper's items keep waiting
+		// for its route; an attach that ends without one leaves it tab-less.
+		parent.handler.expectRoute(helperId);
+		try {
+			await this.attachInner(parent, helperId, opts);
+		} finally {
+			parent.handler.cancelExpectedRoute(helperId);
+		}
+	}
+
+	private async attachInner(
+		parent: AcpClient,
+		helperId: string,
+		opts: { tabId?: string | null; parentGeneration?: number },
+	): Promise<void> {
 		// §1: the link this attach acts on ended with the parent's process.
 		const parentGone = (): boolean =>
 			opts.parentGeneration !== undefined &&
@@ -1671,7 +1688,11 @@ export class AcpClient {
 	 * signal). The terminal map itself stays inside `acp/`.
 	 */
 	hasLiveTerminals(): boolean {
-		return this.terminalManager.hasLiveTerminals();
+		// b3 §1 Terminals: a linked helper's command keeps the process too.
+		return (
+			this.terminalManager.hasLiveTerminals() ||
+			this.handler.hasLiveHelperTerminals()
+		);
 	}
 
 	/**

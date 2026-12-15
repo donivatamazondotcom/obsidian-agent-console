@@ -201,38 +201,22 @@ describe("planHelperLink — the view's link decision (§1, §2)", () => {
 		});
 	});
 
-	it("no holder opens a tab after the parent, labelled with the engine title", () => {
+	it("b3 T5: no holder opens no tab; the plan is a history record titled with the engine title", () => {
 		expect(
 			planHelperLink({ holder: null, parent, title: "Review the tests" }),
-		).toEqual({
-			kind: "open-tab",
-			insertAfter: "p",
-			label: "Review the tests",
-			labelIsCustom: false,
-			spawnedBy: { tabId: "p", sessionId: "sess-p", label: "Parent chat" },
-		});
+		).toEqual({ kind: "record", title: "Review the tests" });
 	});
 
-	it("before a title arrives the label is \"Helper of ‹parent tab label›\"", () => {
+	it("before a title arrives the record is titled \"Helper of ‹parent tab label›\"", () => {
 		const plan = planHelperLink({ holder: null, parent, title: null });
-		expect(plan.kind === "open-tab" && plan.label).toBe("Helper of Parent chat");
+		expect(plan.kind === "record" && plan.title).toBe("Helper of Parent chat");
 		const blank = planHelperLink({ holder: null, parent, title: "  " });
-		expect(blank.kind === "open-tab" && blank.label).toBe("Helper of Parent chat");
+		expect(blank.kind === "record" && blank.title).toBe("Helper of Parent chat");
 	});
 });
 
 describe("step 4c: a renamed helper keeps its title, and the registry finds a tab (§2 Label, Marking)", () => {
 	const parent = { tabId: "p", label: "Parent chat", sessionId: "sess-p" };
-
-	it("a new tab for a record the user renamed takes that title as a custom label", () => {
-		const plan = planHelperLink({ holder: null, parent, title: "Engine title", renamedTitle: "My rename" });
-		expect(plan).toMatchObject({ kind: "open-tab", label: "My rename", labelIsCustom: true });
-	});
-
-	it("without a rename the engine title is a non-custom label", () => {
-		const plan = planHelperLink({ holder: null, parent, title: "Engine title", renamedTitle: null });
-		expect(plan).toMatchObject({ kind: "open-tab", label: "Engine title", labelIsCustom: false });
-	});
 
 	it("an attach in place carries the renamed title for the tab it marks", () => {
 		const h = holder("v1", "t1");

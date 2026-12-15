@@ -993,4 +993,5 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 		"{package}: {current} → {latest}。\nターミナルで次を実行してください:",
 	"modals.mcpAuth.linkExpiry":
 		"サインインリンクはしばらくすると期限切れになります – ページにエラーが表示されたら、セッションをやり直して新しいリンクを取得してください。",
+	"helperSessions.helperAsks": "ヘルパー {title} が次の操作を求めています: {tool}",
 });

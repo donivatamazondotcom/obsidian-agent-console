@@ -292,19 +292,21 @@ export type HelperLinkPlan =
 			renamedTitle: string | null;
 	  }
 	| {
-			kind: "open-tab";
-			insertAfter: string;
-			label: string;
-			/** The label is the user's rename of the helper's record (§2 Label). */
-			labelIsCustom: boolean;
-			spawnedBy: SpawnedBy;
+			/**
+			 * b3 §1: no tab holds the helper, so none opens; its history
+			 * record is created (or marked stale) through `SessionStore`.
+			 */
+			kind: "record";
+			/** The engine's title, or "Helper of ‹parent tab label›". */
+			title: string;
 	  };
 
 /**
  * One tab per helper, on every link: a tab holding the helper ID in any
- * view is attached in place; otherwise a tab opens after the parent,
- * labelled with the engine's title, or "Helper of ‹parent tab label›"
- * before one arrives.
+ * view is attached in place; otherwise no tab opens (b3 §1) and the
+ * helper's record is titled with the engine's title, or "Helper of
+ * ‹parent tab label›" before one arrives. A record the user renamed keeps
+ * its title (`recordHelperLink` never overwrites one).
  */
 export function planHelperLink(input: {
 	holder: SessionHolder | null;
@@ -327,24 +329,12 @@ export function planHelperLink(input: {
 			renamedTitle: renamed,
 		};
 	}
-	if (renamed) {
-		return {
-			kind: "open-tab",
-			insertAfter: input.parent.tabId,
-			label: renamed,
-			labelIsCustom: true,
-			spawnedBy,
-		};
-	}
 	const title = input.title?.trim();
 	return {
-		kind: "open-tab",
-		insertAfter: input.parent.tabId,
-		label: title
+		kind: "record",
+		title: title
 			? title
 			: t("chat.helperSessions.defaultLabel", { parent: input.parent.label }),
-		labelIsCustom: false,
-		spawnedBy,
 	};
 }
 
@@ -471,7 +461,8 @@ function ChatComponent({
 	}, [restoredLeaf]);
 
 	// Helper tabs work in their parent's folder ([[Agent-Spawned Sessions]] §2).
-	const [helperCwdByTabId, setHelperCwdByTabId] = useState<
+	// b3: the on-demand open (§2) writes it; the link opens no tab.
+	const [helperCwdByTabId] = useState<
 		Record<string, string>
 	>({});
 
@@ -1527,21 +1518,20 @@ function ChatComponent({
 
 	/**
 	 * A `linked` event from a tab client of this view: attach the tab that
-	 * already holds the helper, in any view, or open a background tab after
-	 * the parent, attached before its panel mounts.
+	 * already holds the helper, in any view; otherwise open no tab and write
+	 * the helper's history record (b3 §1).
 	 */
 	const handleHelperLinked = useCallback(
-		async (emitterTabId: string, parentClient: AcpClient, event: HelperEvent) => {
+		(emitterTabId: string, parentClient: AcpClient, event: HelperEvent) => {
 			if (event.kind !== "linked") return;
-			// §1 recheck: read before any await, so a parent process that
-			// ends during the record load is seen.
+			// §1 recheck: the attach compares it after its own awaits.
 			const parentGeneration = parentClient.getProcessGeneration();
 			const parentTabId =
 				findHolderTabId(event.parentSessionId) ?? emitterTabId;
 			const parentTab = tabsRef.current.find((t) => t.tabId === parentTabId);
 			if (!parentTab) return;
 			// The local record that holds the helper's ID: its rename (§2
-			// Label) and, for a new tab, its transcript.
+			// Label) for the tab an attach in place marks.
 			const record = findSessionRecord(
 				plugin.settingsService.getSavedSessions(),
 				{ by: "sessionId", id: event.helperId },
@@ -1565,82 +1555,30 @@ function ChatComponent({
 				});
 				return;
 			}
-			const [messages, contextNotes] = record
-				? await Promise.all([
-						persistenceStorage.loadSessionMessages(
-							record.sessionId,
-							record.recordId,
-						),
-						persistenceStorage.loadSessionContextNotes(
-							record.sessionId,
-							record.recordId,
-						),
-					])
-				: [null, null];
-			// The await may have let another link or a holder appear.
-			// §1: the parent's process ended during the load; open no tab.
-			if (parentClient.getProcessGeneration() !== parentGeneration) return;
-			const late = plugin.viewRegistry.findSessionHolder(event.helperId);
-			if (late) {
-				late.attachHelper(parentClient, event.helperId, plan.spawnedBy, {
-					parentGeneration,
-					renamedTitle,
-				});
-				return;
-			}
-			if (!tabsRef.current.some((t) => t.tabId === parentTabId)) return;
-			const newTabId = tabManager.addTab(
-				parentTab.agentId,
-				plan.label,
-				false,
-				"fresh",
-				false,
-				{ insertAfter: plan.insertAfter, spawnedBy: plan.spawnedBy },
-			);
-			// The user's rename sticks as a custom label (§2 Label).
-			if (plan.labelIsCustom) tabManager.setTabLabel(newTabId, plan.label, true);
-			// Attach before the panel mounts, so it never spawns its own process.
-			const client = getOrCreateClient(newTabId, { trackMcpAuth: false });
-			void client
-				.attach(parentClient, event.helperId, {
-					tabId: newTabId,
-					parentGeneration,
+			// b3 §1: no tab opens. The record lets "Open helper" and Session
+			// History open the helper later; every link marks it stale.
+			void plugin.settingsService.sessionStore
+				.recordHelperLink({
+					sessionId: event.helperId,
+					parentSessionId: event.parentSessionId,
+					agentId: parentTab.agentId,
+					cwd: getWorkingDirectoryForTab(parentTabId) ?? "",
+					title: plan.title,
 				})
 				.catch((err: unknown) =>
-					getLogger().warn("[ChatView] Helper attach failed:", err),
+					getLogger().warn("[ChatView] Helper record failed:", err),
 				);
-			const cwd = getWorkingDirectoryForTab(parentTabId);
-			if (cwd) {
-				setHelperCwdByTabId((prev) => ({ ...prev, [newTabId]: cwd }));
-			}
-			persistedSessionIdsRef.current.set(newTabId, event.helperId);
-			if (record?.recordId) {
-				persistedRecordIdsRef.current.set(newTabId, record.recordId);
-			}
-			setReopenPayload((prev) => ({
-				...prev,
-				[newTabId]: {
-					sessionId: event.helperId,
-					messages: messages ?? [],
-					contextNotes: contextNotes ?? [],
-					// §11: the record is created with the engine's title.
-					...(event.title?.trim() ? { agentTitle: event.title.trim() } : {}),
-				},
-			}));
 		},
-		[
-			plugin,
-			tabManager,
-			findHolderTabId,
-			getOrCreateClient,
-			getWorkingDirectoryForTab,
-			persistenceStorage,
-		],
+		[plugin, findHolderTabId, getWorkingDirectoryForTab],
 	);
 	helperEventRef.current = (tabId, client, event) => {
-		void handleHelperLinked(tabId, client, event).catch((err: unknown) =>
-			getLogger().warn("[ChatView] Helper link failed:", err),
-		);
+		// Synchronous: an attach in place must tell the parent's handler it
+		// is coming before the link call returns (b3 §1).
+		try {
+			handleHelperLinked(tabId, client, event);
+		} catch (err: unknown) {
+			getLogger().warn("[ChatView] Helper link failed:", err);
+		}
 	};
 
 	/** Find a tab that owns the given session ID (for I20: avoid restoring an already-open session) */

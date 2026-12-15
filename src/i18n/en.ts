@@ -1180,6 +1180,7 @@ export const en = {
 	"chat.whatsNew.releaseNotes": "Release notes",
 	"chat.whatsNew.dismiss": "Dismiss",
 	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",
+	"helperSessions.helperAsks": "Helper {title} wants to: {tool}",
 	"chat.helperSessions.defaultLabel": "Helper of {parent}",
 	"chat.helperSessions.startedBy": "Started by {parent}",
 	"chat.helperSessions.sameFolder":
