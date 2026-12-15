@@ -32,7 +32,7 @@ import type {
 	AgentEnvVar,
 	ChatViewLocation,
 } from "../plugin";
-import { resolveCommandPath, resolveCommandPathInWsl } from "../utils/paths";
+import { autoDetectCommand } from "../utils/paths";
 import { pickFolder } from "../utils/folder-picker";
 import {
 	resolveDefaultWorkingDirectory,
@@ -77,7 +77,10 @@ import {
 	resolveUniqueAgentId,
 	resolveAgentKiroEngine,
 } from "../services/session-helpers";
-import { builtInAgentSettings } from "../services/builtin-agents";
+import {
+	type BuiltInAgentKey,
+	builtInAgentSettings,
+} from "../services/builtin-agents";
 import type { AntigravityAgentSettings } from "../types/agent";
 import { deriveImportPlacement } from "../utils/settings-layout";
 import { redrawPreservingScroll } from "../utils/preserve-scroll";
@@ -1055,7 +1058,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 									);
 								});
 						});
-						this.addAutoDetectButton(setting, "node", async (path) => {
+						this.addAutoDetectButton(setting, "node", null, async (path) => {
 							await this.plugin.settingsService.updateSettings({
 								nodePath: path,
 							});
@@ -1934,6 +1937,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 				this.addAutoDetectButton(
 					nodePathSetting,
 					"node",
+					null,
 					async (path) => {
 						await this.plugin.settingsService.updateSettings({
 							nodePath: path,
@@ -2132,7 +2136,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 								});
 							});
 					});
-					this.addAutoDetectButton(setting, "gemini", async (path) => {
+					this.addAutoDetectButton(setting, "gemini", "gemini", async (path) => {
 						await this.plugin.settingsService.updateSettings({
 							gemini: {
 								...this.plugin.settings.gemini,
@@ -2228,7 +2232,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 								});
 							});
 					});
-					this.addAutoDetectButton(setting, "kiro-cli", async (path) => {
+					this.addAutoDetectButton(setting, "kiro-cli", "kiro", async (path) => {
 						await this.plugin.settingsService.updateSettings({
 							kiro: {
 								...this.plugin.settings.kiro,
@@ -2372,7 +2376,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 								});
 							});
 					});
-					this.addAutoDetectButton(setting, "opencode", async (path) => {
+					this.addAutoDetectButton(setting, "opencode", "opencode", async (path) => {
 						await this.plugin.settingsService.updateSettings({
 							opencode: {
 								...this.plugin.settings.opencode,
@@ -2476,7 +2480,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 								await update({ command: value.trim() });
 							});
 					});
-					this.addAutoDetectButton(setting, "agy", async (path) => {
+					this.addAutoDetectButton(setting, "agy", "antigravity", async (path) => {
 						await update({ command: path });
 					});
 				},
@@ -2563,6 +2567,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					this.addAutoDetectButton(
 						setting,
 						"claude-agent-acp",
+						"claude",
 						async (path) => {
 							await this.plugin.settingsService.updateSettings({
 								claude: {
@@ -2674,6 +2679,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					this.addAutoDetectButton(
 						setting,
 						"codex-acp",
+						"codex",
 						async (path) => {
 							await this.plugin.settingsService.updateSettings({
 								codex: {
@@ -3171,12 +3177,14 @@ export class AgentClientSettingTab extends PluginSettingTab {
 
 	/**
 	 * Shared helper: adds an "Auto-detect" button to a Path setting.
-	 * Calls `resolveCommandPath(commandName)` and, on success, writes the
-	 * resolved absolute path via `onResolved`, then re-renders the tab.
+	 * Looks `commandName` up with the PATH detection builds for the agent
+	 * (`agentKey`; `null` for the Node.js row, I407) and, on success, writes
+	 * the resolved absolute path via `onResolved`, then re-renders the tab.
 	 */
 	private addAutoDetectButton(
 		setting: import("obsidian").Setting,
 		commandName: string,
+		agentKey: BuiltInAgentKey | null,
 		onResolved: (path: string) => Promise<void>,
 	): void {
 		setting.addButton((btn) => {
@@ -3195,15 +3203,14 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					btn.setButtonText(t("settings.environmentVariables.button6"));
 					btn.setDisabled(true);
 					try {
-						const found = isWsl
-							? await resolveCommandPathInWsl(
-									commandName,
-									this.plugin.settings
-										.windowsWslDistribution || undefined,
-								)
-							: await resolveCommandPath(commandName, {
-								refreshWindowsPath: true,
-							});
+						// Inputs are read at click time, so an edited PATH row
+						// or Node.js path applies without reopening Settings.
+						const found = await autoDetectCommand(
+							commandName,
+							this.plugin.autoDetectSearchInputs(agentKey),
+							this.plugin.settings.windowsWslDistribution ||
+								undefined,
+						);
 						if (found) {
 							await onResolved(found);
 							this.rerender();

@@ -77,29 +77,21 @@ export interface ResolveCommandOptions {
 	searchPath?: string;
 	/** The `nodePath` directory, exported after the login profile runs. */
 	nodeDir?: string;
-	/**
-	 * Windows, without `searchPath`: re-read the registry PATH rather than
-	 * use the cached copy (user-started Auto-detect, I390).
-	 */
-	refreshWindowsPath?: boolean;
 }
 
 /**
  * Resolve the absolute path of a command using `which` (macOS/Linux) or `where` (Windows).
  * If the command is already an absolute path, returns it as-is.
  * The lookup itself runs asynchronously. On Windows, building its env reads
- * the registry PATH synchronously (cached unless `refreshWindowsPath`).
+ * the registry PATH synchronously (cached).
  *
  * With `searchPath`, the probe runs with that PATH (one `PATH` key), and on
  * macOS/Linux `nodeDir` is exported inside the `-c` string after the profile
  * runs, the way the spawn does (`prepareShellCommand`). Without options the
- * probe is unchanged (the SettingsTab auto-detect caller).
+ * probe uses the inherited env (Windows: merged with the registry PATH).
  *
  * @param command - Command name (e.g. "node", "claude") or absolute path
  * @param options - Search PATH and node directory, both optional.
- *   `refreshWindowsPath` (Windows, no `searchPath`): re-read the registry PATH
- *   instead of using the cached copy. Pass it for user-started lookups
- *   (Auto-detect), so an agent installed since the last lookup is found (I390).
  * @returns Absolute path string, or null if not found
  */
 export function resolveCommandPath(
@@ -129,11 +121,7 @@ export function resolveCommandPath(
 				{
 					timeout: 5000,
 					windowsHide: true,
-					env:
-						env ??
-						getEnhancedWindowsEnv(process.env, {
-							fresh: options.refreshWindowsPath,
-						}),
+					env: env ?? getEnhancedWindowsEnv(process.env),
 				},
 				(err, stdout) => {
 					if (err) {
@@ -412,6 +400,34 @@ export async function buildAgentSearchPath(
 		path = path ? `${nodeDir}${separator}${path}` : nodeDir;
 	}
 	return path;
+}
+
+/**
+ * Settings Auto-detect: look a command up with the PATH detection builds for
+ * the agent (its env PATH or the inherited PATH, the registry PATH on
+ * Windows, the `nodePath` folder), so the button, the first-run card and the
+ * launch agree on what's installed (I407). The registry is read fresh, so an
+ * agent installed since the last lookup is found (I390). Windows WSL mode
+ * keeps the lookup inside WSL.
+ */
+export async function autoDetectCommand(
+	command: string,
+	inputs: AgentSearchInputs,
+	wslDistribution?: string,
+): Promise<string | null> {
+	if (Platform.isWin && inputs.wslMode) {
+		return resolveCommandPathInWsl(command, wslDistribution);
+	}
+	// No login-shell PATH: the probe is itself an interactive login shell
+	// that sources the same profile (as detection).
+	const searchPath = await buildAgentSearchPath(inputs, {
+		includeShellPath: false,
+		freshRegistry: true,
+	});
+	return resolveCommandPath(command, {
+		searchPath,
+		nodeDir: resolveNodeDirectory(inputs.nodePath),
+	});
 }
 
 /**

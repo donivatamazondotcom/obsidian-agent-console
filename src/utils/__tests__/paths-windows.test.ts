@@ -105,19 +105,18 @@ describe("I390: Windows resolveCommandPath sees PATH added after launch", () => 
 		await expect(resolveCommandPath("agy")).resolves.toBe(AGY_EXE);
 	});
 
-	it("re-reads the registry when asked, after an install since the last lookup", async () => {
+	it("a plain lookup keeps the cached registry PATH after an install", async () => {
 		// First lookup caches the registry PATH from before the install.
 		registryReturns("C:\\Users\\alice\\.local\\bin", "REG_SZ");
 		whereFindsAgyOnItsPath();
 		await expect(resolveCommandPath("agy")).resolves.toBeNull();
 
-		// The installer then adds agy's folder to the user PATH.
+		// The installer then adds agy's folder to the user PATH. A plain
+		// lookup reuses the cache; Settings Auto-detect re-reads it
+		// (autoDetectCommand, autodetect-search-path.test.ts, I407).
 		registryReturns(`${AGY_DIR};C:\\Users\\alice\\.local\\bin`, "REG_SZ");
 
 		await expect(resolveCommandPath("agy")).resolves.toBeNull();
-		await expect(
-			resolveCommandPath("agy", { refreshWindowsPath: true }),
-		).resolves.toBe(AGY_EXE);
 	});
 
 	it("still returns null when the agent is on neither PATH", async () => {

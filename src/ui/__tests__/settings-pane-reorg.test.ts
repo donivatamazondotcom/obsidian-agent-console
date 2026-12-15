@@ -256,6 +256,18 @@ vi.mock("obsidian", () => {
 // Mock the folder picker (only invoked on Browse click; keep it inert).
 vi.mock("../../utils/folder-picker", () => ({ pickFolder: vi.fn() }));
 
+// I407: Auto-detect's lookup is the `utils/paths` boundary. Partial mock,
+// because builtin-agents needs the real `isPathKey`.
+const { autoDetectCommandMock } = vi.hoisted(() => ({
+	autoDetectCommandMock: vi.fn(
+		async (..._args: unknown[]) => null as string | null,
+	),
+}));
+vi.mock("../../utils/paths", async (orig) => ({
+	...(await orig<typeof import("../../utils/paths")>()),
+	autoDetectCommand: autoDetectCommandMock,
+}));
+
 import { App, FileSystemAdapter } from "obsidian";
 import { AgentClientSettingTab } from "../SettingsTab";
 import { t } from "../../i18n";
@@ -291,6 +303,13 @@ function makePlugin(
 		ensureDefaultAgentId: vi.fn(),
 		quickPromptLibrary: { rescan: vi.fn() },
 		openImportSettingsModal: vi.fn(),
+		// I407: tags the inputs with the key so the wiring test can see which
+		// row asked, and that the lookup got the accessor's return value.
+		autoDetectSearchInputs: vi.fn((key: string | null) => ({
+			envPath: `inputs-for:${String(key)}`,
+			nodePath: "",
+			wslMode: false,
+		})),
 		app: {
 			vault: {
 				adapter,
@@ -800,5 +819,79 @@ describe("Declarative ⇔ imperative drift guard", () => {
 		expect(imperativeOnly, "settings rendered by display() but missing from the declarative tree").toEqual([]);
 		expect(declarativeOnly, "declarative defs with no imperative counterpart (extend the allowlist only for structural rows)").toEqual([]);
 		expect(pageNames.size).toBeGreaterThanOrEqual(7);
+	});
+});
+
+describe("I407: every Auto-detect button searches with its own agent's inputs", () => {
+	type Clickable = { btnText?: string; onClickCb?: () => Promise<void> };
+	const AUTO = t("settings.environmentVariables.button5");
+	const autoButtons = (reg: MockSetting[]) =>
+		reg
+			.map((s) => s.comps.button as unknown as Clickable | undefined)
+			.filter((b): b is Clickable => b?.btnText === AUTO);
+
+	async function clickAll(reg: MockSetting[]): Promise<string[]> {
+		autoDetectCommandMock.mockClear();
+		for (const b of autoButtons(reg)) await b.onClickCb!();
+		return autoDetectCommandMock.mock.calls.map((c) => {
+			const [cmd, inputs, dist] = c as unknown as [
+				string,
+				{ envPath: string },
+				string | undefined,
+			];
+			expect(dist).toBe("Ubuntu-22.04");
+			return `${cmd} <- ${inputs.envPath}`;
+		});
+	}
+
+	it("the legacy pane: each row passes its own key, the Node.js row null", async () => {
+		const { settings, plugin } = renderPane({
+			windowsWslDistribution: "Ubuntu-22.04",
+		});
+		expect(plugin.autoDetectSearchInputs).not.toHaveBeenCalled();
+		const pairs = await clickAll(settings);
+		expect([...pairs].sort()).toEqual(
+			[
+				"node <- inputs-for:null",
+				"gemini <- inputs-for:gemini",
+				"kiro-cli <- inputs-for:kiro",
+				"opencode <- inputs-for:opencode",
+				"agy <- inputs-for:antigravity",
+				"claude-agent-acp <- inputs-for:claude",
+				"codex-acp <- inputs-for:codex",
+			].sort(),
+		);
+	});
+
+	it("the declarative Advanced page's Node.js row passes null", async () => {
+		const { tab } = renderPane({ windowsWslDistribution: "Ubuntu-22.04" });
+		const reg = (globalThis as unknown as { __settings: MockSetting[] })
+			.__settings;
+		reg.length = 0;
+		type Item = { name?: string; render?: (s: unknown) => void };
+		const items = (
+			tab as unknown as { advancedPage(): { items: Item[] } }
+		).advancedPage().items;
+		const nodeRow = items.find((i) => i.name === t("settings.nodeJsPath.name"));
+		const { Setting } = await import("obsidian");
+		// The drift-guard walk only collects names; render this row so its
+		// button exists.
+		nodeRow!.render!(
+			new (Setting as unknown as new (el: HTMLElement) => unknown)(
+				document.createElement("div"),
+			),
+		);
+		expect(await clickAll(reg)).toEqual(["node <- inputs-for:null"]);
+	});
+
+	it("reads the inputs at click time, not at render", async () => {
+		const { settings, plugin } = renderPane();
+		const button = autoButtons(settings)[0];
+		expect(plugin.autoDetectSearchInputs).not.toHaveBeenCalled();
+		autoDetectCommandMock.mockClear();
+		await button.onClickCb!();
+		expect(plugin.autoDetectSearchInputs).toHaveBeenCalledTimes(1);
+		const returned = plugin.autoDetectSearchInputs.mock.results[0].value;
+		expect(autoDetectCommandMock.mock.calls[0][1]).toBe(returned);
 	});
 });

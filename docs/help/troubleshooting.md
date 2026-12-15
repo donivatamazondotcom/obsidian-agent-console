@@ -32,7 +32,7 @@ The agent executable cannot be found at the specified path.
 **Solutions:**
 
 1. Verify the agent is installed by running it directly in Terminal
-2. Try the **Auto-detect** button in the agent's path setting, or use the full absolute path
+2. Try the **Auto-detect** button in the agent's path setting, or use the full absolute path. Auto-detect searches the agent's own `PATH` environment variable and the Node.js path folder, the way the launch does (not in WSL mode, where it runs `which` inside WSL)
 3. On Windows, include the `.cmd` extension if needed
 
 Agent Console captures your interactive login shell's `PATH` (the same one your terminal uses, including entries added in `.zshrc`/`.bashrc` such as version-manager shims or `~/.toolbox/bin`) and uses it when launching agents, so a bare command name usually resolves without any path configuration. If it still can't be found, set the full absolute path.

@@ -657,6 +657,34 @@ describe("searchInputsFor", () => {
 });
 
 
+describe("I407: autoDetectInputs (Settings Auto-detect)", () => {
+	it("an agent row searches with its own env PATH and the Node.js path folder", () => {
+		const h = harness({
+			settings: {
+				nodePath: "/opt/node/bin/node",
+				codex: {
+					...DEFAULT_SETTINGS.codex,
+					env: [{ key: "PATH", value: "/opt/agent/bin" }],
+				},
+			},
+		});
+		expect(h.store.autoDetectInputs("codex-acp")).toEqual({
+			envPath: "/opt/agent/bin",
+			nodePath: "/opt/node/bin/node",
+			wslMode: false,
+		});
+	});
+
+	it("the Node.js row searches without its own value", () => {
+		const h = harness({ settings: { nodePath: "/old/node/bin/node" } });
+		expect(h.store.autoDetectInputs(null)).toEqual({
+			envPath: undefined,
+			nodePath: "",
+			wslMode: false,
+		});
+	});
+});
+
 describe("per-agent answers notify subscribers (§ 6 stored first prompt)", () => {
 	it("an agent's answer that lands mid-probe notifies, before the probe settles", () => {
 		const h = harness();
