@@ -850,8 +850,8 @@ describe("I407: every Auto-detect button searches with its own agent's inputs", 
 		});
 		expect(plugin.autoDetectSearchInputs).not.toHaveBeenCalled();
 		const pairs = await clickAll(settings);
-		expect(new Set(pairs)).toEqual(
-			new Set([
+		expect([...pairs].sort()).toEqual(
+			[
 				"node <- inputs-for:null",
 				"gemini <- inputs-for:gemini",
 				"kiro-cli <- inputs-for:kiro",
@@ -859,7 +859,7 @@ describe("I407: every Auto-detect button searches with its own agent's inputs", 
 				"agy <- inputs-for:antigravity",
 				"claude-agent-acp <- inputs-for:claude",
 				"codex-acp <- inputs-for:codex",
-			]),
+			].sort(),
 		);
 	});
 

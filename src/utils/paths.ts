@@ -560,4 +560,3 @@ export function buildFileUri(absolutePath: string): string {
 	// Unix path (e.g., /Users/...)
 	return `file://${normalizedPath}`;
 }
-

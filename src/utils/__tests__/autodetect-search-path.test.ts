@@ -83,8 +83,11 @@ function fakeLoginShell(bins: Record<string, string | string[]>) {
 	);
 }
 
-/** Fake `where`: finds `<cmd>.exe` when its folder is on the PATH given. */
-function fakeWhere(bins: Record<string, string>) {
+/**
+ * Fake `where`: finds `<cmd>.exe` in the first PATH entry (in PATH order)
+ * that is one of its folders.
+ */
+function fakeWhere(bins: Record<string, string | string[]>) {
 	execFileMock.mockImplementation(
 		(
 			file: string,
@@ -96,9 +99,13 @@ function fakeWhere(bins: Record<string, string>) {
 				cb(new Error(`unexpected ${file}`), "");
 				return;
 			}
-			const dirs = (opts.env?.PATH ?? "").split(";").map((d) => d.toLowerCase());
-			const dir = bins[args[0]];
-			if (dir && dirs.includes(dir.toLowerCase())) cb(null, `${dir}\\${args[0]}.exe\r\n`);
+			const homes = ([] as string[])
+				.concat(bins[args[0]] ?? [])
+				.map((d) => d.toLowerCase());
+			const dir = (opts.env?.PATH ?? "")
+				.split(";")
+				.find((d) => homes.includes(d.toLowerCase()));
+			if (dir) cb(null, `${dir}\\${args[0]}.exe\r\n`);
 			else cb(new Error("INFO: Could not find files"), "");
 		},
 	);
@@ -209,6 +216,20 @@ describe("I407: Auto-detect on Windows uses the agent's search PATH", () => {
 				wslMode: false,
 			}),
 		).resolves.toBe("C:\\nodejs\\gemini.exe");
+	});
+
+	it("Node.js row inputs (nodePath cleared) find the PATH's node, not the configured one", async () => {
+		fakeWhere({ node: ["C:\\old-node", "C:\\Windows\\system32"] });
+		await expect(
+			autoDetectCommand("node", { envPath: undefined, nodePath: "", wslMode: false }),
+		).resolves.toBe("C:\\Windows\\system32\\node.exe");
+		await expect(
+			autoDetectCommand("node", {
+				envPath: undefined,
+				nodePath: "C:\\old-node\\node.exe",
+				wslMode: false,
+			}),
+		).resolves.toBe("C:\\old-node\\node.exe");
 	});
 
 	it("re-reads the registry on each click, so an agent installed since the last lookup is found", async () => {
