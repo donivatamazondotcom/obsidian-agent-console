@@ -38,7 +38,9 @@ export type SystemNoteKind =
 	/** b3 §6: a `create_session` request rejected at the helper limit. */
 	| "helper_limit_rejected"
 	/** b3 §6: a helper linked with no reservation, over the limit. */
-	| "helper_unasked";
+	| "helper_unasked"
+	/** b3 §8: a session no tab holds is working on this tab's process. */
+	| "session_working_here";
 
 /** The helper's task on a `create_session` approval (b3 §6). */
 export interface SpawnTask {

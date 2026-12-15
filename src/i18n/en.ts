@@ -1240,6 +1240,8 @@ export const en = {
 		"Works in the same folder and can edit the same files.",
 	"chat.helperSessions.reportedStatus": "Status the agent reported: {status}",
 	"chat.helperSessions.waitingInParent": "Waiting for your approval in {parent}",
+	"chat.messages.sessionWorkingHere": "Session {name} is working in this tab's Kiro process.",
+	"chat.messages.nowRunsIn": "This chat now runs in {parent}'s Kiro process.",
 	"chat.messages.helpersStoppedHere_one": "Stopped 1 helper session.",
 	"chat.messages.helpersStoppedHere_other": "Stopped {count} helper sessions.",
 	"chat.messages.helpersStopped_one":

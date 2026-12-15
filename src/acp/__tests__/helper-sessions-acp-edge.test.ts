@@ -265,6 +265,45 @@ describe("acp/ edge, b1 (facts only)", () => {
 	});
 });
 
+// b3 commit 13 (§8, T19): the working row the handler writes after a held
+// turn_start, with the spawn answered by the fake manager (open spawn).
+describe("§8 working row while a spawn is open", () => {
+	const rowsFor = (received: SessionUpdate[]) =>
+		received.flatMap((u) => (u.type === "session_working_here" ? [u.workingSessionId] : []));
+	const spawnFailed = (toolCallId: string) => ({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
+
+	it("links with no row when the call completes with that ID", async () => {
+		const { handler, received } = makeHandler();
+		await handler.sessionUpdate(upd("P", tstart("pt")));
+		await handler.requestPermission(spawnPermission("P", "c1"));
+		expect(handler.getHelperRegistry().sessions.P.openSpawns).toHaveLength(1);
+		await handler.sessionUpdate(upd("X", tstart("xt")));
+		expect(rowsFor(received)).toEqual([]);
+		await handler.sessionUpdate(upd("P", linkOutput("c1", "X")));
+		expect(rowsFor(received)).toEqual([]);
+	});
+
+	it("shows the row when the call fails and the turn is still open", async () => {
+		const { handler, received } = makeHandler();
+		await handler.sessionUpdate(upd("P", tstart("pt")));
+		await handler.requestPermission(spawnPermission("P", "c1"));
+		await handler.sessionUpdate(upd("X", tstart("xt")));
+		expect(rowsFor(received)).toEqual([]);
+		await handler.sessionUpdate(upd("P", spawnFailed("c1")));
+		expect(rowsFor(received)).toEqual(["X"]);
+	});
+
+	it("a held turn_start whose turn ended before the spawn closed shows nothing", async () => {
+		const { handler, received } = makeHandler();
+		await handler.sessionUpdate(upd("P", tstart("pt")));
+		await handler.requestPermission(spawnPermission("P", "c1"));
+		await handler.sessionUpdate(upd("X", tstart("xt")));
+		await handler.sessionUpdate(upd("X", tend("xt")));
+		await handler.sessionUpdate(upd("P", spawnFailed("c1")));
+		expect(rowsFor(received)).toEqual([]);
+	});
+});
+
 describe("registerClientHandlers: Kiro session-tool notifications", () => {
 	it("routes _kiro/sessions/changed and _kiro/session/notify to the handler", async () => {
 		const { handler } = makeHandler({ current: "P" });

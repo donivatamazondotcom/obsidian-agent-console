@@ -3,6 +3,7 @@ import type { SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
 import { HelperTray } from "./HelperTray";
 import { HelperLinkContext, type HelperLinkPorts } from "./ToolCallBlock";
+import { WorkingHereContext, type WorkingHerePorts } from "./MessageBubble";
 import { decideHelperReview } from "../resolvers/helper-tray";
 import {
 	decideEngineTitle,
@@ -619,6 +620,11 @@ export interface HelperAttachPorts {
 	appendRow: (noteKind: SystemNoteKind, text: string) => void;
 	/** The §1 holder lookup: the label of the tab holding this session. */
 	parentLabel: (sessionId: string) => string | null;
+	/**
+	 * b3 D6 `isAttachedAsHelper()`: false for a tab attached by §8, which
+	 * gets the "now runs in" row (§2 Marking).
+	 */
+	attachedAsHelper: () => boolean;
 }
 
 /**
@@ -646,6 +652,16 @@ export function runHelperAttach(
 							parent,
 						}),
 			);
+		}
+	}
+	// §2 Marking: a tab attached by §8 isn't a helper; it is told where it runs.
+	if (!ports.attachedAsHelper()) {
+		const parent = helpersStoppedParentLabel(
+			change.parentSessionId,
+			change.parentSessionId ? ports.parentLabel(change.parentSessionId) : null,
+		);
+		if (parent) {
+			ports.appendRow("now_runs_in", t("chat.messages.nowRunsIn", { parent }));
 		}
 	}
 	ports.markStarted();
@@ -3162,6 +3178,7 @@ export function ChatPanel({
 				appendRow: agent.appendSystemNote,
 				parentLabel: (id) =>
 					plugin.viewRegistry.findSessionHolder(id)?.label ?? null,
+				attachedAsHelper: () => acpClient.isAttachedAsHelper(),
 			});
 			syncHelperInfoRef.current();
 			return;
@@ -4269,6 +4286,29 @@ export function ChatPanel({
 		[plugin, acpClient],
 	);
 
+	// b3 §8: a working row's Stop, read from the client by row ID; the
+	// value changes when a row gains or loses its Stop, so the row renders.
+	const [workingHereSeq, setWorkingHereSeq] = useState(0);
+	useEffect(
+		() => acpClient.onWorkingHereChange(() => setWorkingHereSeq((n) => n + 1)),
+		[acpClient],
+	);
+	const workingHerePorts = useMemo<WorkingHerePorts>(
+		() => ({
+			seq: workingHereSeq,
+			stopFor: (rowId) => {
+				const stop = acpClient.getWorkingHereStop(rowId);
+				return stop
+					? {
+							label: stop.label,
+							stop: () => void acpClient.stopWorkingHere(stop.sessionId),
+						}
+					: null;
+			},
+		}),
+		[acpClient, workingHereSeq],
+	);
+
 	// b3 §12: the tray, in the tab that owns a Kiro process (never attached).
 	const helperTrayElement = acpClient.isAttached() ? null : (
 		<HelperTray
@@ -4509,6 +4549,7 @@ export function ChatPanel({
 
 	return (
 		<HelperLinkContext.Provider value={helperLinkPorts}>
+		<WorkingHereContext.Provider value={workingHerePorts}>
 		<TurnActivityStoreContext.Provider value={turnActivityStore}>
 		<A2uiTurnStoreContext.Provider value={a2uiTurnStore}>
 		<div
@@ -4549,6 +4590,7 @@ export function ChatPanel({
 		</div>
 		</A2uiTurnStoreContext.Provider>
 		</TurnActivityStoreContext.Provider>
+		</WorkingHereContext.Provider>
 		</HelperLinkContext.Provider>
 	);
 }

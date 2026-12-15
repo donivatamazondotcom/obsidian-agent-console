@@ -1,5 +1,6 @@
 import {
 	deriveSenderLabel,
+	shortSessionId,
 	type SenderLabelLookups,
 } from "../resolvers/helper-tab";
 import type { PermissionScopeChoice } from "../types/chat";
@@ -793,6 +794,20 @@ export function useAgentMessages(
 					crypto.randomUUID(),
 					update.note === "limit_rejected" ? "helper_limit_rejected" : "helper_unasked",
 					helperSpawnNoteText(update.note, update.count),
+					update.arrivedAt ?? Date.now(),
+				);
+				setMessages((prev) => [...prev, row]);
+				return;
+			}
+			// b3 §8: the working row, under the edge's row ID (its Stop's key).
+			if (update.type === "session_working_here") {
+				flushPendingUpdates();
+				const row = createSystemNote(
+					update.rowId,
+					"session_working_here",
+					t("chat.messages.sessionWorkingHere", {
+						name: update.title ?? shortSessionId(update.workingSessionId),
+					}),
 					update.arrivedAt ?? Date.now(),
 				);
 				setMessages((prev) => [...prev, row]);

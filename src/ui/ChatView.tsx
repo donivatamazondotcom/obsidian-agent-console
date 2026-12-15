@@ -141,7 +141,7 @@ import {
 	matchPromptsForNote,
 	type NoteMatchContext,
 } from "../services/quick-prompts-logic";
-import type { AcpClient, HelperEvent } from "../acp/acp-client";
+import type { AcpClient, HelperEvent, UnownedWorkingEvent } from "../acp/acp-client";
 import { findSessionRecord, isHelperRecordStale } from "../services/session-record";
 import { VIEW_TYPE_CHAT } from "./chat-view-type";
 import { useTabListPanel } from "./useTabListPanel";
@@ -800,6 +800,9 @@ function ChatComponent({
 		(tabId: string, client: AcpClient, event: HelperEvent) => void
 	>(() => {});
 	const helperUnsubsRef = useRef(new Map<string, () => void>());
+	const unownedWorkingRef = useRef<
+		(tabId: string, client: AcpClient, event: UnownedWorkingEvent) => void
+	>(() => {});
 	// b3 §1 (T34): each client's helper rows, for the engine titles of
 	// tab-less helpers. Read through a ref, like the link handler.
 	const helperRowsRef = useRef<(client: AcpClient) => void>(() => {});
@@ -813,12 +816,17 @@ function ChatComponent({
 				client = created;
 				acpClientsRef.current.set(tabId, created);
 				helperUnsubsRef.current.get(tabId)?.();
-				helperUnsubsRef.current.set(
-					tabId,
-					created.onHelperEvent((event) =>
-						helperEventRef.current(tabId, created, event),
-					),
+				const offLink = created.onHelperEvent((event) =>
+					helperEventRef.current(tabId, created, event),
 				);
+				// b3 §8: a session outside the owned set started a turn.
+				const offUnowned = created.onUnownedWorking((event) =>
+					unownedWorkingRef.current(tabId, created, event),
+				);
+				helperUnsubsRef.current.set(tabId, () => {
+					offLink();
+					offUnowned();
+				});
 				helperRowsUnsubsRef.current.get(tabId)?.();
 				helperRowsUnsubsRef.current.set(
 					tabId,
@@ -1805,6 +1813,20 @@ function ChatComponent({
 		},
 		[plugin, findHolderTabId, getWorkingDirectoryForTab],
 	);
+	// b3 §8: attach the tab that holds the session, in any view, through the
+	// §1 holder path, unmarked (no `spawnedBy`). Synchronous: the handler
+	// writes the working row only when no attach started in this call.
+	unownedWorkingRef.current = (emitterTabId, client, event) => {
+		try {
+			const holder = plugin.viewRegistry.findSessionHolder(event.sessionId);
+			if (!holder || holder.tabId === emitterTabId) return;
+			holder.attachHelper(client, event.sessionId, null, {
+				parentGeneration: client.getProcessGeneration(),
+			});
+		} catch (err: unknown) {
+			getLogger().warn("[ChatView] §8 attach failed:", err);
+		}
+	};
 	helperEventRef.current = (tabId, client, event) => {
 		// Synchronous: an attach in place must tell the parent's handler it
 		// is coming before the link call returns (b3 §1).

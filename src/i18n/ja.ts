@@ -526,6 +526,8 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.helperStop.closeTabLine_other": "{count} 件のヘルパーセッションがまだ作業中です。このタブを閉じると停止します。",
 	"modals.helperStop.closeChatsLine_one": "1 件のヘルパーセッションがまだ作業中です。これらのチャットを閉じると停止します。",
 	"modals.helperStop.closeChatsLine_other": "{count} 件のヘルパーセッションがまだ作業中です。これらのチャットを閉じると停止します。",
+	"chat.messages.sessionWorkingHere": "セッション {name} がこのタブの Kiro プロセスで作業中です。",
+	"chat.messages.nowRunsIn": "このチャットは {parent} の Kiro プロセスで実行されるようになりました。",
 	"chat.messages.helpersStoppedHere_one": "1 件のヘルパーセッションを停止しました。",
 	"chat.messages.helpersStoppedHere_other": "{count} 件のヘルパーセッションを停止しました。",
 	"modals.deleteSession.title": "セッションを削除しますか？",

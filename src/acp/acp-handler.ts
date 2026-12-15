@@ -79,6 +79,23 @@ export type HelperEvent = {
 	firstRowNamedParent: boolean;
 };
 
+/**
+ * §8: a session outside the owned set started a turn on this connection.
+ * The view attaches the tab that holds `sessionId`, if any, in the same
+ * call; otherwise the handler writes the working row into this tab.
+ */
+export interface UnownedWorkingEvent {
+	sessionId: string;
+	/** The roster title when one arrived. */
+	title: string | null;
+}
+
+/** §8: the session a working row's Stop cancels, and its name. */
+export interface WorkingHereStop {
+	sessionId: string;
+	label: string;
+}
+
 type PermissionAnswer = acp.RequestPermissionResponse;
 const CANCELLED: PermissionAnswer = { outcome: { outcome: "cancelled" } };
 
@@ -186,6 +203,18 @@ export class AcpHandler {
 	private helperTerminals = new Map<string, TerminalManager>();
 	private helperRowsListeners = new Set<() => void>();
 	private helperListeners = new Set<(event: HelperEvent) => void>();
+	private unownedListeners = new Set<(event: UnownedWorkingEvent) => void>();
+	private workingHereListeners = new Set<() => void>();
+	/**
+	 * §8: every session this process shown or attached by §8, so a later
+	 * `turn_start` for it adds nothing. `rowId` is the working row's ID and
+	 * `stoppable` is true until that turn's `turn_end` (null row: a holder
+	 * tab took it).
+	 */
+	private workingHere = new Map<
+		string,
+		{ rowId: string | null; stoppable: boolean; label: string }
+	>();
 	private helperInfoListeners = new Map<string, Set<(info: HelperInfo) => void>>();
 	/**
 	 * b2, on a helper's own handler: the items held from attach until its
@@ -275,6 +304,68 @@ export class AcpHandler {
 	onHelperEvent(callback: (event: HelperEvent) => void): () => void {
 		this.helperListeners.add(callback);
 		return () => this.helperListeners.delete(callback);
+	}
+
+	/** §8: listen for unowned sessions that start a turn. Returns an unsubscribe fn. */
+	onUnownedWorking(callback: (event: UnownedWorkingEvent) => void): () => void {
+		this.unownedListeners.add(callback);
+		return () => this.unownedListeners.delete(callback);
+	}
+
+	/** §8: fires when a working row gains or loses its Stop. */
+	onWorkingHereChange(callback: () => void): () => void {
+		this.workingHereListeners.add(callback);
+		return () => this.workingHereListeners.delete(callback);
+	}
+
+	/** §8: the Stop a working row offers, or null once it is gone. */
+	getWorkingHereStop(rowId: string): WorkingHereStop | null {
+		for (const [sessionId, e] of this.workingHere) {
+			if (e.rowId === rowId && e.stoppable) return { sessionId, label: e.label };
+		}
+		return null;
+	}
+
+	/** §8: the session's working row still offers its Stop. */
+	isWorkingHereStoppable(sessionId: string): boolean {
+		return this.workingHere.get(sessionId)?.stoppable === true;
+	}
+
+	private emitWorkingHere(): void {
+		for (const listener of this.workingHereListeners) listener();
+	}
+
+	/**
+	 * §8, at once or when the last open spawn closes: attach a tab that
+	 * holds the session (the view's listener starts that attach in the same
+	 * call, so the route is expected when it returns), else write the
+	 * working row with its Stop. A session already shown or attached on
+	 * this process adds nothing.
+	 */
+	private showUnowned(sessionId: string): void {
+		if (this.workingHere.has(sessionId) || this.routes.has(sessionId)) return;
+		const title = this.helperRegistry.sessions[sessionId]?.title?.trim() || null;
+		const entry = {
+			rowId: null as string | null,
+			stoppable: false,
+			label: title ?? shortSessionId(sessionId),
+		};
+		this.workingHere.set(sessionId, entry);
+		this.logger.log("unownedSessionWorking:", { id: sessionId });
+		for (const listener of this.unownedListeners) listener({ sessionId, title });
+		if (this.routes.has(sessionId) || this.expectedRoutes.has(sessionId)) return;
+		const current = this.getCurrentSessionId();
+		if (current === null) return;
+		entry.rowId = `working-here-${crypto.randomUUID()}`;
+		entry.stoppable = true;
+		this.emitSessionUpdate({
+			type: "session_working_here",
+			sessionId: current,
+			workingSessionId: sessionId,
+			title,
+			rowId: entry.rowId,
+		});
+		this.emitWorkingHere();
 	}
 
 	/**
@@ -741,6 +832,11 @@ export class AcpHandler {
 		}
 		this.pendingQueue = EMPTY_PENDING_QUEUE as PendingQueue<QueuedPayload>;
 		this.heldTurnStarts.clear();
+		// §8: no row's Stop outlives the process it would cancel on.
+		if (this.workingHere.size > 0) {
+			this.workingHere.clear();
+			this.emitWorkingHere();
+		}
 	}
 
 	/** `session/cancel` for a session this client follows (§3: `stop`). */
@@ -790,11 +886,16 @@ export class AcpHandler {
 		}
 	}
 
-	/** The connection's owned set (§1): this client's session and linked helpers. */
+	/**
+	 * The connection's owned set (§1): this client's session, its linked
+	 * helpers, and sessions of tabs attached to it by §8 (a route that isn't
+	 * a linked helper's).
+	 */
 	private isOwned(sessionId: string): boolean {
 		return (
 			sessionId === this.getCurrentSessionId() ||
-			isLinked(this.helperRegistry, sessionId)
+			isLinked(this.helperRegistry, sessionId) ||
+			this.routes.has(sessionId)
 		);
 	}
 
@@ -941,7 +1042,7 @@ export class AcpHandler {
 			...this.heldTurnStarts,
 		]);
 		this.heldTurnStarts.clear();
-		for (const id of show) this.logger.log("unownedSessionWorking:", { id });
+		for (const id of show) this.showUnowned(id);
 	}
 
 	/** Record Kiro V3 facts from one `session/update` (never emits). */
@@ -953,6 +1054,7 @@ export class AcpHandler {
 		const marker = readEngineMarker(update);
 		if (marker) {
 			const owned = this.isOwned(sessionId);
+			let show = false;
 			if (
 				marker.type === "engine_turn" &&
 				marker.phase === "start" &&
@@ -965,13 +1067,19 @@ export class AcpHandler {
 					spawnOpen: hasOpenSpawn(this.helperRegistry),
 				});
 				if (d.kind === "hold") this.heldTurnStarts.add(sessionId);
-				else if (d.kind === "show") {
-					this.logger.log("unownedSessionWorking:", { id: sessionId });
-				}
+				else if (d.kind === "show") show = true;
 			}
 			const r = recordMarker(this.helperRegistry, sessionId, marker, arrivedAt);
 			this.setRegistry(r.registry);
 			if (r.settleApprovals) this.settleApprovalsEverywhere(sessionId);
+			// §8: after the registry records the turn (its title, its open turn).
+			if (show) this.showUnowned(sessionId);
+			// §8: that turn's turn_end removes the row's Stop.
+			const shown = this.workingHere.get(sessionId);
+			if (marker.type === "engine_turn" && marker.phase === "end" && shown?.stoppable) {
+				shown.stoppable = false;
+				this.emitWorkingHere();
+			}
 			// A turn_end or a new turn_start can close spawns (§1 Working).
 			if (marker.type === "engine_turn") this.releaseHeld();
 		}

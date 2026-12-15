@@ -37,7 +37,13 @@ import { AcpTypeConverter } from "./type-converter";
 import { TerminalManager } from "./terminal-handler";
 import type { TerminalTiming } from "../types/chat-time";
 import { PermissionManager } from "./permission-handler";
-import { AcpHandler, type HelperEvent, type HelperInfo } from "./acp-handler";
+import {
+	AcpHandler,
+	type HelperEvent,
+	type HelperInfo,
+	type UnownedWorkingEvent,
+	type WorkingHereStop,
+} from "./acp-handler";
 import {
 	KIRO_SESSION_NOTIFY_METHOD,
 	KIRO_SESSIONS_CHANGED_METHOD,
@@ -195,7 +201,7 @@ class KiroV3Missing extends Error {
 }
 
 export { AttachedSessionError };
-export type { HelperEvent, HelperInfo };
+export type { HelperEvent, HelperInfo, UnownedWorkingEvent, WorkingHereStop };
 
 /**
  * Why a helper tab's client stopped running on its parent's process
@@ -1354,6 +1360,41 @@ export class AcpClient {
 		} catch (error) {
 			this.logger.warn("Failed to cancel the helper:", error);
 		}
+	}
+
+	/**
+	 * b3 §8: the working row's Stop. Sends `session/cancel` for a session
+	 * outside the owned set on this client's connection, only while its row
+	 * still offers the Stop (that turn hasn't ended and no tab took it).
+	 */
+	async stopWorkingHere(sessionId: string): Promise<void> {
+		if (!this.handler.isWorkingHereStoppable(sessionId)) return;
+		const connection = this.conn();
+		if (!connection) return;
+		try {
+			await connection.agent.notify(acp.methods.agent.session.cancel, { sessionId });
+		} catch (error) {
+			this.logger.warn("Failed to cancel the working session:", error);
+		}
+	}
+
+	/** b3 §8: the Stop a working row offers, or null once it is gone. */
+	getWorkingHereStop(rowId: string): WorkingHereStop | null {
+		return this.handler.getWorkingHereStop(rowId);
+	}
+
+	/** b3 §8: fires when a working row gains or loses its Stop. */
+	onWorkingHereChange(callback: () => void): () => void {
+		return this.handler.onWorkingHereChange(callback);
+	}
+
+	/**
+	 * b3 §8: a session outside the owned set started a turn on this
+	 * connection. A view listener attaches the tab that holds it in the same
+	 * call; with none, the handler writes the working row.
+	 */
+	onUnownedWorking(callback: (event: UnownedWorkingEvent) => void): () => void {
+		return this.handler.onUnownedWorking(callback);
 	}
 
 	/**

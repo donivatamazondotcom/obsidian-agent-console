@@ -650,6 +650,20 @@ export interface HelperSpawnNoteUpdate extends SessionUpdateBase {
 	count: number;
 }
 
+/**
+ * b3 §8: a session outside the owned set is working on this tab's process
+ * and no tab holds it. One row, "Session ‹title or short id› is working in
+ * this tab's Kiro process.", with `rowId` as the message ID, so the panel
+ * finds the row's Stop through the client while the turn lasts.
+ */
+export interface SessionWorkingHereUpdate extends SessionUpdateBase {
+	type: "session_working_here";
+	workingSessionId: string;
+	/** The roster title, or null (the row shows the short ID). */
+	title: string | null;
+	rowId: string;
+}
+
 /** Kiro V3 approval bracket: `pending_interaction` / `interaction_resolved`. */
 export interface EngineInteractionEvent {
 	type: "engine_interaction";
@@ -777,7 +791,8 @@ export type SessionUpdate =
 	| ModelUpdate
 	| EngineTurnEffectUpdate
 	| SessionNotificationUpdate
-	| HelperSpawnNoteUpdate;
+	| HelperSpawnNoteUpdate
+	| SessionWorkingHereUpdate;
 
 /**
  * Session metadata from session/list response.
