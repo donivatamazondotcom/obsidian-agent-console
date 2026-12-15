@@ -71,6 +71,7 @@ import { toTurnStopKind } from "./stop-kind";
 import type { TeardownCause, TurnStopKind } from "../types/session";
 import type AgentClientPlugin from "../plugin";
 import {
+	isLinked,
 	isWorking,
 	linkedHelperIds,
 	type HelperRowFacts,
@@ -985,6 +986,23 @@ export class AcpClient {
 	}
 
 	/**
+	 * b3 §2 step 4: attached for an on-demand open, whose `loadSession`
+	 * sends `session/load` and renders the replay. False for an adopt.
+	 */
+	isAttachedForLoad(): boolean {
+		return this.attachedTo !== null && this.attachMode === "load";
+	}
+
+	/**
+	 * b3 §2 (`findHelperParent`): `sessionId` is a linked helper on this
+	 * client's own running process. An attached client runs none.
+	 */
+	isLiveHelper(sessionId: string): boolean {
+		if (this.attachedTo !== null || this.connection === null) return false;
+		return isLinked(this.handler.getHelperRegistry(), sessionId);
+	}
+
+	/**
 	 * This client's process generation: `killProcessTree` and attach in
 	 * place bump it. A view reads the parent's in the link listener and
 	 * passes it to `attach()` (§1 recheck).
@@ -1346,6 +1364,7 @@ export class AcpClient {
 					linkedAt: s.linkedAt ?? null,
 					pending: this.helperPending(id),
 					startedBy: nestedTitle,
+					tabless: this.handler.isTabless(id),
 				};
 			})
 			.sort((a, b) => (a.linkedAt ?? 0) - (b.linkedAt ?? 0));
@@ -1377,6 +1396,19 @@ export class AcpClient {
 
 	private emitHelperRows(): void {
 		for (const listener of [...this.helperRowsListeners]) listener();
+	}
+
+	/**
+	 * b3 §2 step 6: while attached as `sessionId`'s tab, a request for it
+	 * waits in the parent's approval area (the tab's banner says so).
+	 */
+	hasPendingInParent(sessionId: string): boolean {
+		const parent = this.attachedTo;
+		return (
+			parent !== null &&
+			this.attachedHelperId === sessionId &&
+			parent.permissionManager.hasPendingFor(sessionId)
+		);
 	}
 
 	/** Whether a request from `sessionId` waits in this client's manager. */

@@ -40,6 +40,7 @@ import {
 	openSpawn,
 	recordMarker,
 	recordRosterRow,
+	setHelperTitle,
 	releaseHeldTurnStarts,
 	setHelperTab,
 	setLastActivity,
@@ -1092,6 +1093,17 @@ export class AcpHandler {
 					if (update.sessionUpdate === "tool_call" && update.title) {
 						this.setRegistry(
 							setLastActivity(this.helperRegistry, sessionId, update.title),
+						);
+					}
+					// A titled session_info_update names the helper, as a roster
+					// title does; the parent's view writes it to the record.
+					if (
+						update.sessionUpdate === "session_info_update" &&
+						typeof update.title === "string" &&
+						update.title.trim()
+					) {
+						this.setRegistry(
+							setHelperTitle(this.helperRegistry, sessionId, update.title),
 						);
 					}
 				} else {

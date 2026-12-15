@@ -278,6 +278,11 @@ export interface ChatPanelCallbacks {
 	 * the view, which owns the in-flight set.
 	 */
 	getAiRenameAffordance: (inFlight: boolean) => AiRenameAffordance;
+	/**
+	 * b3 §2: run an attached helper tab's load again after a failed one (the
+	 * tray row and "Open helper" retry). Does nothing once it is bound.
+	 */
+	retryHelperLoad?: () => void;
 }
 
 // ============================================================================
@@ -2083,6 +2088,16 @@ export function ChatPanel({
 					hasLocalRecord: () => sessionHistory.getRecordId() !== null,
 					// I280: a new attempt ends an earlier failure.
 					onAttemptStart: agent.clearError,
+					// b3 §2 step 4: the replay renders from an empty transcript
+					// (a retry drops the failure row), and the record's
+					// helperStale value is noted for this tab's saves.
+					onAttachedReplay: () => {
+						agent.clearMessages();
+						sessionHistory.noteReplayStale(
+							sessionId,
+							record?.helperStale ?? 0,
+						);
+					},
 					onResumeError: (e) =>
 						logger.log("[Lazy] resume failed, trying load:", e),
 					onLoaded: (r) =>
@@ -2923,6 +2938,21 @@ export function ChatPanel({
 			commitAfterRender: () => setDetachCommitSeq((n) => n + 1),
 		});
 	};
+	// b3 §2 step 6: a request for this helper waits in the parent's area.
+	const [helperWaitsInParent, setHelperWaitsInParent] = useState(false);
+	useEffect(() => {
+		const sync = () => {
+			const id = acpClient.getAttachedHelperId();
+			setHelperWaitsInParent(id ? acpClient.hasPendingInParent(id) : false);
+		};
+		sync();
+		const offWait = acpClient.onPendingWaitChange(sync);
+		const offAttach = acpClient.onAttachChange(sync);
+		return () => {
+			offWait();
+			offAttach();
+		};
+	}, [acpClient]);
 	useEffect(() => {
 		const unsubscribe = acpClient.onAttachChange((change) =>
 			helperAttachChangeRef.current(change),
@@ -3748,6 +3778,11 @@ export function ChatPanel({
 						typeof acpClient.isAttached === "function" &&
 						acpClient.isAttached(),
 				}),
+			retryHelperLoad: () => {
+				const helper = helperTabRef.current;
+				const id = helper?.helperId() ?? null;
+				if (helper?.isAttached() && id) helper.adoptNow(id);
+			},
 		});
 	}, [onRegisterCallbacks, activeAgentLabel, agentCwd, acpClient, plugin]);
 
@@ -4117,6 +4152,8 @@ export function ChatPanel({
 					parentOpen={helperParent.open}
 					onRevealParent={() => onRevealHelperParent?.()}
 					reportedStatus={helperStatus}
+					waitingInParent={helperWaitsInParent}
+					onReviewInParent={() => onRevealHelperParent?.()}
 				/>
 			) : null}
 			{messageListElement}

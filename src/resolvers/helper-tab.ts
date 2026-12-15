@@ -36,6 +36,50 @@ export function decideEngineTitle(input: {
 	return { kind: "apply", title };
 }
 
+export type HelperOpenDecision =
+	| { kind: "not-live" }
+	| { kind: "open-tab" }
+	| { kind: "switch"; attachInPlace: boolean };
+
+/**
+ * b3 §2, one tab per helper on every open path: a helper that isn't live
+ * takes the ordinary open; a live one is switched to when a tab holds its
+ * ID (attached in place first when that tab isn't attached to it), and
+ * otherwise opens a tab in its parent's view.
+ */
+export function decideHelperOpen(input: {
+	live: boolean;
+	holder: { attachedToHelper: boolean } | null;
+}): HelperOpenDecision {
+	if (!input.live) return { kind: "not-live" };
+	if (!input.holder) return { kind: "open-tab" };
+	return { kind: "switch", attachInPlace: !input.holder.attachedToHelper };
+}
+
+/**
+ * b3 §1 (T34): which helpers' engine titles the parent's view writes to
+ * their records. A helper seen for the first time writes nothing (its link
+ * record carries the title); a later, different, non-empty title for a
+ * tab-less helper is written; a helper with a tab open writes nothing,
+ * because its panel writes the title. Helpers no longer in the rows are
+ * forgotten.
+ */
+export function collectHelperTitleWrites(
+	seen: ReadonlyMap<string, string | null>,
+	rows: ReadonlyArray<{ sessionId: string; title: string | null; tabless: boolean }>,
+): { seen: Map<string, string | null>; writes: { sessionId: string; title: string }[] } {
+	const next = new Map<string, string | null>();
+	const writes: { sessionId: string; title: string }[] = [];
+	for (const row of rows) {
+		const title = row.title?.trim() ? row.title.trim() : null;
+		const before = seen.get(row.sessionId);
+		next.set(row.sessionId, title ?? before ?? null);
+		if (before === undefined || title === null || title === before) continue;
+		if (row.tabless) writes.push({ sessionId: row.sessionId, title });
+	}
+	return { seen: next, writes };
+}
+
 /**
  * The parent a helper tab's mark and banner name. While the parent tab is
  * open: its current label, as a button. Once it is gone: the label at link

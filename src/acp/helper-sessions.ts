@@ -87,6 +87,8 @@ export interface HelperRowFacts {
 	pending: boolean;
 	/** For a helper started by a helper: the requesting helper's title or short ID. */
 	startedBy: string | null;
+	/** b3 §1: no tab shows the helper (no route, no attach in progress). */
+	tabless: boolean;
 }
 
 export interface HelperRegistry {
@@ -247,6 +249,20 @@ export function isWorking(
 	if (hasPendingApproval) return true;
 	if (!s) return false;
 	return s.currentTurnId !== null || s.openInteractions.length > 0;
+}
+
+/**
+ * b3 §1: a titled `session_info_update` for a tab-less helper names it, as
+ * a roster `title` does. Only the title changes; no roster facts.
+ */
+export function setHelperTitle(
+	reg: HelperRegistry,
+	sessionId: string,
+	title: string,
+): HelperRegistry {
+	const s = reg.sessions[sessionId];
+	if (!s || s.title === title) return reg;
+	return put(reg, sessionId, { ...s, title });
 }
 
 /** Record a roster row: title, display status, parent relationship. */

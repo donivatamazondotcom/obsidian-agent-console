@@ -16,6 +16,13 @@ export interface HelperBannerProps {
 	onRevealParent: () => void;
 	/** The roster status, as sent; display only. */
 	reportedStatus: string | null;
+	/**
+	 * b3 §2 step 6: a request for this helper waits in the parent's approval
+	 * area. Shows "Waiting for your approval in ‹parent›".
+	 */
+	waitingInParent?: boolean;
+	/** Go to that request in the parent tab (the label button). */
+	onReviewInParent?: () => void;
 }
 
 export function HelperBanner({
@@ -23,9 +30,14 @@ export function HelperBanner({
 	parentOpen,
 	onRevealParent,
 	reportedStatus,
+	waitingInParent = false,
+	onReviewInParent,
 }: HelperBannerProps) {
 	const MARK = "\u0000";
 	const [before, after = ""] = t("chat.helperSessions.startedBy", {
+		parent: MARK,
+	}).split(MARK);
+	const [waitBefore, waitAfter = ""] = t("chat.helperSessions.waitingInParent", {
 		parent: MARK,
 	}).split(MARK);
 	const status = reportedStatus?.trim() ? reportedStatus : null;
@@ -58,6 +70,19 @@ export function HelperBanner({
 				{" · "}
 				{t("chat.helperSessions.sameFolder")}
 			</div>
+			{waitingInParent && (
+				<div className="agent-client-helper-banner-line" role="status">
+					{waitBefore}
+					<button
+						type="button"
+						className="agent-client-helper-banner-parent"
+						onClick={() => onReviewInParent?.()}
+					>
+						{parentLabel}
+					</button>
+					{waitAfter}
+				</div>
+			)}
 			{statusText !== null && (
 				<div
 					ref={statusRef}

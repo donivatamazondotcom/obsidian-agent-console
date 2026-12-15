@@ -113,6 +113,8 @@ export interface ReconnectClientPort {
 	 * Optional: older fakes lack it, and a missing one isn't attached.
 	 */
 	isAttached?: () => boolean;
+	/** b3 §2 step 4: attached for an on-demand open (the load replays). */
+	isAttachedForLoad?: () => boolean;
 	getInitializeResult: () => {
 		capabilities: AgentCapabilities;
 		/** Engine the process was launched with (I235). */
@@ -152,6 +154,13 @@ export interface ReconnectExistingSessionArgs {
 	onAttemptStart?: () => void;
 	/** A resume attempt threw; the flow falls back to load. Logging only. */
 	onResumeError?: (error: unknown) => void;
+	/**
+	 * b3 §2 step 4: an on-demand helper tab is about to send `session/load`
+	 * and render the replay. ChatPanel clears the transcript (a retry shows
+	 * only the replay, the failure row included) and notes the record's
+	 * `helperStale` value.
+	 */
+	onAttachedReplay?: () => void;
 	/**
 	 * Engine the chat last ran on, from `resolveStoredSessionEngine` (D2).
 	 * Undefined → unknown (old data), which loads as before.
@@ -197,6 +206,10 @@ export async function reconnectExistingSession(
 	// sends nothing and replays nothing, so there is no replay to suppress,
 	// no resume, and no engine to compare (the parent's engine runs it).
 	if (client.isAttached?.()) {
+		// b3 §2 step 4: a load-mode attach renders the replay from an empty
+		// transcript, and any failure keeps the tab on the parent's process.
+		const forLoad = client.isAttachedForLoad?.() === true;
+		if (forLoad) args.onAttachedReplay?.();
 		try {
 			const result = await client.loadSession(sessionId, cwd);
 			args.onLoaded(result);
@@ -205,7 +218,7 @@ export async function reconnectExistingSession(
 			return {
 				ok: false,
 				error: err instanceof Error ? err : new Error(String(err)),
-				failure: classifyRestoreError(err),
+				failure: forLoad ? "attached" : classifyRestoreError(err),
 			};
 		}
 	}

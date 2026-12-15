@@ -994,4 +994,5 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.mcpAuth.linkExpiry":
 		"サインインリンクはしばらくすると期限切れになります – ページにエラーが表示されたら、セッションをやり直して新しいリンクを取得してください。",
 	"helperSessions.helperAsks": "ヘルパー {title} が次の操作を求めています: {tool}",
+	"chat.helperSessions.waitingInParent": "{parent} で承認を待っています",
 });

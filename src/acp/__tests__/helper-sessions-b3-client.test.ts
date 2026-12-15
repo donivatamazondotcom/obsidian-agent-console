@@ -383,3 +383,62 @@ describe("round-6 Low: an attached helper tab's wait fact", () => {
 		expect(helper.client.hasPendingWait("H")).toBe(false);
 	});
 });
+
+describe("commit 6: the facts the on-demand open reads (§2)", () => {
+	it("isLiveHelper: a linked helper on a running, unattached client; not an unknown ID, an attached client or a stopped process", async () => {
+		const { parent, helper } = await tablessPair();
+		expect(parent.client.isLiveHelper("H")).toBe(true);
+		expect(parent.client.isLiveHelper("X")).toBe(false);
+		await helper.client.attach(parent.client, "H", { mode: "load" });
+		expect(helper.client.isLiveHelper("H")).toBe(false);
+		parent.c.connection = null;
+		expect(parent.client.isLiveHelper("H")).toBe(false);
+	});
+
+	it("isAttachedForLoad is true only for a load-mode attach, until release", async () => {
+		const { parent, helper } = await tablessPair();
+		expect(helper.client.isAttachedForLoad()).toBe(false);
+		await helper.client.attach(parent.client, "H", { mode: "load" });
+		expect(helper.client.isAttachedForLoad()).toBe(true);
+		helper.client.releaseView();
+		expect(helper.client.isAttachedForLoad()).toBe(false);
+		await helper.client.attach(parent.client, "H", { mode: "adopt" });
+		expect(helper.client.isAttachedForLoad()).toBe(false);
+	});
+
+	it("hasPendingInParent: a request for the helper held in the parent's area, not one held in the tab", async () => {
+		const { parent, helper } = await tablessPair();
+		await helper.client.attach(parent.client, "H", { mode: "load" });
+		void parent.c.handler.requestPermission(ask("H", "a1"));
+		await flush();
+		expect(helper.client.hasPendingInParent("H")).toBe(true);
+		const fresh2 = await tablessPair();
+		await fresh2.helper.client.attach(fresh2.parent.client, "H", { mode: "load" });
+		replayOnLoad(fresh2.parent, []);
+		await fresh2.helper.client.loadSession("H", "/vault");
+		void fresh2.parent.c.handler.requestPermission(ask("H", "a2"));
+		await flush();
+		expect(fresh2.helper.client.hasPendingFor("H")).toBe(true);
+		expect(fresh2.helper.client.hasPendingInParent("H")).toBe(false);
+	});
+
+	it("a row says whether the helper is tab-less: true until a load adds the route, true again after release", async () => {
+		const { parent, helper } = await tablessPair();
+		expect(parent.client.getHelperRows()[0].tabless).toBe(true);
+		await helper.client.attach(parent.client, "H", { mode: "load" });
+		replayOnLoad(parent, []);
+		await helper.client.loadSession("H", "/vault");
+		expect(parent.client.getHelperRows()[0].tabless).toBe(false);
+		helper.client.releaseView();
+		expect(parent.client.getHelperRows()[0].tabless).toBe(true);
+	});
+
+	it("T34 edge: a titled session_info_update for a tab-less helper sets its row title and fires a row change", async () => {
+		const { parent } = await tablessPair();
+		const fired = vi.fn();
+		parent.client.onHelperRowsChange(fired);
+		await parent.c.handler.sessionUpdate(upd("H", { sessionUpdate: "session_info_update", title: "Lint the docs" }));
+		expect(parent.client.getHelperRows()[0].title).toBe("Lint the docs");
+		expect(fired).toHaveBeenCalled();
+	});
+});

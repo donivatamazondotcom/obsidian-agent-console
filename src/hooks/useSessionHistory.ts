@@ -218,6 +218,13 @@ export interface UseSessionHistoryReturn {
 	) => Promise<void>;
 
 	/**
+	 * b3 §2: note the record's `helperStale` value when this tab starts
+	 * rendering a replay of `sessionId`; later saves of that session raise
+	 * `helperSynced` to it.
+	 */
+	noteReplayStale: (sessionId: string, value: number) => void;
+
+	/**
 	 * Propagate a resolved AI-suggested title to the session-history record
 	 * (I114). Serialized through the same single writer as the message saves,
 	 * so it can neither clobber nor be clobbered by a concurrent save.
@@ -887,6 +894,17 @@ export function useSessionHistory(
 	 * `getSavedSessions()` (sorted by updatedAt desc) reflects actual
 	 * activity rather than just session-creation time (#257).
 	 */
+	// b3 §2 When the record is replaced: the `helperStale` value this tab
+	// read when it started rendering a replay of a helper, and the session
+	// it was read for. A save of that session passes it, so `helperSynced`
+	// rises to it; a save of any other session passes none.
+	const replayStaleRef = useRef<{ sessionId: string; value: number } | null>(
+		null,
+	);
+	const noteReplayStale = useCallback((sessionId: string, value: number) => {
+		replayStaleRef.current = { sessionId, value };
+	}, []);
+
 	const saveSessionMessages = useCallback(
 		(
 			sessionId: string,
@@ -967,6 +985,10 @@ export function useSessionHistory(
 						kiroEngine: session.kiroEngine,
 						// Only the turn-end save stamps the last-turn time.
 						turnEnded: options?.turnEnded === true,
+						helperSyncedTo:
+							replayStaleRef.current?.sessionId === sessionId
+								? replayStaleRef.current.value
+								: undefined,
 					})
 					.then((adoptedId) => {
 						// The store adopted another record for this session (one
@@ -1144,6 +1166,7 @@ export function useSessionHistory(
 			updateSessionTitle,
 			saveSessionLocally,
 			saveSessionMessages,
+			noteReplayStale,
 			applySessionTitle,
 			loadSessionMessages,
 			invalidateCache,
@@ -1172,6 +1195,7 @@ export function useSessionHistory(
 			updateSessionTitle,
 			saveSessionLocally,
 			saveSessionMessages,
+			noteReplayStale,
 			applySessionTitle,
 			loadSessionMessages,
 			invalidateCache,
