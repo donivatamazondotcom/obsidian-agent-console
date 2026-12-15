@@ -116,6 +116,12 @@ export interface FirstRunStore {
 	setDefaultAgentFromCard: (agentId: string) => Promise<void>;
 	searchInputsFor: (agentId: string) => AgentSearchInputs;
 	globalSearchInputs: () => AgentSearchInputs;
+	/**
+	 * Settings Auto-detect's inputs (I407): an agent's row searches with
+	 * {@link searchInputsFor}; the Node.js row (`null`) searches the global
+	 * inputs without its own value, so it can find a different `node`.
+	 */
+	autoDetectInputs: (agentId: string | null) => AgentSearchInputs;
 	dispose: () => void;
 }
 
@@ -407,6 +413,12 @@ export function createFirstRunStore(deps: FirstRunStoreDeps): FirstRunStore {
 		};
 	}
 
+	function autoDetectInputs(agentId: string | null): AgentSearchInputs {
+		return agentId === null
+			? { ...globalSearchInputs(), nodePath: "" }
+			: searchInputsFor(agentId);
+	}
+
 	return {
 		getSnapshot: () => snapshot,
 		subscribe: (listener) => {
@@ -435,6 +447,7 @@ export function createFirstRunStore(deps: FirstRunStoreDeps): FirstRunStore {
 		setDefaultAgentFromCard,
 		searchInputsFor,
 		globalSearchInputs,
+		autoDetectInputs,
 		dispose: () => {
 			if (disposed) return;
 			if (debounceTimer !== null) {

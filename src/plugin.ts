@@ -90,7 +90,11 @@ import {
 	type DetectionMarkers,
 	type FirstRunProbeAgent,
 } from "./services/agent-detection";
-import { buildAgentSearchPath, resolveNodeDirectory } from "./utils/paths";
+import {
+	type AgentSearchInputs,
+	buildAgentSearchPath,
+	resolveNodeDirectory,
+} from "./utils/paths";
 import {
 	createFirstRunStore,
 	type FirstRunSnapshot,
@@ -101,6 +105,7 @@ import { installAgent, type InstallResult } from "./services/agent-installer";
 import { BUILTIN_AGENT_INSTALLS } from "./services/agent-packages";
 import {
 	BUILT_IN_AGENT_KEYS,
+	type BuiltInAgentKey,
 	builtInAgentIds,
 	builtInAgentSettings,
 } from "./services/builtin-agents";
@@ -2402,6 +2407,16 @@ export default class AgentClientPlugin extends Plugin {
 			}),
 			nodeDir: resolveNodeDirectory(inputs.nodePath),
 		};
+	}
+
+	/**
+	 * Settings Auto-detect's search inputs (I407): a built-in agent's row by
+	 * its settings key, or the Node.js row (`null`). Read at click time.
+	 */
+	autoDetectSearchInputs(key: BuiltInAgentKey | null): AgentSearchInputs {
+		return this.requireFirstRunStore().autoDetectInputs(
+			key === null ? null : this.settings[key].id,
+		);
 	}
 
 	/**
