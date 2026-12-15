@@ -76,6 +76,7 @@ src/
 │   ├── chat-link-copy.ts        # runChatLinkCopy — Copy link to chat: copy the link or the send-first notice, report a failed write, refocus through copy-chat-link (Chat ID D16)
 │   ├── server-session-cache.ts  # The only reader/writer of serverSessionCache (last session/list per launch, keyed by agentLaunchKey, never agent id) + its settings-edge validation (I270)
 │   ├── session-store.ts         # Single serialized writer of record for savedSessions metadata/title (I114), keyed by recordId (I269)
+│   ├── paste-and-send.ts        # Paste and send's clipboard step: runPasteAndSend (read → deliver or a no-text / couldn't-read notice) + createClipboardReader (Electron system clipboard, navigator fallback)
 │   ├── turn-activity-store.ts   # Chat Timestamps PR 3: per-panel store for the live line and running-row texts (no React); ChatPanel's ticker is its only publisher; reset() keeps the header total; the line's title (an open tool call's name) is its own string
 │   ├── local-day-store.ts       # Chat Timestamps: the plugin's one day store (today's local bounds + time zone) for useSyncExternalStore; per-view focus/visibility re-checks, one always-rescheduling midnight timer, dispose() on unload
 │   ├── mcp-auth-manager.ts      # Single owner of pending MCP sign-in state + queue-aware Notice lifecycle
@@ -196,6 +197,7 @@ src/
 │   ├── WhatsNewCard.tsx         # "What's new" card shown once per chat view after an update (I300) + useWhatsNewNotice (stable element, called above ChatView's zero-tab early return); memoized, three primitive subscriptions
 │   ├── tab-state-icon.tsx       # stateIcon / stateIconClass / stateLabel / TabStateIcon (decorative mode) and HelperMark (the helper-tab mark) shared by strip, tab list and rail
 │   ├── tab-menus.ts             # Tab context menu, shared by TabBar and TabRail ('Close below' on the rail)
+│   ├── composer-context-menu.ts # The composer's right-click menu (Obsidian Menu, built like Obsidian's editor menu): Look up, Cut, Copy, Paste, Paste as plain text, Paste and send
 │   ├── TabListModal.ts          # Searchable tab list: the chevron panel (SuggestModal anchored under ˅, search, sort Menu, last-activity times, row ✕ and Shift+Delete close) + createTabSnapshotSource (saved records read once per open) – [[Agent Console Type to Filter Tab List]]
 │   ├── useTabListPanel.ts       # Opens ChatView's tab list panel, pushes the live tab list into it, routes close/choose through the latest handlers (ref-backed, T12)
 │   ├── keyboard-focus.ts        # isKeyboardFocus (:focus-visible) — rail flyouts open on keyboard focus only
@@ -273,6 +275,8 @@ src/
 │   ├── header-segments.ts          # deriveHeaderSegments — everything ChatPanel hands the chat header (title, grey extras, tooltip lines) from the tab and its session; the Kiro signal is session.kiroCli + HeaderSegments type
 │   ├── header-extras.ts            # deriveHeaderExtras — the grey text after the chat title: the agent only when the composer doesn't name it and the title isn't the default name, the model only without a model picker (or when the agent ran a different model); the agent-didn't-load warning always
 │   ├── composer-pickers.ts         # deriveComposerPickers — which pickers the composer shows (config options supersede legacy; read by both the composer toolbar and the header) + matchesOptionKind (mode / model / thought_level option match)
+│   ├── composer-menu.ts            # deriveComposerMenuState — the composer right-click menu's enabled states (Cut/Copy need a selection, edits need an unlocked composer) + the macOS Look up text
+│   ├── paste-and-send.ts           # Paste and send: decidePasteAndSend (setup / locked / insert), insertAtSelection, PastePoint + pastePointForPress / pasteRange (where the text lands after a contextual click)
 │   ├── notification-cleanup.ts     # decideNotificationCleanup — what a notification cleanup pass does: defer until an app-wide quiet minute since the latest posting, else remove superseded/orphaned entries and evict FIFO overflow; clampDelay + parseSharedTimestamp (I52 round 9)
 │   ├── notify-gate.ts              # shouldNotifySystem — pure resolver: should an OS notification fire for a backgrounded panel; gates on the flush signal, not an instantaneous focus read (I168)
 │   ├── process-hold.ts             # decideProcessHold — pure resolver: may this tab hold an agent process now (active / busy / warm → hold; idle 1 h with a live session → release; no session: fresh / fork → hold, background restored → defer). Shared owner for eager init (I208) and idle release (I209)
@@ -355,6 +359,7 @@ src/
 │   ├── file-mention.ts          # Pure `[@name](file://…)` pattern + isFileMentionTitle (I242), shared by acp/claude-code-replay and resolvers/session-title
 │   ├── format-session-title.ts  # Pure display-formatter for session-history titles (renders markdown links/wikilinks to readable text, collapses whitespace; no truncation — CSS owns width); used by SessionHistoryModal, carries into HistoryRow
 │   ├── folder-picker.ts         # Shared Electron native folder picker (modal + settings Browse)
+│   ├── edit-roles.ts            # Electron edit actions for the composer menu: runEditRole (the window's own webContents cut/copy/paste/pasteAndMatchStyle/Look up) + readSystemClipboardText
 │   ├── file-path.ts             # getFilePathForFile — the disk path behind a dropped/pasted/picked File (Electron webUtils); the composer's one host seam, mocked in tests
 │   ├── agent-launch-key.ts      # agentLaunchKey({ command, kiroEngine }) — the launch identity that keys the persisted capability cache (I260; never the agent id)
 │   ├── working-directory.ts     # Resolve/validate the default working directory for new chats

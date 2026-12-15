@@ -159,6 +159,7 @@ export interface FakeMenuItem {
 	icon?: string;
 	checked?: boolean;
 	disabled?: boolean;
+	section?: string;
 	click?: (evt: unknown) => void;
 }
 
@@ -195,7 +196,8 @@ export class Menu {
 				rec.disabled = d;
 				return api;
 			},
-			setSection() {
+			setSection(section: string) {
+				rec.section = section;
 				return api;
 			},
 			onClick(fn: (evt: unknown) => void) {

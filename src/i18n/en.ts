@@ -432,6 +432,17 @@ export const en = {
 		"[Agent Console] The agent didn't start, so the image wasn't attached. Reload the chat, then try again.",
 	"notices.attachWhileQueued":
 		"[Agent Console] Wait for the queued message to send, then attach files.",
+	"notices.pasteAndSend.noText": "[Agent Console] Clipboard has no text to send.",
+	"notices.pasteAndSend.readFailed": "[Agent Console] Couldn't read the clipboard.",
+	"notices.pasteAndSend.locked": "[Agent Console] Not pasted – this chat is holding a message. Finish or clear it first.",
+	"notices.pasteAndSend.setup": "[Agent Console] Set up an agent before sending.",
+	"notices.pasteAndSend.notSent": "[Agent Console] Pasted into the message box, but not sent – this chat can't send right now.",
+	"chat.composer.menu.lookUp": "Look up “{selection}”",
+	"chat.composer.menu.cut": "Cut",
+	"chat.composer.menu.copy": "Copy",
+	"chat.composer.menu.paste": "Paste",
+	"chat.composer.menu.pasteAsPlainText": "Paste as plain text",
+	"chat.composer.menu.pasteAndSend": "Paste and send",
 	"notices.imagePasteUnsupported":
 		"[Agent Console] This agent does not support image paste. Try drag & drop instead.",
 	"notices.tabRestoreCorrupted":
