@@ -34,6 +34,7 @@ import {
 } from "../resolvers/reply-start-target";
 import { t } from "../i18n";
 import { scheduleViewRefocus } from "./composer-focus";
+import { applyReviewTarget } from "./HelperTray";
 
 /**
  * Memoized wrapper around MessageBubble. Skips re-rendering when the
@@ -176,6 +177,13 @@ export interface MessageListProps {
 	 * renders a2ui fences as plain markdown).
 	 */
 	a2ui?: A2uiBubbleContext;
+	/**
+	 * b3 §12 Review: a request row to jump to, focus and highlight once it is
+	 * rendered in the active list. `nonce` makes a repeated click a new target.
+	 */
+	reviewTarget?: { toolCallId: string; nonce: number } | null;
+	/** Called once the review target was applied. */
+	onReviewTargetApplied?: () => void;
 	/** Whether this tab is currently active (visible) */
 	isActive?: boolean;
 	/**
@@ -274,6 +282,8 @@ export function MessageList({
 	onApprovePermission,
 	hasActivePermission,
 	a2ui,
+	reviewTarget = null,
+	onReviewTargetApplied,
 	isActive = true,
 	isFallbackRecovery = false,
 	fallbackReason = null,
@@ -299,13 +309,26 @@ export function MessageList({
 	// Chat Timestamps: ages on hover, one delegated listener pair per list,
 	// on the same container as the scroll pin's listeners.
 	const stampRef = useStampHoverAges(isActive);
+	const listElRef = useRef<HTMLDivElement | null>(null);
 	const listRef = useCallback(
 		(el: HTMLDivElement | null) => {
+			listElRef.current = el;
 			scrollRef(el);
 			stampRef(el);
 		},
 		[scrollRef, stampRef],
 	);
+
+	// b3 §12 Review: above the inactive early return. Tries after each
+	// render until the row is in the active list.
+	useEffect(() => {
+		if (!reviewTarget || !isActive) return;
+		const el = listElRef.current;
+		if (!el) return;
+		if (applyReviewTarget(el, reviewTarget.toolCallId, (row) => jumpToElement(row))) {
+			onReviewTargetApplied?.();
+		}
+	}, [reviewTarget, isActive, messages, jumpToElement, onReviewTargetApplied]);
 
 	// ============================================================
 	// Jump to start of latest reply. Every hook here sits above the

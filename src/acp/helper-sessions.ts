@@ -68,28 +68,7 @@ export interface TrackedSession {
 	lastActivity?: string;
 }
 
-/**
- * b3 §12: what a Helpers tray row reads about one linked helper, from the
- * registry and the managers that can hold its requests.
- */
-export interface HelperRowFacts {
-	sessionId: string;
-	parentSessionId: string;
-	title: string | null;
-	reportedStatus: string | null;
-	currentTurnId: string | null;
-	openInteractions: number;
-	turnStartedAt: number | null;
-	lastTurnEnd: { reason: string; at: number } | null;
-	lastActivity: string | null;
-	linkedAt: number | null;
-	/** A request from the helper waits in a manager (the parent's or its tab's). */
-	pending: boolean;
-	/** For a helper started by a helper: the requesting helper's title or short ID. */
-	startedBy: string | null;
-	/** b3 §1: no tab shows the helper (no route, no attach in progress). */
-	tabless: boolean;
-}
+export type { HelperRequestLocation, HelperRowFacts } from "../types/session";
 
 export interface HelperRegistry {
 	sessions: Readonly<Record<string, TrackedSession>>;

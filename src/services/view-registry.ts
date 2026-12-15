@@ -55,6 +55,11 @@ export interface SessionHolder {
 	 * tab already bound to the helper does nothing.
 	 */
 	retryHelperLoad?(): void;
+	/**
+	 * b3 §12 Review, run in this (process-owning) tab: go to `helperId`'s
+	 * held request. Doesn't switch tabs; call `reveal()` for that.
+	 */
+	reviewHelperRequest?(helperId: string): void;
 }
 
 /**

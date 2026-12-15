@@ -1,6 +1,8 @@
 import { findSessionRecord } from "../utils/session-record-key";
 import type { SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
+import { HelperTray } from "./HelperTray";
+import { decideHelperReview } from "../resolvers/helper-tray";
 import {
 	decideEngineTitle,
 	decideHelperTabAction,
@@ -285,6 +287,12 @@ export interface ChatPanelCallbacks {
 	 * tray row and "Open helper" retry). Does nothing once it is bound.
 	 */
 	retryHelperLoad?: () => void;
+	/**
+	 * b3 §12 Review: in this (process-owning) tab, go to `helperId`'s held
+	 * request: scroll to it, or to the one ahead of it with a notice, or
+	 * switch to the helper's tab when the request is there.
+	 */
+	reviewHelperRequest?: (helperId: string) => void;
 }
 
 // ============================================================================
@@ -393,6 +401,11 @@ export interface ChatPanelProps {
 	helperParent?: { label: string; open: boolean } | null;
 	/** Switch to the parent tab, or say it isn't open any more. */
 	onRevealHelperParent?: () => void;
+	/**
+	 * b3 §12: the banner's Review. Switch to the parent tab and go to this
+	 * helper's request there (the tray's Review, run in the parent).
+	 */
+	onReviewInHelperParent?: () => void;
 	/**
 	 * §2 The helper branch: the tab left `helperId`. The view clears
 	 * `spawnedBy` and the session-map entries that still name it.
@@ -856,6 +869,7 @@ export function ChatPanel({
 	tabLabelIsCustom = false,
 	helperParent = null,
 	onRevealHelperParent,
+	onReviewInHelperParent,
 	onHelperDeparted,
 	onOpenNewChat,
 	restoredMessages,
@@ -3961,6 +3975,7 @@ export function ChatPanel({
 				const id = helper?.helperId() ?? null;
 				if (helper?.isAttached() && id) helper.adoptNow(id);
 			},
+			reviewHelperRequest: (helperId) => reviewHelperRequestRef.current(helperId),
 		});
 	}, [onRegisterCallbacks, activeAgentLabel, agentCwd, acpClient, plugin]);
 
@@ -4077,6 +4092,40 @@ export function ChatPanel({
 
 	const displayMessages = messages;
 
+	// b3 §12 Review: the request row MessageList jumps to once rendered.
+	const [reviewTarget, setReviewTarget] = useState<{
+		toolCallId: string;
+		nonce: number;
+	} | null>(null);
+	const clearReviewTarget = useCallback(() => setReviewTarget(null), []);
+	const reviewHelperRequestRef = useRef<(helperId: string) => void>(() => {});
+	reviewHelperRequestRef.current = (helperId: string) => {
+		const action = decideHelperReview(acpClient.locateHelperRequest(helperId));
+		if (action.kind === "scroll") {
+			setReviewTarget({ toolCallId: action.toolCallId, nonce: Date.now() });
+			if (action.ahead !== null) {
+				new Notice(
+					action.ahead === 1
+						? t("notices.helperApprovalsAhead_one")
+						: t("notices.helperApprovalsAhead_other", { count: action.ahead }),
+				);
+			}
+		} else if (action.kind === "open_tab") {
+			void onOpenSessionInTab?.(helperId, agentCwd, "restore");
+		}
+	};
+
+	// b3 §12: the tray, in the tab that owns a Kiro process (never attached).
+	const helperTrayElement = acpClient.isAttached() ? null : (
+		<HelperTray
+			source={acpClient}
+			isActive={isActive ?? false}
+			onOpenHelper={(id) => void onOpenSessionInTab?.(id, agentCwd, "restore")}
+			onReview={(id) => reviewHelperRequestRef.current(id)}
+			onStop={(id) => void acpClient.cancelHelper(id)}
+		/>
+	);
+
 	const messageListElement = (
 		<MessageList
 			messages={displayMessages}
@@ -4099,6 +4148,8 @@ export function ChatPanel({
 			viewId={viewId}
 			firstRunCard={firstRunCardElement}
 			a2ui={a2uiContext}
+			reviewTarget={reviewTarget}
+			onReviewTargetApplied={clearReviewTarget}
 		/>
 	);
 
@@ -4331,11 +4382,14 @@ export function ChatPanel({
 					onRevealParent={() => onRevealHelperParent?.()}
 					reportedStatus={helperStatus}
 					waitingInParent={helperWaitsInParent}
-					onReviewInParent={() => onRevealHelperParent?.()}
+					onReviewInParent={() =>
+						(onReviewInHelperParent ?? onRevealHelperParent)?.()
+					}
 				/>
 			) : null}
 			{messageListElement}
 			{contextStripElement}
+			{helperTrayElement}
 			{inputAreaElement}
 		</div>
 		</A2uiTurnStoreContext.Provider>

@@ -1645,6 +1645,8 @@ function ChatComponent({
 				},
 				retryHelperLoad: () =>
 					tabHandlesRef.current.get(tabId)?.retryHelperLoad?.(),
+				reviewHelperRequest: (helperId) =>
+					tabHandlesRef.current.get(tabId)?.reviewHelperRequest?.(helperId),
 			};
 		},
 		[view, tabManager, getOrCreateClient],
@@ -1685,6 +1687,25 @@ function ChatComponent({
 			sessionHolderFor(parentId) ?? plugin.viewRegistry.findTab(parentId);
 		if (holder) holder.reveal();
 		else new Notice(t("notices.chatNotOpenInTab"));
+	};
+
+	/**
+	 * b3 §12: the helper banner's Review. Switch to the parent tab, then run
+	 * the tray's Review there for the helper this tab holds; the parent's
+	 * list jumps once it renders as the active tab.
+	 */
+	const reviewInHelperParent = (tab: TabInfo): void => {
+		const parentId = tab.spawnedBy?.tabId;
+		if (!parentId) return;
+		const holder =
+			sessionHolderFor(parentId) ?? plugin.viewRegistry.findTab(parentId);
+		if (!holder) {
+			new Notice(t("notices.chatNotOpenInTab"));
+			return;
+		}
+		holder.reveal();
+		const helperId = acpClientsRef.current.get(tab.tabId)?.getAttachedHelperId();
+		if (helperId) holder.reviewHelperRequest?.(helperId);
 	};
 
 	/**
@@ -2533,6 +2554,7 @@ function ChatComponent({
 								spawnedBy={tab.spawnedBy ?? null}
 								helperParent={helperParentFor(tab)}
 								onRevealHelperParent={() => revealHelperParent(tab)}
+								onReviewInHelperParent={() => reviewInHelperParent(tab)}
 								onHelperDeparted={(helperId) =>
 									handleHelperDeparted(tab.tabId, helperId)
 								}

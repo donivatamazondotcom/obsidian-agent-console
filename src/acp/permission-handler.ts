@@ -289,6 +289,27 @@ export class PermissionManager {
 		this.notifyPending([params.sessionId]);
 	}
 
+	/**
+	 * b3 §12 Review: the row of this session's first waiting request, the
+	 * active request's row (one shows at a time) and how many are queued
+	 * ahead of it; null when none waits.
+	 */
+	locatePendingFor(
+		sessionId: string,
+	): { toolCallId: string; activeToolCallId: string; ahead: number } | null {
+		const active = this.requestQueue[0];
+		for (let i = 0; i < this.requestQueue.length; i++) {
+			const entry = this.requestQueue[i];
+			if (this.pendingRequests.get(entry.requestId)?.askedBy !== sessionId) continue;
+			return {
+				toolCallId: entry.toolCallId,
+				activeToolCallId: active.toolCallId,
+				ahead: i,
+			};
+		}
+		return null;
+	}
+
 	/** Whether a request from this session is waiting for an answer. */
 	hasPendingFor(sessionId: string): boolean {
 		for (const request of this.pendingRequests.values()) {

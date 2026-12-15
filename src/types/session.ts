@@ -1193,3 +1193,41 @@ export type WakeOutcome =
 	| "superseded"
 	| "agent-stopped"
 	| "blocked";
+
+/**
+ * b3 §12: what a Helpers tray row reads about one linked helper, from the
+ * registry and the managers that can hold its requests.
+ */
+export interface HelperRowFacts {
+	sessionId: string;
+	parentSessionId: string;
+	title: string | null;
+	reportedStatus: string | null;
+	currentTurnId: string | null;
+	openInteractions: number;
+	turnStartedAt: number | null;
+	lastTurnEnd: { reason: string; at: number } | null;
+	lastActivity: string | null;
+	linkedAt: number | null;
+	/** A request from the helper waits in a manager (the parent's or its tab's). */
+	pending: boolean;
+	/** For a helper started by a helper: the requesting helper's title or short ID. */
+	startedBy: string | null;
+	/** b3 §1: no tab shows the helper (no route, no attach in progress). */
+	tabless: boolean;
+}
+
+/** Where a helper's held request is, read from the parent client (b3 §12 Review). */
+export type HelperRequestLocation =
+	| {
+			/** In the parent's approval area (its own manager). */
+			kind: "parent";
+			/** The helper's first held request's row. */
+			toolCallId: string;
+			/** The parent's active request's row (one shows at a time). */
+			activeToolCallId: string;
+			/** Requests queued ahead of the helper's. */
+			ahead: number;
+	  }
+	| { kind: "tab" }
+	| { kind: "none" };

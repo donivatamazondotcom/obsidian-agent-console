@@ -74,6 +74,7 @@ import {
 	isLinked,
 	isWorking,
 	linkedHelperIds,
+	type HelperRequestLocation,
 	type HelperRowFacts,
 } from "./helper-sessions";
 import {
@@ -1381,6 +1382,24 @@ export class AcpClient {
 				};
 			})
 			.sort((a, b) => (a.linkedAt ?? 0) - (b.linkedAt ?? 0));
+	}
+
+	/**
+	 * b3 §12 Review: where `helperId`'s held request is. This client's own
+	 * approval area first, then the helper's open tab.
+	 */
+	locateHelperRequest(helperId: string): HelperRequestLocation {
+		const here = this.permissionManager.locatePendingFor(helperId);
+		if (here) return { kind: "parent", ...here };
+		for (const child of this.attachedClients) {
+			if (
+				child.attachedHelperId === helperId &&
+				child.permissionManager.hasPendingFor(helperId)
+			) {
+				return { kind: "tab" };
+			}
+		}
+		return { kind: "none" };
 	}
 
 	/** A request from `helperId` waits here or in its open tab's manager. */

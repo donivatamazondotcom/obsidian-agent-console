@@ -295,6 +295,7 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 				<button
 					type="button"
 					className="agent-client-message-tool-call agent-client-message-tool-call-summary"
+					data-tool-call-id={content.toolCallId}
 					aria-expanded={false}
 					aria-controls={contentId}
 					aria-label={ariaLabel}
@@ -332,7 +333,8 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	}
 
 	return (
-		<div className="agent-client-message-tool-call">
+		// b3 §12 Review finds a request row by this key.
+		<div className="agent-client-message-tool-call" data-tool-call-id={content.toolCallId}>
 			{/* Header */}
 			<div
 				className="agent-client-message-tool-call-header agent-client-message-tool-call-header-clickable"

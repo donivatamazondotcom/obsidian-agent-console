@@ -30,6 +30,7 @@ import { AcpClient, type AgentConfig } from "../acp-client";
 import type AgentClientPlugin from "../../plugin";
 import type { SessionUpdate } from "../../types/session";
 import type { ProcessOps } from "../process-teardown";
+import type { PermissionManager } from "../permission-handler";
 
 type Internals = {
 	agentProcess: ChildProcess | null;
@@ -440,5 +441,55 @@ describe("commit 6: the facts the on-demand open reads (§2)", () => {
 		await parent.c.handler.sessionUpdate(upd("H", { sessionUpdate: "session_info_update", title: "Lint the docs" }));
 		expect(parent.client.getHelperRows()[0].title).toBe("Lint the docs");
 		expect(fired).toHaveBeenCalled();
+	});
+});
+
+/** The real manager behind the test client's narrowed field. */
+const locate = (p: ReturnType<typeof running>, id: string) =>
+	(p.c.permissionManager as unknown as PermissionManager).locatePendingFor(id);
+
+describe("Review's request lookup (§12 Review, T30, T30b)", () => {
+	// A helper's row in the parent is keyed `H:h1` (rowKey), the key the DOM carries.
+	it("a helper request queued behind the parent's own: the active row and how many are ahead", async () => {
+		const { parent } = await tablessPair();
+		void parent.c.handler.requestPermission(ask("P", "p1"));
+		void parent.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		expect(locate(parent, "H")).toEqual({
+			toolCallId: "H:h1",
+			activeToolCallId: "p1",
+			ahead: 1,
+		});
+		expect(parent.client.locateHelperRequest("H")).toEqual({
+			kind: "parent",
+			toolCallId: "H:h1",
+			activeToolCallId: "p1",
+			ahead: 1,
+		});
+	});
+
+	it("the helper's request is the active one: nothing ahead", async () => {
+		const { parent } = await tablessPair();
+		void parent.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		expect(parent.client.locateHelperRequest("H")).toEqual({
+			kind: "parent",
+			toolCallId: "H:h1",
+			activeToolCallId: "H:h1",
+			ahead: 0,
+		});
+	});
+
+	it("a request held in the helper's open tab: the tab; none held: none", async () => {
+		const { parent, helper } = await tablessPair();
+		expect(parent.client.locateHelperRequest("H")).toEqual({ kind: "none" });
+		expect(locate(parent, "H")).toBeNull();
+		await helper.client.attach(parent.client, "H", { mode: "load" });
+		replayOnLoad(parent, []);
+		await helper.client.loadSession("H", "/vault");
+		void parent.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		expect(helper.client.hasPendingFor("H")).toBe(true);
+		expect(parent.client.locateHelperRequest("H")).toEqual({ kind: "tab" });
 	});
 });
