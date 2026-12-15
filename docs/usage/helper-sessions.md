@@ -1,0 +1,62 @@
+# Helper Sessions (Kiro)
+
+Let a Kiro CLI chat hand parts of a job to helper sessions that work at the same time, and keep an eye on all of them from the chat that started them.
+
+## Turn it on
+
+1. Open **Settings → Agent Console**, then the **Kiro CLI** section (or the custom agent that runs `kiro-cli`).
+2. Turn on **Start helper sessions**.
+3. Start a new chat. The setting applies to chats you start after changing it.
+
+Helper sessions need the V3 engine (see [Choose the engine](../agent-setup/kiro-cli.md#choose-the-engine)). On **V2 (legacy)** the toggle is greyed out with "Needs the V3 engine".
+
+## Starting a helper
+
+When the agent wants a helper, Kiro asks first. The request shows in the chat as **Start a helper session with this task:**, followed by the task the agent wrote for the helper. Allow it, and the helper starts working. With **Auto-allow** on, the request is allowed without asking.
+
+Helpers work in the same folder as the chat that started them and can edit the same files. "Always allow" choices you make in that chat also apply to its helpers.
+
+## The Helpers list
+
+While a chat has helpers, a **Helpers** list sits above the message box. Its header shows how many are working and how many need your approval, and you can collapse it. Each helper has one row:
+
+- its title (click it to open the helper as a tab);
+- what it's doing: **Working**, **Needs approval**, **Done**, **Stopped**, **Error** or **No turn yet**;
+- how long it has been in that state;
+- **Stop**, while it works or waits;
+- **Review**, when one of its requests is waiting for you.
+
+Hover a row to see the helper's latest activity.
+
+A helper's approval requests appear in the chat that started it, as **Helper ‹title› wants to: ‹action›**. Answer them there. **Review** scrolls to the request.
+
+## Opening a helper as a tab
+
+A helper doesn't open a tab on its own. To read its work or talk to it, click its title in the Helpers list, or **Open helper** on the request that started it. The tab shows a robot icon and a banner naming the chat that started it.
+
+In a helper's tab:
+
+- Send messages and use **Stop** as in any chat.
+- Closing the tab doesn't stop the helper; it keeps working, and its row stays in the Helpers list.
+- **New chat in directory…** and picking an agent in the menu (shown as **New chat with**) open a new tab, so nothing in the helper's tab is cleared.
+- **Rename with AI** isn't available.
+
+Helpers are saved like other chats, so you can also open one from Session History.
+
+## When the chat that started them closes
+
+Helpers run in the Kiro process of the chat that started them. If you close that chat, start a new chat in it, switch its agent or reload it while helpers are working, Agent Console asks first, then stops them and adds a row: "Stopped ‹N› helper sessions."
+
+## Messages between sessions
+
+A helper can send its results back to the chat that started it. They show as **Message from ‹sender›**, and Kiro may start a turn to act on them (see [When another session messages this chat](./session-tools.md#when-another-session-messages-this-chat)).
+
+Turn on **Message other sessions** to let a chat message sessions it didn't start. This works only between sessions in the same Kiro process, which today means a chat and its helpers.
+
+## How many helpers at once
+
+**Settings → Agent Console → Permissions → Most helpers working at once** sets the limit, from 1 to 20 or **Unlimited** (default 8). At the limit, Agent Console declines Kiro's request to start another and says so in the chat. Kiro's own limits still apply.
+
+## A session working in this chat's process
+
+Sometimes Kiro wakes a session that no open tab follows, for example an older helper after a restart. If a tab already holds that session, it connects to this chat's process and shows "This chat now runs in ‹tab›'s Kiro process." Otherwise this chat shows "Session ‹name› is working in this tab's Kiro process." with a **Stop** button, until that turn ends.

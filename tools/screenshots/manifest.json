@@ -2449,6 +2449,62 @@
 					}
 				]
 			}
+		},
+		{
+			"name": "helper-tray",
+			"pending": true,
+			"width": 560,
+			"height": 200,
+			"crop": {
+				"x": 0,
+				"y": 0,
+				"width": 560,
+				"height": 200
+			},
+			"cropSelector": ".agent-client-helper-tray",
+			"cropPadding": 8,
+			"initialState": {
+				"openNote": "Welcome.md",
+				"clickRibbon": true
+			},
+			"approvalThreshold": 0.05,
+			"placement": "feature",
+			"purpose": "See every helper a Kiro chat started, what each is doing and how long, and stop or review one without leaving the chat.",
+			"differentiator": "Helpers list for Kiro helper sessions (Agent-Spawned Sessions b3)",
+			"mustShow": ".agent-client-helper-tray",
+			"caption": "Watch every helper from the chat that started it",
+			"altText": "Agent Console Helpers list: working and approval counts, and one row per helper with its state, time, Stop and Review.",
+			"docPage": "docs/usage/helper-sessions.md",
+			"manualCapture": true,
+			"captureNote": "b3 PR: needs a live Kiro V3 chat with Start helper sessions on and two or three helpers (one working, one needing approval). Capture at the default width."
+		},
+		{
+			"name": "helper-open",
+			"pending": true,
+			"width": 560,
+			"height": 160,
+			"crop": {
+				"x": 0,
+				"y": 0,
+				"width": 560,
+				"height": 160
+			},
+			"cropSelector": ".agent-client-tool-call",
+			"cropPadding": 8,
+			"initialState": {
+				"openNote": "Welcome.md",
+				"clickRibbon": true
+			},
+			"approvalThreshold": 0.05,
+			"placement": "feature",
+			"purpose": "Open a helper's work as its own tab from the request that started it.",
+			"differentiator": "Open helper on the create_session tool call",
+			"mustShow": ".agent-client-tool-call",
+			"caption": "Open a helper as a tab from the request that started it",
+			"altText": "Agent Console tool call row for a started helper session, showing the task and an Open helper button.",
+			"docPage": "docs/usage/helper-sessions.md",
+			"manualCapture": true,
+			"captureNote": "b3 PR: the create_session tool call row after a helper started, with Open helper visible. Needs a live Kiro V3 chat."
 		}
 	]
 }
