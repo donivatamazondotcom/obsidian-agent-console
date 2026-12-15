@@ -3,8 +3,6 @@ import {
 	detectAvailableAgents,
 	pickDefaultAgentId,
 	chooseFirstRunDefault,
-	shouldShowGettingStarted,
-	createDetectionCache,
 	resolveFirstRunDefaultAgent,
 	DEFAULT_AGENT_PRIORITY,
 	type AgentCandidate,
@@ -49,7 +47,10 @@ describe("T01: detectAvailableAgents maps installed commands to agent ids", () =
 		);
 		expect(available).toEqual(new Set(["kiro-cli"]));
 		expect(resolve).toHaveBeenCalledTimes(1);
-		expect(resolve).toHaveBeenCalledWith("kiro-cli");
+		expect(resolve).toHaveBeenCalledWith("kiro-cli", {
+			searchPath: undefined,
+			nodeDir: undefined,
+		});
 	});
 
 	it("treats a resolver rejection as not-available (fail-soft)", async () => {
@@ -116,72 +117,6 @@ describe("Phase B: chooseFirstRunDefault (first-run default selection)", () => {
 	});
 });
 
-describe("I-FRO2: shouldShowGettingStarted", () => {
-	const builtInIds = new Set([
-		"claude-code-acp",
-		"codex-acp",
-		"gemini-cli",
-		"kiro-cli",
-	]);
-
-	it("does NOT show for a custom-agent default (the I-FRO2 bug)", () => {
-		// Custom agents are never in the built-in detected set; they must not
-		// be treated as a dead end (regression: custom-agent default / new tabs).
-		expect(
-			shouldShowGettingStarted({
-				messageCount: 0,
-				currentAgentId: "test-custom-agent",
-				builtInIds,
-				detectedIds: new Set(["claude-code-acp", "kiro-cli"]),
-			}),
-		).toBe(false);
-	});
-
-	it("does NOT show for a built-in that is detected", () => {
-		expect(
-			shouldShowGettingStarted({
-				messageCount: 0,
-				currentAgentId: "kiro-cli",
-				builtInIds,
-				detectedIds: new Set(["kiro-cli"]),
-			}),
-		).toBe(false);
-	});
-
-	it("shows for a built-in default that is NOT detected (fresh install, nothing installed)", () => {
-		expect(
-			shouldShowGettingStarted({
-				messageCount: 0,
-				currentAgentId: "claude-code-acp",
-				builtInIds,
-				detectedIds: new Set(),
-			}),
-		).toBe(true);
-	});
-
-	it("does NOT show once the chat has messages", () => {
-		expect(
-			shouldShowGettingStarted({
-				messageCount: 3,
-				currentAgentId: "claude-code-acp",
-				builtInIds,
-				detectedIds: new Set(),
-			}),
-		).toBe(false);
-	});
-
-	it("does NOT show while detection is still pending (null)", () => {
-		expect(
-			shouldShowGettingStarted({
-				messageCount: 0,
-				currentAgentId: "claude-code-acp",
-				builtInIds,
-				detectedIds: null,
-			}),
-		).toBe(false);
-	});
-});
-
 describe("Flow #1: chooseFirstRunDefault when every agent is installed", () => {
 	it("picks the highest-priority (kiro) when all four are detected", () => {
 		const chosen = chooseFirstRunDefault(
@@ -194,54 +129,6 @@ describe("Flow #1: chooseFirstRunDefault when every agent is installed", () => {
 			"claude-code-acp",
 		);
 		expect(chosen).toBe("kiro-cli");
-	});
-});
-
-describe("I-FRO5: createDetectionCache memoizes and re-probes after clear()", () => {
-	it("probes once across repeated get() calls (session memoization)", async () => {
-		const probe = vi.fn(async () => new Set<string>());
-		const cache = createDetectionCache(probe);
-
-		await cache.get();
-		await cache.get();
-		await cache.get();
-
-		expect(probe).toHaveBeenCalledTimes(1);
-	});
-
-	it("re-probes after clear() — the I-FRO5 fix; a once-empty probe must not stay empty forever", async () => {
-		// Models the bug: first probe finds nothing (bogus command); the user
-		// fixes the command; clear() must force the next get() to re-probe and
-		// see the now-installed agent. Without clear() (the old memoized field)
-		// the second result would still be empty.
-		let installed = false;
-		const probe = vi.fn(async () =>
-			installed ? new Set(["kiro-cli"]) : new Set<string>(),
-		);
-		const cache = createDetectionCache(probe);
-
-		expect((await cache.get()).size).toBe(0);
-
-		installed = true; // user fixes the path / install succeeds
-		expect((await cache.get()).size).toBe(0); // still cached — no reload, no re-probe
-
-		cache.clear(); // I-FRO5 / install-success invalidation
-		expect(await cache.get()).toEqual(new Set(["kiro-cli"]));
-		expect(probe).toHaveBeenCalledTimes(2);
-	});
-
-	it("does not cache a probe rejection (fail-soft yields an empty set)", async () => {
-		let shouldThrow = true;
-		const probe = vi.fn(async () => {
-			if (shouldThrow) throw new Error("boom");
-			return new Set(["kiro-cli"]);
-		});
-		const cache = createDetectionCache(probe);
-
-		expect(await cache.get()).toEqual(new Set()); // fail-soft, not a rejection
-		shouldThrow = false;
-		cache.clear();
-		expect(await cache.get()).toEqual(new Set(["kiro-cli"]));
 	});
 });
 

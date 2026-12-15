@@ -56,6 +56,11 @@ export interface QuickPromptBridgeDeps {
 	getAgents: () => readonly NamedItem[];
 	/** Active note's `source-url` + title, for `{{url}}` / `{{title}}`. */
 	getNoteSource?: () => PromptNoteSource | undefined;
+	/**
+	 * A first-run card is visible for this tab (design C § 6). `fireOrQueue`
+	 * then only sets the composer text: nothing sends or queues.
+	 */
+	isSetupNeeded?: () => boolean;
 }
 
 /** CSS selector for the composer textarea (same one ChatView.focus uses). */
@@ -78,7 +83,11 @@ export function createQuickPromptBridge(
 		// routes here when the composer is empty, so passing the text directly
 		// never clobbers a draft.
 		fireOrQueue: (text) => {
-			if (deps.isSending() || !deps.isSessionLive()) {
+			if (deps.isSetupNeeded?.() === true) {
+				// Under a first-run card the text becomes a draft: sending or
+				// queueing would start the missing agent (design C § 6).
+				deps.setComposerText(text);
+			} else if (deps.isSending() || !deps.isSessionLive()) {
 				if (deps.isQueued()) return; // slot full (defensive)
 				// Seed the composer so it mirrors the queued content. The
 				// composer is the single source of truth the Edit flow relies

@@ -24,6 +24,8 @@ const ALLOWED_AGENT_IDS = new Set<string>([
 	"codex-acp",
 	"gemini-cli",
 	"kiro-cli",
+	"opencode-acp",
+	"antigravity-acp",
 	// Public product short-names used in mock-settings fixtures
 	"claude",
 	"codex",

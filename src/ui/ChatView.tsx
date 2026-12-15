@@ -78,8 +78,8 @@ import { planHistoryOpen } from "../resolvers/chat-target";
 import { runChatLinkCopy } from "../services/chat-link-copy";
 import type { OpenChatBridge, OpenRecordResult } from "../types/chat-link";
 import type { ChatId } from "../types/session";
-import { GettingStarted, type GettingStartedInfo } from "./MessageList";
-import { installAgent } from "../services/agent-installer";
+import { FirstRunCardView, useFirstRunCard, useFirstRunFacts } from "./FirstRunCard";
+import { useWhatsNewHold } from "../hooks/useWhatsNewHold";
 import { deriveAgentPickerOptions } from "../resolvers/agent-picker-options";
 import { resolveInitialAgentId } from "../resolvers/resolveInitialAgentId";
 import { parseSessionEngine } from "../resolvers/session-engine";
@@ -1774,57 +1774,46 @@ function ChatComponent({
 	// which spawns a matched-or-new tab (works at zero tabs).
 	const landingHistory = useLandingHistoryModal(plugin, openSessionInTab);
 
-	// ── Zero-tab landing: view-level agent detection (no ChatPanel host) ──
-	// Probe once; re-probe when reset to null (Re-detect / post-install).
-	// Optimistic: while probing (null) assume an agent is present so a
-	// returning user sees the composer landing, not a flash of install rows.
-	const [landingDetectedAgentIds, setLandingDetectedAgentIds] =
-		useState<Set<string> | null>(null);
-	useEffect(() => {
-		if (landingDetectedAgentIds !== null) return;
-		let cancelled = false;
-		void plugin.detectAgents().then((ids) => {
-			if (!cancelled) setLandingDetectedAgentIds(ids);
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [plugin, landingDetectedAgentIds]);
-
-	// Getting-started info for the no-agent landing (no-tabs-no-agent): the
-	// shared shell (install rows + Re-detect + settings). Pick spawns a tab on
-	// the chosen agent; install / redetect re-probe. See § UX review + § Harmonization.
-	const landingGettingStarted = useMemo<GettingStartedInfo>(() => {
-		const installed = landingDetectedAgentIds ?? new Set<string>();
-		return {
-			location: "no-tabs",
-			detectedAgents: plugin
-				.getAvailableAgents()
-				.filter((a) => installed.has(a.id)),
-			onPickAgent: (agentId: string) => {
+	// ── First-run facts (design C § 2, § 7) ──
+	// One subscription to the plugin's facts store: the zero-tab landing's
+	// card and agent picker, and the What's new hold. Probes start only at
+	// zero tabs (a tab's gate starts its own); the store seeds synchronously.
+	const firstRunStore = plugin.getFirstRunStore();
+	const landingAgentId = plugin.settings.defaultAgentId;
+	const firstRunSnapshot = useFirstRunFacts(firstRunStore, {
+		targetAgentId: landingAgentId,
+		getSettings: () => plugin.settings,
+		enabled: tabs.length === 0,
+	});
+	// The landing card (no session, so no Try anyway). Chat with opens a tab
+	// on that agent; the store makes it the default.
+	const landingFirstRun = useFirstRunCard({
+		store: firstRunStore,
+		getSettings: () => plugin.settings,
+		snapshot: firstRunSnapshot,
+		surface: {
+			targetAgentId: landingAgentId,
+			surface: "landing",
+			messageCount: 0,
+			sessionReachedReady: false,
+		},
+		actions: {
+			chat: (agentId) => {
 				tabManager.addTab(agentId);
 			},
-			onOpenSettings: () => {
+			openSettings: () => {
 				const s = plugin.app as unknown as {
 					setting: { open(): void; openTabById(id: string): void };
 				};
 				s.setting.open();
 				s.setting.openTabById(plugin.manifest.id);
 			},
-			onRedetect: () => {
-				plugin.clearAgentDetectionCache();
-				setLandingDetectedAgentIds(null);
+			openUrl: (url) => {
+				window.open(url, "_blank");
 			},
-			onInstall: async (npmPackage, onOutput) => {
-				const result = await installAgent(npmPackage, { onOutput });
-				if (result.ok) {
-					plugin.clearAgentDetectionCache();
-					setLandingDetectedAgentIds(null);
-				}
-				return result;
-			},
-		};
-	}, [landingDetectedAgentIds, plugin, tabManager]);
+			copyText: (text) => navigator.clipboard.writeText(text),
+		},
+	});
 
 	// Landing "New chat with an agent" — resolver-gated (detected agents only,
 	// default-marked, shown only on a real choice). The decision lives in
@@ -1834,7 +1823,7 @@ function ChatComponent({
 			e.preventDefault();
 			const picker = deriveAgentPickerOptions({
 				available: plugin.getAvailableAgents(),
-				detected: landingDetectedAgentIds,
+				detected: plugin.firstRunFacts().facts?.ready ?? null,
 				defaultAgentId: plugin.settings.defaultAgentId,
 			});
 			const menu = new Menu();
@@ -1854,7 +1843,7 @@ function ChatComponent({
 			}
 			showMenuAtEvent(menu, e);
 		},
-		[plugin, landingDetectedAgentIds, tabManager],
+		[plugin, tabManager],
 	);
 
 	// ============================================================
@@ -2000,6 +1989,18 @@ function ChatComponent({
 		refocusViewAfterWhatsNew,
 	);
 
+	// What's new hold (design C § 7): held while the agent the user would
+	// talk to (the active tab's, or the default at zero tabs) is a built-in
+	// the facts didn't find, until a tab's session reaches ready for it.
+	const whatsNewHold = useWhatsNewHold({
+		snapshot: firstRunSnapshot,
+		settings: plugin.settings,
+		defaultAgentId: landingAgentId,
+		tabs,
+		activeTabId,
+	});
+	const shownWhatsNew = whatsNewHold.held ? null : whatsNewNotice;
+
 	// Searchable tab list ([[Agent Console Type to Filter Tab List]]). Above
 	// the zero-tab early return so the hook count never changes. Close and
 	// choose go through the latest handlers (useTabListPanel); saved records
@@ -2054,20 +2055,15 @@ function ChatComponent({
 	// resting screen and hide the tab bar. A restart restores here too, since
 	// useTabManager honors a restored empty tab set (Decision 5).
 	if (tabs.length === 0) {
-		// Detection-gated (§ UX review): no agent → the shared getting-started
-		// shell (install first, no dead-end launcher); agent (or still probing
-		// → optimistic) → the composer landing. Both faces of the same
-		// reason-tagged empty state.
-		const hasDetectedAgent =
-			landingDetectedAgentIds === null ||
-			landingDetectedAgentIds.size > 0;
+		// The first-run card replaces the composer when the default agent
+		// isn't usable (design C § 6 Landing); otherwise the composer landing.
 		const landingPrompts = matchPromptsForNote(
 			plugin.quickPromptLibrary.getPrompts(),
 			buildLandingNoteContext(plugin),
 		);
 		const agentPicker = deriveAgentPickerOptions({
 			available: plugin.getAvailableAgents(),
-			detected: landingDetectedAgentIds,
+			detected: firstRunSnapshot.facts?.ready ?? null,
 			defaultAgentId: plugin.settings.defaultAgentId,
 		});
 		return (
@@ -2078,8 +2074,16 @@ function ChatComponent({
 					height: "100%",
 				}}
 			>
-				{whatsNewNotice}
-				{hasDetectedAgent ? (
+				{shownWhatsNew}
+				{landingFirstRun.card ? (
+					<div className="agent-client-zero-tab-landing-center agent-client-first-run-landing">
+						<FirstRunCardView
+							card={landingFirstRun.card}
+							onAction={landingFirstRun.onAction}
+							copied={landingFirstRun.copied}
+						/>
+					</div>
+				) : (
 					<ZeroTabLanding
 						plugin={plugin}
 						view={view}
@@ -2105,10 +2109,6 @@ function ChatComponent({
 						onNewChatWithAgent={handleLandingAddTabWithAgent}
 						onOpenHistory={landingHistory.openLandingHistory}
 					/>
-				) : (
-					<div className="agent-client-zero-tab-landing-center">
-						<GettingStarted info={landingGettingStarted} />
-					</div>
 				)}
 			</div>
 		);
@@ -2151,7 +2151,7 @@ function ChatComponent({
 					settingsStore={plugin.settingsService}
 				/>
 			}
-			notice={whatsNewNotice}
+			notice={shownWhatsNew}
 		>
 			{tabs.map((tab) => (
 				<div
@@ -2214,9 +2214,13 @@ function ChatComponent({
 									// mirror to Obsidian view-state (TP-I05 / D1).
 									tabManager.setTabAgent(tab.tabId, agentId);
 									view.setAgentId(agentId);
+									whatsNewHold.onAgentChanged(tab.tabId, agentId);
 								}}
 								onStateChange={(state) =>
 									handleTabStateChange(tab.tabId, state)
+								}
+								onSessionStarted={(agentId) =>
+									whatsNewHold.onSessionStarted(tab.tabId, agentId)
 								}
 								onLabelChange={(label) =>
 									handleTabLabelChange(tab.tabId, label)

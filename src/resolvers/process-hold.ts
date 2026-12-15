@@ -6,6 +6,10 @@
  * — never re-derive "is active / is fresh / is idle" inline.
  *
  * Precedence:
+ * 0. A first-run card is visible (design C § 6): defer, ahead of everything,
+ *    so a tab under a card never spawns the missing agent. It never returns
+ *    `release`, so an idle release can't kill a process a Try starting
+ *    <Target> anyway start is using.
  * 1. The active tab holds (composer affordances: slash commands,
  *    capabilities, image paste ready before typing — Decision #10). The
  *    active tab is never released.
@@ -67,16 +71,19 @@ export interface ProcessHoldInput {
 	 * negative or non-finite value means the fixed hour.
 	 */
 	thresholdMs?: number;
+	/** A first-run card is visible for this tab (design C § 6). */
+	setupNeeded?: boolean;
 }
 
 export type ProcessHoldDecision =
 	| { kind: "hold"; reason: "active" | "fresh" | "fork" | "attached" }
 	| { kind: "hold"; reason: "busy"; signal: BusySignal }
 	| { kind: "hold"; reason: "warm"; remainingMs: number }
-	| { kind: "defer"; reason: "background-restored" }
+	| { kind: "defer"; reason: "background-restored" | "setup-needed" }
 	| { kind: "release"; reason: "idle" };
 
 export function decideProcessHold(input: ProcessHoldInput): ProcessHoldDecision {
+	if (input.setupNeeded === true) return { kind: "defer", reason: "setup-needed" };
 	if (input.isActive) return { kind: "hold", reason: "active" };
 	const signal = input.busy[0];
 	if (signal !== undefined) return { kind: "hold", reason: "busy", signal };

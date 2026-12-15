@@ -161,6 +161,7 @@ const PER_FILE_ALLOW: Record<string, string[]> = {
 		"npm: not found",
 		"permission denied",
 		"command not found",
+		"'npm' is not recognized",
 		"@latest",
 	],
 	"services/update-checker.ts": [
@@ -200,7 +201,7 @@ function isUserFacingLiteral(s: string, fileAllow: Set<string>): boolean {
 	const trimmed = s.trim();
 	if (!/[A-Za-z]{2}/.test(trimmed)) return false; // no words at all
 	if (GLOBAL_ALLOW.has(trimmed) || fileAllow.has(trimmed)) return false;
-	if (/^(settings|notices|modals|commands|chat)\./.test(trimmed)) {
+	if (/^(settings|notices|modals|commands|chat|firstRun)\./.test(trimmed)) {
 		return false; // t() keys
 	}
 	// Log/debug convention: `[Tag] message` — stays English (Decision 7).

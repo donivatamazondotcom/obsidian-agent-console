@@ -276,7 +276,9 @@ export async function runAiRename(deps: AiRenameDeps): Promise<AiTitleResult> {
 	if (first === "request") return ask();
 
 	const woke = await deps.wake();
-	if (woke === "superseded") return { kind: "superseded" };
+	// A first-run card blocked the start (design C § 6). Silent, like a
+	// superseded wake: the card already says what to do.
+	if (woke === "superseded" || woke === "blocked") return { kind: "superseded" };
 	if (woke === "agent-stopped") return { kind: "agent-stopped" };
 	if (woke === "failed") return { kind: "start-failed" };
 

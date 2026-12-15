@@ -59,7 +59,11 @@ import {
 } from "../services/carry-over-builder";
 import type { SessionFallbackReason } from "../resolvers/session-engine";
 import { t } from "../i18n";
-import type { UseLazySessionApi } from "./useLazySession";
+import type {
+	AcquireNowOptions,
+	AcquisitionOutcome,
+	UseLazySessionApi,
+} from "./useLazySession";
 
 // ============================================================================
 // Types
@@ -171,7 +175,11 @@ export function useChatActions(
 	 * instead of calling createSession directly. A ref because useChatActions
 	 * is created before useLazySession in ChatPanel; assigned post-mount.
 	 */
-	lazyAcquireNowRef: { current: (() => Promise<void>) | null },
+	lazyAcquireNowRef: {
+		current:
+			| ((opts?: AcquireNowOptions) => Promise<AcquisitionOutcome>)
+			| null;
+	},
 	vaultRoot: string = "",
 	/**
 	 * The tab's resolved session working directory (per-agent → global default
@@ -766,9 +774,15 @@ export function useChatActions(
 						await agent.closeSession();
 					}
 					if (stopped()) return;
-					await lazyAcquireNowRef.current?.();
+					const acquired = await lazyAcquireNowRef.current?.({
+						clearedChat: true,
+					});
 					sessionHistory.invalidateCache();
-					new Notice(t("notices.sessionRestartedFresh"));
+					// A first-run card blocked the start (design C § 6): nothing
+					// restarted, and the card shows the next step.
+					if (acquired !== "blocked") {
+						new Notice(t("notices.sessionRestartedFresh"));
+					}
 					return;
 				}
 
@@ -804,7 +818,8 @@ export function useChatActions(
 				if (stopped()) return;
 				// Already connecting: the tab shows it, and a queued send flushes
 				// on ready. Nothing new started, so say nothing.
-				if (path.kind === "busy") return;
+				// A first-run card blocks the start: nothing began, say nothing.
+				if (path.kind === "busy" || path.kind === "blocked") return;
 				if (path.kind === "connected") {
 					// I251: a tab with no bound session (restored from history,
 					// released, fresh) connected through the lazy owner. A fallback

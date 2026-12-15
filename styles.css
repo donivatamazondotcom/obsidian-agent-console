@@ -1341,110 +1341,150 @@ del.acp-header-branded-profile {
 	gap: 10px;
 }
 
-/* Getting-started empty state (Layer 2: never a dead end) */
-.agent-client-getting-started {
+/* First-run card (design C): one card with the single step closest to
+   chatting, in an empty tab and on the zero-tab landing. Theme variables
+   only. Focus rings are outlines (shape, not color alone). */
+.agent-client-first-run-card {
 	display: flex;
 	flex-direction: column;
-	align-items: center;
-	gap: 10px;
-	padding: 0 16px;
+	gap: var(--size-4-2);
+	width: 100%;
+	/* Fills the chat column, capped so lines stay readable; centered. */
+	max-width: 640px;
+	margin: 0 auto;
+	padding: var(--size-4-4);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	text-align: left;
 }
 
-.agent-client-getting-started-heading {
+.agent-client-first-run-title {
 	color: var(--text-normal);
 	font-size: var(--font-ui-medium);
 	font-weight: var(--font-semibold);
 }
 
-.agent-client-getting-started-subtext {
+.agent-client-first-run-body {
 	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+	font-size: var(--font-ui-small);
+	/* Long paths and commands break after a slash (<wbr>), else at a word. */
+	overflow-wrap: break-word;
 }
 
-.agent-client-getting-started-picks {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	gap: 8px;
+.agent-client-first-run-body p {
+	margin: 0;
 }
 
-.agent-client-getting-started-pick {
-	cursor: pointer;
+.agent-client-first-run-body code {
+	padding: 0 var(--size-2-1);
+	border-radius: var(--radius-s);
+	background: var(--code-background);
+	color: var(--code-normal);
+	font-family: var(--font-monospace);
+	font-size: var(--code-size);
 }
 
-.agent-client-getting-started-settings,
-.agent-client-getting-started-redetect {
-	cursor: pointer;
+.agent-client-first-run-body .agent-client-first-run-error {
+	margin-top: var(--size-4-1);
+	color: var(--text-error);
+	white-space: pre-wrap;
+	word-break: break-word;
 }
 
-.agent-client-getting-started-hint {
-	color: var(--text-faint);
-	font-size: var(--font-ui-smaller);
-	max-width: 280px;
-}
-
-/* First-run install rows (activation) */
-.agent-client-getting-started-installs {
+.agent-client-first-run-chooser {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	width: 100%;
-	max-width: 320px;
+	gap: var(--size-2-2);
 }
 
-.agent-client-install-row {
+.agent-client-first-run-chooser .agent-client-first-run-choice {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	width: 100%;
+	height: auto;
+	padding: var(--size-2-3) var(--size-4-2);
+	text-align: left;
+	white-space: normal;
+	cursor: pointer;
+}
+
+.agent-client-first-run-choice-name,
+.agent-client-first-run-choice-fact {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.agent-client-first-run-choice-fact {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	text-align: right;
+}
+
+.agent-client-first-run-actions {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+/* Secondary links on their own row, a muted dot between each pair. */
+.agent-client-first-run-links {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	column-gap: var(--size-4-2);
+	row-gap: var(--size-2-2);
 }
 
-.agent-client-install-name {
-	flex: 0 0 auto;
-	width: 6.5em;
-	text-align: right;
-	white-space: nowrap;
-	color: var(--text-normal);
-	font-size: var(--font-ui-smaller);
+.agent-client-first-run-link-group {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-width: 0;
+	max-width: 100%;
 }
 
-.agent-client-install-run,
-.agent-client-install-copy {
+.agent-client-first-run-sep {
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+}
+
+.agent-client-first-run-actions .agent-client-first-run-primary {
 	cursor: pointer;
 }
 
-.agent-client-install-run:disabled {
+.agent-client-first-run-actions .agent-client-first-run-link {
+	height: auto;
+	padding: 0;
+	border: none;
+	background: none;
+	box-shadow: none;
+	color: var(--text-accent);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+	min-width: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-align: start;
+}
+
+.agent-client-first-run-actions .agent-client-first-run-link:hover {
+	text-decoration: underline;
+}
+
+.agent-client-first-run-actions .agent-client-first-run-primary:disabled,
+.agent-client-first-run-actions .agent-client-first-run-link:disabled {
 	opacity: 0.6;
 	cursor: progress;
 }
 
-.agent-client-install-guide {
-	font-size: var(--font-ui-smaller);
-}
-
-/* Keyboard focus ring for the empty-state links (per-agent install-guide link
-   + the inline example links in the subtext). Outline (shape, not color-only)
-   keeps it visible under red-green color-vision deficiency. Matches the
-   accent-outline pattern used elsewhere (queued actions, tool-call summary). */
-.agent-client-install-guide:focus-visible,
-.agent-client-getting-started-subtext a:focus-visible {
+.agent-client-first-run-actions .agent-client-first-run-link:focus-visible,
+.agent-client-first-run-chooser .agent-client-first-run-choice:focus-visible {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: 1px;
 	border-radius: var(--radius-s);
-}
-
-.agent-client-install-output {
-	flex-basis: 100%;
-	margin: 2px 0 0;
-	padding: 6px 8px;
-	max-height: 140px;
-	overflow: auto;
-	white-space: pre-wrap;
-	word-break: break-word;
-	background: var(--background-secondary);
-	border-radius: var(--radius-s);
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
 }
 
 /* Context strip */
@@ -4488,8 +4528,7 @@ button.agent-client-helper-banner-parent:focus-visible {
 }
 
 /* Zero-tab landing — the neutral screen shown when every tab is closed and an
-   agent is available (the no-agent case renders the shared getting-started
-   shell). The composer stays docked at the BOTTOM (its usual tab position);
+   agent is available (otherwise the first-run card takes its place). The composer stays docked at the BOTTOM (its usual tab position);
    the center block (message + actions) sits on the UPPER-THIRD line per the
    rule-of-thirds composition tenet — a ::before/::after flex 1:2 spacer pair. */
 .agent-client-zero-tab-landing {

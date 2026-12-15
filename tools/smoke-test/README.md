@@ -40,6 +40,21 @@ tools/smoke-test/smoke-test-spawn.sh <worktree-name>
 tools/smoke-test/smoke-test-teardown.sh <worktree-name>
 ```
 
+### First-run card markers
+
+These flags drop marker files into the studio's plugin dir. The plugin reads
+them on every detection probe, so you can also write or remove a marker by
+hand and click Re-detect to switch states. Normal installs never have them.
+
+| Flag | Marker | Effect |
+|---|---|---|
+| `--no-agents` | `.force-no-agents` | Nothing found (wins over `--cli-only`) |
+| `--cli-only=<ids>` | `.force-cli-only` | The listed ids (comma-separated) are found; Claude Code and Codex have their CLI found; Node found |
+| `--no-node` | `.force-no-node` | `npm` not found |
+| `--path-missing=<id>:<0\|1>,…` | `.force-path-missing` | Each id's configured path is missing; `1` means its default command resolves |
+| `--install-ok` | `.force-install-ok` | Add connector and Install succeed after 1.5 s without running npm |
+| `--slow-detect` | `.force-slow-detect` | The ready probe takes 2 s longer |
+
 ## The one-time open (per worktree)
 
 Obsidian reads its vault registry **only at startup**, so a running Obsidian

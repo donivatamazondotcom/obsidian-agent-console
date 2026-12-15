@@ -1,7 +1,7 @@
 /**
- * ZeroTabLanding — neutral resting screen shown when every tab is closed AND at
- * least one agent is detected (the no-agent case renders the shared
- * GettingStarted shell instead; ChatView gates on detection).
+ * ZeroTabLanding — neutral resting screen shown when every tab is closed and
+ * the default agent is usable (when it isn't, ChatView shows the first-run
+ * card in its place).
  *
  * Part of "Close Last Tab to Empty State" ([[Agent Console Close Last Tab to
  * Empty State]]). Mirrors a browser new-tab page: the workspace is never a dead

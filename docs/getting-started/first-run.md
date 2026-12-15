@@ -13,7 +13,7 @@ On a brand-new install, Agent Console checks which supported agent CLIs are on y
 5. Gemini CLI
 6. OpenCode
 
-So if you already have one installed, your first chat connects to it without visiting settings. If none is found, the default stays Claude Code and the panel guides you from there (see below).
+So if you already have one installed, your first chat connects to it without visiting settings. If none is found, the default stays Claude Code and the panel shows you the next step (see below).
 
 ::: tip
 This detection runs once, only on a fresh install, and after the workspace has finished loading — it never slows Obsidian's startup. Your choice is remembered, so this never overrides a default you set yourself later.
@@ -23,27 +23,35 @@ This detection runs once, only on a fresh install, and after the workspace has f
 
 Still on that first install, Agent Console opens the chat panel once so you don't have to hunt for the ribbon icon. After that, the panel only opens when you ask for it — via the **robot icon** in the left ribbon or the **Open chat** command. It never forces itself open on later launches.
 
-## It never leaves you on a dead end
+## It shows the one next step when an agent isn't set up
 
-If no agent is connectable yet — nothing installed, or the configured command can't be found — the panel shows a **getting-started** screen instead of an endless "Connecting…":
+If Agent Console can't find the agent you'd chat with, an empty tab shows a card with the one step closest to chatting. So does the screen you see with every tab closed, when your default agent can't be found.
 
-- **One-click picks** for any agent it detected on your machine. Click one to start chatting with it.
-- **Install an agent without leaving Obsidian.** When nothing is detected, each supported agent shows an **Install** button that runs the one-line install for you and streams the output right there. If your setup needs a permission the plugin doesn't have (some system Node installs do), the install stops with a plain explanation and a **Copy command** button so you can finish in your terminal. Kiro CLI, OpenCode and Antigravity CLI link to their setup guides instead, since they aren't npm packages.
-- Each agent name links to its **setup guide** on this site, so you can read the details first.
-- An **Open settings** button that jumps straight to Agent Console's settings, where you can choose a provider or set a CLI path by hand.
-- A **Re-detect** button that re-runs the scan. If you installed an agent outside Obsidian – or set it up with environment variables only – it may not show up until you click Re-detect, which refreshes the list without restarting Obsidian.
-- A hint for the case where you installed a CLI somewhere custom — point Agent Console at it with an absolute path in settings.
+- **Another agent works.** If Agent Console found a different agent on this computer, the card offers **Chat with** that agent. It becomes your default agent, and a notice tells you where to change that.
+- **The CLI is there, but its connector isn't.** Claude Code and Codex talk to Agent Console through a small connector package. If Agent Console found a `claude` or `codex` command but not its connector, **Add connector** installs it in one step.
+- **Settings point somewhere else.** If the path in settings doesn't exist on this computer (say, a path synced from another machine), the card offers **Use the default command**. If the default can't be found either, it offers **Open settings**.
+- **Nothing found yet.** If Node.js is on your computer, **Install Claude Code** sets it up in one step. Without Node.js, **Open setup guide** shows how to install Kiro CLI from its website. Come back and click **Re-detect** when you're done.
 
 <p align="center">
-  <img src="/images/first-run-activation.webp" alt="Agent Console first-run panel with no agent installed, listing the built-in agents with Install buttons and setup links" />
+  <img src="/images/first-run-activation.webp" alt="Agent Console first-run card with no agent found, offering Install Claude Code, Copy command and Use another agent" />
 </p>
 
-While this screen is up, the message box is turned off — there's no agent to send to yet. It turns back on the moment an agent is installed or picked.
+Each setup step on the card has **Use another agent**, which lists each agent with what Agent Console found for it. Add connector and Install show their progress right on the card. If a step fails, the card shows why, and **Copy command** gives you the command to run in your terminal.
 
-Detection here is the same login-shell-aware check used for the default pick, so it finds CLIs installed under version managers (mise, nvm, asdf) and `~/.local/bin`, not just the system path.
+Agent Console never switches agents for you, and it never installs anything until you click.
+
+### While the card shows
+
+You can type, but nothing is sent and the agent doesn't start. The message box reads "Finish setting up an agent to chat", and your draft is still there when the card goes away. Quick prompts and links that open a chat put their text in the message box instead of sending it.
+
+If you know the agent works and Agent Console got it wrong, click **Try starting Claude Code anyway** (it names your agent). If the agent starts, the card goes away for that tab.
+
+### How Agent Console looks for agents
+
+Agent Console searches the same places the agent starts from: your login shell's PATH, the agent's own PATH setting, and the Node.js path in settings. So it finds CLIs installed under version managers (mise, nvm, asdf) and `~/.local/bin`, not just the system path. When you change an agent's path or environment in settings, it checks again on its own once you stop typing. If you installed an agent outside Obsidian, click **Re-detect**.
 
 ::: info
-Detecting that a CLI is installed is not the same as confirming it can sign in. Agent Console shows you what's installed; authentication is validated when you start your first chat, and any failure is surfaced right in the panel.
+"Found" means the command exists on this computer. It doesn't mean the agent is signed in. Sign-in is checked when you start your first chat, and any problem shows up right in the panel. To sign in or set an API key, see your agent's page in [Agent Setup](/agent-setup/).
 :::
 
 ## What's next

@@ -52,7 +52,6 @@ import {
 	findAgentSettings,
 	getCurrentAgent,
 } from "../services/session-helpers";
-import { builtInAgentIds, builtInAgentCommandsKey } from "../services/builtin-agents";
 import { deriveNewLeaf, shouldOpenFromActivation } from "../utils/link-leaf";
 import {
 	deriveSendAffordance,
@@ -110,6 +109,11 @@ import { runNotificationClick } from "../utils/notification-click";
 import { shouldNotifySystem } from "../resolvers/notify-gate";
 import { useOwnedNotifications } from "../hooks/useOwnedNotifications";
 import { useEagerInitialize } from "../hooks/useEagerInitialize";
+import {
+	useFirstRunTabEffects,
+	useFirstRunTabGate,
+	useStoredFirstPrompt,
+} from "../hooks/useFirstRunTabGate";
 import {
 	decideProcessHold,
 	type BusySignal,
@@ -204,9 +208,8 @@ const EMPTY_COMMANDS: SlashCommand[] = [];
 
 // Component imports
 import { ChatHeader } from "./ChatHeader";
-import { MessageList, type GettingStartedInfo } from "./MessageList";
-import { shouldShowGettingStarted } from "../services/agent-detection";
-import { installAgent } from "../services/agent-installer";
+import { MessageList } from "./MessageList";
+import { FirstRunCardView, useFirstRunCard } from "./FirstRunCard";
 import { InputArea } from "./InputArea";
 import { ContextStrip } from "./ContextStrip";
 import { focusComposerAtEnd, sendAndReturnFocus } from "./composer-focus";
@@ -295,6 +298,8 @@ export interface ChatPanelProps {
 	viewHost: IChatViewHost;
 	/** Called when session state changes (for tab icon updates) */
 	onStateChange?: (state: import("../types/tab").TabState) => void;
+	/** Called when this tab's session reaches ready for an agent (a measured start; What's new hold, design C § 7). */
+	onSessionStarted?: (agentId: string) => void;
 	/** Called when a suitable tab label is available (session title or first message) */
 	onLabelChange?: (label: string) => void;
 	/** Called when the session ID changes (for tab rename persistence) */
@@ -558,6 +563,12 @@ export function runHelperDetach(
 export interface HelperAttachPorts {
 	/** The step initializeAgentForTab does for an ordinary tab. */
 	applyInitCapabilities: () => void;
+	/**
+	 * The helper runs on a parent's live process, so the tab's agent is
+	 * running: a measured start (first-run card design C § 3). Recorded before
+	 * adopting, so the start gate lets the load through and no card shows.
+	 */
+	markStarted: () => void;
 	adoptNow: (helperId: string) => void;
 	appendRow: (noteKind: SystemNoteKind, text: string) => void;
 	/** The §1 holder lookup: the label of the tab holding this session. */
@@ -591,6 +602,7 @@ export function runHelperAttach(
 			);
 		}
 	}
+	ports.markStarted();
 	ports.adoptNow(change.helperId);
 }
 
@@ -733,6 +745,7 @@ export function ChatPanel({
 	onAgentIdChanged,
 	viewHost,
 	onStateChange,
+	onSessionStarted,
 	onLabelChange,
 	onSessionIdChange,
 	onRecordIdChange,
@@ -1096,16 +1109,14 @@ export function ChatPanel({
 		composerPickers,
 	]);
 
-	const availableAgents = useMemo(() => {
-		return plugin.getAvailableAgents();
-	}, [plugin]);
-
 	// ============================================================
 	// Chat Actions
 	// ============================================================
 	// Forward ref to useLazySession.acquireNow (created later). restart-agent
 	// and hard-reload route their re-acquisition through the single owner.
-	const lazyAcquireNowRef = useRef<(() => Promise<void>) | null>(null);
+	const lazyAcquireNowRef = useRef<UseLazySessionApi["acquireNow"] | null>(
+		null,
+	);
 	// I259: forward ref to useSessionRetirement (created after the queue).
 	const retirementRef = useRef<SessionRetirementApi | null>(null);
 	// Forward ref to useLazySession.reloadNow (created later): soft reload
@@ -1488,7 +1499,8 @@ export function ChatPanel({
 					);
 				}
 				if (decision.kind === "recreate-eager") {
-					void lazyAcquireNowRef.current?.();
+					// The card is judged for the chat after this clear (design C § 6).
+					void lazyAcquireNowRef.current?.({ clearedChat: true });
 				} else {
 					lazyResetRef.current?.();
 				}
@@ -1648,7 +1660,7 @@ export function ChatPanel({
 				acquisitionCwdOverrideRef.current = directory;
 				// I296: same tick as the reset below (see handleNewChatWithPersist).
 				agent.setAgentWithoutSession(decision.agentId);
-				void lazyAcquireNowRef.current?.();
+				void lazyAcquireNowRef.current?.({ clearedChat: true });
 				sessionHistory.invalidateCache();
 
 				// I166: new-chat-in-directory is composer-terminal (in place,
@@ -1840,6 +1852,23 @@ export function ChatPanel({
 	// (after deleting a never-sent session), not for the full tree exit.
 	const newSessionGateRef = useRef(createReleaseGate());
 
+	// First-run card gates (design C § 6). Before the spawn gate and the lazy
+	// owner, which both read it. Call-time reads go through tabAgentIdRef and
+	// messageCountRef, so New chat's clear-then-acquire in one tick is judged
+	// on the cleared chat (acquireNow({ clearedChat: true })).
+	const firstRunAgentId =
+		agent.session.agentId || config?.agent || initialAgentId || "";
+	const firstRunGate = useFirstRunTabGate({
+		store: plugin.getFirstRunStore(),
+		getSettings: () => plugin.settings,
+		agentId: firstRunAgentId,
+		agentIdRef: tabAgentIdRef,
+		messageCount: messages.length,
+		messageCountRef,
+	});
+	const firstRunGateRef = useRef(firstRunGate);
+	firstRunGateRef.current = firstRunGate;
+
 	useEagerInitialize({
 		// Spawn gate only: liveSession/idle/busy are fed by useIdleRelease,
 		// and useEagerInitialize acts on `hold` alone, so "no live session"
@@ -1851,6 +1880,8 @@ export function ChatPanel({
 			liveSession: false,
 			idleMs: 0,
 			busy: [],
+			// Nothing starts the missing agent under a card (design C § 6).
+			setupNeeded: firstRunGate.setupNeeded,
 		}),
 		isInitialized: () => acpClient.isInitialized(),
 		initialize: async () => {
@@ -1924,6 +1955,8 @@ export function ChatPanel({
 			!!session.capabilities &&
 			// [[Agent-Spawned Sessions]] §2 Opening: an attached tab adopts.
 			!acpClient.isAttached(),
+		// First-run card (design C § 6): every acquisition but Try anyway.
+		canStart: firstRunGate.canStart,
 		// §2 Adopt: deliver a helper's held items after an ok load.
 		attached: helperAdoptPort,
 		onQueueDropped: (count: number) =>
@@ -2453,6 +2486,17 @@ export function ChatPanel({
 	}, [queue.dispatch]);
 	releaseHeldPromptRef.current = handleEditQueued;
 
+	// First-run card (design C § 6): record a measured start, and send a
+	// message queued before the card appeared back to the composer.
+	useFirstRunTabEffects({
+		gate: firstRunGate,
+		lazyState: lazySession.state,
+		agentIdRef: tabAgentIdRef,
+		isQueued: queue.isQueued,
+		releaseQueued: handleEditQueued,
+		onReachedReady: onSessionStarted,
+	});
+
 	// Delete: clear the slot AND empty the composer (discard the message).
 	// (Edit keeps the text; Delete removes it — the label distinction the user
 	// flagged: "Cancel" wrongly implied the text returns to the composer.)
@@ -2845,6 +2889,11 @@ export function ChatPanel({
 			setCarriedOver(null);
 			runHelperAttach(change, {
 				applyInitCapabilities: agent.applyInitCapabilities,
+				markStarted: () => {
+					const id = tabAgentIdRef.current;
+					firstRunGateRef.current.markReachedReady(id);
+					onSessionStarted?.(id);
+				},
 				adoptNow: (id) => void lazySession.adoptNow(id),
 				appendRow: agent.appendSystemNote,
 				parentLabel: (id) =>
@@ -3439,6 +3488,8 @@ export function ChatPanel({
 				getContainer: () => containerRef.current,
 				notify: (message) =>
 					new Notice(t("notices.prefixed", { message })),
+				// Under a first-run card a quick prompt only fills the composer.
+				isSetupNeeded: () => firstRunGateRef.current.isSetupNeeded(),
 				getActiveAgentId: () => promptTargetSessionRef.current.agentId || null,
 				getActiveModes: () => readSessionModes(promptTargetSessionRef.current),
 				getAgents: () =>
@@ -3475,17 +3526,20 @@ export function ChatPanel({
 	// quick prompt fired from another tab. `send` dispatches through the same
 	// fire/queue path the composer uses (queues until the fresh lazy session
 	// connects, I69); otherwise we only seed the composer for editing.
-	const initialPromptConsumedRef = useRef(false);
-	useEffect(() => {
-		if (initialPromptConsumedRef.current || !initialPrompt) return;
-		initialPromptConsumedRef.current = true;
-		if (initialPrompt.send) {
-			quickPromptBridge.fireOrQueue(initialPrompt.text);
-		} else {
-			setInputValue(initialPrompt.text);
-			focusAfter("seed-initial-prompt");
-		}
-	}, [initialPrompt, quickPromptBridge, focusAfter]);
+	// First-run card (design C § 6): a sent seed for a built-in waits for the
+	// target's own detection answer, then fires or becomes a draft, and is
+	// consumed only then; text typed meanwhile is kept and the seed appended.
+	useStoredFirstPrompt({
+		initialPrompt,
+		store: plugin.getFirstRunStore(),
+		snapshot: firstRunGate.snapshot,
+		getSettings: () => plugin.settings,
+		agentIdRef: tabAgentIdRef,
+		getComposerText: () => inputValueRef.current,
+		setComposerText: setInputValue,
+		fireOrQueue: (text) => quickPromptBridge.fireOrQueue(text),
+		onSeeded: () => focusAfter("seed-initial-prompt"),
+	});
 
 	// Recompute the matched set when the ACTIVE note's metadata cache changes —
 	// not just on path change. `metadataCache` is a stable ref, so on a
@@ -3586,6 +3640,7 @@ export function ChatPanel({
 					isQueued: isQueuedRef.current,
 					hasContent,
 					isRestoringSession: sessionHistoryLoadingRef.current,
+					setupNeeded: firstRunGateRef.current.isSetupNeeded(),
 				}).canSend;
 			},
 			sendMessage: async () => {
@@ -3600,6 +3655,10 @@ export function ChatPanel({
 				// acquires the session for idle/connecting tabs (matches the
 				// send button). Only an in-flight history load blocks. (I70)
 				if (sessionHistoryLoadingRef.current) {
+					return false;
+				}
+				// A first-run card is visible: nothing sends (design C § 6).
+				if (firstRunGateRef.current.isSetupNeeded()) {
 					return false;
 				}
 
@@ -3728,104 +3787,44 @@ export function ChatPanel({
 		</div>
 	) : null;
 
-	// Layer 2 — getting-started empty state. Lazily detect installed agents
-	// the first time an empty, not-yet-ready panel renders; if the current
-	// agent is not among them, surface one-click picks + open-settings instead
-	// of a dead-end "Connecting..." that never resolves. Detection is the
-	// session-cached, login-shell-aware plugin probe (never on the load path).
-	const [detectedAgentIds, setDetectedAgentIds] =
-		useState<Set<string> | null>(null);
-
-	const isEmptyAndIdle =
-		messages.length === 0 && !isSessionReady && !sessionHistory.loading;
-
-	useEffect(() => {
-		if (!isEmptyAndIdle || detectedAgentIds !== null) return;
-		let cancelled = false;
-		void plugin.detectAgents().then((ids) => {
-			if (!cancelled) setDetectedAgentIds(ids);
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [isEmptyAndIdle, detectedAgentIds, plugin]);
-
-	// I-FRO5: when a built-in agent's command changes in settings (e.g. the
-	// user fixes a path the panel pointed them to), invalidate cached
-	// detection so the panel re-probes and clears without needing a new chat
-	// — matching the Install button's re-detect on success.
-	const builtInCommandsKey = builtInAgentCommandsKey(settings);
-	const prevBuiltInCommandsKeyRef = useRef(builtInCommandsKey);
-	useEffect(() => {
-		if (prevBuiltInCommandsKeyRef.current !== builtInCommandsKey) {
-			prevBuiltInCommandsKeyRef.current = builtInCommandsKey;
-			// Invalidate the session detection cache (not just the React state)
-			// so the re-fired detection effect actually re-probes — otherwise
-			// detectAgents() returns the stale once-empty memoized result and
-			// the panel never clears.
-			plugin.clearAgentDetectionCache();
-			setDetectedAgentIds(null);
-		}
-	}, [builtInCommandsKey, plugin]);
-
-	const gettingStarted = useMemo<GettingStartedInfo | undefined>(() => {
-		const currentAgentId =
-			session.agentId || plugin.settings.defaultAgentId;
-		// Only built-in agents drive the getting-started dead-end state.
-		// A custom agent the user configured is never treated as a dead end
-		// (I-FRO2): detection covers only the built-ins, so membership alone
-		// would wrongly flag every custom-agent default.
-		const builtInIds = new Set(builtInAgentIds(plugin.settings));
-		if (
-			!shouldShowGettingStarted({
-				messageCount: messages.length,
-				currentAgentId,
-				builtInIds,
-				detectedIds: detectedAgentIds,
-			})
-		) {
-			return undefined;
-		}
-		const installed = detectedAgentIds ?? new Set<string>();
-		return {
-			detectedAgents: availableAgents.filter((a) => installed.has(a.id)),
-			onPickAgent: (agentId: string) => {
+	// First-run card (design C § 3): built from the gate's snapshot and its
+	// measured start, so the card shows exactly when send is blocked. Probes
+	// start in the gate (useFirstRunTabGate); clicks go to the plugin store.
+	const firstRunCard = useFirstRunCard({
+		store: plugin.getFirstRunStore(),
+		getSettings: () => plugin.settings,
+		snapshot: firstRunGate.snapshot,
+		surface: {
+			targetAgentId: firstRunAgentId,
+			surface: "tab",
+			messageCount: messages.length,
+			sessionReachedReady: firstRunGate.reachedReady,
+		},
+		actions: {
+			// A new chat with that agent in this tab; the composer draft stays.
+			chat: (agentId) => {
 				void handleNewChatWithPersist(agentId);
 			},
-			onOpenSettings: handleOpenSettings,
-			onRedetect: () => {
-				// I-FRO6: user-initiated re-probe for an agent installed outside
-				// the plugin or configured via env only (command unchanged, so the
-				// command-key effect never fires) — same invalidate+refetch as the
-				// Install-success path below.
-				plugin.clearAgentDetectionCache();
-				setDetectedAgentIds(null);
+			// The one start under a card (§ 3 Try starting <Target> anyway).
+			tryAnyway: () => {
+				void lazySession.wakeNow(() => acpClient.isInitialized(), {
+					explicit: true,
+				});
 			},
-			onInstall: async (
-				npmPackage: string,
-				onOutput: (chunk: string) => void,
-			) => {
-				const result = await installAgent(npmPackage, { onOutput });
-				if (result.ok) {
-					// Re-probe: invalidate the session cache AND clear the
-					// React state so the detection effect re-runs against a
-					// fresh probe — a freshly-installed agent flips the panel
-					// and ungates the composer with no reload.
-					plugin.clearAgentDetectionCache();
-					setDetectedAgentIds(null);
-				}
-				return result;
+			openSettings: handleOpenSettings,
+			openUrl: (url) => {
+				window.open(url, "_blank");
 			},
-		};
-	}, [
-		messages.length,
-		detectedAgentIds,
-		session.agentId,
-		plugin,
-		availableAgents,
-		handleNewChatWithPersist,
-		handleOpenSettings,
-	]);
+			copyText: (text) => navigator.clipboard.writeText(text),
+		},
+	});
+	const firstRunCardElement = firstRunCard.card ? (
+		<FirstRunCardView
+			card={firstRunCard.card}
+			onAction={firstRunCard.onAction}
+			copied={firstRunCard.copied}
+		/>
+	) : undefined;
 
 	// The optimistic pre-ready "Sending…" bubble (pendingMessage) was retired in
 	// #82 Decision 9 — a pre-ready message now shows in the locked composer, not
@@ -3872,7 +3871,7 @@ export function ChatPanel({
 			sessionGone={lazySession.sessionGone}
 			onCloseSessionGone={onCloseSelf}
 			viewId={viewId}
-			gettingStarted={gettingStarted}
+			firstRunCard={firstRunCardElement}
 			a2ui={a2uiContext}
 		/>
 	);
@@ -3958,6 +3957,7 @@ export function ChatPanel({
 			sessionGone={lazySession.sessionGone}
 			launches={composerAffordances.sendMode === "launch"}
 			isRestoringSession={sessionHistory.loading}
+			setupNeeded={firstRunGate.setupNeeded}
 			agentLabel={activeAgentLabel}
 			availableCommands={session.availableCommands || []}
 			restoredMessage={restoredMessage}

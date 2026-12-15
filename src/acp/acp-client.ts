@@ -73,14 +73,14 @@ import type AgentClientPlugin from "../plugin";
 import { isWorking } from "./helper-sessions";
 import {
 	convertWindowsPathToWsl,
-	getEnhancedWindowsEnv,
 	getLoginShell,
 	prepareShellCommand,
 } from "../utils/platform";
 import {
+	buildAgentSearchPath,
 	resolveNodeDirectory,
 	getShellPath,
-	prependPath,
+	withSearchPath,
 } from "../utils/paths";
 import {
 	AgentStartupError,
@@ -467,44 +467,31 @@ export class AcpClient {
 			args.length > 0 ? args.join(" ") : "(none)",
 		);
 
-		// Prepare environment variables
-		let baseEnv: NodeJS.ProcessEnv = {
-			...process.env,
-			...(config.env || {}),
-		};
+		// Prepare environment variables. The PATH comes from the helper
+		// detection and the installer share (first-run card § 1), in the
+		// spawn's order: the agent's env PATH (else the inherited one), the
+		// Windows registry PATH merged after it, the login-shell PATH
+		// prepended on macOS/Linux (GUI-launched Obsidian inherits a reduced
+		// PATH, I-FRO1), then the nodePath directory prepended. On Windows the
+		// env carries one PATH key, so detection and spawn resolve alike.
+		const wslMode = this.plugin.settings.windowsWslMode;
+		const searchPath = await buildAgentSearchPath(
+			{
+				envPath: config.env?.PATH,
+				nodePath: this.plugin.settings.nodePath,
+				wslMode,
+			},
+			{ includeShellPath: true, shellPath: getShellPath },
+		);
+		const baseEnv: NodeJS.ProcessEnv = withSearchPath(
+			{ ...process.env, ...(config.env || {}) },
+			searchPath,
+		);
 
-		// On Windows, enhance PATH with full system/user PATH from registry.
-		// Electron apps launched from shortcuts don't inherit the full PATH,
-		// which causes executables like python, node, etc. to not be found.
-		if (Platform.isWin && !this.plugin.settings.windowsWslMode) {
-			baseEnv = getEnhancedWindowsEnv(baseEnv);
-		}
-
-		// On macOS/Linux, GUI-launched Obsidian inherits a reduced PATH that
-		// omits interactive-rc PATH entries (~/.toolbox/bin, version-manager
-		// shims), so a bare agent command can fail to spawn even when it
-		// resolves in the user's terminal. Capture the login-shell PATH once
-		// (cached) and prepend it. Mirrors fix-path / VS Code resolveShellEnv;
-		// Windows uses getEnhancedWindowsEnv above. (I-FRO1)
-		if (!Platform.isWin && !this.plugin.settings.windowsWslMode) {
-			const shellPath = await getShellPath();
-			if (shellPath) {
-				baseEnv.PATH = prependPath(baseEnv.PATH, shellPath);
-			}
-		}
-
-		// Add Node.js directory to PATH only when nodePath is an explicit absolute path.
-		// When nodePath is empty or a bare command name, the login shell handles it.
+		// prepareShellCommand also exports nodeDir after the login profile.
 		const nodeDir = resolveNodeDirectory(this.plugin.settings.nodePath);
 		if (nodeDir) {
-			const separator = Platform.isWin ? ";" : ":";
-			baseEnv.PATH = baseEnv.PATH
-				? `${nodeDir}${separator}${baseEnv.PATH}`
-				: nodeDir;
-			this.logger.log(
-				"Node.js directory added to PATH:",
-				nodeDir,
-			);
+			this.logger.log("Node.js directory added to PATH:", nodeDir);
 		}
 
 		// Resolve API key secret just before spawn so the latest value is used.

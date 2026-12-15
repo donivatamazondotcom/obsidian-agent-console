@@ -16,10 +16,14 @@
  * the pure decision logic is unit-testable without spawning a real process.
  */
 import { spawn } from "child_process";
-import { Platform } from "obsidian";
-import { getShellPath, prependPath } from "../utils/paths";
-import { getEnhancedWindowsEnv } from "../utils/platform";
+import {
+	buildAgentSearchPath,
+	getShellPath,
+	withSearchPath,
+	type AgentSearchInputs,
+} from "../utils/paths";
 import { t } from "../i18n";
+import { prepareShimSpawn } from "../utils/platform";
 
 export interface InstallResult {
 	/** True only on a clean exit (code 0). */
@@ -41,7 +45,7 @@ export interface InstallProcess {
 export type InstallSpawn = (
 	command: string,
 	args: string[],
-	options: { env: NodeJS.ProcessEnv },
+	options: { env: NodeJS.ProcessEnv; shell?: boolean; windowsHide?: boolean },
 ) => InstallProcess;
 
 /** The command + args for a global npm install of `npmPackage@latest`. */
@@ -64,8 +68,12 @@ export function summarizeInstallFailure(
 	const text = output.toLowerCase();
 	if (
 		exitCode === 127 ||
+		// cmd.exe's documented not-recognized errorlevel. Through Node's shell
+		// spawn it exited 1 in the Windows 11 probe, so the text check decides.
+		exitCode === 9009 ||
 		text.includes("command not found") ||
 		text.includes("npm: not found") ||
+		text.includes("'npm' is not recognized") ||
 		text.includes("enoent")
 	) {
 		return t("chat.installer.noNpm");
@@ -83,22 +91,27 @@ export function summarizeInstallFailure(
 	return t("chat.installer.didntFinish");
 }
 
+/** Global search inputs when the caller passes none (no agent env PATH). */
+const NO_SEARCH_INPUTS: AgentSearchInputs = {
+	envPath: undefined,
+	nodePath: "",
+	wslMode: false,
+};
+
 /**
- * Build the spawn env with the login-shell PATH prepended (macOS/Linux) or the
- * registry-enhanced PATH (Windows), mirroring `AcpClient.doInitialize` so npm
- * resolves exactly like the agent CLIs do.
+ * Build the install env from the shared search PATH (`buildAgentSearchPath`
+ * with the login-shell PATH), so `npm` resolves exactly as the agent spawn
+ * and the first-run `npm` probe do. The store passes its global search
+ * inputs; an agent's own env PATH never routes `npm`.
  */
-export async function buildInstallEnv(): Promise<NodeJS.ProcessEnv> {
-	let env: NodeJS.ProcessEnv = { ...process.env };
-	if (Platform.isWin) {
-		env = getEnhancedWindowsEnv(env);
-	} else {
-		const shellPath = await getShellPath();
-		if (shellPath) {
-			env.PATH = prependPath(env.PATH, shellPath);
-		}
-	}
-	return env;
+export async function buildInstallEnv(
+	searchInputs: AgentSearchInputs = NO_SEARCH_INPUTS,
+): Promise<NodeJS.ProcessEnv> {
+	const path = await buildAgentSearchPath(searchInputs, {
+		includeShellPath: true,
+		shellPath: getShellPath,
+	});
+	return withSearchPath(process.env, path);
 }
 
 /**
@@ -112,12 +125,16 @@ export async function installAgent(
 		onOutput?: (chunk: string) => void;
 		/** Injectable spawn for tests; defaults to child_process.spawn. */
 		spawnFn?: InstallSpawn;
-		/** Pre-built env for tests; defaults to buildInstallEnv(). */
+		/** Pre-built env for tests; defaults to buildInstallEnv(searchInputs). */
 		env?: NodeJS.ProcessEnv;
+		/** The store's global search inputs (nodePath, WSL). */
+		searchInputs?: AgentSearchInputs;
 	} = {},
 ): Promise<InstallResult> {
-	const { command, args } = buildInstallArgs(npmPackage);
-	const env = opts.env ?? (await buildInstallEnv());
+	// npm is a `.cmd` shim on Windows, which only a shell can start (I405).
+	const install = buildInstallArgs(npmPackage);
+	const { command, args, shell } = prepareShimSpawn(install.command, install.args);
+	const env = opts.env ?? (await buildInstallEnv(opts.searchInputs));
 	const doSpawn =
 		opts.spawnFn ?? (spawn);
 
@@ -125,7 +142,8 @@ export async function installAgent(
 		let output = "";
 		let proc: InstallProcess;
 		try {
-			proc = doSpawn(command, args, { env });
+			// windowsHide: no console window flashes for the install's cmd.
+			proc = doSpawn(command, args, { env, shell, windowsHide: true });
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
 			resolve({
