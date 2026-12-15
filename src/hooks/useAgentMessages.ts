@@ -782,6 +782,22 @@ export function useAgentMessages(
 				handleEngineTurnEffect(update);
 				return;
 			}
+			// b3 §8: the working row, under the edge's row ID (its Stop's key).
+			// Written even during a load's replay suppression: it is live state
+			// the engine never replays (code review M1).
+			if (update.type === "session_working_here") {
+				flushPendingUpdates();
+				const row = createSystemNote(
+					update.rowId,
+					"session_working_here",
+					t("chat.messages.sessionWorkingHere", {
+						name: update.title ?? shortSessionId(update.workingSessionId),
+					}),
+					update.arrivedAt ?? Date.now(),
+				);
+				setMessages((prev) => [...prev, row]);
+				return;
+			}
 			if (ignoreUpdatesRef.current) return;
 			if (update.type === "session_notification") {
 				appendNotify(update);
@@ -794,20 +810,6 @@ export function useAgentMessages(
 					crypto.randomUUID(),
 					update.note === "limit_rejected" ? "helper_limit_rejected" : "helper_unasked",
 					helperSpawnNoteText(update.note, update.count),
-					update.arrivedAt ?? Date.now(),
-				);
-				setMessages((prev) => [...prev, row]);
-				return;
-			}
-			// b3 §8: the working row, under the edge's row ID (its Stop's key).
-			if (update.type === "session_working_here") {
-				flushPendingUpdates();
-				const row = createSystemNote(
-					update.rowId,
-					"session_working_here",
-					t("chat.messages.sessionWorkingHere", {
-						name: update.title ?? shortSessionId(update.workingSessionId),
-					}),
 					update.arrivedAt ?? Date.now(),
 				);
 				setMessages((prev) => [...prev, row]);

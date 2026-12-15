@@ -92,6 +92,8 @@ export interface ParentHelperPorts {
 	countWorkingHelpers: () => number;
 	/** Write "Stopped ‹N› helper sessions." in this tab. */
 	reportStopped: (count: number) => void;
+	/** A helper is linked on this tab's process (`AcpClient.hasLinkedHelpers`). */
+	hasLinkedHelpers: () => boolean;
 }
 
 export interface HelperTabActionPorts {

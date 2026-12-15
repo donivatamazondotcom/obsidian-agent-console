@@ -330,6 +330,23 @@ describe("D4: the §8-attached tab's drop raises helperStale", () => {
 			warn: vi.fn(),
 		});
 		expect(tab.getAttachedHelperId()).toBeNull();
+		await new Promise((r) => setTimeout(r, 0));
+		expect(store.raised).toEqual(["U"]);
+	});
+
+	it("raises helperStale only after disconnect resolves (review L1)", async () => {
+		const store = staleStore({ U: { helperOf: "P" } });
+		let finish!: () => void;
+		dropAttachmentRaisingStale({
+			getAttachedHelperId: () => "U",
+			disconnect: () => new Promise<void>((r) => (finish = r)),
+			...store,
+			warn: vi.fn(),
+		});
+		await Promise.resolve();
+		expect(store.raised).toEqual([]);
+		finish();
+		await new Promise((r) => setTimeout(r, 0));
 		expect(store.raised).toEqual(["U"]);
 	});
 });

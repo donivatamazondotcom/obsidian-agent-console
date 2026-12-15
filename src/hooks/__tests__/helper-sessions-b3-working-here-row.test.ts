@@ -87,4 +87,17 @@ describe("§8 working row", () => {
 			"Session abcdef12 is working in this tab's Kiro process.",
 		);
 	});
+
+	it("is written while a load's replay suppression is on (review M1: live state, never replayed)", async () => {
+		const { result } = setup();
+		act(() => result.current.setIgnoreUpdates(true));
+		await feed(result, {
+			type: "session_working_here",
+			sessionId: "s1",
+			workingSessionId: "X",
+			title: "Fix the docs",
+			rowId: "row-3",
+		});
+		expect(rows(result).map((r) => r.id)).toEqual(["row-3"]);
+	});
 });

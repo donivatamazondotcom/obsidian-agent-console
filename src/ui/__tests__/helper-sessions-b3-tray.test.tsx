@@ -85,6 +85,20 @@ const waiting = facts({ sessionId: "a", title: "Update the docs", pending: true,
 const done = facts({ sessionId: "d", title: "Check lint", lastTurnEnd: { reason: "end_turn", at: T0 - 60_000 } });
 
 describe("Helpers tray (T30)", () => {
+	// b3 UX rules check: decorative icons and separators stay out of the
+	// accessible names; the counts are announced politely.
+	it("hides decorative icons and separators from assistive tech and announces the counts", () => {
+		const { container } = renderTray([working, waiting]);
+		expect(container.querySelector(".agent-client-helper-tray-chevron")?.getAttribute("aria-hidden")).toBe("true");
+		const seps = Array.from(container.querySelectorAll(".agent-client-helper-tray-sep"));
+		expect(seps.length).toBeGreaterThan(0);
+		for (const s of seps) expect(s.getAttribute("aria-hidden")).toBe("true");
+		const rowIcon = container.querySelector(".agent-client-helper-tray-row > span:first-child");
+		expect(rowIcon?.getAttribute("aria-hidden")).toBe("true");
+		const status = container.querySelector('.agent-client-helper-tray [role="status"]');
+		expect(status?.textContent).toBe("1 working, 1 needs approval");
+	});
+
 	it("renders nothing while no helper is linked, and clears when the last one goes", () => {
 		const { container, set } = renderTray([]);
 		expect(container.querySelector(".agent-client-helper-tray")).toBeNull();

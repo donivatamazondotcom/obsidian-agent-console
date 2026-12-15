@@ -1023,6 +1023,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"helperSessions.helperAsks": "ヘルパー {title} が次の操作を求めています: {tool}",
 	"chat.helperSessions.waitingInParent": "{parent} で承認を待っています",
 	"chat.toolCall.openHelper": "ヘルパーを開く",
+	"chat.toolCall.openHelperNamed": "ヘルパー {title} を開く",
 	"chat.toolCall.spawnTask": "次のタスクでヘルパーセッションを開始します:",
 	"chat.toolCall.spawnAgent": "エージェント: {agent}",
 	"chat.toolCall.spawnModel": "モデル: {model}",

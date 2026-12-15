@@ -25,6 +25,14 @@ import {
 afterEach(cleanup);
 
 describe("HelperBanner (§2 Marking)", () => {
+	it("hides the separator from assistive tech (UX rules check)", () => {
+		const { container } = render(
+			<HelperBanner parentLabel="Plan the release" parentOpen onRevealParent={vi.fn()} reportedStatus={null} />,
+		);
+		const sep = container.querySelector('[aria-hidden="true"]');
+		expect(sep?.textContent).toBe(" · ");
+	});
+
 	it("names an open parent as a native button that switches to it", () => {
 		const onRevealParent = vi.fn();
 		const { container } = render(
@@ -95,6 +103,7 @@ describe("runHelperAttach (§1 Stopped row, §2 Attach signal)", () => {
 			},
 			parentLabel: () => "Plan the release",
 			attachedAsHelper: () => true,
+			claimRunsInRow: () => true,
 			...over,
 		};
 		return { p, calls, rows };
@@ -143,6 +152,19 @@ describe("runHelperAttach (§1 Stopped row, §2 Attach signal)", () => {
 		const { p, rows } = ports({ attachedAsHelper: () => false, parentLabel: () => null });
 		runHelperAttach(change(0), p);
 		expect(rows).toEqual([["now_runs_in", "This chat now runs in abcdef12's Kiro process."]]);
+	});
+
+	it("a §8 attach replayed on remount (same epoch) writes the row once (review L3)", () => {
+		let claimed = false;
+		const claimRunsInRow = () => {
+			if (claimed) return false;
+			claimed = true;
+			return true;
+		};
+		const { p, rows } = ports({ attachedAsHelper: () => false, claimRunsInRow });
+		runHelperAttach(change(0), p);
+		runHelperAttach(change(0), p);
+		expect(rows.map((r) => r[0])).toEqual(["now_runs_in"]);
 	});
 
 	it("a helper attach writes no 'now runs in' row", () => {

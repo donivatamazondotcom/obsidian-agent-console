@@ -37,6 +37,12 @@ export interface SessionRetirementPort {
 	countWorkingHelpers?: () => number;
 	/** b3 §7: after a teardown that stopped working helpers ("Stopped ‹N›"). */
 	onHelpersStopped?: (count: number) => void;
+	/**
+	 * b3 §7: a helper is linked on this process now. Read at the retire
+	 * step, so one that linked while a confirm was open still forces the
+	 * respawn the decision would have chosen.
+	 */
+	hasLinkedHelpers?: () => boolean;
 }
 
 export type SessionRetirementOutcome =
@@ -50,6 +56,11 @@ export async function retireLiveSession(
 	port: SessionRetirementPort,
 ): Promise<SessionRetirementOutcome> {
 	await port.discardUnsent?.();
+	// §7: while any helper is linked, every one of these ends the process.
+	if (retire !== "respawn" && port.hasLinkedHelpers?.() === true) {
+		await respawnCountingHelpers(port);
+		return "respawned";
+	}
 	switch (retire) {
 		case "none":
 			return "none";

@@ -1378,6 +1378,18 @@ export class AcpClient {
 		}
 	}
 
+	/**
+	 * b3 §2 Marking: the "now runs in" row is written once per attachment.
+	 * True the first time for `epoch`; false when the panel replays the
+	 * attach signal (a remount). Lives on the client so it survives remount.
+	 */
+	claimRunsInRow(epoch: number): boolean {
+		if (this.runsInRowEpoch === epoch) return false;
+		this.runsInRowEpoch = epoch;
+		return true;
+	}
+	private runsInRowEpoch: number | null = null;
+
 	/** b3 §8: the Stop a working row offers, or null once it is gone. */
 	getWorkingHereStop(rowId: string): WorkingHereStop | null {
 		return this.handler.getWorkingHereStop(rowId);

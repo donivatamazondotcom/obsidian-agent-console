@@ -2235,6 +2235,14 @@ button.agent-client-helper-banner-parent:focus-visible {
 	border-radius: var(--radius-s);
 }
 
+/* Link-styled helper buttons keep a visible keyboard focus ring. */
+button.agent-client-tool-call-open-helper:focus-visible,
+button.agent-client-helper-tray-title:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+	border-radius: var(--radius-s);
+}
+
 /* §8: the working row's Stop, a small native button after the row text
  * (Agent-Spawned Sessions b3). */
 button.agent-client-system-row-stop {
@@ -2492,7 +2500,6 @@ button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: 2px;
 	border-radius: var(--radius-s);
-	transition: outline-color 0.3s ease;
 }
 
 .agent-client-system-notify .agent-client-markdown-text-renderer {

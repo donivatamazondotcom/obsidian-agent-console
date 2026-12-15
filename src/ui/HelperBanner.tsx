@@ -67,7 +67,7 @@ export function HelperBanner({
 					</span>
 				)}
 				{after}
-				{" · "}
+				<span aria-hidden="true">{" · "}</span>
 				{t("chat.helperSessions.sameFolder")}
 			</div>
 			{waitingInParent && (

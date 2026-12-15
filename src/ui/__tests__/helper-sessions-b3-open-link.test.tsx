@@ -108,6 +108,13 @@ describe("deriveAskedByAnswer (§1 row in the parent)", () => {
 });
 
 describe('"Open helper" on the spawn tool call (T31, T31c, T29)', () => {
+	it("names the helper it opens, and hides its icon from assistive tech (UX rules check)", () => {
+		const { container } = renderWith(spawn({ sessionId: "H1", relationshipRecorded: true }));
+		const link = container.querySelector("button.agent-client-tool-call-open-helper");
+		expect(link?.getAttribute("aria-label")).toMatch(/^Open helper /);
+		expect(container.querySelector(".agent-client-tool-call-open-helper-icon")?.getAttribute("aria-hidden")).toBe("true");
+	});
+
 	it("a collapsed spawn row shows the link outside the summary button; a click opens that helper", () => {
 		const { container, ports } = renderWith(spawn({ sessionId: "H1", relationshipRecorded: true }));
 		const summary = container.querySelector("button.agent-client-message-tool-call-summary");
@@ -212,12 +219,12 @@ describe('a helper request row in the parent (T27c "Runs in helper")', () => {
 		expect(ports.helperTitle).toHaveBeenCalledWith("H");
 	});
 
-	it("settled cancelled: Cancelled", () => {
+	it("settled cancelled: Canceled", () => {
 		const { container } = renderWith(
 			asked({ requestId: "r", options: OPTIONS, isCancelled: true, isActive: false }),
 		);
 		expect(container.querySelector(".agent-client-tool-call-asked-by")?.textContent).toBe(
-			"Cancelled · Runs in helper Lint the docs",
+			"Canceled · Runs in helper Lint the docs",
 		);
 	});
 

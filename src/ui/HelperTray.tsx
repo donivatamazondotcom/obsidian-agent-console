@@ -155,15 +155,24 @@ export function HelperTray({
 				</span>
 				{counts.map((text, i) => (
 					<React.Fragment key={i}>
-						{i > 0 && <span className="agent-client-helper-tray-sep">·</span>}
+						{i > 0 && (
+							<span className="agent-client-helper-tray-sep" aria-hidden="true">
+								·
+							</span>
+						)}
 						<span className="agent-client-helper-tray-count">{text}</span>
 					</React.Fragment>
 				))}
 				<LucideIcon
 					name={collapsed ? "chevron-right" : "chevron-down"}
 					className="agent-client-helper-tray-chevron"
+					decorative
 				/>
 			</button>
+			{/* The counts change as helpers start, ask and finish: announce them. */}
+			<span className="agent-client-visually-hidden" role="status">
+				{counts.join(", ")}
+			</span>
 			{shown.length > 0 && (
 				<div className="agent-client-helper-tray-rows">
 					{shown.map((row) => (
@@ -208,7 +217,11 @@ function HelperTrayRow({
 	const iconState = ICON_STATE[row.state];
 	return (
 		<div ref={rowRef} className="agent-client-helper-tray-row">
-			<LucideIcon name={stateIcon(iconState)} className={stateIconClass(iconState)} />
+			<LucideIcon
+				name={stateIcon(iconState)}
+				className={stateIconClass(iconState)}
+				decorative
+			/>
 			<button
 				type="button"
 				className="agent-client-helper-tray-title"
@@ -216,11 +229,15 @@ function HelperTrayRow({
 			>
 				{row.title}
 			</button>
-			<span className="agent-client-helper-tray-sep">·</span>
+			<span className="agent-client-helper-tray-sep" aria-hidden="true">
+				·
+			</span>
 			<span className="agent-client-helper-tray-state">
 				{stateWord(row.state)}
 			</span>
-			<span className="agent-client-helper-tray-sep">·</span>
+			<span className="agent-client-helper-tray-sep" aria-hidden="true">
+				·
+			</span>
 			<span ref={timeRef} className="agent-client-helper-tray-time" />
 			{(row.canReview || row.canStop) && (
 				<span className="agent-client-helper-tray-actions">

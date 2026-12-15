@@ -45,7 +45,7 @@ Helpers are saved like other chats, so you can also open one from Session Histor
 
 ## When the chat that started them closes
 
-Helpers run in the Kiro process of the chat that started them. If you close that chat, start a new chat in it, switch its agent or reload it while helpers are working, Agent Console asks first, then stops them and adds a row: "Stopped ‹N› helper sessions."
+Helpers run in the Kiro process of the chat that started them. If you close that chat, start a new chat in it, switch its agent or reload it while helpers are working, Agent Console asks first, then stops them and adds a row: "Stopped ‹N› helper sessions." Closing the whole panel from its tab menu, or with Obsidian's **Close all**, can't ask first: it stops them too.
 
 ## Messages between sessions
 

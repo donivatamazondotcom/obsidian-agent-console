@@ -235,6 +235,27 @@ describe("T19 / T9c §8: a tab that holds the session attaches instead", () => {
 		expect(parent.received.some((u) => u.type === "agent_message_chunk")).toBe(false);
 	});
 
+	it("a holder attach that fails ends with the working row and a live Stop (review M1)", async () => {
+		const parent = running("P");
+		const holder = fresh();
+		// The holder's own startup ends retired, so attach() rejects after it
+		// expected the route (attach's finally then cancels the expectation).
+		(holder.client as unknown as { initializePromise: Promise<void> }).initializePromise =
+			Promise.resolve().then(() => {
+				(holder.client as unknown as { retired: boolean }).retired = true;
+			});
+		parent.client.onUnownedWorking((e) => {
+			void holder.client.attach(parent.client, e.sessionId).catch(() => undefined);
+		});
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
+		expect(workingRows(parent.received)).toEqual([]);
+		await flush();
+		expect(holder.client.isAttached()).toBe(false);
+		const rows = workingRows(parent.received);
+		expect(rows.map((r) => r.workingSessionId)).toEqual(["X"]);
+		expect(parent.client.getWorkingHereStop(rows[0].rowId)?.sessionId).toBe("X");
+	});
+
 	it("a repeat turn_start for a §8-attached tab does nothing", async () => {
 		const parent = running("P");
 		const holder = fresh();

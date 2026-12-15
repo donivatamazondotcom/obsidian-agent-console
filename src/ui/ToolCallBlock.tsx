@@ -213,13 +213,20 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 			<button
 				type="button"
 				className="agent-client-tool-call-open-helper"
+				aria-label={t("chat.toolCall.openHelperNamed", {
+					title: helperPorts.helperTitle(helperLinkId),
+				})}
 				onClick={(e) => {
 					e.stopPropagation();
 					helperPorts.openHelper(helperLinkId);
 				}}
 			>
 				{t("chat.toolCall.openHelper")}
-				<LucideIcon name="arrow-up-right" className="agent-client-tool-call-open-helper-icon" />
+				<LucideIcon
+					name="arrow-up-right"
+					className="agent-client-tool-call-open-helper-icon"
+					decorative
+				/>
 			</button>
 		) : null;
 	const askedByEl =

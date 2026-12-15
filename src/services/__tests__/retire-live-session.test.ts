@@ -55,3 +55,46 @@ describe("retireLiveSession", () => {
 		expect(p.port.warn).toHaveBeenCalledOnce();
 	});
 });
+
+/**
+ * b3 code review M2 (§7): the forced respawn is re-read at the retire step,
+ * so a helper that linked while a confirm was open isn't left working under
+ * a closed parent, and the user gets the "Stopped" line.
+ */
+describe("retireLiveSession with a helper linked by now (b3 §7)", () => {
+	function helperPort(linked: boolean, working: number) {
+		const p = port();
+		const stopped: number[] = [];
+		return {
+			...p,
+			stopped,
+			port: {
+				...p.port,
+				hasLinkedHelpers: () => linked,
+				countWorkingHelpers: () => working,
+				onHelpersStopped: (n: number) => stopped.push(n),
+			},
+		};
+	}
+
+	it("close becomes a respawn and reports the stopped helpers", async () => {
+		const p = helperPort(true, 1);
+		await expect(retireLiveSession("close", p.port)).resolves.toBe("respawned");
+		expect(p.calls).toEqual(["respawn"]);
+		expect(p.stopped).toEqual([1]);
+	});
+
+	it("none (an agent switch) becomes a respawn too", async () => {
+		const p = helperPort(true, 2);
+		await expect(retireLiveSession("none", p.port)).resolves.toBe("respawned");
+		expect(p.calls).toEqual(["respawn"]);
+		expect(p.stopped).toEqual([2]);
+	});
+
+	it("with no helper linked, close still closes", async () => {
+		const p = helperPort(false, 0);
+		await expect(retireLiveSession("close", p.port)).resolves.toBe("closed");
+		expect(p.calls).toEqual(["close"]);
+		expect(p.stopped).toEqual([]);
+	});
+});

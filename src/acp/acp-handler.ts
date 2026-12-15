@@ -354,8 +354,21 @@ export class AcpHandler {
 		this.logger.log("unownedSessionWorking:", { id: sessionId });
 		for (const listener of this.unownedListeners) listener({ sessionId, title });
 		if (this.routes.has(sessionId) || this.expectedRoutes.has(sessionId)) return;
+		this.writeWorkingRow(sessionId);
+	}
+
+	/**
+	 * §8: write the working row for a shown session that has none yet, while
+	 * its turn is still open (no row for a turn that already ended).
+	 */
+	private writeWorkingRow(sessionId: string): void {
+		const entry = this.workingHere.get(sessionId);
+		if (!entry || entry.rowId !== null) return;
+		if (this.helperRegistry.sessions[sessionId]?.currentTurnId == null) return;
 		const current = this.getCurrentSessionId();
 		if (current === null) return;
+		const title = this.helperRegistry.sessions[sessionId]?.title?.trim() || null;
+		entry.label = title ?? shortSessionId(sessionId);
 		entry.rowId = `working-here-${crypto.randomUUID()}`;
 		entry.stoppable = true;
 		this.emitSessionUpdate({
@@ -460,6 +473,9 @@ export class AcpHandler {
 	cancelExpectedRoute(helperId: string): void {
 		if (!this.expectedRoutes.delete(helperId)) return;
 		if (this.isTabless(helperId)) this.drainToTabless(helperId);
+		// §8: a holder attach that ended with no route leaves the session
+		// working here unseen; write its working row now.
+		else if (!this.routes.has(helperId)) this.writeWorkingRow(helperId);
 	}
 
 	/**
@@ -1835,7 +1851,6 @@ export function carriesToolOutput(meta: unknown): boolean {
 	);
 }
 
-/** Whether a permission answer picked one of the request's allow options. */
 /** b3 §6: the request's reject option, or `cancelled` when it has none. */
 function rejectAnswer(
 	params: acp.RequestPermissionRequest,
@@ -1848,6 +1863,7 @@ function rejectAnswer(
 		: { outcome: { outcome: "cancelled" } };
 }
 
+/** Whether a permission answer picked one of the request's allow options. */
 function isAllowAnswer(
 	params: acp.RequestPermissionRequest,
 	res: acp.RequestPermissionResponse,

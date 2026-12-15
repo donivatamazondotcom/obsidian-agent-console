@@ -625,6 +625,11 @@ export interface HelperAttachPorts {
 	 * gets the "now runs in" row (§2 Marking).
 	 */
 	attachedAsHelper: () => boolean;
+	/**
+	 * The "now runs in" row is written once per attachment: true the first
+	 * time for `epoch`, false when the attach signal is replayed (a remount).
+	 */
+	claimRunsInRow: (epoch: number) => boolean;
 }
 
 /**
@@ -655,7 +660,7 @@ export function runHelperAttach(
 		}
 	}
 	// §2 Marking: a tab attached by §8 isn't a helper; it is told where it runs.
-	if (!ports.attachedAsHelper()) {
+	if (!ports.attachedAsHelper() && ports.claimRunsInRow(change.epoch)) {
 		const parent = helpersStoppedParentLabel(
 			change.parentSessionId,
 			change.parentSessionId ? ports.parentLabel(change.parentSessionId) : null,
@@ -815,11 +820,13 @@ export interface AttachmentDropPorts {
  */
 export function dropAttachmentRaisingStale(ports: AttachmentDropPorts): void {
 	const sessionId = ports.getAttachedHelperId();
-	void ports.disconnect();
-	if (!sessionId || !ports.hasHelperOf(sessionId)) return;
-	ports.markHelperStale(sessionId).catch((error: unknown) =>
-		ports.warn("[b3] markHelperStale failed:", error),
-	);
+	void ports
+		.disconnect()
+		.then(() => {
+			if (!sessionId || !ports.hasHelperOf(sessionId)) return;
+			return ports.markHelperStale(sessionId);
+		})
+		.catch((error: unknown) => ports.warn("[b3] markHelperStale failed:", error));
 }
 
 /** What an engine title reaches ([[Agent-Spawned Sessions]] §2 Label). */
@@ -1623,6 +1630,8 @@ export function ChatPanel({
 											parentHelpersRef.current?.countWorkingHelpers() ?? 0,
 										onHelpersStopped: (count) =>
 											parentHelpersRef.current?.reportStopped(count),
+										hasLinkedHelpers: () =>
+											parentHelpersRef.current?.hasLinkedHelpers() ?? false,
 									},
 									unsentDiscard,
 								);
@@ -1857,6 +1866,8 @@ export function ChatPanel({
 										parentHelpersRef.current?.countWorkingHelpers() ?? 0,
 									onHelpersStopped: (count) =>
 										parentHelpersRef.current?.reportStopped(count),
+									hasLinkedHelpers: () =>
+										parentHelpersRef.current?.hasLinkedHelpers() ?? false,
 								},
 								unsentDiscard,
 							);
@@ -3175,6 +3186,7 @@ export function ChatPanel({
 				parentLabel: (id) =>
 					plugin.viewRegistry.findSessionHolder(id)?.label ?? null,
 				attachedAsHelper: () => acpClient.isAttachedAsHelper(),
+				claimRunsInRow: (epoch) => acpClient.claimRunsInRow(epoch),
 			});
 			syncHelperInfoRef.current();
 			return;
@@ -3239,6 +3251,7 @@ export function ChatPanel({
 		countWorkingHelpers: () => acpClient.countWorkingHelpers(),
 		reportStopped: (count) =>
 			agent.appendSystemNote("helpers_stopped", helpersStoppedHereText(count)),
+		hasLinkedHelpers: () => acpClient.hasLinkedHelpers(),
 	};
 	// An attached tab publishes its active, draft and queued state, so its
 	// activity holds the process it runs on.
