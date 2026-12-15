@@ -7,8 +7,9 @@
  * from {@link builtInAgentSettings}. Before this, each kept its own list and
  * a new built-in (OpenCode, #218) reached only some of them.
  *
- * Type-only imports keep this a leaf module, so the settings normalizer can
- * use it without an import cycle (session-helpers imports the normalizer).
+ * Its only runtime import is `utils/paths` (`isPathKey`), which imports
+ * nothing from `services/`, so the settings normalizer can use this module
+ * without an import cycle (session-helpers imports the normalizer).
  * Order is presentation order.
  */
 import type { AgentClientPluginSettings } from "../plugin";

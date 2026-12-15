@@ -277,7 +277,7 @@ export function getShellPath(): Promise<string | null> {
 
 /** What building an agent's search PATH needs (first-run card § 1). */
 export interface AgentSearchInputs {
-	/** The PATH the agent's own env sets (exact `PATH` key), or undefined. */
+	/** The PATH the agent's own env sets (`agentEnvPathFrom`), or undefined. */
 	envPath: string | undefined;
 	/** The global Node.js path setting. */
 	nodePath: string;
@@ -301,7 +301,8 @@ export interface AgentSearchPathOptions {
 	/**
 	 * Windows: re-read the registry instead of using the cached copy. The
 	 * spawn and the installer pass true, so an agent installed while Obsidian
-	 * runs is found (I390). Detection keeps the cache, which Re-detect clears.
+	 * runs is found (I390). Detection passes false: each detection round
+	 * re-reads the registry once up front, and its probes reuse that read.
 	 */
 	freshRegistry?: boolean;
 }
