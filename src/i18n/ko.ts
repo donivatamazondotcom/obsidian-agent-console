@@ -133,7 +133,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.yourVaultContext.desc":
 		"에이전트에게 전하는 나만의 메모입니다. 파일 위치, 이름 짓기와 링크 규칙, 선호하는 말투 등을 적습니다. 프롬프트 끝에 추가되며 이 보관소의 모든 채팅에 동일하게 적용됩니다.",
 	"settings.editTheFullPrompt.desc":
-		"고급: 프롬프트 전체를 직접 편집합니다. 아래 표시된 텍스트가 미리 채워진 상태로 열립니다.",
+		"고급: 프롬프트 전체를 직접 편집합니다. 아래 표시된 텍스트가 미리 채워진 상태로 열립니다. 도우미 세션 안내는 포함되지 않습니다. 전체 프롬프트로는 어느 채팅에 도우미가 있는지 알 수 없기 때문입니다.",
 	"settings.fullPrompt.desc":
 		"프롬프트 전체를 직접 편집하고 있습니다. 스위치 설정은 이 텍스트에 반영되어 더 이상 별도로 적용되지 않으며, 아래 미리보기가 실제 전송 내용 그대로를 보여 줍니다.",
 	"settings.backToOptions.desc":
@@ -273,6 +273,9 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.obsidianPrompt.vaultCollaboration.desc": "에이전트가 노트를 읽고 편집할 수 있음을 알려 줍니다. 채팅이 보관소 안에서 실행될 때만 전송됩니다.",
 	"settings.obsidianPrompt.interactiveButtons.name": "클릭 가능한 선택지 제공하기",
 	"settings.obsidianPrompt.interactiveButtons.desc": "에이전트가 명확한 클릭 선택지를 제시하도록 유도하지만, 메시지당 토큰 사용량이 약 3-6% 증가합니다.",
+	"settings.obsidianPrompt.helperSessions.name": "도우미 세션 사용법 안내",
+	"settings.obsidianPrompt.helperSessions.desc":
+		"도우미 세션을 시작할 만한 때와 지시하는 방법을 에이전트에게 알려 줍니다. '도우미 세션 시작'을 켜고 시작한 채팅에만 전송됩니다(Kiro CLI, V3 엔진).",
 	"settings.obsidianPrompt.respondInLanguage.name": "내 언어로 응답",
 	"settings.obsidianPrompt.respondInLanguage.desc":
 		"Agent Console가 영어가 아닐 때, 에이전트가 내 언어로 응답하고 새 탭 이름도 내 언어로 짓도록 요청합니다. 다른 언어로 쓰거나 바꿔 달라고 하면 그대로 따릅니다.",
@@ -495,7 +498,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.messages.nowRunsIn": "이제 이 채팅은 {parent}의 Kiro 프로세스에서 실행됩니다.",
 	"settings.kiroSessionTools.local.name": "도우미 세션 시작",
 	"settings.kiroSessionTools.local.desc":
-		"에이전트가 도우미 세션을 시작할 수 있게 합니다. 각 도우미는 채팅 위의 도우미 목록에 표시되며, 작업 내용을 보고 중지하거나 탭으로 열 수 있습니다. 승인 요청은 이 채팅에 표시됩니다. 자동 허용이 꺼져 있으면 Kiro가 시작할 때마다 묻습니다. 도우미는 같은 폴더에서 작업하고 같은 파일을 편집할 수 있으며, 이 채팅에서 선택한 '항상 허용'은 도우미에도 적용됩니다. 변경 사항은 새 채팅에 적용됩니다.",
+		"에이전트가 도우미 세션을 시작할 수 있게 합니다. 각 도우미는 채팅 위의 도우미 목록에 표시되며, 작업 내용을 보고 중지하거나 탭으로 열 수 있습니다. 승인 요청은 해당 탭을 열기 전까지 이 채팅에 표시됩니다. 자동 허용이 꺼져 있으면 Kiro가 시작할 때마다 묻습니다. 도우미는 같은 폴더에서 작업하고 같은 파일을 편집할 수 있으며, 이 채팅에서 선택한 '항상 허용'은 도우미에도 적용됩니다. 변경 사항은 새 채팅에 적용됩니다.",
 	"settings.kiroSessionTools.messaging.name": "다른 세션에 메시지 보내기",
 	"settings.kiroSessionTools.messaging.desc":
 		"이 세션이 시작하지 않은 세션에 메시지를 보낼 수 있게 합니다. 같은 Kiro 프로세스의 세션 사이에서만 작동하며, 현재는 탭과 그 도우미를 뜻합니다. 변경 사항은 새 채팅에 적용됩니다.",

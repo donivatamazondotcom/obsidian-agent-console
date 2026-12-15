@@ -152,6 +152,7 @@ describe("composeObsidianSystemPrompt", () => {
 					vaultCollaboration: false,
 					interactiveButtons: false,
 					respondInLanguage: false,
+					helperSessions: false,
 				},
 			},
 			{ cwd: VAULT, vaultRoot: VAULT },
@@ -189,6 +190,7 @@ describe("composeObsidianSystemPrompt", () => {
 						vaultCollaboration: false,
 						interactiveButtons: false,
 						respondInLanguage: false,
+						helperSessions: false,
 					},
 					appendText: "Only my context.",
 				},
@@ -258,6 +260,7 @@ describe("normalizeObsidianSystemPromptSettings", () => {
 				vaultCollaboration: true,
 				interactiveButtons: true,
 				respondInLanguage: true,
+				helperSessions: true,
 			},
 			appendText: "",
 			customText: "",
@@ -274,6 +277,7 @@ describe("normalizeObsidianSystemPromptSettings", () => {
 				vaultCollaboration: true,
 				interactiveButtons: true,
 				respondInLanguage: true,
+				helperSessions: true,
 			},
 			appendText: "",
 			customText: "",
@@ -292,6 +296,7 @@ describe("normalizeObsidianSystemPromptSettings", () => {
 			vaultCollaboration: false,
 			interactiveButtons: true,
 			respondInLanguage: true,
+			helperSessions: true,
 		});
 	});
 

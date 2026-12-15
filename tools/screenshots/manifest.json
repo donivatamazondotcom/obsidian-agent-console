@@ -1161,7 +1161,7 @@
 		},
 		{
 			"name": "obsidian-system-prompt",
-			"pending": false,
+			"pending": true,
 			"width": 1544,
 			"height": 1692,
 			"crop": {

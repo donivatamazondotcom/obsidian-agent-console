@@ -125,7 +125,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.yourVaultContext.desc":
 		"你写给代理的说明——文件存放位置、命名和链接习惯、你偏好的语气。会附加到提示词末尾，对此仓库的每个聊天都相同。",
 	"settings.editTheFullPrompt.desc":
-		"高级：完全手动接管整个提示词。打开时会预填下方显示的文本。",
+		"高级：完全手动接管整个提示词。打开时会预填下方显示的文本。不包含辅助会话指导，因为完整提示词无法判断哪些聊天有辅助会话。",
 	"settings.fullPrompt.desc":
 		"你正在手动编辑整个提示词。开关设置已合并进这段文本，不再单独生效；下方预览即为实际发送的内容。",
 	"settings.backToOptions.desc":
@@ -269,6 +269,9 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.obsidianPrompt.interactiveButtons.name": "提供可点击的选项",
 	"settings.obsidianPrompt.interactiveButtons.desc":
 		"引导代理给出明确的可点击选项，但会使每条消息的 token 用量增加约 3-6%。",
+	"settings.obsidianPrompt.helperSessions.name": "指导辅助会话",
+	"settings.obsidianPrompt.helperSessions.desc":
+		"告诉智能体何时值得启动辅助会话，以及如何给它们布置任务。仅发送给开启“启动辅助会话”后开始的聊天（Kiro CLI，V3 引擎）。",
 	"settings.obsidianPrompt.respondInLanguage.name": "用我的语言回复",
 	"settings.obsidianPrompt.respondInLanguage.desc":
 		"当 Agent Console 不是英文时，请代理用你的语言回复，并用你的语言命名新标签页。如果你用其他语言书写或要求切换，它仍会照做。",
@@ -483,7 +486,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.messages.nowRunsIn": "此聊天现在在 {parent} 的 Kiro 进程中运行。",
 	"settings.kiroSessionTools.local.name": "启动辅助会话",
 	"settings.kiroSessionTools.local.desc":
-		"允许智能体启动辅助会话。每个辅助会话显示在聊天上方的辅助列表中，你可以查看它在做什么、停止它或在标签页中打开它。它的批准请求会出现在此聊天中。除非开启自动允许，Kiro 每次启动前都会询问。辅助会话在同一文件夹中工作，可以编辑相同的文件，你在此聊天中做出的“始终允许”选择也适用于它们。更改将应用于新聊天。",
+		"允许智能体启动辅助会话。每个辅助会话显示在聊天上方的辅助列表中，你可以查看它在做什么、停止它或在标签页中打开它。在你打开它的标签页之前，它的批准请求会出现在此聊天中。除非开启自动允许，Kiro 每次启动前都会询问。辅助会话在同一文件夹中工作，可以编辑相同的文件，你在此聊天中做出的“始终允许”选择也适用于它们。更改将应用于新聊天。",
 	"settings.kiroSessionTools.messaging.name": "向其他会话发送消息",
 	"settings.kiroSessionTools.messaging.desc":
 		"允许此会话向不是它启动的会话发送消息。仅在同一 Kiro 进程中的会话之间有效，目前即一个标签页及其辅助会话。更改将应用于新聊天。",

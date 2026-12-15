@@ -285,6 +285,16 @@ export interface ChatSession {
 	unmetModeRequest?: string;
 
 	/**
+	 * This agent session was created by Agent Console with "Start helper
+	 * sessions" stated on its session/new
+	 * ([[Obsidian System Prompt – helper sessions block]] § 2). Written with
+	 * `sessionId` by createSession; false after a load, a resume or an agent
+	 * switch (Agent Console didn't state that session's tools). Gates the
+	 * helper-sessions system prompt block.
+	 */
+	helperSessionsOn?: boolean;
+
+	/**
 	 * DEPRECATED: Use configOptions instead. Kept for backward compatibility
 	 * with agents that don't support configOptions.
 	 */

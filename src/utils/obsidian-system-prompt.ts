@@ -74,6 +74,31 @@ Example:
 When the user clicks, their next message contains an \`a2ui\` "action" envelope with your surfaceId, the button's event name, and its context — treat it as their answer and proceed; don't re-ask.
 </interactive_controls>`;
 
+/**
+ * Helper sessions ([[Obsidian System Prompt – helper sessions block]]).
+ * Delegation judgment plus the host facts that change it. Sent only to a
+ * session that Agent Console created with "Start helper sessions" stated on
+ * its session/new (`ctx.helperSessions`). The last sentences are fixed by
+ * probes (Kiro Session Messaging T21): a status message to a stopped helper
+ * restarts it or makes it report done, and a result that lands mid-turn
+ * starts no turn of its own.
+ */
+export const HELPER_SESSIONS_BLOCK =
+	"Helper sessions are on for this chat. When Kiro's `create_session` tool is available, you can hand work to helper sessions that run at the same time as this chat. " +
+	"Start helpers when a task splits into independent parts that each need real depth (researching several sources, reviewing separate areas of a codebase, drafting alternatives). " +
+	"Each helper costs about as much as a separate chat, so use them when the parallel depth is worth it. " +
+	"Stay in this chat for small, quick or step-by-step work, and for anything that depends on the conversation so far. " +
+	"A helper starts as a new session from the prompt you give it, so make that prompt self-contained: the goal, the context it needs, the files it may change, and what to send back. " +
+	"If a helper request is declined, it may be the helper limit or the user's choice: don't retry it, do that part here or ask the user. " +
+	"Helpers share this folder with you, so give each one its own files, or tasks that only read, and don't edit those files yourself while they work. " +
+	"A result that arrives after your turn ends starts a new turn; one that arrives while you're working comes into that turn, so include it in your reply. " +
+	"Before you end the turn, tell the user what you started. While others are still running, say briefly what came in and end the turn. " +
+	"When the last one arrives, check and combine them, then report. " +
+	"If the user stops a helper, no result comes and you aren't told. " +
+	"Before you message a helper whose result seems overdue, ask the user whether to restart it: a message restarts a helper that was stopped or whose work ended when Obsidian closed, or makes it report done without finishing. " +
+	"If a helper says its work was interrupted, don't tell it to rerun; ask the user first. " +
+	"A working helper may answer only when it finishes, so don't wait for the answer.";
+
 /** Working-directory block is parameterized by the resolved cwd. */
 export function workingDirectoryBlock(cwd: string): string {
 	return `Your working directory is ${cwd}.`;
@@ -105,6 +130,8 @@ export interface ObsidianSystemPromptBlocks {
 	interactiveButtons: boolean;
 	/** Ask the agent to reply (and title tabs) in the user's language. */
 	respondInLanguage: boolean;
+	/** Guide helper sessions (sent only to sessions that stated them). */
+	helperSessions: boolean;
 }
 
 export type ObsidianSystemPromptMode = "options" | "full";
@@ -139,6 +166,12 @@ export interface ObsidianSystemPromptContext {
 	 * composer stays a pure resolver.
 	 */
 	replyLanguageName?: string | null;
+	/**
+	 * The agent session receiving this first message was created with "Start
+	 * helper sessions" stated on its session/new (`ChatSession.helperSessionsOn`).
+	 * A session fact, never the current setting or the agent id.
+	 */
+	helperSessions?: boolean;
 }
 
 export const DEFAULT_OBSIDIAN_SYSTEM_PROMPT_BLOCKS: ObsidianSystemPromptBlocks = {
@@ -148,6 +181,7 @@ export const DEFAULT_OBSIDIAN_SYSTEM_PROMPT_BLOCKS: ObsidianSystemPromptBlocks =
 	vaultCollaboration: true,
 	interactiveButtons: true,
 	respondInLanguage: true,
+	helperSessions: true,
 };
 
 // ── Gating ────────────────────────────────────────────────────────────────────
@@ -204,6 +238,9 @@ export function composeObsidianSystemPrompt(
 	}
 	if (blocks.interactiveButtons) {
 		parts.push(INTERACTIVE_BUTTONS_BLOCK);
+	}
+	if (blocks.helperSessions && ctx.helperSessions === true) {
+		parts.push(HELPER_SESSIONS_BLOCK);
 	}
 	if (blocks.respondInLanguage && ctx.replyLanguageName) {
 		parts.push(respondInLanguageBlock(ctx.replyLanguageName));
@@ -273,6 +310,7 @@ export function normalizeObsidianSystemPromptSettings(
 			vaultCollaboration: b("vaultCollaboration"),
 			interactiveButtons: b("interactiveButtons"),
 			respondInLanguage: b("respondInLanguage"),
+			helperSessions: b("helperSessions"),
 		},
 		appendText,
 		customText,

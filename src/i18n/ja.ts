@@ -136,7 +136,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.yourVaultContext.desc":
 		"エージェントに伝える自分用のメモです。ファイルの置き場所、命名やリンクの決まり、好みの口調などを書きます。プロンプトの末尾に追加され、この保管庫のすべてのチャットで同じ内容になります。",
 	"settings.editTheFullPrompt.desc":
-		"上級者向け：プロンプト全体を手動で編集します。下に表示されているテキストがあらかじめ入力された状態で開きます。",
+		"上級者向け：プロンプト全体を手動で編集します。下に表示されているテキストがあらかじめ入力された状態で開きます。ヘルパーセッションの案内は含まれません。プロンプト全体では、どのチャットにヘルパーがあるか判断できないためです。",
 	"settings.fullPrompt.desc":
 		"プロンプト全体を手動で編集しています。スイッチの設定はこのテキストに組み込まれており、個別には適用されません。下のプレビューが実際に送信される内容そのものです。",
 	"settings.backToOptions.desc":
@@ -290,6 +290,9 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 		"クリックできる選択肢を提示する",
 	"settings.obsidianPrompt.interactiveButtons.desc":
 		"エージェントを明確なクリックできる選択肢へ誘導しますが、メッセージごとのトークン使用量が約 3〜6% 増加します。",
+	"settings.obsidianPrompt.helperSessions.name": "ヘルパーセッションの使い方を伝える",
+	"settings.obsidianPrompt.helperSessions.desc":
+		"ヘルパーセッションを開始する価値があるのはどんなときか、どう指示するかをエージェントに伝えます。「ヘルパーセッションを開始」をオンにして始めたチャットにだけ送られます（Kiro CLI、V3 エンジン）。",
 	"settings.obsidianPrompt.respondInLanguage.name": "自分の言語で返信",
 	"settings.obsidianPrompt.respondInLanguage.desc":
 		"Agent Console が英語以外のとき、エージェントにあなたの言語で返信し、新しいタブもあなたの言語で名付けるよう求めます。別の言語で書いたり切り替えを頼んだりすれば、それに従います。",
@@ -530,7 +533,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.messages.nowRunsIn": "このチャットは {parent} の Kiro プロセスで実行されるようになりました。",
 	"settings.kiroSessionTools.local.name": "ヘルパーセッションを開始",
 	"settings.kiroSessionTools.local.desc":
-		"エージェントがヘルパーセッションを開始できるようにします。各ヘルパーはチャット上部のヘルパー一覧に表示され、作業内容の確認、停止、タブで開くことができます。承認リクエストはこのチャットに表示されます。自動許可がオフの場合、Kiro は開始ごとに確認します。ヘルパーは同じフォルダで作業し、同じファイルを編集できます。このチャットで選んだ「常に許可」はヘルパーにも適用されます。変更は新しいチャットに適用されます。",
+		"エージェントがヘルパーセッションを開始できるようにします。各ヘルパーはチャット上部のヘルパー一覧に表示され、作業内容の確認、停止、タブで開くことができます。承認リクエストは、そのタブを開くまでこのチャットに表示されます。自動許可がオフの場合、Kiro は開始ごとに確認します。ヘルパーは同じフォルダで作業し、同じファイルを編集できます。このチャットで選んだ「常に許可」はヘルパーにも適用されます。変更は新しいチャットに適用されます。",
 	"settings.kiroSessionTools.messaging.name": "他のセッションにメッセージ",
 	"settings.kiroSessionTools.messaging.desc":
 		"このセッションが開始していないセッションにメッセージを送れるようにします。同じ Kiro プロセス内のセッション間（現在はタブとそのヘルパー）でのみ機能します。変更は新しいチャットに適用されます。",

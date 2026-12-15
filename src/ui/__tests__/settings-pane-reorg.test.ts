@@ -895,3 +895,66 @@ describe("I407: every Auto-detect button searches with its own agent's inputs", 
 		expect(autoDetectCommandMock.mock.calls[0][1]).toBe(returned);
 	});
 });
+
+// ── Helper sessions block (T6) ─────────────────────────────────────────────
+// [[Obsidian System Prompt – helper sessions block]] § 3: a toggle that writes
+// only its own key; the preview shows the block only when some agent would
+// state "Start helper sessions"; the "Edit full prompt" seed never holds it.
+describe("Obsidian system prompt — helper sessions block (T6)", () => {
+	const HELPER_LINE = "Helper sessions are on for this chat.";
+	const kiroWithHelpers = () => {
+		const kiro = structuredClone(
+			(DEFAULT_SETTINGS as unknown as { kiro: Record<string, unknown> }).kiro,
+		);
+		return { kiro: { ...kiro, engine: "v3", kiroSessionTools: { local: true } } };
+	};
+
+	it("renders the toggle, and it writes only blocks.helperSessions", async () => {
+		const { settings, updateSettings } = renderPane();
+		const toggle = find(settings, "Guide helper sessions")!.comps.toggle;
+		await (toggle.onChangeCb as (v: unknown) => unknown)(false);
+		const patch = updateSettings.mock.calls.at(-1)![0] as {
+			obsidianSystemPrompt: { blocks: Record<string, boolean> };
+		};
+		const blocks = patch.obsidianSystemPrompt.blocks;
+		expect(blocks.helperSessions).toBe(false);
+		expect(Object.entries(blocks).filter(([k, v]) => k !== "helperSessions" && v !== true)).toEqual([]);
+	});
+
+	it("the preview shows the block when an agent has Start helper sessions on", () => {
+		const { settings } = renderPane(kiroWithHelpers());
+		const preview = find(settings, "What gets sent")!.comps.textarea;
+		expect(preview.getValue()).toContain(HELPER_LINE);
+	});
+
+	it("the preview hides it when no agent has Start helper sessions on", () => {
+		const { settings } = renderPane();
+		const preview = find(settings, "What gets sent")!.comps.textarea;
+		expect(preview.getValue()).not.toContain(HELPER_LINE);
+	});
+
+	it("the preview hides it when the toggle is off", () => {
+		const over = kiroWithHelpers() as Record<string, unknown>;
+		const sp = structuredClone(
+			(DEFAULT_SETTINGS as unknown as { obsidianSystemPrompt: { blocks: Record<string, boolean> } })
+				.obsidianSystemPrompt,
+		);
+		sp.blocks.helperSessions = false;
+		const { settings } = renderPane({ ...over, obsidianSystemPrompt: sp });
+		const preview = find(settings, "What gets sent")!.comps.textarea;
+		expect(preview.getValue()).not.toContain(HELPER_LINE);
+	});
+
+	it("the Edit full prompt seed never holds it, and differs from the preview only by it", async () => {
+		const { settings, updateSettings } = renderPane(kiroWithHelpers());
+		const preview = find(settings, "What gets sent")!.comps.textarea.getValue() as string;
+		const btn = find(settings, "Edit the full prompt")!.comps.button;
+		await (btn as unknown as { onClickCb: () => Promise<void> }).onClickCb();
+		const patch = updateSettings.mock.calls.at(-1)![0] as {
+			obsidianSystemPrompt: { customText: string };
+		};
+		const seed = patch.obsidianSystemPrompt.customText;
+		expect(seed).not.toContain(HELPER_LINE);
+		expect(preview.replace(/\n\nHelper sessions are on for this chat\.[^\n]*/, "")).toBe(seed);
+	});
+});
