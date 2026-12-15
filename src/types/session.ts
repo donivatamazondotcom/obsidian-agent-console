@@ -52,7 +52,39 @@ export type TurnStopKind =
 export interface TurnEnd {
 	seq: number;
 	outcome: TurnStopKind | "failed";
+	/**
+	 * The banner this record vouches for. A failed prompted turn sets it; an
+	 * engine-started turn's end carries the previous record's, so the tab
+	 * still reads failed while a failed prompt's banner is up
+	 * ([[Agent-Spawned Sessions]] §3).
+	 */
 	errorInfo?: ErrorInfo;
+	/** The turn was started by the engine, not the user (§3). */
+	synthetic?: true;
+}
+
+/**
+ * How the run that just ended closed ([[Agent-Spawned Sessions]] §3 A
+ * message queued when the turn ends). Message state writes it in the same
+ * step that turns `isSending` false, so ChatPanel's edge never reads the turn
+ * before. A run is every turn from `isSending` true to false (a prompted turn
+ * and the wake held behind it are one run).
+ */
+export interface TurnClose {
+	/**
+	 * The end was the engine's own `turn_end`, or the prompt's response or
+	 * error. False for Stop, a process exit, a detach, retire, restore and
+	 * the two resets.
+	 */
+	reported: boolean;
+	/** The last turn's outcome; null for a reset. */
+	outcome: TurnEnd["outcome"] | null;
+	/** The run held a turn the user prompted. */
+	prompted: boolean;
+	/** The run's last turn was started by the engine. */
+	synthetic: boolean;
+	/** The tab was an attached helper tab when the run closed. */
+	attached: boolean;
 }
 
 // ============================================================================
@@ -389,6 +421,12 @@ interface SessionUpdateBase {
 	 * times (Chat Timestamps, Decision 8).
 	 */
 	replayed?: boolean;
+	/**
+	 * When the update arrived at the `acp/` edge, for an update delivered
+	 * from the pending queue at adopt ([[Agent-Spawned Sessions]] §3 Times of
+	 * queued items). Live updates don't carry it.
+	 */
+	arrivedAt?: number;
 }
 
 // ============================================================================
@@ -527,6 +565,68 @@ export interface SessionInfoUpdate extends SessionUpdateBase {
 }
 
 /**
+ * Kiro V3 turn marker, read at the `acp/` edge from `session_info_update`
+ * `_meta.kiro` ([[Agent-Spawned Sessions]] §3). Not part of the
+ * {@link SessionUpdate} union yet: slice (b) PR b1 records markers in the
+ * helper registry and the turn resolver only; b2 delivers them to tabs.
+ */
+export interface EngineTurnEvent {
+	type: "engine_turn";
+	phase: "start" | "end";
+	turnId: string;
+	/** On `end`: `end_turn`, `cancelled` or `error` (T17, T18). */
+	stopReason?: string;
+}
+
+/**
+ * How an engine-started turn's end was reported ([[Agent-Spawned Sessions]]
+ * §3): a {@link TurnStopKind}, plus `error` for a `turn_end` with
+ * `stopReason: "error"`. Normalized at the `acp/` edge.
+ */
+export type EngineStopKind = TurnStopKind | "error";
+
+/**
+ * Why the plugin's tracking of a process ended: it exited on its own
+ * (`reconcileProcessGone`), or the plugin ended it (every other caller).
+ */
+export type TeardownCause = "exited" | "ended-by-plugin";
+
+/** Why a synthetic turn's UI ended. */
+export type EngineTurnEndCause = "turn_end" | "stop" | "superseded" | "teardown";
+
+/**
+ * The turn resolver's effect for one session (§3 Reaching the tab): a
+ * synthetic turn starts, its UI ends, or it settles (the I203 gate).
+ */
+export interface EngineTurnEffectUpdate extends SessionUpdateBase {
+	type: "engine_turn_effect";
+	effect: "start" | "end" | "settle";
+	turnId: string;
+	/** On `end`. */
+	cause?: EngineTurnEndCause;
+	/** On an `end` caused by the matching `turn_end`. */
+	stopKind?: EngineStopKind;
+	/** On an `end` caused by a teardown. */
+	teardownCause?: TeardownCause;
+}
+
+/** A `_kiro/session/notify` for the tab's session (§4). */
+export interface SessionNotificationUpdate extends SessionUpdateBase {
+	type: "session_notification";
+	callerSessionId: string | null;
+	severity: string | null;
+	message: string;
+	notifyId: string | null;
+}
+
+/** Kiro V3 approval bracket: `pending_interaction` / `interaction_resolved`. */
+export interface EngineInteractionEvent {
+	type: "engine_interaction";
+	phase: "open" | "resolved";
+	toolCallId: string;
+}
+
+/**
  * Context window and cost update for a session.
  * Sent periodically to report token usage and cost.
  */
@@ -643,7 +743,9 @@ export type SessionUpdate =
 	| UsageUpdate
 	| ConfigOptionUpdate
 	| ProcessErrorUpdate
-	| ModelUpdate;
+	| ModelUpdate
+	| EngineTurnEffectUpdate
+	| SessionNotificationUpdate;
 
 /**
  * Session metadata from session/list response.
@@ -774,6 +876,19 @@ export interface SavedSessionInfo {
 	createdAt: string;
 	/** ISO 8601 timestamp of last activity */
 	updatedAt: string;
+	/**
+	 * ISO 8601 time of the chat's last saved turn (searchable tab list).
+	 * Written only by `SessionStore.recordTurnSave` with `turnEnded: true`;
+	 * renames, AI titles, context-note and debounced saves keep it. Absent on
+	 * records saved before it existed (readers fall back to `updatedAt`).
+	 */
+	lastTurnAt?: string;
+	/**
+	 * The title is the user's own rename ([[Agent-Spawned Sessions]] §2
+	 * Label). Set by `SessionStore.renameSession`, cleared by nothing; an
+	 * engine title never replaces a marked title.
+	 */
+	titleIsCustom?: boolean;
 	/**
 	 * Kiro engine of the session's latest saved turn (D2). Written only by
 	 * `SessionStore.recordTurnSave`; a save without one keeps it. Read through
@@ -1022,3 +1137,19 @@ export interface InitializeResult {
 
 /** Why a Kiro process runs V2 instead of its Default V3 (I302). */
 export type KiroEngineFallback = "old-cli";
+
+/**
+ * How a lazy-owner wake ended (I387, `useLazySession.wakeNow`): connected,
+ * failed to connect, replaced by a reset, or a bound session whose agent
+ * process has exited.
+ */
+/**
+ * `blocked`: a first-run card is visible and the start wasn't explicit, so
+ * nothing started (design C § 6). Callers don't report it as a failure.
+ */
+export type WakeOutcome =
+	| "ready"
+	| "failed"
+	| "superseded"
+	| "agent-stopped"
+	| "blocked";

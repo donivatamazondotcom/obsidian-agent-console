@@ -1,0 +1,401 @@
+/**
+ * Session tools settings row ([[Agent-Spawned Sessions]] § Slice (a), cut
+ * tests T3): the "Find other sessions" toggle follows the engine live and is
+ * shown for a custom agent only while its command is kiro-cli.
+ */
+import { describe, it, expect, vi } from "vitest";
+
+// ── Obsidian DOM augmentation (createEl family + createFragment) ────────────
+type ElOpts = {
+	cls?: string | string[];
+	text?: string;
+	href?: string;
+	attr?: Record<string, string>;
+};
+function applyOpts(el: HTMLElement, opts?: ElOpts) {
+	if (!opts) return;
+	if (opts.cls)
+		el.classList.add(...(Array.isArray(opts.cls) ? opts.cls : [opts.cls]));
+	if (opts.text != null) el.textContent = opts.text;
+	if (opts.href) el.setAttribute("href", opts.href);
+	if (opts.attr)
+		for (const [k, v] of Object.entries(opts.attr)) el.setAttribute(k, v);
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const proto = HTMLElement.prototype as any;
+if (!proto.createEl)
+	proto.createEl = function (this: HTMLElement, tag: string, opts?: ElOpts) {
+		const el = document.createElement(tag);
+		applyOpts(el, opts);
+		this.appendChild(el);
+		return el;
+	};
+if (!proto.createDiv)
+	proto.createDiv = function (this: HTMLElement, opts?: ElOpts) {
+		return (
+			this as unknown as { createEl: typeof proto.createEl }
+		).createEl("div", opts);
+	};
+if (!proto.createSpan)
+	proto.createSpan = function (this: HTMLElement, opts?: ElOpts) {
+		return (
+			this as unknown as { createEl: typeof proto.createEl }
+		).createEl("span", opts);
+	};
+if (!proto.empty)
+	proto.empty = function (this: HTMLElement) {
+		while (this.firstChild) this.removeChild(this.firstChild);
+	};
+if (!proto.addClass)
+	proto.addClass = function (this: HTMLElement, ...c: string[]) {
+		this.classList.add(...c);
+	};
+if (!proto.appendText)
+	proto.appendText = function (this: HTMLElement, t: string) {
+		this.appendChild(document.createTextNode(t));
+	};
+(
+	globalThis as unknown as { createFragment: () => HTMLElement }
+).createFragment = () => document.createElement("div");
+
+interface MockSetting {
+	name: string;
+	isHeading: boolean;
+	controlEl: HTMLElement;
+	desc: string;
+	settingEl: HTMLElement;
+	comps: Record<
+		string,
+		{
+			onChangeCb: ((v: unknown) => unknown) | null;
+			getValue(): unknown;
+			disabled: boolean;
+		}
+	>;
+}
+
+// ── obsidian mock: functional Setting that records into a registry ──────────
+vi.mock("obsidian", () => {
+	const reg: MockSetting[] = [];
+	(globalThis as unknown as { __settings: MockSetting[] }).__settings = reg;
+
+	class Comp {
+		inputEl = document.createElement("input");
+		selectEl = document.createElement("select");
+		_value: unknown;
+		btnText = "";
+		onChangeCb: ((v: unknown) => unknown) | null = null;
+		onClickCb: (() => unknown) | null = null;
+		setPlaceholder() {
+			return this;
+		}
+		setValue(v: unknown) {
+			this._value = v;
+			return this;
+		}
+		getValue() {
+			return this._value;
+		}
+		onChange(cb: (v: unknown) => unknown) {
+			this.onChangeCb = cb;
+			return this;
+		}
+		addOption() {
+			return this;
+		}
+		setButtonText(t: string) {
+			this.btnText = t;
+			return this;
+		}
+		setTooltip() {
+			return this;
+		}
+		setIcon() {
+			return this;
+		}
+		setCta() {
+			return this;
+		}
+		disabled = false;
+		setDisabled(v: boolean) {
+			this.disabled = v;
+			return this;
+		}
+		onClick(cb: () => unknown) {
+			this.onClickCb = cb;
+			return this;
+		}
+	}
+	class SecretComponent {
+		constructor(_app: unknown, _el: unknown) {}
+		setValue() {
+			return this;
+		}
+		onChange() {
+			return this;
+		}
+	}
+	class MockSettingImpl {
+		name = "";
+		isHeading = false;
+		controlEl: HTMLElement;
+		settingEl: HTMLElement;
+		comps: Record<string, Comp> = {};
+		constructor(public containerEl: HTMLElement) {
+			this.controlEl = (
+				containerEl as unknown as { createDiv: () => HTMLElement }
+			).createDiv();
+			this.settingEl = (
+				containerEl as unknown as { createDiv: () => HTMLElement }
+			).createDiv();
+			reg.push(this as unknown as MockSetting);
+		}
+		setName(n: string) {
+			this.name = n;
+			return this;
+		}
+		desc = "";
+		setDesc(d: string) {
+			this.desc = d;
+			return this;
+		}
+		setHeading() {
+			this.isHeading = true;
+			return this;
+		}
+		private add(kind: string) {
+			const c = new Comp();
+			this.comps[kind] = c;
+			return c;
+		}
+		addText(cb: (c: Comp) => void) {
+			cb(this.add("text"));
+			return this;
+		}
+		addToggle(cb: (c: Comp) => void) {
+			cb(this.add("toggle"));
+			return this;
+		}
+		addDropdown(cb: (c: Comp) => void) {
+			cb(this.add("dropdown"));
+			return this;
+		}
+		addButton(cb: (c: Comp) => void) {
+			cb(this.add("button"));
+			return this;
+		}
+		addExtraButton(cb: (c: Comp) => void) {
+			cb(this.add("extra"));
+			return this;
+		}
+		addTextArea(cb: (c: Comp) => void) {
+			cb(this.add("textarea"));
+			return this;
+		}
+		addComponent(cb: (el: HTMLElement) => void) {
+			cb(
+				(
+					this.controlEl as unknown as {
+						createDiv: () => HTMLElement;
+					}
+				).createDiv(),
+			);
+			return this;
+		}
+	}
+	class PluginSettingTab {
+		app: unknown;
+		containerEl: HTMLElement = document.createElement("div");
+		constructor(app: unknown, _plugin: unknown) {
+			this.app = app;
+		}
+	}
+	class App {}
+	class Notice {
+		constructor(_m?: string) {}
+	}
+	class FileSystemAdapter {
+		getBasePath() {
+			return "/vault";
+		}
+	}
+	class Modal {
+		contentEl: HTMLElement = document.createElement("div");
+		constructor(public app: unknown) {}
+		open() {
+			(this as unknown as { onOpen?: () => void }).onOpen?.();
+		}
+		close() {
+			(this as unknown as { onClose?: () => void }).onClose?.();
+		}
+	}
+	return {
+		// Pre-1.13 imperative path under test by default: rerender() falls back
+		// to display(). The drift guard flips the flag to invoke page factories.
+		requireApiVersion: () =>
+			(globalThis as unknown as { __obsidian113?: boolean }).__obsidian113 ===
+			true,
+		App,
+		Modal,
+		PluginSettingTab,
+		SettingPage: class {
+			rootEl = document.createElement("div");
+			titlebarEl = document.createElement("div");
+			containerEl = document.createElement("div");
+			title = "";
+			hide() {}
+		},
+		Setting: MockSettingImpl,
+		DropdownComponent: Comp,
+		SecretComponent,
+		Notice,
+		FileSystemAdapter,
+		Platform: { isWin: false, isMobile: false, isDesktop: true },
+	};
+});
+
+// Mock the folder picker (only invoked on Browse click; keep it inert).
+vi.mock("../../utils/folder-picker", () => ({ pickFolder: vi.fn() }));
+
+import { App, FileSystemAdapter } from "obsidian";
+import { AgentClientSettingTab } from "../SettingsTab";
+import { t } from "../../i18n";
+import { DEFAULT_SETTINGS } from "../../services/settings-normalizer";
+
+function makePlugin(
+	over: Record<string, unknown> = {},
+	opts: { live?: boolean } = {},
+) {
+	const settings = structuredClone(DEFAULT_SETTINGS) as unknown as Record<
+		string,
+		unknown
+	>;
+	Object.assign(settings, over);
+	const updateSettings = vi.fn(async (patch?: Record<string, unknown>) => {
+		// Opt-in: actually persist the patch so state changes (e.g. mode →
+		// "full") propagate through a subsequent display(), letting tests
+		// exercise re-render flows. Default is a no-op for call-arg assertions.
+		if (opts.live && patch) Object.assign(settings, patch);
+	});
+	const saveSettingsAndNotify = vi.fn(async () => {});
+	const updateAllAutoAllow = vi.fn();
+	const adapter = new FileSystemAdapter();
+	const plugin = {
+		settings,
+		settingsService: {
+			subscribe: vi.fn(() => () => {}),
+			getSnapshot: () => settings,
+			updateSettings,
+		},
+		saveSettingsAndNotify,
+		updateAllAutoAllow,
+		ensureDefaultAgentId: vi.fn(),
+		quickPromptLibrary: { rescan: vi.fn() },
+		openImportSettingsModal: vi.fn(),
+		app: {
+			vault: {
+				adapter,
+				metadataCache: { getFirstLinkpathDest: () => null },
+			},
+		},
+	};
+	return {
+		plugin,
+		updateSettings,
+		saveSettingsAndNotify,
+		updateAllAutoAllow,
+	};
+}
+
+function renderPane(
+	over: Record<string, unknown> = {},
+	opts: { live?: boolean } = {},
+) {
+	const ctx = makePlugin(over, opts);
+	const reg = (globalThis as unknown as { __settings: MockSetting[] })
+		.__settings;
+	reg.length = 0;
+	const tab = new AgentClientSettingTab(
+		new App() as never,
+		ctx.plugin as never,
+	);
+	tab.display();
+	return { ...ctx, tab, settings: reg, container: tab.containerEl };
+}
+
+
+const AWARE = t("settings.kiroSessionTools.awareness.name");
+const ENGINE = t("settings.kiroEngine.name");
+const all = (reg: MockSetting[], name: string) =>
+	reg.filter((s) => s.name === name);
+
+describe("Find other sessions toggle (T3)", () => {
+	it("built-in Kiro: enabled on V3, disabled with the V3 note after switching to V2, live", async () => {
+		const { settings, updateSettings } = renderPane({}, { live: true });
+		const row = all(settings, AWARE)[0];
+		expect(row).toBeDefined();
+		expect(row.comps.toggle.disabled).toBe(false);
+		const engine = all(settings, ENGINE)[0];
+		await engine.comps.dropdown.onChangeCb?.("v2");
+		expect(row.comps.toggle.disabled).toBe(true);
+		expect(row.desc.startsWith(t("settings.kiroSessionTools.needsV3"))).toBe(true);
+		await engine.comps.dropdown.onChangeCb?.("v3");
+		expect(row.comps.toggle.disabled).toBe(false);
+		expect(updateSettings).toHaveBeenCalled();
+	});
+
+	it("built-in Kiro: turning it on stores awareness and off removes the field", async () => {
+		const ctx = renderPane({}, { live: true });
+		const row = all(ctx.settings, AWARE)[0];
+		await row.comps.toggle.onChangeCb?.(true);
+		expect(
+			(ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools,
+		).toEqual({ awareness: true });
+		await row.comps.toggle.onChangeCb?.(false);
+		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
+	});
+
+	it("custom agent: shown only on a kiro-cli command, follows command and engine live, writes and removes the value", async () => {
+		const ctx = renderPane(
+			{
+				customAgents: [
+					{ id: "my-kiro", displayName: "My Kiro", command: "kiro-cli", args: [], env: [] },
+				],
+			},
+			{ live: true },
+		);
+		const rows = all(ctx.settings, AWARE);
+		expect(rows.length).toBe(2);
+		// The custom agent's block: its path field (holding its command),
+		// then its engine row, then its session tools row.
+		// The built-in Kiro page has a path field with the same value, so
+		// take the last one: custom agents render after the built-in pages.
+		const pathIdx = ctx.settings.findLastIndex(
+			(x) => x.name === t("settings.path.name6") && x.comps.text?.getValue() === "kiro-cli",
+		);
+		expect(pathIdx).toBeGreaterThanOrEqual(0);
+		const after = ctx.settings.slice(pathIdx);
+		const row = after.find((x) => x.name === AWARE)!;
+		expect(row).toBeDefined();
+		expect(ctx.settings[ctx.settings.indexOf(row) - 1].name).toBe(ENGINE);
+		const customEngine = ctx.settings[ctx.settings.indexOf(row) - 1];
+		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(false);
+		expect(row.comps.toggle.disabled).toBe(false);
+		await customEngine.comps.dropdown.onChangeCb?.("v2");
+		expect(row.comps.toggle.disabled).toBe(true);
+		expect(row.desc.startsWith(t("settings.kiroSessionTools.needsV3"))).toBe(true);
+		await customEngine.comps.dropdown.onChangeCb?.("default");
+		expect(row.comps.toggle.disabled).toBe(false);
+		await row.comps.toggle.onChangeCb?.(true);
+		const agents = ctx.plugin.settings.customAgents as Array<Record<string, unknown>>;
+		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
+		expect(agents[0].kiroSessionTools).toEqual({ awareness: true });
+		await row.comps.toggle.onChangeCb?.(false);
+		expect(agents[0]).not.toHaveProperty("kiroSessionTools");
+		// The custom agent's own path field is the one holding its command.
+		await ctx.settings[pathIdx].comps.text.onChangeCb?.("claude");
+		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(true);
+		await ctx.settings[pathIdx].comps.text.onChangeCb?.("kiro-cli");
+		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(false);
+	});
+});

@@ -50,6 +50,7 @@ function makePlugin(openLinkText: ReturnType<typeof vi.fn>) {
 			metadataCache: {
 				getFirstLinkpathDest: (_lp: string, _sp: string) => ({
 					path: CORRECT,
+					extension: "md",
 				}),
 			},
 			workspace: {

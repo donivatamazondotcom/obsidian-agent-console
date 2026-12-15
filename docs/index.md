@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "Agent Console"
   text: "The AI agent plugin built for Obsidian power users."
-  tagline: "Run Claude Code, Codex, Kiro CLI, or any ACP agent on your notes. Stop retyping prompts and pasting context. Keep your go-to prompts as notes, open one from a bookmark on any page, and jump back into a chat from a link."
+  tagline: "Run Kiro CLI, Claude Code, Codex, or any ACP agent on your notes. Stop retyping prompts and pasting context. Keep your go-to prompts as notes, open one from a bookmark on any page, and jump back into a chat from a link."
   image:
     src: /images/multi-session-animated.gif
     alt: Agent Console switching between three chats on its vertical tab rail – a Japan trip plan, a release check, and a newsletter draft – with saved-prompt chips above the composer
@@ -31,16 +31,16 @@ features:
     details: A pinned note goes to the agent in full with your first message, so it can start right away. After that it's sent as a link instead of being pasted again every turn, so a long chat uses 62–77% fewer context tokens than re-sending the note each time. That leaves more of the window for the work.
   - icon: 🧠
     title: Grounded in Your Notes
-    details: Agents work from the notes you've already written. @mention a note and the agent reads it, and it can follow the links to related notes, so answers fit your world instead of generic advice. Paste or attach images and files too.
+    details: Agents work from the notes you've already written. Link a note with `[[` or `@` and the agent reads it, and it can follow the links to related notes, so answers fit your world instead of generic advice. Paste or attach images and files too.
   - icon: 🌱
     title: Your Second Brain Pays You Back
     details: Agents can write back, too. Ask one to turn a meeting note into action items, capture a decision, or draft a page, and the result lands in your vault. Each project leaves your notes richer for the next.
   - icon: 👀
-    title: See Which Chat Needs You
-    details: Every tab's icon shows what its agent is up to – busy, waiting on you, finished while you were away, stopped early, or your last message failed. New installs put the tabs in a slim column of icons on the side, so every chat's status shows at once. Drag it wider for names, or put the tabs back on top.
-  - icon: 🗂️
-    title: Keep Several Jobs Going
-    details: Start research in one tab, a draft in another, and a script fix in a third, then keep working while they run. Each tab keeps its own session, model, and mode, so a fast model can work beside a heavyweight one. A tab idle for an hour puts its agent to sleep to free memory and wakes when you type.
+    title: Run Several Jobs, See Which Needs You
+    details: Start research in one tab, a draft in another, and a script fix in a third, then carry on while they run. Each tab keeps its own session, model, and mode, and its icon shows what the agent is up to – busy, waiting on you, finished while you were away, stopped early, or your last message failed.
+  - icon: 🔦
+    title: Find Any Open Chat in a Few Keystrokes
+    details: Forty tabs open and you want last week's OAuth chat? Click the ˅ beside your tabs and type "oauth" – it finds the tab named "Auth refactor" by its saved title. Rows show when each chat was last used. Sort by that and close old chats right from the list. Bind the "Show tab list" command to a hotkey.
   - icon: 🧵
     title: Redirect Without Starting Over
     details: Type your next message while the agent is still replying and press Enter, and it sends the moment the reply finishes. Heading the wrong way? Press Cmd+Enter (Ctrl+Enter on Windows and Linux) to stop the reply and send your correction instead, and the agent keeps the whole conversation.
@@ -58,7 +58,7 @@ features:
     details: As the agent points you at notes and web pages, they collect in a link list in the chat header – with files it just created this session set apart from ones that already existed. Jump back to anything it shared without scrolling the conversation.
   - icon: 🤖
     title: Use the Agent You Already Have
-    details: Bring Claude Code, Codex, Kiro CLI, OpenCode, Antigravity CLI, Gemini CLI, or any agent built on the Agent Client Protocol. A fresh install picks one it finds on your machine, so your first chat connects without a trip to settings. Switch a chat to another agent and the conversation comes along, in a block you can collapse.
+    details: Bring Kiro CLI, Claude Code, Codex, OpenCode, Antigravity CLI, Gemini CLI, or any agent built on the Agent Client Protocol. A fresh install picks one it finds on your machine, so your first chat connects without a trip to settings. Switch a chat to another agent and the conversation comes along, in a block you can collapse.
   - icon: 💻
     title: See and Approve What Runs
     details: Commands an agent runs show in the chat with their output. When an agent asks before it edits a file or runs a command, you see what it wants and choose Allow or Reject. With Kiro CLI, a service that needs you to sign in shows where its sign-in page leads, and nothing opens until you click.

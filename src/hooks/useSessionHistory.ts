@@ -213,6 +213,8 @@ export interface UseSessionHistoryReturn {
 		messages: import("../types/chat").ChatMessage[],
 		contextNotes?: ContextNote[],
 		suggestedTitle?: string | null,
+		/** `turnEnded: true` only from the turn-end save (stamps `lastTurnAt`). */
+		options?: { turnEnded?: boolean },
 	) => Promise<void>;
 
 	/**
@@ -227,6 +229,8 @@ export interface UseSessionHistoryReturn {
 		sessionId: string,
 		suggestedTitle: string,
 		sessionCwd: string,
+		/** An engine title: never replaces the user's rename (§2 Label). */
+		opts?: { keepCustom?: boolean },
 	) => void;
 
 	/**
@@ -889,6 +893,7 @@ export function useSessionHistory(
 			messages: import("../types/chat").ChatMessage[],
 			contextNotes?: ContextNote[],
 			suggestedTitle?: string | null,
+			options?: { turnEnded?: boolean },
 		): Promise<void> => {
 			if (!session.agentId || messages.length === 0)
 				return Promise.resolve();
@@ -960,6 +965,8 @@ export function useSessionHistory(
 						seedTitle: restoredAgentTitle ?? null,
 						// D2: the engine this turn ran on (launched engine, I235).
 						kiroEngine: session.kiroEngine,
+						// Only the turn-end save stamps the last-turn time.
+						turnEnded: options?.turnEnded === true,
 					})
 					.then((adoptedId) => {
 						// The store adopted another record for this session (one
@@ -1041,7 +1048,12 @@ export function useSessionHistory(
 	 * save. Replaces the racing `useTitleHistorySync` hook.
 	 */
 	const applySessionTitle = useCallback(
-		(sessionId: string, suggestedTitle: string, sessionCwd: string) => {
+		(
+			sessionId: string,
+			suggestedTitle: string,
+			sessionCwd: string,
+			opts?: { keepCustom?: boolean },
+		) => {
 			if (!session.agentId) return;
 			const epoch = bindingEpochRef.current;
 			sessionStore
@@ -1051,6 +1063,7 @@ export function useSessionHistory(
 					agentId: session.agentId,
 					cwd: sessionCwd,
 					suggestedTitle,
+					...(opts?.keepCustom ? { keepCustom: true } : {}),
 				})
 				.then((written) => adoptRecordId(written, epoch))
 				.catch((err) =>

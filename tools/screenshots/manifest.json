@@ -727,6 +727,7 @@
 		},
 		{
 			"name": "tab-status-dropdown",
+			"pending": true,
 			"width": 550,
 			"height": 520,
 			"crop": {
@@ -773,26 +774,26 @@
 					}
 				],
 				"clickSelector": ".agent-client-tab-bar-chevron",
-				"waitSelector": ".menu"
+				"waitSelector": ".agent-client-tab-list"
 			},
-			"cropSelector": ".menu",
+			"cropSelector": ".agent-client-tab-list",
 			"cropPadding": 12,
 			"approvalThreshold": 0.01,
 			"minDistinctColors": 40,
 			"placement": "feature",
-			"purpose": "Per-tab status icons \u2013 spot finished, stuck, or waiting sessions at a glance.",
-			"differentiator": "Per-tab status icons in the tab-list dropdown",
-			"mustShow": ".menu .agent-client-tab-state-failed",
-			"caption": "See every session's status at a glance",
-			"altText": "Agent Console tab-list dropdown: eight sessions, each with its status icon, including finished, stopped-early and failed marks.",
+			"purpose": "Find any chat \u2013 search every tab, see its status and how long ago it was used.",
+			"differentiator": "Searchable tab list with status icons and last-activity times",
+			"mustShow": ".agent-client-tab-list .agent-client-tab-state-failed",
+			"caption": "Find any tab and see its status at a glance",
+			"altText": "Agent Console tab list: a search box and sort button over eight chats, each with its status icon, name and last activity time.",
 			"docPage": "docs/usage/tabbed-sessions.md",
-			"captureNote": "Driven by initialState.forceTabStates: seeds 8 labeled tabs forced into the attention states (Tab Attention States; I316 adds failed) with nativeMenus off (so the chevron opens a DOM .menu), then clickSelector opens the chevron. Window-mode, dpr-independent \u2014 no screen-mode crop.",
+			"captureNote": "Driven by initialState.forceTabStates: seeds 8 labeled tabs forced into the attention states (Tab Attention States; I316 adds failed) then clickSelector opens the chevron, which opens the searchable tab list (a SuggestModal anchored under it). Window-mode, dpr-independent \u2014 no screen-mode crop.",
 			"collapseLeftSidebar": true,
 			"rightSplitWidth": 680
 		},
 		{
 			"name": "getting-started",
-			"pending": false,
+			"pending": true,
 			"width": 628,
 			"height": 380,
 			"crop": {
@@ -801,7 +802,7 @@
 				"width": 628,
 				"height": 380
 			},
-			"cropSelector": ".agent-client-getting-started",
+			"cropSelector": ".agent-client-first-run-card",
 			"cropPadding": 16,
 			"initialState": {
 				"openNote": "Welcome.md",
@@ -817,14 +818,14 @@
 			"approvalThreshold": 0.05,
 			"minDistinctColors": 300,
 			"placement": "feature",
-			"purpose": "First-run panel that lists detected agents to pick from instead of leaving a dead end.",
+			"purpose": "When the tab's agent isn't set up but another agent is found, one click starts a chat with the found agent.",
 			"differentiator": "Bulletproof first-run / getting-started state",
-			"mustShow": ".agent-client-getting-started",
+			"mustShow": ".agent-client-first-run-card",
 			"caption": "Start in one click on a detected agent",
-			"altText": "Agent Console getting-started panel showing detected agents as one-click picks and an Open settings button",
+			"altText": "Agent Console first-run card saying Kiro CLI isn't set up, with Chat with Claude Code and Use another agent",
 			"docPage": "docs/getting-started/quick-start.md",
 			"manualCapture": true,
-			"captureNote": "Requires a no-connectable-agent state (default a built-in not on PATH); fixtures vault has agents configured, so needs a temporary mis-config or dedicated fixture profile."
+			"captureNote": "First-run card (design C) PR: re-shoot. Row 2: default kiro-cli not found, Claude Code and Codex found. Confirm the crop dims at capture."
 		},
 		{
 			"name": "command-palette",
@@ -1137,7 +1138,7 @@
 				"width": 760,
 				"height": 560
 			},
-			"cropSelector": ".agent-client-getting-started",
+			"cropSelector": ".agent-client-first-run-card",
 			"cropPadding": 16,
 			"initialState": {
 				"openNote": "Welcome.md",
@@ -1149,13 +1150,14 @@
 			},
 			"approvalThreshold": 0.05,
 			"placement": "feature",
-			"purpose": "Brand-new users with no agent CLI get an actionable install panel instead of a dead-end.",
+			"purpose": "A new user with no agent found gets one card with the one step closest to chatting: Install Claude Code.",
 			"differentiator": "First-run activation (v1.3.0)",
-			"mustShow": ".agent-client-getting-started",
-			"caption": "Get started even when no agent is installed yet",
-			"altText": "Agent Console first-run panel with no agent installed, listing the built-in agents with Install buttons and setup links",
+			"mustShow": ".agent-client-first-run-card",
+			"caption": "Get started even when no agent is found yet",
+			"altText": "Agent Console first-run card with no agent found, offering Install Claude Code, Copy command and Use another agent",
 			"docPage": "docs/getting-started/first-run.md",
-			"captureNote": "v1.3.0 first-run-activation PR. Needs the no-agent state: deploy the fixtures studio with smoke-test-spawn.sh --first-run --no-agents (or drop the .force-no-agents marker), open a new chat. Confirm the .agent-client-getting-started crop selector + final dims at capture."
+			"captureNote": "First-run card (design C) PR: re-shoot. forceGettingStarted now stubs the plugin's raw detection probes and clears the facts store; with kiro-cli as default and nothing found, the card shows row 4 (Install Claude Code). Confirm the crop dims at capture.",
+			"pending": true
 		},
 		{
 			"name": "obsidian-system-prompt",

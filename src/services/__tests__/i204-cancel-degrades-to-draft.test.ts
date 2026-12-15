@@ -1,7 +1,7 @@
 /**
  * I204 — a queued message must not stay locked after Stop or an errored reply.
  *
- * Before: `turnEnded { wasCancelled | hadError }` returned the state unchanged.
+ * Before: a cancelled or errored `turnEnded` returned the state unchanged.
  * The slot stayed full, but the turn it was waiting on was gone, so nothing
  * would ever flush it. The composer stayed locked under a "sends when done"
  * banner that never sent.
@@ -26,13 +26,13 @@ const HELD: QueueOrchestrationState = { pending: MSG };
 
 const CANCELLED: QueueEvent = {
 	type: "turnEnded",
-	hadError: false,
-	wasCancelled: true,
+	reported: false,
+	outcome: "endTurn",
 };
 const ERRORED: QueueEvent = {
 	type: "turnEnded",
-	hadError: true,
-	wasCancelled: false,
+	reported: true,
+	outcome: "failed",
 };
 
 describe("I204 — turnEnded after Stop/error degrades the queued message to a draft", () => {
@@ -51,8 +51,8 @@ describe("I204 — turnEnded after Stop/error degrades the queued message to a d
 	it("cancelled AND errored → same draft outcome", () => {
 		const r = queueOrchestrationReducer(HELD, {
 			type: "turnEnded",
-			hadError: true,
-			wasCancelled: true,
+			reported: false,
+			outcome: "failed",
 		});
 		expect(r.state.pending).toBeNull();
 		expect(r.effects).toEqual([]);
@@ -137,7 +137,8 @@ describe("I204 property — no non-steer message survives a cancelled/errored tu
 				}).state;
 				const r = queueOrchestrationReducer(held, {
 					type: "turnEnded",
-					...end,
+					reported: !end.wasCancelled,
+					outcome: end.hadError ? "failed" : "endTurn",
 				});
 				expect(r.state.pending).toBeNull();
 				expect(r.effects.some((e) => e.kind === "flushDispatch")).toBe(false);
@@ -148,28 +149,29 @@ describe("I204 property — no non-steer message survives a cancelled/errored tu
 });
 
 /**
- * Broadcast-cancel reaches the same `turnEnded { wasCancelled: true }` edge
- * per tab ONLY if each tab's `cancelOperation` goes through the cancel-flag
- * stop wrapper. If it were ever rewired to the raw stop, `wasCancelled` would
- * be false, the reducer would read the stop as a normal turn end, and the
- * queued message would AUTO-SEND (violating Decision 5). Static wiring guard,
- * same pattern as the send-queued-now banner wiring test.
+ * Broadcast-cancel reaches the same unreported `turnEnded` edge per tab ONLY
+ * if each tab's `cancelOperation` goes through the tab's Stop (which ends the
+ * turn through `discardPendingTurn`, whose turn close is unreported — pinned
+ * in helper-sessions-b2-turn-readers), and ChatPanel's edge reads that close.
+ * If the edge read anything else, the reducer would read the stop as a normal
+ * turn end and the queued message would AUTO-SEND (violating Decision 5).
+ * Static wiring guard, same pattern as the send-queued-now banner wiring test.
  */
-describe("I204 — broadcast-cancel routes through the cancel-flag stop", () => {
-	it("ChatPanel's cancelOperation uses handleStopGenerationRef, which tracks handleStopWithCancelFlag", async () => {
+describe("I204 — broadcast-cancel routes through the tab's Stop", () => {
+	it("ChatPanel's cancelOperation uses handleStopGenerationRef, and the queue edge reads the turn close", async () => {
 		const { readFileSync } = await import("node:fs");
 		const { resolve } = await import("node:path");
 		const src = readFileSync(
 			resolve(process.cwd(), "src/ui/ChatPanel.tsx"),
 			"utf8",
 		);
-		// The ref is kept pointed at the flag-setting wrapper.
+		// The ref is kept pointed at the tab's Stop.
 		expect(src).toMatch(
-			/handleStopGenerationRef\.current\s*=\s*handleStopWithCancelFlag/,
+			/handleStopGenerationRef\.current\s*=\s*handleStopGeneration;/,
 		);
-		// The wrapper marks the turn cancelled before stopping.
+		// The queue edge's facts come from message state's turn close.
 		expect(src).toMatch(
-			/handleStopWithCancelFlag\s*=\s*useCallback\(async \(\) => \{\s*cancelledRef\.current = true;/,
+			/const close = agent\.getTurnClose\(\);\s*queue\.dispatch\(\{\s*type: "turnEnded",\s*reported: close\?\.reported \?\? false,/,
 		);
 		// The per-tab cancel handle (what broadcastCancel calls) uses the ref.
 		const cancelOp = src.slice(src.indexOf("cancelOperation: async () => {"));

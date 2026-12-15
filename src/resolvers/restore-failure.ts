@@ -12,6 +12,9 @@ import type { SessionFallbackReason } from "./session-engine";
  * - `engine-changed-old-cli`: the same, because the agent follows the
  *   Default engine and the kiro-cli is too old for V3 (I302).
  * - `transport`: the request got no real answer (closed, timed out).
+ * - `attached`: a helper tab's attached client refused the load
+ *   (`AttachedSessionError`, [[Agent-Spawned Sessions]] §2 Failed
+ *   acquisition). The parent's process still runs the helper.
  */
 export type RestoreFailureKind =
 	| "initialize"
@@ -19,7 +22,8 @@ export type RestoreFailureKind =
 	| "empty"
 	| "engine-changed"
 	| "engine-changed-old-cli"
-	| "transport";
+	| "transport"
+	| "attached";
 
 export type RestoreFailureDecision =
 	/** Nothing local to carry over and the agent doesn't have it. */
@@ -27,7 +31,12 @@ export type RestoreFailureDecision =
 	/** Nothing local to carry over and the agent couldn't be asked. */
 	| { kind: "connect-failed" }
 	/** Start a new session and send the on-screen transcript (I246). */
-	| { kind: "fallback"; reason: SessionFallbackReason };
+	| { kind: "fallback"; reason: SessionFallbackReason }
+	/**
+	 * A helper tab's attached client refused the load: never fall back, and
+	 * never load the helper in the tab's own process (§2 Failed acquisition).
+	 */
+	| { kind: "attached" };
 
 /**
  * What the lazy owner does after a restored or released tab's load failed.
@@ -51,6 +60,8 @@ export function decideRestoreFailure(input: {
 	const reason: SessionFallbackReason = "unavailable";
 	const keepsFallback = input.hasLocalRecord || input.haveLocalHistory;
 	switch (input.failure) {
+		case "attached":
+			return { kind: "attached" };
 		case "engine-changed":
 		case "engine-changed-old-cli":
 			// The session still exists on the other engine: always fall back.

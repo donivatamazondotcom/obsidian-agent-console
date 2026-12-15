@@ -6,7 +6,7 @@ Frequently asked questions about Agent Console.
 
 ### What is Agent Console?
 
-Agent Console is an Obsidian plugin that lets you chat with AI agents directly within Obsidian. It supports Claude Code, Codex, Gemini CLI, Kiro CLI, OpenCode, Antigravity CLI, and any ACP-compatible agent. The plugin uses the [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) to communicate with agents.
+Agent Console is an Obsidian plugin that lets you chat with AI agents directly within Obsidian. It supports Kiro CLI, Claude Code, Codex, Gemini CLI, OpenCode, Antigravity CLI, and any ACP-compatible agent. The plugin uses the [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) to communicate with agents.
 
 ### Is this an official Anthropic/OpenAI/Google plugin?
 
@@ -71,7 +71,7 @@ Agent Console runs in the sidebar and multiplexes with in-panel tabs, so new cha
 
 ### What is a custom agent?
 
-Any ACP-compatible agent beyond the built-in ones (Claude Code, Codex, Gemini CLI, Kiro CLI, OpenCode, Antigravity CLI). You can add custom agents in **Settings → Agent Console → Custom agents**. See [Custom Agents](/agent-setup/custom-agents).
+Any ACP-compatible agent beyond the built-in ones (Kiro CLI, Claude Code, Codex, Gemini CLI, OpenCode, Antigravity CLI). You can add custom agents in **Settings → Agent Console → Custom agents**. See [Custom Agents](/agent-setup/custom-agents).
 
 ### Do all agents support the same features?
 
@@ -85,7 +85,7 @@ Slash commands are provided by the agent, not the plugin. If the input placehold
 
 ### Why are the commands different from what I expected?
 
-Each agent provides its own commands. Claude Code, Codex, and Gemini CLI all have different command sets. Refer to your agent's documentation for available commands.
+Each agent provides its own commands. Kiro CLI, Claude Code, and Codex all have different command sets. Refer to your agent's documentation for available commands.
 
 ## Permissions
 

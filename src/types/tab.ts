@@ -61,6 +61,18 @@ export interface TabInfo {
 	state: TabState;
 	/** Timestamp when this tab was created */
 	createdAt: Date;
+	/**
+	 * Set on a helper tab: the parent tab it was started by, at link time
+	 * ([[Agent-Spawned Sessions]] §2 Marking). Runtime only in b2; b4 saves it.
+	 */
+	spawnedBy?: SpawnedBy;
+}
+
+/** A helper tab's parent: its tab ID, its session at link time, its label then. */
+export interface SpawnedBy {
+	tabId: string;
+	sessionId: string;
+	label: string;
 }
 
 /**

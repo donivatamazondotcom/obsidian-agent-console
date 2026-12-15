@@ -14,6 +14,7 @@ When the agent finishes a reply, the time it finished and how long it worked app
 - A reply that failed says so: `Failed 9:49 AM`.
 - When the agent sent nothing back, the finish time shows under your message instead.
 - A reply that is still running shows no finish time yet.
+- A turn Kiro started on its own (see [When another session messages this chat](./session-tools#when-another-session-messages-this-chat)) shows its start time under the **Kiro started a turn** row, and its finish time under its reply.
 
 ## Where the agent went quiet
 

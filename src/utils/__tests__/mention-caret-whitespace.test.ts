@@ -13,12 +13,13 @@
 import { describe, it, expect } from "vitest";
 import { detectMention, replaceMention } from "../mention-parser";
 
-describe("replaceMention — context-aware whitespace", () => {
+describe("replaceMention — no added whitespace (Obsidian parity)", () => {
+	// Wikilink spec: Obsidian's [[ suggest adds no spaces around the link, so
+	// the composer doesn't either (supersedes I196's context-aware padding).
 	it("adds no leading space at the start of the composer", () => {
 		const ctx = detectMention("@doc", 4)!;
 		const { newText } = replaceMention("@doc", ctx, "Document");
-		expect(newText.startsWith("@[[Document]]")).toBe(true);
-		expect(newText.startsWith(" ")).toBe(false);
+		expect(newText).toBe("@[[Document]]");
 	});
 
 	it("does not double a space that already precedes/follows the token", () => {
@@ -29,11 +30,11 @@ describe("replaceMention — context-aware whitespace", () => {
 		expect(newText.includes("  ")).toBe(false);
 	});
 
-	it("adds both spaces when inserting between non-space neighbours", () => {
+	it("adds no spaces between non-space neighbours", () => {
 		const text = "(@doc)";
 		const ctx = detectMention(text, 5)!; // caret after "doc", before ")"
 		const { newText } = replaceMention(text, ctx, "Document");
-		expect(newText).toBe("( @[[Document]] )");
+		expect(newText).toBe("(@[[Document]])");
 	});
 });
 

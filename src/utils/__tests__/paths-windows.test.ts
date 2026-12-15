@@ -38,7 +38,7 @@ vi.mock("child_process", () => {
 	return { execFile, execSync, default: { execFile, execSync } };
 });
 
-import { resolveCommandPath } from "../paths";
+import { buildAgentSearchPath, resolveCommandPath } from "../paths";
 import { clearWindowsPathCache } from "../platform";
 
 const AGY_DIR = "C:\\Users\\alice\\AppData\\Local\\agy\\bin";
@@ -125,5 +125,58 @@ describe("I390: Windows resolveCommandPath sees PATH added after launch", () => 
 		whereFindsAgyOnItsPath();
 
 		await expect(resolveCommandPath("agy")).resolves.toBeNull();
+	});
+});
+
+describe("I390: buildAgentSearchPath re-reads the registry for launch and install", () => {
+	const inputs = { envPath: undefined, nodePath: "", wslMode: false };
+	const env = { PATH: STALE_PATH } as NodeJS.ProcessEnv;
+
+	beforeEach(() => {
+		execSyncMock.mockReset();
+		clearWindowsPathCache();
+	});
+
+	afterEach(() => {
+		clearWindowsPathCache();
+	});
+
+	it("uses the cached registry PATH unless freshRegistry is set", async () => {
+		registryReturns("C:\\Users\\alice\\.local\\bin", "REG_SZ");
+		const before = await buildAgentSearchPath(inputs, {
+			includeShellPath: false,
+			env,
+		});
+		expect(before).toBe(
+			"C:\\Windows\\system32;C:\\Windows;C:\\Users\\alice\\.local\\bin",
+		);
+
+		// An installer adds agy's folder to the user PATH while Obsidian runs.
+		registryReturns(`${AGY_DIR};C:\\Users\\alice\\.local\\bin`, "REG_SZ");
+
+		await expect(
+			buildAgentSearchPath(inputs, { includeShellPath: false, env }),
+		).resolves.toBe(before);
+		await expect(
+			buildAgentSearchPath(inputs, {
+				includeShellPath: false,
+				env,
+				freshRegistry: true,
+			}),
+		).resolves.toBe(
+			`C:\\Windows\\system32;C:\\Windows;${AGY_DIR};C:\\Users\\alice\\.local\\bin`,
+		);
+	});
+
+	it("keeps an agent's PATH= override first, registry folders after", async () => {
+		registryReturns(AGY_DIR, "REG_SZ");
+		await expect(
+			buildAgentSearchPath(
+				{ envPath: "C:\\override-marker", nodePath: "", wslMode: false },
+				{ includeShellPath: false, env, freshRegistry: true },
+			),
+		).resolves.toBe(
+			`C:\\override-marker;C:\\Windows\\system32;C:\\Windows;${AGY_DIR}`,
+		);
 	});
 });

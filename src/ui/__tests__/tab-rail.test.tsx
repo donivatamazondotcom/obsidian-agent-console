@@ -860,16 +860,23 @@ describe("TabRail – shared tab actions", () => {
 		fireEvent.mouseDown(keys()[1], { button: 1 });
 		expect(onCloseTab).toHaveBeenCalledWith("t2");
 	});
-	it("registers the tab list for the show-tab-list command", () => {
-		let opener: (() => void) | undefined;
-		renderRail({
-			onRegisterShowTabList: (fn) => {
-				opener = fn;
+	it("registers its chevron for show-tab-list and opens the tab list under it", () => {
+		let getAnchor: (() => HTMLElement | null) | undefined;
+		const onOpenTabList = vi.fn();
+		const { container } = renderRail({
+			onOpenTabList,
+			onRegisterTabListAnchor: (fn) => {
+				getAnchor = fn;
 			},
 		});
-		opener?.();
-		const menu = h.menus[h.menus.length - 1];
-		expect(menu.titles).toEqual(["Alpha", "Beta", "Gamma"]);
+		const chevron = container.querySelector<HTMLElement>(
+			".agent-client-tab-rail .agent-client-tab-bar-chevron",
+		);
+		expect(getAnchor?.()).toBe(chevron);
+		fireEvent.click(chevron!);
+		expect(onOpenTabList).toHaveBeenCalledWith(chevron);
+		// The chevron opens the panel, not a Menu.
+		expect(h.menus).toHaveLength(0);
 	});
 	it("+ adds a tab", () => {
 		const onAddTab = vi.fn();
@@ -1230,5 +1237,211 @@ describe("TabRail – close button and Delete (I301)", () => {
 		});
 		fireEvent.focus(keys()[2]);
 		expect(flyout()).toBeNull();
+	});
+});
+
+describe("TabRail – Rename with AI on the icons-only rail (I387)", () => {
+	const BADGE = ".agent-client-tab-rail-renaming-badge";
+	const STATE_ICON = ".agent-client-tab-state-icon";
+	const ICONS = { tabRailWidth: 32, tabRailNamedWidth: 160 };
+	const NAMES = { tabRailWidth: 160, tabRailNamedWidth: 160 };
+
+	it("T15: an asleep tab being renamed keeps its moon and gets a corner badge on the key", () => {
+		const { keys } = renderRail(
+			{
+				tabs: [tab("t1", "Alpha"), tab("t2", "Beta", "released")],
+				aiRenamingTabIds: new Set(["t2"]),
+			},
+			ICONS,
+		);
+		const key = keys()[1];
+		expect(
+			key.querySelector(".agent-client-tab-state-released"),
+		).not.toBeNull();
+		const badge = key.querySelector(BADGE);
+		expect(badge).not.toBeNull();
+		expect(badge?.parentElement).toBe(key);
+		expect(keys()[0].querySelector(BADGE)).toBeNull();
+	});
+
+	it.each(STATES)(
+		"T16: the %s state icon still shows while a rename runs",
+		(state) => {
+			const { keys } = renderRail(
+				{
+					tabs: [tab("t1", "Alpha", state)],
+					aiRenamingTabIds: new Set(["t1"]),
+				},
+				ICONS,
+			);
+			const key = keys()[0];
+			expect(key.querySelector(STATE_ICON)).not.toBeNull();
+			expect(
+				key.querySelector(`.agent-client-tab-state-${state}`),
+			).not.toBeNull();
+			expect(key.querySelector(BADGE)).not.toBeNull();
+		},
+	);
+
+	it("T17: through a wake the key follows the state and the badge goes when the rename ends", () => {
+		const base = (state: TabState, renaming: boolean) => (
+			<div className="test-view">
+				<TabRail
+					{...props({
+						tabs: [tab("t1", "Alpha", state)],
+						aiRenamingTabIds: new Set(renaming ? ["t1"] : []),
+					})}
+					settingsStore={fakeStore(ICONS)}
+				/>
+			</div>
+		);
+		const { container, rerender } = render(base("released", true));
+		const key = () =>
+			container.querySelector<HTMLElement>(".agent-client-tab-rail-key")!;
+		const steps: Array<[TabState, boolean]> = [
+			["released", true],
+			["connecting", true],
+			["ready", true],
+			["ready", false],
+		];
+		let prev: TabState | null = null;
+		for (const [state, renaming] of steps) {
+			h.setIcon.mockClear();
+			rerender(base(state, renaming));
+			expect(
+				key().querySelector(`.agent-client-tab-state-${state}`),
+			).not.toBeNull();
+			// The state icon's glyph is set again whenever the state changes.
+			if (prev !== null && prev !== state) {
+				expect(h.setIcon).toHaveBeenCalledWith(
+					expect.anything(),
+					stateIcon(state),
+				);
+			}
+			prev = state;
+			expect(!!key().querySelector(BADGE)).toBe(renaming);
+		}
+	});
+
+	it("T18: names mode keeps the sparkles beside the name, with no corner badge", () => {
+		const { keys } = renderRail(
+			{ aiRenamingTabIds: new Set(["t2"]) },
+			NAMES,
+		);
+		const key = keys()[1];
+		expect(key.querySelector(STATE_ICON)).not.toBeNull();
+		expect(key.querySelector(".agent-client-tab-ai-renaming")).not.toBeNull();
+		expect(key.querySelector(BADGE)).toBeNull();
+	});
+
+	it("T19: no aria-label inside an icons-mode tablist while a rename runs", () => {
+		const { container } = renderRail(
+			{ aiRenamingTabIds: new Set(["t2"]) },
+			ICONS,
+		);
+		const list = container.querySelector('[role="tablist"]')!;
+		expect(list.querySelectorAll("[aria-label]")).toHaveLength(0);
+	});
+
+	it("T20: the flyout puts Renaming with AI on its own line, and drops it when the rename ends", () => {
+		const view = (renaming: boolean) => (
+			<div className="test-view">
+				<TabRail
+					{...props({
+						tabs: [tab("t1", "Alpha"), tab("t2", "Beta", "doneUnseen")],
+						aiRenamingTabIds: new Set(renaming ? ["t2"] : []),
+					})}
+					settingsStore={fakeStore(ICONS)}
+				/>
+			</div>
+		);
+		const { container, rerender } = render(view(true));
+		const keys = () =>
+			Array.from(
+				container.querySelectorAll<HTMLButtonElement>(
+					".agent-client-tab-rail-key",
+				),
+			);
+		act(() => keys()[1].focus());
+		const fly = () =>
+			container.querySelector<HTMLElement>(
+				".agent-client-tab-rail-flyout:not(.is-hidden)",
+			);
+		const status = fly()?.querySelector(".agent-client-tab-rail-flyout-status");
+		const line = fly()?.querySelector(".agent-client-tab-rail-flyout-renaming");
+		expect(line?.textContent).toBe("Renaming with AI…");
+		expect(status?.textContent).not.toContain("·");
+		expect(status?.textContent).not.toContain("Renaming");
+		rerender(view(false));
+		expect(
+			fly()?.querySelector(".agent-client-tab-rail-flyout-renaming"),
+		).toBeNull();
+	});
+});
+
+describe("TabRail – helper mark ([[Agent-Spawned Sessions]] §2 Marking)", () => {
+	it("a helper key shows a decorative mark and names its parent", () => {
+		const helper: TabInfo = {
+			...tab("t2", "Lint"),
+			spawnedBy: { tabId: "t1", sessionId: "s1", label: "Alpha" },
+		};
+		const { keys } = renderRail(
+			{ tabs: [tab("t1", "Alpha"), helper] },
+			{ tabRailWidth: 160, tabRailNamedWidth: 160 },
+		);
+		expect(keys()[0].querySelector(".agent-client-helper-mark")).toBeNull();
+		const mark = keys()[1].querySelector(".agent-client-helper-mark");
+		expect(mark?.getAttribute("aria-hidden")).toBe("true");
+		expect(keys()[1].querySelectorAll("[aria-label]")).toHaveLength(0);
+		const name = document.getElementById(keys()[1].getAttribute("aria-labelledby")!)?.textContent;
+		expect(name).toBe("Lint, Ready, Started by Alpha");
+	});
+
+	// b2 smoke: on a 32 px icons-only key the inline mark pushed the state
+	// icon off the edge and was clipped. There it is a corner badge instead.
+	const helperTabs = () => [
+		tab("t1", "Alpha"),
+		{ ...tab("t2", "Lint"), spawnedBy: { tabId: "t1", sessionId: "s1", label: "Alpha" } } as TabInfo,
+	];
+	it("an icons-only helper key shows one in-flow icon and a corner badge", () => {
+		const { keys } = renderRail({ tabs: helperTabs() });
+		const key = keys()[1];
+		expect(key.querySelector(".agent-client-helper-mark")).toBeNull();
+		const badge = key.querySelector(".agent-client-tab-rail-helper-badge");
+		expect(badge?.getAttribute("aria-hidden")).toBe("true");
+		expect(key.querySelectorAll(".agent-client-tab-state-icon")).toHaveLength(1);
+	});
+
+	it("a named helper key keeps the mark before its name, with no badge", () => {
+		const { keys } = renderRail({ tabs: helperTabs() }, { tabRailWidth: 160, tabRailNamedWidth: 160 });
+		const key = keys()[1];
+		expect(key.querySelector(".agent-client-helper-mark")).not.toBeNull();
+		expect(key.querySelector(".agent-client-tab-rail-helper-badge")).toBeNull();
+	});
+
+	it("crossing the named threshold swaps the badge and the inline mark", async () => {
+		const { keys, store } = renderRail({ tabs: helperTabs() });
+		expect(keys()[1].querySelector(".agent-client-tab-rail-helper-badge")).not.toBeNull();
+		await act(async () => {
+			await store.updateSettings({ tabRailWidth: 160, tabRailNamedWidth: 160 });
+		});
+		expect(keys()[1].querySelector(".agent-client-tab-rail-helper-badge")).toBeNull();
+		expect(keys()[1].querySelector(".agent-client-helper-mark")).not.toBeNull();
+	});
+
+	it("the flyout's Started-by line is styled like the status line", async () => {
+		const fs = await import("node:fs");
+		const path = await import("node:path");
+		const css = fs.readFileSync(path.resolve(__dirname, "../../../styles.css"), "utf8");
+		const rule = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+			(m) => m[1].includes(".agent-client-tab-rail-flyout-status") && m[1].includes(".agent-client-tab-rail-flyout-helper"),
+		);
+		expect(rule).toBeDefined();
+		expect(rule![2]).toMatch(/text-overflow\s*:\s*ellipsis/);
+		expect(rule![2]).toMatch(/font-size\s*:\s*var\(--font-ui-smaller\)/);
+		const badge = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find((m) =>
+			/(^|\*\/)\s*\.agent-client-tab-rail-helper-badge\s*$/.test(m[1]),
+		);
+		expect(badge?.[2]).toMatch(/position\s*:\s*absolute/);
 	});
 });

@@ -14,8 +14,8 @@ import * as React from "react";
 const { useRef, useEffect, useCallback } = React;
 import { setIcon, setTooltip } from "obsidian";
 import type { TabInfo } from "../types/tab";
-import { TabStateIcon } from "./tab-state-icon";
-import { showTabContextMenu, showTabListMenu } from "./tab-menus";
+import { HelperMark, TabStateIcon, helperParentLabelOf } from "./tab-state-icon";
+import { showTabContextMenu } from "./tab-menus";
 
 // Shared state-icon helpers live in a leaf module (no TabBar ↔ tab-menus
 // cycle); re-exported so existing imports from "./TabBar" keep working.
@@ -53,6 +53,12 @@ export interface TabBarProps {
 	onAiRenameTab?: (tabId: string) => void;
 	/** F15 — tabs with an AI rename in flight (shows a working indicator). */
 	aiRenamingTabIds?: ReadonlySet<string>;
+	/**
+	 * A helper tab's parent label for its mark ([[Agent-Spawned Sessions]]
+	 * §2 Marking): the parent's current label while open. Defaults to the
+	 * label at link time.
+	 */
+	helperParentLabel?: (tab: TabInfo) => string;
 	/** I210 — whether Rename with AI can run on a tab (read when the menu opens). */
 	getAiRenameAffordance?: (tabId: string) => AiRenameAffordance;
 	/** Copy a link to the tab's chat, from its right-click menu (Chat ID). */
@@ -61,11 +67,15 @@ export interface TabBarProps {
 	/** Right-click on + button — show agent picker */
 	onAddTabWithAgent?: (e: React.MouseEvent) => void;
 	/**
-	 * Register a callback that opens the tab list, so the `show-tab-list`
-	 * plugin command (hotkey-bindable) can trigger it. The registered fn
-	 * clicks the chevron, reusing the exact same menu path as a mouse click.
+	 * Open the searchable tab list anchored under the chevron
+	 * ([[Agent Console Type to Filter Tab List]]).
 	 */
-	onRegisterShowTabList?: (fn: () => void) => void;
+	onOpenTabList?: (anchorEl: HTMLElement) => void;
+	/**
+	 * Register a getter for the chevron element, so the `show-tab-list`
+	 * command can anchor the panel under it once the view is revealed.
+	 */
+	onRegisterTabListAnchor?: (getAnchor: () => HTMLElement | null) => void;
 }
 
 // ============================================================================
@@ -88,6 +98,8 @@ interface TabItemProps {
 	onDrop: (e: React.DragEvent) => void;
 	/** F15 — an AI rename is in flight for this tab. */
 	aiRenaming?: boolean;
+	/** A helper tab's parent label; null for an ordinary tab. */
+	helperParent?: string | null;
 }
 
 function TabItem({
@@ -103,6 +115,7 @@ function TabItem({
 	onDragOver,
 	onDrop,
 	aiRenaming = false,
+	helperParent = null,
 }: TabItemProps) {
 	const tabRef = useRef<HTMLDivElement>(null);
 	const closeRef = useRef<HTMLDivElement>(null);
@@ -169,6 +182,7 @@ function TabItem({
 			onDrop={onDrop}
 		>
 			<TabStateIcon state={tab.state} />
+			{helperParent !== null && <HelperMark parentLabel={helperParent} />}
 			<span className="agent-client-tab-label">{tab.label}</span>
 			{aiRenaming && (
 				<span
@@ -219,7 +233,9 @@ export function TabBar({
 	onCopyChatLink,
 	onMoveTab,
 	onAddTabWithAgent,
-	onRegisterShowTabList,
+	onOpenTabList,
+	onRegisterTabListAnchor,
+	helperParentLabel,
 }: TabBarProps) {
 	const addBtnRef = useRef<HTMLButtonElement>(null);
 	const chevronRef = useRef<HTMLButtonElement>(null);
@@ -243,19 +259,12 @@ export function TabBar({
 		if (chevronRef.current) setIcon(chevronRef.current, "chevron-down");
 	}, []);
 
-	// Expose "open the tab list" to the plugin's show-tab-list command
-	// (hotkey-bindable). Clicking the chevron synthesizes a click with
-	// detail === 0 / clientX,Y === 0 — the exact signature showMenuAtEvent
-	// (I115) anchors to the chevron rect — so a keyboard/command-triggered
-	// tab list pops from the chevron, not the viewport origin, and reuses the
-	// identical menu-building path as a mouse click (no second code path).
-	const showTabList = useCallback(() => {
-		chevronRef.current?.click();
-	}, []);
-
+	// Expose the chevron to the show-tab-list command, which anchors the
+	// panel under it after revealing the view.
+	const getChevron = useCallback(() => chevronRef.current, []);
 	useEffect(() => {
-		onRegisterShowTabList?.(showTabList);
-	}, [onRegisterShowTabList, showTabList]);
+		onRegisterTabListAnchor?.(getChevron);
+	}, [onRegisterTabListAnchor, getChevron]);
 
 	// Keep the active tab fully in view — on activation AND on any strip resize
 	// (dragging the sidebar narrower must not push the active tab off the right
@@ -352,12 +361,12 @@ export function TabBar({
 		],
 	);
 
-	// Chevron dropdown — list all tabs (shared with the vertical tab rail).
+	// Chevron — the searchable tab list (shared with the vertical tab rail).
 	const handleChevronClick = useCallback(
-		(e: React.MouseEvent) => {
-			showTabListMenu(e, { tabs, activeTabId, onSelectTab });
+		(e: React.MouseEvent<HTMLButtonElement>) => {
+			onOpenTabList?.(e.currentTarget);
 		},
-		[tabs, activeTabId, onSelectTab],
+		[onOpenTabList],
 	);
 
 	// Drag handlers
@@ -445,6 +454,7 @@ export function TabBar({
 						onDragOver={handleDragOver}
 						onDrop={handleDrop(index)}
 						aiRenaming={aiRenamingTabIds?.has(tab.tabId) ?? false}
+						helperParent={helperParentLabelOf(tab, helperParentLabel)}
 					/>
 				))}
 			</div>

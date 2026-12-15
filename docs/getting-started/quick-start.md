@@ -42,7 +42,7 @@ On a brand-new install, Agent Console opens this panel for you once and defaults
 :::
 
 <p align="center">
-  <img src="/images/getting-started.webp" alt="Agent Console getting-started panel showing detected agents as one-click picks and an Open settings button" />
+  <img src="/images/getting-started.webp" alt="Agent Console first-run card saying Kiro CLI isn't set up, with Chat with Claude Code and Use another agent" />
 </p>
 
 ## What's Next?

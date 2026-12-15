@@ -6,10 +6,17 @@
  * — never re-derive "is active / is fresh / is idle" inline.
  *
  * Precedence:
+ * 0. A first-run card is visible (design C § 6): defer, ahead of everything,
+ *    so a tab under a card never spawns the missing agent. It never returns
+ *    `release`, so an idle release can't kill a process a Try starting
+ *    <Target> anyway start is using.
  * 1. The active tab holds (composer affordances: slash commands,
  *    capabilities, image paste ready before typing — Decision #10). The
  *    active tab is never released.
  * 2. Anything in progress holds (`busy`, first signal reported).
+ * 2b. An attached helper tab holds ([[Agent-Spawned Sessions]] §7): it runs
+ *    on its parent's process, so it has nothing to release, and a release
+ *    would only drop its attachment.
  * 3. A tab with a live session (process up AND a session bound) is released
  *    once it has been idle for {@link IDLE_RELEASE_MS}; until then it holds
  *    warm and reports the time left, so the caller can arm one timer.
@@ -36,7 +43,9 @@ export type BusySignal =
 	| "history-loading"
 	| "ai-rename"
 	| "terminals"
-	| "draft";
+	| "draft"
+	/** A turn the engine started is live ([[Agent-Spawned Sessions]] §3). */
+	| "engineTurn";
 
 export interface ProcessHoldInput {
 	/** The tab is the visible tab in its view. */
@@ -47,6 +56,11 @@ export interface ProcessHoldInput {
 	hasForkSource: boolean;
 	/** The agent process is up AND a session is bound to this tab. */
 	liveSession: boolean;
+	/**
+	 * The tab's client is attached to a parent tab's process (a helper tab,
+	 * [[Agent-Spawned Sessions]] §2). Missing means not attached.
+	 */
+	attached?: boolean;
 	/** Time since max(last activity, last deactivation). */
 	idleMs: number;
 	/** Work in progress. Empty = nothing in progress. */
@@ -57,19 +71,23 @@ export interface ProcessHoldInput {
 	 * negative or non-finite value means the fixed hour.
 	 */
 	thresholdMs?: number;
+	/** A first-run card is visible for this tab (design C § 6). */
+	setupNeeded?: boolean;
 }
 
 export type ProcessHoldDecision =
-	| { kind: "hold"; reason: "active" | "fresh" | "fork" }
+	| { kind: "hold"; reason: "active" | "fresh" | "fork" | "attached" }
 	| { kind: "hold"; reason: "busy"; signal: BusySignal }
 	| { kind: "hold"; reason: "warm"; remainingMs: number }
-	| { kind: "defer"; reason: "background-restored" }
+	| { kind: "defer"; reason: "background-restored" | "setup-needed" }
 	| { kind: "release"; reason: "idle" };
 
 export function decideProcessHold(input: ProcessHoldInput): ProcessHoldDecision {
+	if (input.setupNeeded === true) return { kind: "defer", reason: "setup-needed" };
 	if (input.isActive) return { kind: "hold", reason: "active" };
 	const signal = input.busy[0];
 	if (signal !== undefined) return { kind: "hold", reason: "busy", signal };
+	if (input.attached === true) return { kind: "hold", reason: "attached" };
 	if (input.liveSession) {
 		const o = input.thresholdMs;
 		const threshold =

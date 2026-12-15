@@ -98,3 +98,13 @@ export function showMenuAtEvent(menu: Menu, e: MenuTriggerEvent): void {
 		menu.showAtMouseEvent(e.nativeEvent);
 	}
 }
+
+/**
+ * Show a {@link Menu} just below a trigger element, left-aligned to it, in
+ * the element's own window (a popout's button opens its menu in that
+ * popout). The file explorer's sort menu sits the same way.
+ */
+export function showMenuBelowElement(menu: Menu, el: Element, gap = 4): void {
+	const rect = el.getBoundingClientRect();
+	menu.showAtPosition({ x: rect.left, y: rect.bottom + gap }, el.ownerDocument);
+}

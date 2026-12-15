@@ -1,10 +1,10 @@
 # Agent Console — AI Agent Onboarding Guide
 
-> Read this file before making code changes. It's the authoritative reference for the architecture, data flow, and conventions of this codebase. Applies equally to Copilot, Claude Code, Codex, Gemini, Kiro CLI, or any other AI assistant working on the project.
+> Read this file before making code changes. It's the authoritative reference for the architecture, data flow, and conventions of this codebase. Applies equally to Kiro CLI, Claude Code, Codex, Copilot, Gemini, or any other AI assistant working on the project.
 
 ## Overview
 
-Obsidian plugin for parallel AI agent interaction (Claude Code, Codex, Gemini CLI, Kiro CLI, OpenCode, Antigravity CLI, custom agents) via the Agent Client Protocol (ACP). Optimized for tabbed multi-session UX so users can run several agents at once without losing context.
+Obsidian plugin for parallel AI agent interaction (Kiro CLI, Claude Code, Codex, Gemini CLI, OpenCode, Antigravity CLI, custom agents) via the Agent Client Protocol (ACP). Optimized for tabbed multi-session UX so users can run several agents at once without losing context.
 
 **Tech**: React 18, TypeScript, Obsidian API, Agent Client Protocol (ACP)
 
@@ -26,11 +26,12 @@ This is a separately-distributed fork that adds tabbed multi-session UX. The cod
 src/
 ├── types/                       # Type definitions (no logic, no dependencies)
 │   ├── chat.ts                  # ChatMessage, MessageContent, PromptContent, AttachedFile, ActivePermission
-│   ├── session.ts               # ChatSession, SessionUpdate (12-type union), SessionInfo, AgentCapabilities (normalized) + RawAgentCapabilities
+│   ├── session.ts               # ChatSession, SessionUpdate (15-type union, incl. EngineTurnEffectUpdate and SessionNotificationUpdate), SessionInfo, AgentCapabilities (normalized) + RawAgentCapabilities
 │   ├── chat-link.ts             # Chat links (Chat ID): OpenChatBridge (boundChatIds/switchTo/openFromHistory), BoundChat, LiveChatLeaf, OpenRecordResult, ChatLinkRateLimitState + the chat-link handler's structural input types
-│   ├── agent.ts                 # AgentConfig, agent settings (Claude/Codex/Gemini/Kiro/OpenCode/Antigravity/Custom)
+│   ├── agent.ts                 # AgentConfig, agent settings (Kiro/Claude/Codex/Gemini/OpenCode/Antigravity/Custom)
 │   ├── errors.ts                # AcpError, ProcessError, ErrorInfo
 │   ├── chat-time.ts             # Chat Timestamps: DayBounds, DaySnapshot, StampDateScope, StampAge (shared by utils, resolvers and services without a backwards layer edge); PR 3: TerminalTiming, LiveTurnClock, TurnActivity
+│   ├── tab-search.ts            # Searchable tab list types: TabListSort (+ TAB_LIST_SORTS, default), FieldMatch / FieldScorer, TabSearchCandidate, RankedTabSearchResult, TabSnapshot
 │   ├── tab.ts                   # Tab type definitions (TabState, TabIcon, per-tab session ref) + TabSessionState lifecycle union (moved from hooks/ so resolvers/services need no hooks edge)
 │   ├── vault.ts                 # NoteMetadata — vault file metadata (moved from services/vault-service so leaf modules need no services edge; re-exported there)
 │   ├── title-strategy.ts        # TitleStrategy union + dropdown options (F03 session-title setting)
@@ -45,9 +46,12 @@ src/
 │   ├── claude-code-replay.ts    # Claude Code replay shape: `[@name](uri)` mention text back to a resource_link chip (I242)
 │   ├── load-error.ts            # classifyLoadError: a session/load JSON-RPC rejection ("no such session") vs a transport failure, so SDK errors stay in acp/ (I282)
 │   ├── kiro-startup-failure.ts  # D3: an older kiro-cli rejecting --agent-engine=v3 (exit code + stderr, never the version) → "Kiro CLI needs an update"
-│   ├── kiro-v3.ts               # Kiro CLI V3 adapter: launch-arg rewrite, initialize capabilities (hooks opt-in), per-session mode/model/effort, resource-link adapter + its `<attached_file>` replay inverse (I220/I222)
+│   ├── kiro-v3.ts               # Kiro CLI V3 adapter: launch-arg rewrite, initialize capabilities (hooks opt-in), per-session mode/model/effort and session tools (`sessionTools.awareness` on `session/new`, [[Agent-Spawned Sessions]]), resource-link adapter + its `<attached_file>` replay inverse (I220/I222)
 │   ├── type-converter.ts        # ACP SDK ↔ internal type conversion; capability normalizer (toAgentCapabilities)
 │   ├── permission-handler.ts    # Permission queue, auto-approve, Promise resolution
+│   ├── engine-turn.ts           # Agent-Spawned Sessions §3: pure reducer for engine-started turns from Kiro V3 turn markers (turn_start/turn_end by turnId), prompt and load windows, Stop vs settle
+│   ├── helper-sessions.ts       # Agent-Spawned Sessions §1/§8: pure helper registry (current turn, interactions, spawns, links, isWorking), bounded pending queue, decideUnownedTurnStart
+│   ├── kiro-session-parsers.ts  # Kiro V3 session-tool wire shapes: turn/interaction markers, spawn link and permission, _kiro/session/notify, _kiro/sessions/changed parsers
 │   ├── stop-kind.ts             # toTurnStopKind — ACP StopReason → TurnStopKind at the acp/ edge; an unknown or missing value maps to `unknown` (Tab Attention States)
 │   ├── process-teardown.ts      # teardownProcessTree — single owner of agent teardown (I211): snapshot tree, stdin EOF, group SIGTERM, grace, SIGKILL snapshot survivors incl. own-group MCP servers
 │   └── terminal-handler.ts      # Terminal process create/output/kill; per-terminal timing (last output, exit, release) for tool-row times
@@ -77,16 +81,18 @@ src/
 │   ├── mcp-auth-manager.ts      # Single owner of pending MCP sign-in state + queue-aware Notice lifecycle
 │   ├── settings-normalizer.ts   # Validation helpers + DEFAULT_SETTINGS + normalizeRawSettings (raw→typed mapping)
 │   ├── session-helpers.ts       # Agent config building, API key injection (pure functions)
-│   ├── agent-detection.ts       # First-run agent detection (probe commands) + default-by-priority selection (pure)
-│   ├── agent-installer.ts       # In-plugin agent install (first-run): one-line npm -g install via login-shell PATH; summarizeInstallFailure → guidance
+│   ├── agent-detection.ts       # First-run agent detection: detectAvailableAgents (probe commands; checkExistence for absolute commands incl. Windows PATHEXT; per-agent onResult), the pure fact probes detectReadyAgents / detectCliOnlyAgents / detectNodeAvailable / detectPathMissingAgents with the smoke markers (parseDetectionMarkers), and default-by-priority selection (pure)
+│   ├── first-run-store.ts       # First-run facts store (design C): the detection caches, detection epoch, per-agent ready answers, setup registry and its settlement, the 600 ms Settings re-detect debounce; injected deps, `plugin.ts` delegates to it
+│   ├── first-run-gate.ts        # First-run gate (design C): buildFirstRunCardInput / isFirstRunCardVisible (one definition of "a card is visible" for the card and every start and send gate), firstRunAgentsFrom, isBuiltInAgent, shouldHoldWhatsNew (pure)
+│   ├── agent-installer.ts       # In-plugin agent install (first-run): one-line npm -g install; buildInstallEnv builds the PATH with buildAgentSearchPath from the store's global search inputs; called only from the first-run store; summarizeInstallFailure → guidance
 │   ├── agent-packages.ts        # Built-in agent install metadata (npm package, docs setup slug, install-command form) — single source of truth
-│   ├── builtin-agents.ts        # The one list of built-in agents (settings keys in presentation order) + ids and commands key derived from it (I313); type-only imports, so the normalizer can use it
+│   ├── builtin-agents.ts        # The one list of built-in agents (settings keys in presentation order) + ids and the per-agent detection input key (`detectionInputKey`) derived from it (I313); type-only imports, so the normalizer can use it
 │   ├── session-state.ts         # Session state updates (legacy mode/model, config restore)
 │   ├── message-state.ts         # Message array transforms (upsert, merge, streaming apply); replayed user text is stripped of injected blocks here (I222)
 │   ├── message-sender.ts        # Prompt preparation + sending (pure functions)
 │   ├── carried-over-preview.ts  # Cross-agent carry-over preview builder (pure)
 │   ├── carry-over-builder.ts    # Carry-over transcript + content blocks for an agent switch or a fallback to a new session (pure)
-│   ├── ai-title-service.ts      # F15 Rename with AI: local-transcript excerpt, title-only prompt, tolerant reply parse, requestAiTitle over the side-title port
+│   ├── ai-title-service.ts      # F15 Rename with AI: local-transcript excerpt, title-only prompt, tolerant reply parse, requestAiTitle over the side-title port; I387: buildAiRenameDeps (ChatPanel's ref-read wiring) + runAiRename (decide → wake → decide → ask)
 │   ├── retire-live-session.ts   # I210 executor for decideSessionIntent's `retire`: session/close the old session, or respawn (also the close-failed fallback). I259: first deletes a never-sent session (discardUnsentSession, ≤ 1 s, never throws); retireClosedTabClient for tab close
 │   ├── chat-exporter.ts         # Markdown export with frontmatter
 │   ├── view-registry.ts         # Multi-view management, focus, broadcast
@@ -95,6 +101,7 @@ src/
 │   ├── migrate-legacy-view-type.ts # I157: lossless in-place re-home of panels persisted under the legacy "agent-client-chat-view" type (skipped when Agent Client owns it)
 │   ├── session-dispatch-port.ts # Detached composer-independent send seam (canSendNow via ready+idle gate; a2ui actions dispatch here, never fireOrQueue)
 │   ├── recently-closed-stack.ts # F13 undo-close: closed-tab record + LIFO push/pop/build (pure)
+│   ├── toggle-restore.ts        # I400: reopen chat panels after a Settings disable → enable — unload snapshot of open chat leaf ids (device-local storage), onUserEnable restore loop, per-leaf-id pending pairing taken on ChatView mount
 │   ├── message-queue-logic.ts   # #82 queue-of-one pure decisions: queue/flush/Enter-action/broadcast-skip
 │   ├── queue-orchestration-reducer.ts # #82 dispatch-owning single-slot reducer: (state,event)->{state,effects}; flush is raw-by-construction (closes Q4)
 │   ├── quick-prompts-logic.ts   # Quick Prompts pure logic: parse/label/slug-id/folder-scope/{{selection}}-resolve + the browser-true 2×2 action decision (where × commitment: fire/queue/insert/disabled/new-tab + foreground) + tag matching + launcher helpers (capRestingChips / parseQuickPromptTrigger / stripQuickPromptTrigger / rankLauncherPrompts)
@@ -125,7 +132,9 @@ src/
 │       └── context-validator.bench.ts  # context-validator throughput benchmark
 ├── hooks/                       # React custom hooks (state + logic)
 │   ├── useAgent.ts              # Facade: composes useAgentSession + useAgentMessages
-│   ├── useLazySession.ts        # Typing-as-intent session lifecycle (debounce + queued send)
+│   ├── useLazySession.ts        # Typing-as-intent session lifecycle (debounce + queued send); a call-time canStart gate returns "blocked" under a first-run card; wakeNow starts the agent for an explicit intent such as Rename with AI on an asleep tab (I387) or Try starting <Target> anyway (explicit bypass)
+│   ├── useFirstRunTabGate.ts    # First-run gates for one tab (design C § 6): useFirstRunTabGate (store subscription, setupNeeded, canStart, measured start), useFirstRunTabEffects (queued message back to a draft), useStoredFirstPrompt (a stored first prompt waits for its target's own ready answer)
+│   ├── useWhatsNewHold.ts       # What's new hold for a chat view (design C § 7): held while the active tab's (or, at zero tabs, the default) built-in agent isn't found, until that tab's session reaches ready; a tab's start is forgotten when its agent changes
 │   ├── useQueueOrchestration.ts # #82 React adapter over queueOrchestrationReducer: owns the pending slot, runs effects (acquire / flushDispatch=raw / clearComposer)
 │   ├── useTabPersistence.ts     # Save/restore per-leaf tab state across restarts
 │   ├── useTabSessionState.ts    # Six-state per-tab session state machine
@@ -179,15 +188,19 @@ src/
 │   ├── ChatView.tsx             # Sidebar view (ItemView wrapper)
 │   ├── chat-view-type.ts        # I157: namespaced "agent-console-chat-view" view-type constant (avoids collision with upstream Agent Client)
 │   ├── TabBar.tsx               # Tab bar UI for parallel agent sessions (drag-reorder, +button, status icons)
+│   ├── HelperBanner.tsx         # Banner above a helper tab's messages: "Started by ‹parent›" (a button while the parent tab is open), the shared-folder line and the agent's reported status
 │   ├── TabRail.tsx              # Vertical tab rail (Tab display: Vertical): status-icon keys, piano-key flyouts, resize handle; owns the rail width state ([[Agent Console Vertical Tab Rail]])
 │   ├── TabsLayout.tsx           # One-root, fixed-slot layout for strip or rail + useTabDisplay (primitive subscription) so a display switch never remounts a panel; optional `notice` slot above the panels
 │   ├── WhatsNewCard.tsx         # "What's new" card shown once per chat view after an update (I300) + useWhatsNewNotice (stable element, called above ChatView's zero-tab early return); memoized, three primitive subscriptions
-│   ├── tab-state-icon.tsx       # stateIcon / stateIconClass / stateLabel / TabStateIcon (decorative mode) shared by strip, tab list and rail
-│   ├── tab-menus.ts             # Tab context menu + chevron tab list, shared by TabBar and TabRail ('Close below' on the rail)
+│   ├── tab-state-icon.tsx       # stateIcon / stateIconClass / stateLabel / TabStateIcon (decorative mode) and HelperMark (the helper-tab mark) shared by strip, tab list and rail
+│   ├── tab-menus.ts             # Tab context menu, shared by TabBar and TabRail ('Close below' on the rail)
+│   ├── TabListModal.ts          # Searchable tab list: the chevron panel (SuggestModal anchored under ˅, search, sort Menu, last-activity times, row ✕ and Shift+Delete close) + createTabSnapshotSource (saved records read once per open) – [[Agent Console Type to Filter Tab List]]
+│   ├── useTabListPanel.ts       # Opens ChatView's tab list panel, pushes the live tab list into it, routes close/choose through the latest handlers (ref-backed, T12)
 │   ├── keyboard-focus.ts        # isKeyboardFocus (:focus-visible) — rail flyouts open on keyboard focus only
 │   ├── tab-rename.ts            # commitTabRename — save step of the tab rename flow: duplicate check → label → single-writer persist → rename-tab focus contract (TS-I09)
 │   ├── TabErrorBoundary.tsx     # Per-tab React error boundary with Retry
-│   ├── ZeroTabLanding.tsx       # Zero-tab landing screen shown when every tab is closed (minimal placeholder in Slice 1; reason-tagged empty-state shell in Slice 2)
+│   ├── ZeroTabLanding.tsx       # Zero-tab landing screen shown when every tab is closed and the default agent is usable (the first-run card takes its place otherwise)
+│   ├── FirstRunCard.tsx         # First-run card (design C): useFirstRunFacts (store subscription + probe start at zero tabs), useFirstRunCard (resolver input via buildFirstRunCardInput, card-local view state, clicks to the plugin store), FirstRunCardView (real buttons, aria-live body)
 │   ├── ChatHeader.tsx           # Header (sidebar chat view)
 │   ├── MessageList.tsx          # Message list (native browser scroll; inactive tabs render a placeholder, so no bubbles mount while hidden) + JumpToReplyStartAnchor (sticky zero-height wrapper, IntersectionObserver visibility, up chevron) and the "Jump to start of latest reply" command listener; Chat Timestamps PR 3: TurnStatusLine (Waiting on you, or the ticker's title + facts) and toolRunState for tool bubbles
 │   ├── A2uiSurfaceHost.tsx      # Agent-emitted buttons-v0 surface host: validate-at-edge, native buttons, resolver-gated enablement, inert fallback
@@ -233,7 +246,13 @@ src/
 │   ├── a2ui-dispatch.ts            # deriveA2uiTabDispatch — pure tab-level resolver for what activating an interactive-surface control does (sendNow / acquireAndSend / refuse+reason); read by BOTH the surface renderer (via deriveSurfaceActionAffordance) and SessionDispatchPort so an enabled button always has a dispatchable port; gates on intent, not connection state (A2UI-I08)
 │   ├── a2ui-surface-refusal.ts     # deriveSurfaceScopedRefusal — answered / pending / superseded / streaming, checked before any tab state; shared by deriveSurfaceActionAffordance and A2uiSurfaceHost (which skips subscribing to turn state when it refuses) (I376)
 │   ├── ai-title-apply.ts           # decideAiTitleApply — F15: apply an AI title only if the user didn't rename meanwhile; suffix on collision
-│   ├── ai-rename-affordance.ts     # deriveAiRenameAffordance — I210: Rename with AI is disabled when the agent can't close the side session
+│   ├── ai-rename-affordance.ts     # deriveAiRenameAffordance — I210: Rename with AI is disabled when the agent can't close the side session (known from the running process or the launch-keyed cache, I387); `hidden` in an attached helper tab
+│   ├── ai-rename-notice.ts         # decideAiRenameNotice — I387: apply the title, show one notice, or stay silent (tab closed during the wake, superseded wake)
+│   ├── rail-renaming-mark.ts       # deriveRailRenamingMark — I387: where a rail key shows a running Rename with AI (beside the name, or a corner badge on the icons-only rail; the state icon always stays)
+│   ├── ai-rename-start.ts          # decideAiRenameStart — I387: a Rename with AI click asks now, wakes the tab first (through useLazySession.wakeNow), or reports no-content / unsupported; no lifecycle input
+│   ├── helper-tab.ts               # Agent-Spawned Sessions: engine titles, the helper parent and sender labels, the attachment-epoch guard (decideEpochStop, makeEpochGuard), rowForkBlocked, hasSentUserMessage
+│   ├── turn-prompt.ts              # isTurnPrompt, hasConversation, findTurnStampCarriers — the engine-started turn's anchor row counts as a turn prompt (§11)
+│   ├── closes-sessions.ts          # resolveClosesSessions — I387: can the launch this tab would use close a side session (running process, else agentCapabilityCache by next launch key, else unknown)
 │   ├── agent-picker-options.ts     # deriveAgentPickerOptions — pure landing agent-picker resolver (detection-gated, default-first, shown only on a real choice)
 │   ├── attach-intake.ts            # deriveAttachIntake — may the composer take files now (hidden / open / locked while queued / full); one decision for the attach button, drop, file paste and remove × (I319); returns the tooltip halves
 │   ├── agent-switch.ts             # Switch a lazy tab's agent so the first message connects to the switched agent; decideSessionIntent's `retire` closes or respawns the old session on a same-process New chat (I210)
@@ -241,7 +260,9 @@ src/
 │   ├── composer-focus.ts           # Focus composer textarea + caret at end (restored-draft mount, TP-I03); send→refocus timing seam (I173)
 │   ├── deriveTabLabel.ts           # Derive tab label from session / first message
 │   ├── conversation-empty-state.ts # deriveConversationEmptyState — the tab's empty conversation copy (restoring > session gone > lazy state; I40, I249, I282) + shouldShowRecoverableHistory (I72 banner, hidden once gone)
-│   ├── empty-state-view.ts         # deriveEmptyStateView — pure empty-state affordance resolver (location × hasDetectedAgent → reason + redetect/installRows/agentPicks/landingActions/settings/hint); shared by GettingStarted (in-tab) and the zero-tab landing so the two can't drift
+│   ├── first-run-card.ts           # resolveFirstRunCard — the first-run card (design C): one step per facts × target × setup entry × view, rows 2 > 6a > 3 > 3′ > 6b > 4 > 5; settlePending (a probe older than the setup's epoch never settles it); install command and first-run priority
+│   ├── mention-attachments.ts      # decideMentionAttachments — which referenced notes attach on a send: one budget for pills and inlining, pinned refs free, auto-default slot reserved
+│   ├── detached-send.ts            # heldSendMessage / flushSendOptions — button (A2UI) sends stay detached when held, so they attach no notes and keep the composer draft
 │   ├── first-message.ts            # isFirstMessageOfSession — a send is a first message only on an empty transcript of a session that does not already exist (restored/forked tabs never are; I241)
 │   ├── image-intake-notice.ts      # deriveImageIntakeNotice — which notice when an image arrives before image support is known (paste vs attach wording; "agent didn't start" on error)
 │   ├── header-agent.ts             # deriveHeaderAgent / deriveHeaderModelName / deriveConfirmedModelDiffers / deriveHeaderEngine — which agent, model and engine the header names; reads modes via session-modes (I207)
@@ -265,6 +286,7 @@ src/
 │   ├── reload-path.ts              # decideReloadPath — soft reload: busy (acquisition in flight), reload (session bound; I229 resume), or connect (no bound session: restart, then the first-send acquisition; I251)
 │   ├── keep-session-id.ts          # decideKeepSessionId — whether a tab losing its live session keeps the id for its next connect (messages on screen, or a held kept id); idle release (I237) and a failed bound reload (I318)
 │   ├── load-replay.ts              # decideLoadReplay — did a successful session/load replay the conversation (loaded) or come back empty (Kiro V3 answers an unknown id with an empty session; I264)
+│   ├── toggle-restore.ts           # I400: open-chat-panels record parse/merge (never carries closed panels; retry ids only from the restore) + planToggleRestore (saved, valid, worth-restoring, not already open)
 │   ├── restore-failure.ts          # decideRestoreFailure — after a kept id fails to load: fallback with the transcript (local record or transcript on screen, or engine change; I246), gone (agent rejected or emptily loaded a row with nothing local; I282), or connect-failed (agent never answered)
 │   ├── chat-target.ts              # deriveChatTarget (open-tab / unmounted-tab / history / missing, by chat ID only) + savedTabChatId, findPanelTabForChat, usableChatId, planHistoryOpen, copyLinkResult (Chat ID)
 │   ├── settings-import-offer.ts    # mayOfferSettingsImport — gate for the first-run settings-import offer; an upgrading install never sees it (I306)
@@ -273,6 +295,7 @@ src/
 │   ├── session-title.ts            # Pure session-title resolver (I224/I227): resolveSessionTitle(local > agent > none, drops placeholder agent titles), overlayLocalTitles (Agent-view rows, live + cached, by session id), deriveRestoreTabLabel (restored/forked tab label); deriveSessionRecordTitle reads it too
 │   ├── stamp-age.ts                # deriveStampAge — a stamp's hover age in minutes/hours/calendar days/weeks/months/years; never a date (Chat Timestamps)
 │   ├── stamp-date-scope.ts         # deriveStampDateScope — today / thisYear / otherYear for a stamp, from the day store's DST-safe bounds (Decision 7)
+│   ├── tab-search.ts               # Searchable tab list core: buildTabSearchCandidates, rankTabSearch (field tier → score → tab order), sortTabList (six sorts, status groups), formatShortAgo, clipMatchValue, record index (record id then session id), lastActivityOf (lastTurnAt → updatedAt), deriveTabListAnchor / decideAnchorWait
 │   ├── tab-unseen.ts               # nextTabUnseen / isBeingViewed — the tab's unseen-result flag: a turn ending while the tab isn't viewed marks finished or stopped early; viewing or sending clears it; a cancel never marks
 │   ├── working-indicator.ts        # decideIndicatorTransition — which exit the working face plays when sending stops: happy on endTurn/unknown, close on any other ending, hide under reduced motion
 │   ├── tab-keyboard-nav.ts         # deriveTabKeyTarget — pure resolver for Left/Right/Home/End focus movement across the tab strip (WAI-ARIA tabs, manual activation; TS-I08); `orientation: "vertical"` uses Up/Down for the tab rail
@@ -304,9 +327,9 @@ src/
 │   ├── toolCallSummary.ts       # One-row tool-call summary derivation
 │   ├── toolCallDiff.ts          # Pure unified-diff computation shared by ToolCallBlock + the line-count badge
 │   ├── args.ts                  # Forgiving Arguments-field parse/format (shell-tokenize spaces+newlines, round-trip quoting) — I162
-│   ├── paths.ts                 # Path resolution, file:// URI
+│   ├── paths.ts                 # Path resolution, file:// URI; buildAgentSearchPath / withSearchPath / readEnvPath — the PATH the spawn builds, shared by the spawn, the installer and detection; resolveCommandPath(command, { searchPath, nodeDir })
 │   ├── error-utils.ts           # ACP error conversion
-│   ├── mention-parser.ts        # @[[note]] detection/extraction
+│   ├── mention-parser.ts        # Note references, both `@[[note]]` and bare `[[note]]`: picker trigger detection (line-bounded), no-padding replacement, findNoteReferences (outside code), resolveNoteReference (empty source path, .md only)
 │   ├── picker-sources.ts        # Pure projections of mentions / slash / quick-prompts into the unified PickerItem model + per-source footer instructions (Unified Picker Control)
 │   ├── slash-command-logic.ts   # Pure / trigger detection (start-of-line only) + command filtering (Unified Picker Control Tier 3)
 │   ├── link-leaf.ts             # Resolve click modifiers → Obsidian leaf/pane (Keymap.isModEvent) for internal links
@@ -320,7 +343,7 @@ src/
 │   ├── update-flush-scheduler.ts # createUpdateFlushScheduler — visibility-immune session-update flush (rAF stalls in backgrounded windows) (I168)
 │   ├── time-fields.ts           # Chat Timestamps: gap-stamp threshold + the load-edge validator for the epoch-ms time fields (a value it can't trust becomes null = unknown)
 │   ├── time-format.ts           # Chat Timestamps: cached Intl clock formatters keyed by zone (explicit timeZone, safe fallback), computeDayBounds, formatStampTime, formatStampAge, formatDuration, formatShortAge (the live line's and rows' `10s ago`)
-│   ├── menu-registry.ts         # Tracks open Menu popups; closes them on plugin unload (reload-safety)
+│   ├── menu-registry.ts         # Tracks open Menu popups; closes them on plugin unload (reload-safety); showMenuAtEvent / showMenuBelowElement positioning
 │   ├── mcp-auth-affordance.ts   # Pure resolver: auth-failed tool call → inline re-auth affordance decision
 │   ├── command-palette.ts       # Pure start-a-chat + context-gating decisions (computeStartChat, isChatCommandAvailable)
 │   ├── tab-agent-invariant.ts   # Pure fail-loud invariant: a tab's live session agent == its selected agent
@@ -451,7 +474,7 @@ Thin wrapper that:
 **settings-normalizer**: Validation helpers (str, bool, num, enumVal, obj, strRecord, xyPoint) + toAgentConfig + parseChatFontSize + DEFAULT_SETTINGS + normalizeRawSettings (the single raw→typed settings mapping, shared by loadSettings and the import adapter)
 **import/**: Cross-plugin settings migration. ImportSource interface + agentClientAdapter (reads the upstream agent-client data.json, reuses normalizeRawSettings, ports API keys by reference or migrates legacy plaintext) + registry (createImportSources).
 **session-helpers**: Pure functions — buildAgentConfigWithApiKey, findAgentSettings, getAvailableAgents
-**agent-detection**: Pure functions — detectAvailableAgents (parallel command probes via injected resolver), pickDefaultAgentId / chooseFirstRunDefault (priority-ordered first-run default). Used by plugin.detectAgents() (session-cached) for first-run default selection and the getting-started empty state.
+**agent-detection**: Pure functions — detectAvailableAgents (parallel command probes via injected resolver, with the spawn's search path per agent), the first-run fact probes, pickDefaultAgentId / chooseFirstRunDefault (priority-ordered first-run default). The probes run inside the first-run facts store (first-run-store), which owns the caches and the detection epoch; plugin.detectAgents() delegates to it, so onboarding, the landing picker and the first-run card share one probe per epoch.
 **session-state**: Pure functions — applyLegacyValue, tryRestoreConfigOption, restoreLegacyConfig
 **message-state**: Pure functions — applySingleUpdate, applyUpsertToolCall, mergeToolCallContent, findActivePermission, selectOption
 **message-sender**: Pure functions — preparePrompt (embedded context vs XML text, shared helpers), sendPreparedPrompt (auth retry)
@@ -474,7 +497,10 @@ type SessionUpdate =
   | SessionInfoUpdate        // Session metadata changed
   | UsageUpdate              // Context window usage
   | ConfigOptionUpdate       // Config options changed
-  | ProcessErrorUpdate;      // Process-level error (spawn failure, command not found)
+  | ProcessErrorUpdate       // Process-level error (spawn failure, command not found)
+  | ModelUpdate              // Model changed
+  | EngineTurnEffectUpdate   // Kiro V3: a turn the engine started or ended (Agent-Spawned Sessions §3)
+  | SessionNotificationUpdate; // Kiro V3: a message another session sent this one (§4)
 ```
 
 ### Key Interfaces
@@ -510,7 +536,7 @@ interface ISettingsAccess {
 2. **Services have zero React imports**: Pure functions and classes in `services/`. No useState, useCallback, React.Dispatch, etc.
 3. **ACP isolation**: All `@agentclientprotocol/sdk` imports confined to `acp/`. AcpClient is UI-facing, AcpHandler is SDK-facing.
 4. **Types have zero deps**: No `obsidian`, no SDK, no React in `types/`
-5. **Single event channel**: All agent events (messages, session updates, permissions, errors) flow through `onSessionUpdate`. No special callback paths.
+5. **Single event channel**: All agent events (messages, session updates, permissions, errors) flow through `onSessionUpdate`. No special callback paths. The two connection-scoped exceptions are the MCP auth channel (`types/mcp-auth.ts`) and `onHelperEvent` (a helper session linked to this connection, Agent-Spawned Sessions).
 6. **Context for services**: plugin, acpClient, vaultService, settingsService via ChatContext
 7. **Decision functions live in `resolvers/`**: a new `derive*`/`decide*` goes in `src/resolvers/` — that zone bans React/Obsidian/SDK imports and requires strictly exhaustive switches with no `default`. Writing one outside it fails `src/__tests__/resolver-zone.test.ts` unless grandfathered there with a reason.
 
@@ -594,7 +620,7 @@ Agent Console runs on all three desktop platforms. Shared code must not bake in 
 4. Update `ui/SettingsTab.ts` for configuration UI
 
 ### Modify Message Types
-1. Update `ChatMessage`/`MessageContent` in `types/chat.ts`
+1. Update `ChatMessage`/`MessageContent` in `types/chat.ts`. `Role` has `user`, `assistant` and `system` (rows the plugin writes, §11); a reader that finds a turn's prompt uses `isTurnPrompt` (`resolvers/turn-prompt.ts`), not `role === "user"`
 2. If adding new session update type:
    - Add to `SessionUpdate` union in `types/session.ts`
    - Handle in `hooks/useAgentMessages.ts` (for message-level) or `hooks/useAgentSession.ts` (for session-level)

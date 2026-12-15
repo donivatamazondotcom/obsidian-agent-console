@@ -29,10 +29,15 @@ import type {
 	AgentCapabilityCacheEntry,
 } from "../types/session";
 import type { PerLeafTabState } from "../types/tab";
+import {
+	DEFAULT_TAB_LIST_SORT,
+	TAB_LIST_SORTS,
+	type TabListSort,
+} from "../types/tab-search";
 import type { PluginUpdateCache } from "../resolvers/update-check-decision";
 import { migrateContextNoteSettings } from "./settings-migration";
 import { normalizeSavedSessions } from "./session-record";
-import type { BaseAgentSettings } from "../types/agent";
+import type { BaseAgentSettings, KiroSessionToolsSettings } from "../types/agent";
 import type { AgentConfig } from "../acp/acp-client";
 import {
 	DEFAULT_TITLE_STRATEGY,
@@ -182,6 +187,21 @@ export const normalizeEnvVars = (value: unknown): AgentEnvVar[] => {
 };
 
 // Rebuild a custom agent entry with defaults and cleaned values
+/**
+ * Total reader for an agent's saved Kiro session tools. Keeps only boolean
+ * `true` values for the switches this build ships (the slice (a) cut:
+ * `awareness`); anything else, including a `local` or `messaging` value
+ * synced from a newer version, is dropped. Undefined when nothing is on, so
+ * the field is persisted only when a toggle is on.
+ */
+export function readKiroSessionTools(
+	raw: unknown,
+): KiroSessionToolsSettings | undefined {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+	const rec = raw as Record<string, unknown>;
+	return rec.awareness === true ? { awareness: true } : undefined;
+}
+
 export const normalizeCustomAgent = (
 	agent: Record<string, unknown>,
 ): CustomAgentSettings => {
@@ -214,6 +234,10 @@ export const normalizeCustomAgent = (
 		...(() => {
 			const engine = readKiroEngineSetting(agent ?? {});
 			return engine === "default" ? {} : { engine };
+		})(),
+		...(() => {
+			const tools = readKiroSessionTools(agent?.kiroSessionTools);
+			return tools ? { kiroSessionTools: tools } : {};
 		})(),
 	};
 };
@@ -376,6 +400,20 @@ function readTabDisplay(raw: unknown, fallback: TabDisplay): TabDisplay {
 	if (raw === "horizontal" || raw === "vertical") return raw;
 	getLogger().warn(
 		`[Settings] Ignoring invalid tabDisplay ${JSON.stringify(raw)}; using ${fallback}`,
+	);
+	return fallback;
+}
+
+/**
+ * `tabListSort`: the chevron tab list's sort. Missing (every install before
+ * the searchable list) → the default without a log; any other invalid value
+ * is logged and defaulted, never coerced.
+ */
+export function readTabListSort(raw: unknown, fallback: TabListSort): TabListSort {
+	if (raw === undefined) return fallback;
+	if ((TAB_LIST_SORTS as readonly unknown[]).includes(raw)) return raw as TabListSort;
+	getLogger().warn(
+		`[Settings] Ignoring invalid tabListSort ${JSON.stringify(raw)}; using ${fallback}`,
 	);
 	return fallback;
 }
@@ -617,6 +655,7 @@ export const DEFAULT_SETTINGS: AgentClientPluginSettings = {
 	tabDisplay: "horizontal",
 	tabRailWidth: RAIL_ICON_WIDTH,
 	tabRailNamedWidth: RAIL_DEFAULT_NAMED_WIDTH,
+	tabListSort: DEFAULT_TAB_LIST_SORT,
 	confirmCloseWithMultipleTabs: true,
 	quickPromptsFolder: "Quick Prompts",
 };
@@ -785,6 +824,10 @@ export function normalizeRawSettings(
 			env: normalizeEnvVars(rki.env),
 			defaultWorkingDirectory: str(rki.defaultWorkingDirectory, ""),
 			engine: migrateKiroEngine(rki, raw),
+			...(() => {
+				const tools = readKiroSessionTools(rki.kiroSessionTools);
+				return tools ? { kiroSessionTools: tools } : {};
+			})(),
 		},
 		opencode: {
 			id: D.opencode.id,
@@ -933,6 +976,7 @@ export function normalizeRawSettings(
 			raw.tabRailNamedWidth,
 			D.tabRailNamedWidth,
 		),
+		tabListSort: readTabListSort(raw.tabListSort, D.tabListSort),
 		confirmCloseWithMultipleTabs:
 			typeof raw.confirmCloseWithMultipleTabs === "boolean"
 				? raw.confirmCloseWithMultipleTabs

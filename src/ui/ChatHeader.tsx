@@ -37,6 +37,11 @@ export interface ChatHeaderProps {
 	onReload: (hard: boolean) => void;
 	/** True while a reload is in progress — spins the ↻ icon for feedback. */
 	isReloading?: boolean;
+	/**
+	 * [[Agent-Spawned Sessions]] §2: in an attached helper tab, why
+	 * Shift-click does nothing. Shown as the tooltip's second line.
+	 */
+	hardReloadNote?: string;
 	/** Callback to export the chat */
 	onExportChat: () => void;
 	/** Callback to show the header menu at the click position */
@@ -319,6 +324,7 @@ export function ChatHeader({
 	onUpdateClick,
 	onReload,
 	isReloading,
+	hardReloadNote,
 	onExportChat,
 	onShowMenu,
 	onOpenHistory,
@@ -343,7 +349,11 @@ export function ChatHeader({
 				)}
 				<NavActionButton
 					icon="refresh-cw"
-					label={t("chat.header.reloadTooltip")}
+					label={
+						hardReloadNote
+							? `${t("chat.header.reloadTooltip")}\n${hardReloadNote}`
+							: t("chat.header.reloadTooltip")
+					}
 					onClick={(e) => onReload(e.shiftKey)}
 					spinning={isReloading}
 					focusCluster

@@ -6,7 +6,7 @@
  * The picker used to be an inline Obsidian Menu built verbatim from
  * `getAvailableAgents()` — a straight enumeration with no decision. On the
  * landing that has two problems: it offers agents that aren't installed
- * (picking one spawns a tab that dead-ends in getting-started), and it shows a
+ * (picking one spawns a tab that shows only the first-run card), and it shows a
  * one-item "choice" when only one agent exists (the composer's default launch
  * already covers that). Those are real derivations — which agents, in what
  * order, shown when — so per the "one decision = one pure resolver" tenet they
@@ -34,7 +34,7 @@ export interface AgentPickerInput {
 	/** All configured agents (built-in + custom), in their settings order. */
 	available: AgentSummary[];
 	/** Detected-as-installed agent ids, or null while detection is unresolved. */
-	detected: Set<string> | null;
+	detected: ReadonlySet<string> | null;
 	/** The default agent id (marked in the options). */
 	defaultAgentId: string;
 }

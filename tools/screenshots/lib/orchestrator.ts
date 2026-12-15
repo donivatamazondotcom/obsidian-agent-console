@@ -50,6 +50,13 @@ import * as semver from "semver";
 
 /** I205: JSON-quoted current chat view type for the in-page expressions. */
 const VIEW_JSON = JSON.stringify(VIEW_TYPE_CHAT);
+/** The plugin's raw first-run probes, which forceGettingStarted stubs. */
+const DETECTION_PROBES_JSON = JSON.stringify([
+	"probeInstalledAgents",
+	"probeCliOnly",
+	"probeNode",
+	"probePathMissing",
+]);
 
 /** Subset of Cdp used by the orchestrator (for DI). */
 export interface CdpLike {
@@ -588,12 +595,13 @@ export async function captureEntry(
 				{ awaitPromise: true },
 			);
 		}
-		// forceGettingStarted stubs the plugin's agent detection; a later entry
-		// would see "no agents" (zero-tab-landing showed the getting-started
-		// shell). The prior state holds a Promise, so it stays on the page.
+		// forceGettingStarted stubs the plugin's raw detection probes (the
+		// first-run facts store calls them at probe time); a later entry would
+		// see "no agents" (zero-tab-landing showed the first-run card). The
+		// prior methods are functions, so they stay on the page.
 		if (stubsDetection) {
 			await deps.cdp.evaluate(
-				`(() => { const p = app.plugins.plugins["agent-console"]; p.__acCaptureDetectPrior = { promise: p._detectedAgentsPromise, own: Object.prototype.hasOwnProperty.call(p, "detectAgents"), fn: p.detectAgents }; return true; })()`,
+				`(() => { const p = app.plugins.plugins["agent-console"]; const prior = {}; for (const m of ${DETECTION_PROBES_JSON}) prior[m] = { own: Object.prototype.hasOwnProperty.call(p, m), fn: p[m] }; p.__acCaptureDetectPrior = prior; return true; })()`,
 			);
 		}
 		// collapseLeftSidebar / rightSplitWidth change workspace layout, which
@@ -612,7 +620,7 @@ export async function captureEntry(
 		if (stubsDetection) {
 			await deps.cdp
 				.evaluate(
-					`(() => { const p = app.plugins.plugins["agent-console"]; const prior = p.__acCaptureDetectPrior; if (!prior) return false; if (prior.own) p.detectAgents = prior.fn; else delete p.detectAgents; p._detectedAgentsPromise = prior.promise; delete p.__acCaptureDetectPrior; return true; })()`,
+					`(() => { const p = app.plugins.plugins["agent-console"]; const prior = p.__acCaptureDetectPrior; if (!prior) return false; for (const m of Object.keys(prior)) { if (prior[m].own) p[m] = prior[m].fn; else delete p[m]; } delete p.__acCaptureDetectPrior; p.clearAgentDetectionCache?.(); return true; })()`,
 				)
 				.catch(() => {});
 		}
@@ -925,11 +933,11 @@ async function captureEntryWithSettings(
 			const { defaultAgentId, detectedAgentIds } =
 				entry.initialState.forceGettingStarted;
 			await deps.cdp.evaluate(
-				`(() => { const p = app.plugins.plugins["agent-console"]; const det = new Set(${JSON.stringify(
+				`(() => { const p = app.plugins.plugins["agent-console"]; const det = ${JSON.stringify(
 					detectedAgentIds,
-				)}); p._detectedAgentsPromise = Promise.resolve(det); p.detectAgents = async () => det; p.settings.defaultAgentId = ${JSON.stringify(
+				)}; p.probeInstalledAgents = async (onResult) => { for (const id of det) onResult?.(id, true); return new Set(det); }; p.probeCliOnly = async () => new Set(); p.probeNode = async () => true; p.probePathMissing = async () => new Map(); p.settings.defaultAgentId = ${JSON.stringify(
 					defaultAgentId,
-				)}; return true; })()`,
+				)}; p.clearAgentDetectionCache?.(); return true; })()`,
 			);
 		}
 		if (entry.initialState?.clickRibbon) {

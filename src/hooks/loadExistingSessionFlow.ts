@@ -12,6 +12,12 @@ import {
 import { decideLoadReplay } from "../resolvers/load-replay";
 import type { RestoreFailureKind } from "../resolvers/restore-failure";
 import { classifyLoadError } from "../acp/load-error";
+import { isAttachedSessionError } from "../utils/error-utils";
+
+/** I282 plus §2 Failed acquisition: what kind of failure a load error was. */
+function classifyRestoreError(err: unknown): RestoreFailureKind {
+	return isAttachedSessionError(err) ? "attached" : classifyLoadError(err);
+}
 
 /**
  * `fallbackReason` on a failure says why the session couldn't be reopened
@@ -88,7 +94,7 @@ export async function loadExistingSessionFlow(
 		return {
 			ok: false,
 			error: err instanceof Error ? err : new Error(String(err)),
-			failure: classifyLoadError(err),
+			failure: classifyRestoreError(err),
 		};
 	} finally {
 		if (haveLocalHistory) setIgnoreUpdates(false);
@@ -102,6 +108,11 @@ export async function loadExistingSessionFlow(
  */
 export interface ReconnectClientPort {
 	isInitialized: () => boolean;
+	/**
+	 * A helper tab's attached client ([[Agent-Spawned Sessions]] §2 Adopt).
+	 * Optional: older fakes lack it, and a missing one isn't attached.
+	 */
+	isAttached?: () => boolean;
 	getInitializeResult: () => {
 		capabilities: AgentCapabilities;
 		/** Engine the process was launched with (I235). */
@@ -179,6 +190,22 @@ export async function reconnectExistingSession(
 				ok: false,
 				error: err instanceof Error ? err : new Error(String(err)),
 				failure: "initialize",
+			};
+		}
+	}
+	// §2 Adopt: the helper is already live on the parent's process. Its load
+	// sends nothing and replays nothing, so there is no replay to suppress,
+	// no resume, and no engine to compare (the parent's engine runs it).
+	if (client.isAttached?.()) {
+		try {
+			const result = await client.loadSession(sessionId, cwd);
+			args.onLoaded(result);
+			return { ok: true, sessionId: result.sessionId };
+		} catch (err) {
+			return {
+				ok: false,
+				error: err instanceof Error ? err : new Error(String(err)),
+				failure: classifyRestoreError(err),
 			};
 		}
 	}

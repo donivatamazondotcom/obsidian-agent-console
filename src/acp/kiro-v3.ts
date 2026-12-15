@@ -49,6 +49,20 @@ export interface KiroV3SessionMeta {
 	modeId?: string;
 	modelId?: string;
 	effortLevel?: string;
+	/** Session tools the client turns on (`sessionTools.<name>.enabled`). */
+	settings?: {
+		sessionTools: { awareness?: { enabled: true }; local?: { enabled: true } };
+	};
+}
+
+/** Session tools to state on `session/new` (only `true` values). */
+export interface InitialSessionTools {
+	awareness?: boolean;
+	/**
+	 * "Start helper sessions" (`sessionTools.local`). b2 sets it only through
+	 * the dev override ([[Agent-Spawned Sessions]] Delivery plan).
+	 */
+	local?: boolean;
 }
 
 export interface KiroV3Launch {
@@ -59,7 +73,10 @@ export interface KiroV3Launch {
 }
 
 /** v2-only flags v3 rejects. `value` = the flag takes an argument. */
-const V2_ONLY_FLAGS: Record<string, { value: boolean; meta?: keyof KiroV3SessionMeta }> = {
+const V2_ONLY_FLAGS: Record<
+	string,
+	{ value: boolean; meta?: "modeId" | "modelId" | "effortLevel" }
+> = {
 	"--agent": { value: true, meta: "modeId" },
 	"--model": { value: true, meta: "modelId" },
 	"--effort": { value: true, meta: "effortLevel" },
@@ -233,6 +250,13 @@ export function relaunchConfig(config: AgentConfig): AgentConfig {
 }
 
 /**
+ * The message cap slice (b) states when "Start helper sessions" is on
+ * ([[Agent-Spawned Sessions]] §4): long unattended runs stall at the engine's
+ * default of 50; the engine allows up to 500.
+ */
+export const KIRO_HELPER_DELIVERY_LIMIT = 200;
+
+/**
  * `initialize` client capabilities. `baseMeta` carries the client's own
  * `_meta` entries (the a2ui binding); the v2 shape is otherwise unchanged.
  */
@@ -247,7 +271,23 @@ export function buildClientCapabilities(
 		// client responsible for running hooks (the Kiro IDE model).
 		// `openExternalUrl`: the server sends `_kiro/openExternalUrl` for MCP
 		// sign-in; its handler is registered before `initialize` (S4).
-		meta.kiro = { hooks: { enabled: true, v2: true }, openExternalUrl: true };
+		const kiro: Record<string, unknown> = {
+			hooks: { enabled: true, v2: true },
+			openExternalUrl: true,
+		};
+		// Message cap (Agent-Spawned Sessions §4): only under
+		// `clientCapabilities._meta.kiro.settings` — a top-level `_meta` key
+		// is ignored with no error (T16); works beside the keys above (T18).
+		if (
+			typeof config.kiroDeliveryLimit === "number" &&
+			Number.isInteger(config.kiroDeliveryLimit) &&
+			config.kiroDeliveryLimit > 0
+		) {
+			kiro.settings = {
+				sendMessage: { deliveryLimit: config.kiroDeliveryLimit },
+			};
+		}
+		meta.kiro = kiro;
 	}
 	return {
 		fs: { readTextFile: false, writeTextFile: false },
@@ -280,6 +320,7 @@ export function acceptsInitialConfigPicks(config: AgentConfig | null): boolean {
 export function kiroV3SessionMeta(
 	config: AgentConfig | null,
 	picks: InitialConfigPicks = {},
+	sessionTools: InitialSessionTools = {},
 ): { _meta?: { kiro: KiroV3SessionMeta } } {
 	if (config?.kiroEngine !== "v3") return {};
 	const sessionMeta: KiroV3SessionMeta = {
@@ -287,6 +328,13 @@ export function kiroV3SessionMeta(
 	};
 	if (picks.modelId) sessionMeta.modelId = picks.modelId;
 	if (picks.effortLevel) sessionMeta.effortLevel = picks.effortLevel;
+	// The engine has no user-level default for these switches; stating them
+	// here is the only way to turn one on. Off toggles send nothing, so a
+	// default config keeps today's params ([[Agent-Spawned Sessions]] T1).
+	const tools: NonNullable<KiroV3SessionMeta["settings"]>["sessionTools"] = {};
+	if (sessionTools.awareness === true) tools.awareness = { enabled: true };
+	if (sessionTools.local === true) tools.local = { enabled: true };
+	if (Object.keys(tools).length > 0) sessionMeta.settings = { sessionTools: tools };
 	return Object.keys(sessionMeta).length > 0
 		? { _meta: { kiro: sessionMeta } }
 		: {};

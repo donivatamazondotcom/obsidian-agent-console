@@ -6,7 +6,7 @@
  * `unknown` rather than throwing, because ACP may add stop reasons.
  * See [[Tab Attention States]].
  */
-import type { TurnStopKind } from "../types/session";
+import type { EngineStopKind, TurnStopKind } from "../types/session";
 
 export function toTurnStopKind(raw: unknown): TurnStopKind {
 	switch (raw) {
@@ -23,4 +23,12 @@ export function toTurnStopKind(raw: unknown): TurnStopKind {
 		default:
 			return "unknown";
 	}
+}
+
+/**
+ * A Kiro V3 `turn_end` marker's `stopReason` ([[Agent-Spawned Sessions]] §3):
+ * the prompted-turn kinds plus `error`. Total.
+ */
+export function toEngineStopKind(raw: unknown): EngineStopKind {
+	return raw === "error" ? "error" : toTurnStopKind(raw);
 }

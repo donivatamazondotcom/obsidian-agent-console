@@ -4,6 +4,10 @@ Codex is OpenAI's AI coding assistant. You can use it with either an **API key**
 
 ## Install and Configure
 
+::: tip Already use `codex`?
+If Agent Console found a `codex` command but not its connector, an empty Codex tab shows **Add connector**, which runs step 1 for you. See [First Run](/getting-started/first-run).
+:::
+
 Open a terminal (Terminal on macOS/Linux, PowerShell on Windows) and run the following commands.
 
 1. Install codex-acp:

@@ -19,6 +19,7 @@
  * commit points: drag release, toggle, and debounced keyboard steps.
  */
 
+import { deriveRailRenamingMark } from "../resolvers/rail-renaming-mark";
 import * as React from "react";
 const {
 	useRef,
@@ -32,8 +33,15 @@ const {
 import { setIcon } from "obsidian";
 import type { TabInfo } from "../types/tab";
 import type { TabBarProps } from "./TabBar";
-import { TabStateIcon, stateLabel } from "./tab-state-icon";
-import { showTabContextMenu, showTabListMenu } from "./tab-menus";
+import {
+	HELPER_MARK_ICON,
+	HelperMark,
+	TabStateIcon,
+	helperMarkLabel,
+	helperParentLabelOf,
+	stateLabel,
+} from "./tab-state-icon";
+import { showTabContextMenu } from "./tab-menus";
 import { isKeyboardFocus } from "./keyboard-focus";
 import { holdNextActivationRefocus } from "./composer-focus";
 import { deriveTabKeyTarget } from "../resolvers/tab-keyboard-nav";
@@ -120,8 +128,10 @@ export function TabRail(props: TabRailProps) {
 		getAiRenameAffordance,
 		onCopyChatLink,
 		onAddTabWithAgent,
-		onRegisterShowTabList,
+		onOpenTabList,
+		onRegisterTabListAnchor,
 		settingsStore,
+		helperParentLabel,
 	} = props;
 
 	const uid = useId();
@@ -566,19 +576,18 @@ export function TabRail(props: TabRailProps) {
 		if (chevronRef.current) setIcon(chevronRef.current, "chevron-down");
 	}, []);
 
-	const showTabList = useCallback(() => {
-		chevronRef.current?.click();
-	}, []);
+	const getChevron = useCallback(() => chevronRef.current, []);
 	useEffect(() => {
-		onRegisterShowTabList?.(showTabList);
-	}, [onRegisterShowTabList, showTabList]);
+		onRegisterTabListAnchor?.(getChevron);
+	}, [onRegisterTabListAnchor, getChevron]);
 
+	// The panel is a modal; the flyout cools as it does for a menu.
 	const onChevronClick = useCallback(
-		(e: React.MouseEvent) => {
+		(e: React.MouseEvent<HTMLButtonElement>) => {
 			dispatch({ type: "menuOpened" });
-			showTabListMenu(e, { tabs, activeTabId, onSelectTab });
+			onOpenTabList?.(e.currentTarget);
 		},
-		[dispatch, tabs, activeTabId, onSelectTab],
+		[dispatch, onOpenTabList],
 	);
 
 	const onKeyContextMenu = useCallback(
@@ -771,8 +780,13 @@ export function TabRail(props: TabRailProps) {
 				{tabs.map((tab, index) => {
 					const isActive = tab.tabId === activeTabId;
 					const renaming = aiRenamingTabIds?.has(tab.tabId) ?? false;
+					const renamingMark = deriveRailRenamingMark({
+						renaming,
+						named,
+					}).kind;
 					const status = stateLabel(tab.state);
 					const nameId = `${uid}-name-${index}`;
+					const helperParent = helperParentLabelOf(tab, helperParentLabel);
 					return (
 						<div
 							key={tab.tabId}
@@ -828,12 +842,19 @@ export function TabRail(props: TabRailProps) {
 								}
 							>
 								<TabStateIcon state={tab.state} decorative />
+								{helperParent !== null &&
+									(named ? (
+										<HelperMark parentLabel={helperParent} decorative />
+									) : (
+										<RailHelperBadge />
+									))}
+								{renamingMark === "corner-badge" && <RailRenamingBadge />}
 								{named && (
 									<span className="agent-client-tab-rail-key-label">
 										{tab.label}
 									</span>
 								)}
-								{named && renaming && <RailRenamingIcon />}
+								{renamingMark === "beside-name" && <RailRenamingIcon />}
 								<span
 									id={nameId}
 									className="agent-client-visually-hidden"
@@ -847,6 +868,8 @@ export function TabRail(props: TabRailProps) {
 												label: tab.label,
 												status,
 											})}
+									{helperParent !== null &&
+										`, ${helperMarkLabel(helperParent)}`}
 								</span>
 							</button>
 							{closeShown && (
@@ -875,10 +898,19 @@ export function TabRail(props: TabRailProps) {
 							</div>
 							<div className="agent-client-tab-rail-flyout-status">
 								{stateLabel(shownTab.state)}
-								{aiRenamingTabIds?.has(shownTab.tabId)
-									? ` · ${t("chat.tabBar.renamingWithAi")}`
-									: ""}
 							</div>
+							{shownTab.spawnedBy && (
+								<div className="agent-client-tab-rail-flyout-helper">
+									{helperMarkLabel(
+										helperParentLabelOf(shownTab, helperParentLabel) ?? "",
+									)}
+								</div>
+							)}
+							{aiRenamingTabIds?.has(shownTab.tabId) && (
+								<div className="agent-client-tab-rail-flyout-renaming">
+									{t("chat.tabBar.renamingWithAi")}
+								</div>
+							)}
 						</div>
 					</>
 				)}
@@ -918,6 +950,45 @@ function RailCloseButton({
 			}}
 			onClick={onClose}
 			onContextMenu={onContextMenu}
+		/>
+	);
+}
+
+/**
+ * I387 — the AI-rename sparkles on an icons-only key: a small static badge at
+ * the corner of the state icon, a sibling of it (never inside it, so it can't
+ * pick up the busy spin or the permission pulse). Decorative; the key's
+ * hidden name already says "renaming with AI".
+ */
+function RailRenamingBadge() {
+	const ref = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		if (ref.current) setIcon(ref.current, "sparkles");
+	}, []);
+	return (
+		<span
+			ref={ref}
+			className="agent-client-tab-rail-renaming-badge"
+			aria-hidden="true"
+		/>
+	);
+}
+
+/**
+ * The helper mark on an icons-only key ([[Agent-Spawned Sessions]] §2
+ * Marking): a small badge at the bottom-right of the state icon, so the key
+ * keeps one centered icon. The key's name and flyout carry "Started by".
+ */
+function RailHelperBadge() {
+	const ref = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		if (ref.current) setIcon(ref.current, HELPER_MARK_ICON);
+	}, []);
+	return (
+		<span
+			ref={ref}
+			className="agent-client-tab-rail-helper-badge"
+			aria-hidden="true"
 		/>
 	);
 }

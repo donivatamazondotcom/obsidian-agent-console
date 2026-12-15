@@ -1,17 +1,16 @@
 /**
  * Tab menus shared by the tab strip (TabBar) and the vertical tab rail
- * (TabRail): the right-click context menu and the chevron tab list. One
- * implementation so both surfaces offer the same actions
+ * (TabRail): the right-click context menu. One implementation so both
+ * surfaces offer the same actions (the chevron opens TabListModal)
  * ([[Agent Console Vertical Tab Rail]] § Reusing the strip's code).
  */
 
 import type * as React from "react";
-import { Menu, setIcon, type MenuItem } from "obsidian";
+import { Menu, type MenuItem } from "obsidian";
 import { registerOpenMenu, showMenuAtEvent } from "../utils/menu-registry";
 import type { TabInfo } from "../types/tab";
 import { t } from "../i18n";
 import type { AiRenameAffordance } from "../resolvers/ai-rename-affordance";
-import { stateIcon, stateIconClass } from "./tab-state-icon";
 
 /**
  * I210 — the "Rename with AI" menu title. When the tab's agent can't close
@@ -84,12 +83,14 @@ export function showTabContextMenu(
 			});
 	});
 
-	if (onAiRenameTab) {
-		const affordance: AiRenameAffordance =
-			getAiRenameAffordance?.(tab.tabId) ??
+	const affordance: AiRenameAffordance | null = onAiRenameTab
+		? (getAiRenameAffordance?.(tab.tabId) ??
 			(aiRenamingTabIds?.has(tab.tabId)
 				? { kind: "disabled", reason: "in-flight" }
-				: { kind: "enabled" });
+				: { kind: "enabled" }))
+		: null;
+	// An attached (helper) tab hides it ([[Agent-Spawned Sessions]] §2).
+	if (onAiRenameTab && affordance && affordance.kind !== "hidden") {
 		menu.addItem((item: MenuItem) => {
 			item.setTitle(aiRenameMenuTitle(affordance))
 				.setIcon("sparkles")
@@ -144,56 +145,5 @@ export function showTabContextMenu(
 		}
 	}
 
-	showMenuAtEvent(menu, e);
-}
-
-export interface TabListMenuContext {
-	tabs: TabInfo[];
-	activeTabId: string;
-	onSelectTab: (tabId: string) => void;
-}
-
-/** The chevron (˅) tab list: every tab with its state icon. */
-export function showTabListMenu(
-	e: React.MouseEvent,
-	{ tabs, activeTabId, onSelectTab }: TabListMenuContext,
-): void {
-	const menu = new Menu();
-	// Native (OS) menus render plain-text titles and would drop the
-	// state icon span below (I238, I278). Force a DOM menu so the list
-	// matches the tab strip.
-	menu.setUseNativeMenu(false);
-	// I278: the icon lives in the title so it can carry the state
-	// class (MenuItem has no setClass). Suppress the unused native slot.
-	menu.setNoIcon();
-	registerOpenMenu(menu);
-	for (const tab of tabs) {
-		// Tab Attention States: the active tab gets a bold label instead
-		// of setChecked's checkmark, because a tick now means "finished
-		// while you were away" and two ticks would read the same.
-		const isActive = tab.tabId === activeTabId;
-		const title = createFragment((f) => {
-			const row = f.createSpan({
-				cls: "agent-client-tab-list-title",
-			});
-			// aria-hidden: the row has no state label, and an
-			// aria-label would pop a tooltip over the open menu.
-			const icon = row.createSpan({
-				cls: stateIconClass(tab.state),
-			});
-			icon.setAttribute("aria-hidden", "true");
-			setIcon(icon, stateIcon(tab.state));
-			if (isActive) {
-				row.createEl("strong", { text: tab.label });
-			} else {
-				row.createSpan({ text: tab.label });
-			}
-		});
-		menu.addItem((item: MenuItem) => {
-			item.setTitle(title).onClick(() => {
-				onSelectTab(tab.tabId);
-			});
-		});
-	}
 	showMenuAtEvent(menu, e);
 }

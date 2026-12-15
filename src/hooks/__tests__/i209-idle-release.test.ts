@@ -196,6 +196,20 @@ describe("I209 useIdleRelease", () => {
 		});
 	});
 
+	// [[Agent-Spawned Sessions]] §7, T17 `attached`: a helper tab runs on its
+	// parent's process; a release would drop its attachment.
+	it("an attached helper tab is never armed, and after a detach it can release", async () => {
+		const { release, rerender } = setup({ attached: true });
+		await advance(3 * 60 * MIN);
+		expect(release).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+		rerender({ attached: false }); // detached: a fresh idle hour starts
+		await advance(59 * MIN);
+		expect(release).not.toHaveBeenCalled();
+		await advance(1 * MIN);
+		expect(release).toHaveBeenCalledTimes(1);
+	});
+
 	it("honors a shorter threshold (debug override)", async () => {
 		const { release } = setup({ thresholdMs: 2 * MIN });
 		await advance(2 * MIN);

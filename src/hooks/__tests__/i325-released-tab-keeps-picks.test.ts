@@ -569,3 +569,23 @@ describe("I325 round 3: soft reload, late V3 options, recovery", () => {
 		expect(valueOf(result.current.session.configOptions, "thought_level")).toBe("low");
 	});
 });
+
+// [[Agent-Spawned Sessions]] §7: an attached helper tab has no process of its
+// own. A release must not reach disconnect(), which on an attached client
+// drops the helper's attachment and leaves the tab marked but unrouted.
+describe("Agent-Spawned Sessions: releaseSession on an attached client", () => {
+	it("leaves the attachment and the session alone", async () => {
+		const c = makeClient();
+		Object.assign(c.client, { isAttached: () => true });
+		const s = makeSettings(TAB);
+		const { result } = mount(c, s);
+		await act(async () => {
+			await result.current.updateSessionFromLoad("h1", undefined, undefined, config("m-a", "high", "plan"));
+		});
+		await act(async () => {
+			await result.current.releaseSession();
+		});
+		expect(c.client.disconnect).not.toHaveBeenCalled();
+		expect(result.current.session.sessionId).toBe("h1");
+	});
+});

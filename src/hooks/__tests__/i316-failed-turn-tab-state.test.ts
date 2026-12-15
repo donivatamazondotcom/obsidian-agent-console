@@ -201,7 +201,7 @@ describe("I316 through useAgent + useTabUnseen (ChatPanel wiring)", () => {
 				const agent = useAgent(client, settings, vaultAccess, "/vault", AGENT);
 				const unseen = useTabUnseen({
 					lastTurnEnd: agent.lastTurnEnd,
-					isSending: agent.isSending,
+					isUserSending: agent.promptSending,
 					isActive: active,
 					containerRef,
 				});

@@ -241,6 +241,10 @@ export const en = {
 	"settings.kiroEngine.default": "Default (V3)",
 	"settings.kiroEngine.v2": "V2 (legacy)",
 	"settings.kiroEngine.v3": "V3",
+	"settings.kiroSessionTools.awareness.name": "Find other sessions",
+	"settings.kiroSessionTools.awareness.desc":
+		"Lets the agent list and search your other Kiro sessions, read their saved summaries, and keep this chat's own title, summary, status and decisions up to date so your other sessions can find it. It can't change or run other sessions. Changes apply to new chats.",
+	"settings.kiroSessionTools.needsV3": "Needs the V3 engine.",
 	"settings.arguments.desc2":
 		'Enter arguments separated by spaces or new lines. Quote an argument that contains spaces. Kiro CLI requires the "acp" subcommand.',
 	"settings.setup.desc8":
@@ -441,8 +445,10 @@ export const en = {
 	"notices.chatLinkPanelFailed": "Couldn't open the chat panel. Try the link again.",
 	"notices.aiRenameNothingYet":
 		"[Agent Console] Nothing to name yet — send a message first",
-	"notices.aiRenameNotReady":
-		"[Agent Console] The agent is still starting — try again in a moment",
+	"notices.aiRenameStartFailed":
+		"[Agent Console] Couldn't connect to the agent, so the tab wasn't renamed.",
+	"notices.aiRenameAgentStopped":
+		"[Agent Console] The agent stopped. Reload the chat to start it again, then rename.",
 	"notices.aiRenameUnsupported":
 		"[Agent Console] Rename with AI isn't available for this agent. It would keep a second copy of the agent's tools running until you close the tab.",
 	"notices.aiRenameFailed":
@@ -679,6 +685,29 @@ export const en = {
 	"chat.tabBar.closeTab": "Close tab",
 	"chat.tabBar.newSessionTab": "New session tab",
 	"chat.tabBar.tabList": "Tab list",
+	// ---- Searchable tab list ----
+	"chat.tabList.searchPlaceholder": "Search tabs",
+	"chat.tabList.empty": "No matching tabs",
+	"chat.tabList.sort.activityDesc": "Last activity (new to old)",
+	"chat.tabList.sort.activityAsc": "Last activity (old to new)",
+	"chat.tabList.sort.tabOrder": "Tab order",
+	"chat.tabList.sort.status": "Status (needs you first)",
+	"chat.tabList.sort.titleAsc": "Title (A to Z)",
+	"chat.tabList.sort.titleDesc": "Title (Z to A)",
+	"chat.tabList.sortTooltip.activityDesc": "Sort: last activity, new to old",
+	"chat.tabList.sortTooltip.activityAsc": "Sort: last activity, old to new",
+	"chat.tabList.sortTooltip.tabOrder": "Sort: tab order",
+	"chat.tabList.sortTooltip.status": "Sort: status, needs you first",
+	"chat.tabList.sortTooltip.titleAsc": "Sort: title, A to Z",
+	"chat.tabList.sortTooltip.titleDesc": "Sort: title, Z to A",
+	"chat.tabList.closeTab": "Close tab",
+	"chat.tabList.close": "Close",
+	"chat.tabList.ago.now": "now",
+	"chat.tabList.ago.m": "{n}m",
+	"chat.tabList.ago.h": "{n}h",
+	"chat.tabList.ago.d": "{n}d",
+	"chat.tabList.ago.w": "{n}w",
+	"chat.tabList.ago.mo": "{n}mo",
 	// ---- Phase 3: tab labels ----
 	"chat.tabs.forkPrefix": "Fork: {label}",
 	"chat.tabs.sessionFallback": "Session",
@@ -736,26 +765,63 @@ export const en = {
 	"chat.messages.jumpToLatest": "Jump to latest",
 	"chat.messages.attachedImage": "Attached image",
 	"chat.messages.unsupportedContent": "Unsupported content type",
+	"chat.messages.messageFrom": "Message from {sender}",
+	"chat.messages.engineTurnStarted": "Kiro started a turn",
+	"chat.messages.processEnded": "The Kiro process running this chat ended.",
+	"chat.messages.unknownSender": "another session",
+	// First-run card (design C)
+	"firstRun.notSetUp.title": "{target} isn't set up",
+	"firstRun.notSetUp.body": "Agent Console found {agent} on this computer.",
+	"firstRun.chatWith": "Chat with {agent}",
+	"firstRun.setUp.title": "Set up {agent}",
+	"firstRun.useAnother": "Use another agent",
+	"firstRun.back": "Back",
+	"firstRun.redetect": "Re-detect",
+	"firstRun.openSettings": "Open settings",
+	"firstRun.copyCommand": "Copy command",
+	"firstRun.tryAnyway": "Try starting {agent} anyway",
+	"firstRun.pathMissing.title": "{agent} isn't where settings point",
+	"firstRun.pathMissing.bodyDefault": "Agent Console can't find {path}. It found the default command.",
+	"firstRun.pathMissing.body": "Agent Console can't find {path}.",
+	"firstRun.useDefault": "Use the default command",
+	"firstRun.cliFound.body": "Agent Console found a {cli} command. Add its connector to chat with it.",
+	"firstRun.addConnector": "Add connector",
+	"firstRun.install.title": "Install an agent to start",
+	"firstRun.install.body": "{agent} installs in one step.",
+	"firstRun.installAgent": "Install {agent}",
+	"firstRun.guide.body": "{agent} installs from its website. Come back and click Re-detect.",
+	"firstRun.openGuide": "Open setup guide",
+	"firstRun.busy.addConnector": "Adding connector…",
+	"firstRun.busy.install": "Installing…",
+	"firstRun.busy.useDefault": "Saving…",
+	"firstRun.checkingSetup.addConnector": "Connector added. Checking that Agent Console can reach it…",
+	"firstRun.checkingSetup.install": "Install finished. Checking that Agent Console can reach {agent}…",
+	"firstRun.checkingSetup.useDefault": "Settings saved. Checking that Agent Console can reach {agent}…",
+	"firstRun.checkingSetup.button": "Checking…",
+	"firstRun.unreachable.title": "{agent} still isn't reachable",
+	"firstRun.unreachable.addConnector": "The connector installed, but Agent Console can't find {command}.",
+	"firstRun.unreachable.install": "The install finished, but Agent Console can't find {command}.",
+	"firstRun.unreachable.useDefault": "Agent Console can't find {command}.",
+	"firstRun.unreachable.noCommand": "{agent} has no command set in settings.",
+	"firstRun.checking.title": "Checking for agents…",
+	"firstRun.choose.body": "Pick the agent to chat with.",
+	"firstRun.focus.title": "Use {agent}",
+	"firstRun.fact.found": "Found",
+	"firstRun.fact.cliFound": "Found a {cli} command",
+	"firstRun.fact.pathMissing": "Not where settings point",
+	"firstRun.fact.oneStep": "Installs in one step",
+	"firstRun.fact.website": "Installs from its website",
+	"firstRun.notice.defaultAgent": "{agent} is now your default agent. Change in Settings.",
+	"firstRun.copied": "Copied",
+	"firstRun.placeholder": "Finish setting up an agent to chat",
 	"chat.landing.zeroTab": "No chat open. Type below to start a new one.",
 	"chat.landing.newChatWithAgent": "New chat with an agent",
 	"chat.landing.openSessionHistory": "Open session history",
-	"chat.landing.pickAgent": "Pick an agent to get started",
-	"chat.landing.detected": "Detected on your machine:",
-	"chat.landing.install": "Install",
-	"chat.landing.installing": "Installing…",
-	"chat.landing.copyCommand": "Copy command",
-	"chat.landing.copied": "Copied!",
-	"chat.landing.setupGuide": "Setup guide",
-	"chat.landing.installDidntFinish": "The install didn't finish.",
-	"chat.landing.orSeparator": ", or ",
-	"chat.landing.openSettings": "Open settings",
-	"chat.landing.redetect": "Re-detect",
-	"chat.landing.pathHint":
-		"Already have one installed elsewhere? Set its path in settings.",
-	"chat.landing.needAgentPrefix":
-		"No agent is installed yet. Agent Console needs an AI agent on your computer – ",
-	"chat.landing.listSeparator": ", ",
 	// ---- Phase 3: context strip ----
+	"chat.contextStrip.mentionsCapped_one":
+		"Added {added} of {total} linked note to the context strip. It holds {cap}.",
+	"chat.contextStrip.mentionsCapped_other":
+		"Added {added} of {total} linked notes to the context strip. It holds {cap}.",
 	"chat.contextStrip.noActiveNote": "No active note to pin",
 	"chat.contextStrip.alreadyInContext": "{name} is already in context",
 	"chat.contextStrip.maxNotes":
@@ -1095,6 +1161,42 @@ export const en = {
 	"chat.whatsNew.switchBackToTopTabs": "Switch back to top tabs",
 	"chat.whatsNew.releaseNotes": "Release notes",
 	"chat.whatsNew.dismiss": "Dismiss",
+	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",
+	"chat.helperSessions.defaultLabel": "Helper of {parent}",
+	"chat.helperSessions.startedBy": "Started by {parent}",
+	"chat.helperSessions.sameFolder":
+		"Works in the same folder and can edit the same files.",
+	"chat.helperSessions.reportedStatus": "Status the agent reported: {status}",
+	"chat.messages.helpersStopped_one":
+		"Stopped 1 helper session because {parent}'s Kiro process loaded this session.",
+	"chat.messages.helpersStopped_other":
+		"Stopped {count} helper sessions because {parent}'s Kiro process loaded this session.",
+	"notices.aiRenameHelperTab":
+		"[Agent Console] Rename with AI isn't available in a helper tab.",
+	"notices.chatNotOpenInTab": "[Agent Console] That chat isn't open in a tab.",
+	"chat.messages.helperParentStopped":
+		"This helper's parent tab stopped its Kiro process. Send a message to continue here.",
+	"chat.messages.helperProcessExited":
+		"The Kiro process running this helper ended. Send a message to continue here.",
+	"chat.messages.helperAttachFailed":
+		"Couldn't open this helper. Its parent tab still runs it.",
+	"chat.messages.helperQueueDropped":
+		"{count} earlier updates from this helper weren't kept.",
+	"chat.messages.actionStoppedStarted":
+		"{action} stopped: this tab started running a helper session. Try it again.",
+	"chat.messages.actionStoppedStopped":
+		"{action} stopped: this tab stopped running a helper session. Try it again.",
+	"chat.helperSessions.actionNewChat": "New chat",
+	"chat.helperSessions.actionNewChatInDirectory": "New chat in directory",
+	"chat.helperSessions.actionAgentSwitch": "Agent switch",
+	"chat.helperSessions.actionReload": "Reload",
+	"chat.helperSessions.actionHardReload": "Hard reload",
+	"chat.helperSessions.hardReloadUnavailable":
+		"Hard reload isn't available in a helper tab while its parent tab runs it.",
+	"chat.helperSessions.forkUnavailable":
+		"Fork session into a new tab – not available in a helper tab while its parent tab runs it.",
+	"notices.hardReloadHelperTab":
+		"[Agent Console] Hard reload isn't available in a helper tab while its parent tab runs it.",
 	"modals.mcpAuth.linkExpiry":
 		"Sign-in links expire after a while – if the page shows an error, restart the session to get a fresh one.",
 } as const;

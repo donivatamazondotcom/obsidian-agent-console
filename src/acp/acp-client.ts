@@ -20,6 +20,7 @@ import {
 	acceptsInitialConfigPicks,
 	storesSessionConfig,
 	type InitialConfigPicks,
+	type InitialSessionTools,
 } from "./kiro-v3";
 import { Platform } from "obsidian";
 
@@ -36,7 +37,13 @@ import { AcpTypeConverter } from "./type-converter";
 import { TerminalManager } from "./terminal-handler";
 import type { TerminalTiming } from "../types/chat-time";
 import { PermissionManager } from "./permission-handler";
-import { AcpHandler } from "./acp-handler";
+import { AcpHandler, type HelperEvent, type HelperInfo } from "./acp-handler";
+import {
+	KIRO_SESSION_NOTIFY_METHOD,
+	KIRO_SESSIONS_CHANGED_METHOD,
+	parseSessionNotify,
+	parseSessionsChanged,
+} from "./kiro-session-parsers";
 import {
 	nodeProcessOps,
 	teardownProcessTree,
@@ -61,21 +68,24 @@ import {
 import type { McpAuthEvent } from "../types/mcp-auth";
 import { getLogger, Logger } from "../utils/logger";
 import { toTurnStopKind } from "./stop-kind";
-import type { TurnStopKind } from "../types/session";
+import type { TeardownCause, TurnStopKind } from "../types/session";
 import type AgentClientPlugin from "../plugin";
+import { isWorking } from "./helper-sessions";
 import {
 	convertWindowsPathToWsl,
-	getEnhancedWindowsEnv,
 	getLoginShell,
 	prepareShellCommand,
 } from "../utils/platform";
 import {
+	buildAgentSearchPath,
 	resolveNodeDirectory,
 	getShellPath,
-	prependPath,
+	withSearchPath,
 } from "../utils/paths";
 import {
 	AgentStartupError,
+	AttachedSessionError,
+	ClientRetiredError,
 	InitializeSupersededError,
 	extractStderrErrorHint,
 	getSpawnErrorInfo,
@@ -123,6 +133,13 @@ export interface AgentConfig {
 	 */
 	kiroEngineFollowsDefault?: true;
 	/**
+	 * Kiro V3 only: `sendMessage.deliveryLimit` to state on `initialize`
+	 * ([[Agent-Spawned Sessions]] §4 Message cap). Absent means the engine
+	 * default (50). Set by the launch config builder when "Start helper
+	 * sessions" resolves on (slice (b) PR b2).
+	 */
+	kiroDeliveryLimit?: number;
+	/**
 	 * Set only on that relaunch's config (`relaunchConfig`): this V2 launch
 	 * replaces a Default V3 launch the CLI rejected (I302).
 	 */
@@ -169,6 +186,34 @@ class KiroV3Missing extends Error {
 	}
 }
 
+export { AttachedSessionError };
+export type { HelperEvent, HelperInfo };
+
+/**
+ * Why a helper tab's client stopped running on its parent's process
+ * ([[Agent-Spawned Sessions]] §2 Detaching): the parent's process exited
+ * on its own, the plugin ended it, or the tab dropped the attachment itself
+ * (New chat, close).
+ */
+export type DetachCause = TeardownCause | "dropped";
+
+/** The attach signal (§2 Attach signal). */
+export type AttachChange =
+	| {
+			attached: true;
+			helperId: string;
+			epoch: number;
+			/** Working helpers of this client's own process that the attach stopped (§1). */
+			stoppedHelpers: number;
+			/**
+			 * The session of the tab whose process this client attaches to
+			 * (the parent client's own session; for a nested link, not the
+			 * link's parent). The panel resolves its label (§1).
+			 */
+			parentSessionId: string | null;
+	  }
+	| { attached: false; helperId: string; epoch: number; cause: DetachCause };
+
 /** How long a never-sent session's `session/delete` may take (I259). */
 export const UNSENT_DELETE_DEADLINE_MS = 1000;
 
@@ -184,6 +229,11 @@ export class AcpClient {
 	 * old-CLI relaunch can tell it was superseded (I270).
 	 */
 	private launchGeneration = 0;
+	/**
+	 * I388: the tab that owned this client closed. A retired client never
+	 * spawns again; a new tab gets a new client.
+	 */
+	private retired = false;
 	private isInitializedFlag = false;
 	private currentAgentId: string | null = null;
 	private currentSessionId: string | null = null;
@@ -208,6 +258,26 @@ export class AcpClient {
 	/** Cached InitializeResult so capabilities survive past a discarded
 	 * eager-init return value — read by the restored-tab load path (I47). */
 	private cachedInitResult: InitializeResult | null = null;
+
+	/**
+	 * [[Agent-Spawned Sessions]] §2 Attached client: the parent client whose
+	 * Kiro process this helper tab's client runs on, and the helper's ID.
+	 */
+	private attachedTo: AcpClient | null = null;
+	private attachedHelperId: string | null = null;
+	/** Bumped by every attach and detach (§2 Attachment epoch). */
+	private attachEpoch = 0;
+	private attachListeners = new Set<(change: AttachChange) => void>();
+	private helperInfoListeners = new Set<(info: HelperInfo) => void>();
+	/** Unsubscribes from the parent handler's roster facts for the helper. */
+	private helperInfoUnsub: (() => void) | null = null;
+	/** Settles once the current attach has completed, or on detach. */
+	private attachDone: Promise<void> = Promise.resolve();
+	private settleAttachDone: (() => void) | null = null;
+	/** The parent's teardowns, recorded at detach; `whenTornDown` awaits them. */
+	private parentTeardowns = new Set<Promise<void>>();
+	/** Clients attached to this client's process (helper tabs). */
+	private attachedClients = new Set<AcpClient>();
 
 	// Callbacks (none — all events flow through onSessionUpdate via AcpHandler)
 
@@ -238,7 +308,7 @@ export class AcpClient {
 		this.handler = new AcpHandler(
 			this.permissionManager,
 			this.terminalManager,
-			() => this.currentConfig?.workingDirectory ?? "",
+			() => this.launch().currentConfig?.workingDirectory ?? "",
 			() => this.currentSessionId,
 			this.logger,
 			() =>
@@ -247,6 +317,7 @@ export class AcpClient {
 					loginShell: Platform.isWin ? "" : getLoginShell(),
 					wslMode: this.plugin.settings.windowsWslMode,
 				}),
+			() => this.launch().currentConfig?.kiroEngine === "v3",
 		);
 	}
 
@@ -255,6 +326,16 @@ export class AcpClient {
 	 * Spawns the agent process and establishes ACP connection.
 	 */
 	async initialize(config: AgentConfig): Promise<InitializeResult> {
+		if (this.retired) {
+			this.logger.log("initialize() refused: client retired (tab closed)");
+			throw new ClientRetiredError();
+		}
+		// §2: an attached client never spawns; it runs on the parent's process.
+		if (this.attachedTo) {
+			const result = this.launch().cachedInitResult;
+			if (!result) throw new AttachedSessionError("initialize");
+			return result;
+		}
 		// Coalesce concurrent initialize() calls for the SAME agent onto one
 		// in-flight promise (I46). Without this, a second caller (e.g. the
 		// lazy createSession firing on first keystroke during the eager-init
@@ -386,45 +467,33 @@ export class AcpClient {
 			args.length > 0 ? args.join(" ") : "(none)",
 		);
 
-		// Prepare environment variables
-		let baseEnv: NodeJS.ProcessEnv = {
-			...process.env,
-			...(config.env || {}),
-		};
+		// Prepare environment variables. The PATH comes from the helper
+		// detection and the installer share (first-run card § 1), in the
+		// spawn's order: the agent's env PATH (else the inherited one), the
+		// Windows registry PATH merged after it, the login-shell PATH
+		// prepended on macOS/Linux (GUI-launched Obsidian inherits a reduced
+		// PATH, I-FRO1), then the nodePath directory prepended. On Windows the
+		// env carries one PATH key, so detection and spawn resolve alike.
+		const wslMode = this.plugin.settings.windowsWslMode;
+		const searchPath = await buildAgentSearchPath(
+			{
+				envPath: config.env?.PATH,
+				nodePath: this.plugin.settings.nodePath,
+				wslMode,
+			},
+			// freshRegistry: an agent installed since the last read must be
+			// found without restarting Obsidian (I390). No-op off Windows.
+			{ includeShellPath: true, shellPath: getShellPath, freshRegistry: true },
+		);
+		const baseEnv: NodeJS.ProcessEnv = withSearchPath(
+			{ ...process.env, ...(config.env || {}) },
+			searchPath,
+		);
 
-		// On Windows, enhance PATH with full system/user PATH from registry.
-		// Electron apps launched from shortcuts don't inherit the full PATH,
-		// which causes executables like python, node, etc. to not be found.
-		if (Platform.isWin && !this.plugin.settings.windowsWslMode) {
-			// fresh: an agent installed since the last read must be found (I390).
-			baseEnv = getEnhancedWindowsEnv(baseEnv, { fresh: true });
-		}
-
-		// On macOS/Linux, GUI-launched Obsidian inherits a reduced PATH that
-		// omits interactive-rc PATH entries (~/.toolbox/bin, version-manager
-		// shims), so a bare agent command can fail to spawn even when it
-		// resolves in the user's terminal. Capture the login-shell PATH once
-		// (cached) and prepend it. Mirrors fix-path / VS Code resolveShellEnv;
-		// Windows uses getEnhancedWindowsEnv above. (I-FRO1)
-		if (!Platform.isWin && !this.plugin.settings.windowsWslMode) {
-			const shellPath = await getShellPath();
-			if (shellPath) {
-				baseEnv.PATH = prependPath(baseEnv.PATH, shellPath);
-			}
-		}
-
-		// Add Node.js directory to PATH only when nodePath is an explicit absolute path.
-		// When nodePath is empty or a bare command name, the login shell handles it.
+		// prepareShellCommand also exports nodeDir after the login profile.
 		const nodeDir = resolveNodeDirectory(this.plugin.settings.nodePath);
 		if (nodeDir) {
-			const separator = Platform.isWin ? ";" : ":";
-			baseEnv.PATH = baseEnv.PATH
-				? `${nodeDir}${separator}${baseEnv.PATH}`
-				: nodeDir;
-			this.logger.log(
-				"Node.js directory added to PATH:",
-				nodeDir,
-			);
+			this.logger.log("Node.js directory added to PATH:", nodeDir);
 		}
 
 		// Resolve API key secret just before spawn so the latest value is used.
@@ -463,6 +532,14 @@ export class AcpClient {
 			spawnCommand,
 			spawnArgs,
 		);
+
+		// I388: the awaits above (getShellPath) leave a window in which the tab
+		// can close or a disconnect / newer initialize can take over. Starting
+		// a process now would leave one nothing will ever stop.
+		if (this.retired) throw new ClientRetiredError();
+		if (this.launchGeneration !== generation) {
+			throw new InitializeSupersededError();
+		}
 
 		// Spawn the agent process
 		// detached: true (Unix only) creates a new process group, allowing us to kill
@@ -626,9 +703,13 @@ export class AcpClient {
 		);
 
 		const stream = acp.ndJsonStream(input, output);
+		// b1 review N4: every teardown path retires this connection's
+		// callbacks, so a killed process's late items never reach the handler.
+		const connectionGeneration = ++this.connectionGeneration;
 		this.connection = registerClientHandlers(
 			acp.client({ name: "agent-console" }),
 			this.handler,
+			() => connectionGeneration === this.connectionGeneration,
 		).connect(stream);
 
 		// #286: reap the child if the ACP connection closes for ANY reason
@@ -782,13 +863,339 @@ export class AcpClient {
 		this.permissionManager.setAutoAllow(autoAllow);
 	}
 
+	// ====================================================================
+	// Attached mode ([[Agent-Spawned Sessions]] §2, §1 attach in place)
+	// ====================================================================
+
+	/**
+	 * Run this client on `parent`'s Kiro process as the tab of `helperId`.
+	 * The helper's items wait in this client's handler until its tab adopts
+	 * (`loadSession` then `deliverAdoptQueue`). A client still initializing
+	 * settles first. A client running its own process (it loaded the helper
+	 * itself) retires that connection, settles its approvals and terminals,
+	 * attaches, then ends its own process with `teardownOwnProcess`; it
+	 * never cancels the helper or touches the parent's process.
+	 */
+	async attach(
+		parent: AcpClient,
+		helperId: string,
+		opts: { tabId?: string | null; parentGeneration?: number } = {},
+	): Promise<void> {
+		if (this.retired) throw new ClientRetiredError();
+		if (parent === this) throw new Error("A client can't attach to itself");
+		if (this.attachedTo === parent && this.attachedHelperId === helperId) {
+			return;
+		}
+		// §1: the link this attach acts on ended with the parent's process.
+		const parentGone = (): boolean =>
+			opts.parentGeneration !== undefined &&
+			(parent.getProcessGeneration() !== opts.parentGeneration ||
+				parent.conn() === null);
+		if (parentGone()) return;
+		if (this.attachedTo) await this.disconnect();
+		if (parentGone()) return;
+		let settle!: () => void;
+		this.attachDone = new Promise<void>((resolve) => (settle = resolve));
+		this.settleAttachDone = settle;
+		if (this.initializePromise) {
+			await this.initializePromise.catch(() => undefined);
+			if (this.retired) {
+				this.finishAttachWait();
+				throw new ClientRetiredError();
+			}
+			if (parentGone()) {
+				this.finishAttachWait();
+				return;
+			}
+		}
+		const ownProcess = this.agentProcess !== null || this.connection !== null;
+		if (!ownProcess) {
+			this.beginAttached(parent, helperId, opts, false, 0);
+			this.finishAttachWait();
+			return;
+		}
+		// (1) Retire the old connection: its late items never reach the tab.
+		this.connectionGeneration++;
+		// Its own helpers detach as in any process end (counted first).
+		const own = this.takeAttachedClients();
+		// (2) Close the superseded load's replay window and end its turns.
+		this.handler.resetProcessTracking("ended-by-plugin");
+		// (3) Settle the old process's approvals and terminals (I213).
+		this.cancelAllOperations();
+		// (4) Attach; the panel's adoptNow supersedes any in-flight load.
+		this.beginAttached(parent, helperId, opts, true, own.working);
+		// (5) End the old process, leaving the attachment and session ID.
+		this.teardownOwnProcess(own.clients);
+		this.handler.finishAttach();
+		this.finishAttachWait();
+	}
+
+	isAttached(): boolean {
+		return this.attachedTo !== null;
+	}
+
+	/**
+	 * This client's process generation: `killProcessTree` and attach in
+	 * place bump it. A view reads the parent's in the link listener and
+	 * passes it to `attach()` (§1 recheck).
+	 */
+	getProcessGeneration(): number {
+		return this.connectionGeneration;
+	}
+
+	/** The session of the tab whose process this client runs on, or null. */
+	getAttachedParentSessionId(): string | null {
+		return this.attachedTo?.getSessionId() ?? null;
+	}
+
+	/**
+	 * The attached helper's roster title and reported status, read from
+	 * the parent's registry (§2 Label and Marking), or null when detached.
+	 */
+	getHelperInfo(): HelperInfo | null {
+		const parent = this.attachedTo;
+		const id = this.attachedHelperId;
+		if (!parent || !id) return null;
+		return (
+			parent.handler.getHelperInfo(id) ?? { title: null, reportedStatus: null }
+		);
+	}
+
+	/** Fires while attached when the helper's roster title or status changes. */
+	onHelperInfo(callback: (info: HelperInfo) => void): () => void {
+		this.helperInfoListeners.add(callback);
+		return () => this.helperInfoListeners.delete(callback);
+	}
+
+	/**
+	 * A session's roster title on this client's connection (the parent's
+	 * for an attached client), for the §4 notify sender label.
+	 */
+	getSessionTitle(sessionId: string): string | null {
+		const owner = this.attachedTo ?? this;
+		const title = owner.handler.getHelperInfo(sessionId)?.title?.trim();
+		return title ? title : null;
+	}
+
+	getAttachedHelperId(): string | null {
+		return this.attachedHelperId;
+	}
+
+	/** §2 Attachment epoch: live actions read it on entry and after each await. */
+	getAttachEpoch(): number {
+		return this.attachEpoch;
+	}
+
+	onAttachChange(callback: (change: AttachChange) => void): () => void {
+		this.attachListeners.add(callback);
+		return () => this.attachListeners.delete(callback);
+	}
+
+	/** Resolves once the current attach (its own teardown included) completed, or on detach. */
+	whenAttached(): Promise<void> {
+		return this.attachDone;
+	}
+
+	/** The session this client follows, kept across detach. */
+	getSessionId(): string | null {
+		return this.currentSessionId;
+	}
+
+	/**
+	 * [[Agent-Spawned Sessions]] §2 helper branch: the tab leaves the helper
+	 * (New chat, agent switch, a fresh fallback), so the kept ID must stop
+	 * matching the §1 holder lookup. Clears it only while it still names
+	 * `helperId` and the client isn't attached; a close and a detach keep it.
+	 */
+	forgetSessionId(helperId: string): void {
+		if (this.attachedTo) return;
+		if (this.currentSessionId === helperId) this.currentSessionId = null;
+	}
+
+	/**
+	 * §2 Adopt: deliver the helper's held items in order, under the epoch
+	 * the adopt ran under. Does nothing when the epoch changed (a detach or
+	 * a new attach came between). Returns how many items the cap dropped.
+	 */
+	async deliverAdoptQueue(
+		epoch: number,
+	): Promise<{ delivered: boolean; dropped: number }> {
+		if (epoch !== this.attachEpoch || !this.attachedTo) {
+			return { delivered: false, dropped: 0 };
+		}
+		await this.whenAttached();
+		if (epoch !== this.attachEpoch || !this.attachedTo) {
+			return { delivered: false, dropped: 0 };
+		}
+		return { delivered: true, ...this.handler.deliverAdoptQueue() };
+	}
+
+	private beginAttached(
+		parent: AcpClient,
+		helperId: string,
+		opts: { tabId?: string | null },
+		attaching: boolean,
+		stoppedHelpers: number,
+	): void {
+		this.attachedTo = parent;
+		this.attachedHelperId = helperId;
+		this.handler.beginAdoptQueue(helperId, { attaching });
+		this.permissionManager.setAutoAllow(parent.permissionManager.getAutoAllow());
+		parent.attachedClients.add(this);
+		parent.handler.addRoute(helperId, this.handler);
+		if (opts.tabId !== undefined) {
+			parent.handler.setHelperTab(helperId, opts.tabId);
+		}
+		this.helperInfoUnsub?.();
+		this.helperInfoUnsub = parent.handler.onHelperInfo(helperId, (info) => {
+			for (const listener of [...this.helperInfoListeners]) listener(info);
+		});
+		this.attachEpoch++;
+		this.emitAttachChange({
+			attached: true,
+			helperId,
+			epoch: this.attachEpoch,
+			stoppedHelpers,
+			parentSessionId: parent.getSessionId(),
+		});
+	}
+
+	private finishAttachWait(): void {
+		this.settleAttachDone?.();
+		this.settleAttachDone = null;
+	}
+
+	private emitAttachChange(change: AttachChange): void {
+		for (const listener of this.attachListeners) listener(change);
+	}
+
+	/**
+	 * Take the clients attached to this process, counting the working
+	 * helpers (§1 Working) and removing their routes, before the process's
+	 * tracking is reset.
+	 */
+	private takeAttachedClients(): { clients: AcpClient[]; working: number } {
+		const clients = [...this.attachedClients];
+		this.attachedClients.clear();
+		const registry = this.handler.getHelperRegistry();
+		let working = 0;
+		for (const child of clients) {
+			const id = child.attachedHelperId;
+			if (!id) continue;
+			if (isWorking(registry, id, child.permissionManager.hasPendingFor(id))) {
+				working++;
+			}
+			this.handler.removeRoute(id, child.handler);
+		}
+		return { clients, working };
+	}
+
+	/** Detach each client with the cause, recording this process's teardown. */
+	private finishDetach(
+		clients: AcpClient[],
+		cause: TeardownCause,
+		teardown: Promise<void>,
+	): void {
+		for (const child of clients) child.detachFromParent(cause, teardown);
+	}
+
+	/**
+	 * The parent's process ended (§2 Detaching): reset this handler's turn
+	 * tracking with the cause, drop the held items (approvals answered
+	 * `cancelled`), settle this client's approvals and terminals, and become
+	 * an ordinary stopped client that keeps its session ID. Runs once.
+	 */
+	private detachFromParent(cause: TeardownCause, teardown: Promise<void>): void {
+		const helperId = this.attachedHelperId;
+		if (!this.attachedTo || !helperId) return;
+		this.handler.resetProcessTracking(cause);
+		this.handler.dropAdoptQueue();
+		this.cancelAllOperations();
+		this.helperInfoUnsub?.();
+		this.helperInfoUnsub = null;
+		this.attachedTo = null;
+		this.attachedHelperId = null;
+		this.parentTeardowns.add(teardown);
+		void teardown.finally(() => this.parentTeardowns.delete(teardown));
+		this.attachEpoch++;
+		this.finishAttachWait();
+		this.emitAttachChange({
+			attached: false,
+			helperId,
+			epoch: this.attachEpoch,
+			cause,
+		});
+	}
+
+	/**
+	 * The tab drops its attachment (New chat, close): cancel the helper when
+	 * it is working (§1), settle this client's approvals and terminals,
+	 * remove its route and its registry tab, keep the session ID. Never
+	 * touches the parent's process; safe after the parent's teardown.
+	 */
+	private dropAttachment(): void {
+		const parent = this.attachedTo;
+		const helperId = this.attachedHelperId;
+		if (!parent || !helperId) return;
+		const working = isWorking(
+			parent.handler.getHelperRegistry(),
+			helperId,
+			this.permissionManager.hasPendingFor(helperId),
+		);
+		const connection = parent.conn();
+		if (working && connection) {
+			this.handler.reportStop(helperId);
+			connection.agent
+				.notify(acp.methods.agent.session.cancel, { sessionId: helperId })
+				.catch((error: unknown) =>
+					this.logger.warn("Failed to cancel the helper:", error),
+				);
+		}
+		this.cancelAllOperations();
+		parent.handler.removeRoute(helperId, this.handler);
+		parent.attachedClients.delete(this);
+		parent.handler.setHelperTab(helperId, null);
+		this.handler.resetProcessTracking("ended-by-plugin");
+		this.handler.dropAdoptQueue();
+		this.helperInfoUnsub?.();
+		this.helperInfoUnsub = null;
+		this.attachedTo = null;
+		this.attachedHelperId = null;
+		this.attachEpoch++;
+		this.finishAttachWait();
+		this.emitAttachChange({
+			attached: false,
+			helperId,
+			epoch: this.attachEpoch,
+			cause: "dropped",
+		});
+	}
+
+	/**
+	 * End this client's own process after attach in place (§1). Acts only on
+	 * its own process fields; never goes through `disconnect()` or `conn()`.
+	 * Its own helpers detach, recording this teardown.
+	 */
+	private teardownOwnProcess(children: AcpClient[]): void {
+		this.launchGeneration++;
+		this.initializePromise = null;
+		this.initializingAgentId = null;
+		this.killOwnProcess("ended-by-plugin");
+		this.connection = null;
+		this.isInitializedFlag = false;
+		this.currentAgentId = null;
+		this.currentConfig = null;
+		this.unsentSessionIds.clear();
+		this.finishDetach(children, "ended-by-plugin", this.ownTeardowns());
+	}
+
 	/**
 	 * Whether `newSession` can carry the saved model / effort as session
 	 * inputs (Kiro CLI V3). When true, callers skip the post-create restore
 	 * for those options. See kiro-v3.ts `acceptsInitialConfigPicks`.
 	 */
 	acceptsInitialConfigPicks(): boolean {
-		return acceptsInitialConfigPicks(this.currentConfig);
+		return acceptsInitialConfigPicks(this.launch().currentConfig);
 	}
 
 	/**
@@ -797,7 +1204,7 @@ export class AcpClient {
 	 * user's last-used picks on load. See kiro-v3.ts `storesSessionConfig`.
 	 */
 	storesSessionConfig(): boolean {
-		return storesSessionConfig(this.currentConfig);
+		return storesSessionConfig(this.launch().currentConfig);
 	}
 
 	/**
@@ -806,7 +1213,9 @@ export class AcpClient {
 	async newSession(
 		workingDirectory: string,
 		initialPicks?: InitialConfigPicks,
+		sessionTools?: InitialSessionTools,
 	): Promise<SessionResult> {
+		if (this.attachedTo) throw new AttachedSessionError("newSession");
 		const connection = this.requireConnection();
 
 		try {
@@ -816,7 +1225,7 @@ export class AcpClient {
 				cwd: this.toSessionCwd(workingDirectory),
 				mcpServers: [],
 				// Kiro V3 selects the agent (and model/effort) per session.
-				...kiroV3SessionMeta(this.currentConfig, initialPicks),
+				...kiroV3SessionMeta(this.launch().currentConfig, initialPicks, sessionTools),
 			});
 
 			this.logger.log(
@@ -906,6 +1315,8 @@ export class AcpClient {
 			sessionId,
 		});
 		this.logger.log(`Closed session: ${sessionId}`);
+		// §3: a session change on a live process ends its synthetic turn.
+		this.handler.reportTeardown(sessionId, "ended-by-plugin");
 		if (this.currentSessionId === sessionId) {
 			this.currentSessionId = null;
 		}
@@ -926,6 +1337,8 @@ export class AcpClient {
 		workingDirectory: string,
 		options: { timeoutMs?: number } = {},
 	): Promise<{ sessionId: string; text: string }> {
+		// §2: the side session's stream would arrive on the parent's handler.
+		if (this.attachedTo) throw new AttachedSessionError("requestSideTitle");
 		const connection = this.requireConnection();
 		const timeoutMs = options.timeoutMs ?? 60_000;
 
@@ -1017,7 +1430,7 @@ export class AcpClient {
 		try {
 			// Convert domain PromptContent to ACP ContentBlock
 			// I220: V3 drops resource_link blocks; adapt before converting.
-			const acpContent = adaptPromptForEngine(this.currentConfig, content).map((c) =>
+			const acpContent = adaptPromptForEngine(this.launch().currentConfig, content).map((c) =>
 				AcpTypeConverter.toAcpContentBlock(c),
 			);
 
@@ -1025,10 +1438,15 @@ export class AcpClient {
 				`Sending prompt with ${content.length} content blocks`,
 			);
 
-			const promptResult = await connection.agent.request(acp.methods.agent.session.prompt, {
-				sessionId: sessionId,
-				prompt: acpContent,
-			});
+			// Agent-Spawned Sessions §3: markers while a prompt is outstanding
+			// belong to it; the resolver checks open turns when it settles.
+			const settleTracking = this.handler.reportPromptStart(sessionId);
+			const promptResult = await connection.agent
+				.request(acp.methods.agent.session.prompt, {
+					sessionId: sessionId,
+					prompt: acpContent,
+				})
+				.finally(settleTracking);
 
 			this.logger.log(
 				`Agent completed with: ${promptResult.stopReason}`,
@@ -1055,7 +1473,7 @@ export class AcpClient {
 				// Allow pending stderr data events to flush before checking
 				await new Promise((r) => window.setTimeout(r, 100));
 
-				const stderrHint = extractStderrErrorHint(this.recentStderr);
+				const stderrHint = extractStderrErrorHint(this.launch().recentStderr);
 				if (stderrHint) {
 					this.logger.warn(
 						"Agent returned end_turn with no session updates — detected error in stderr",
@@ -1084,7 +1502,11 @@ export class AcpClient {
 	 * Cancel the current operation in a session.
 	 */
 	async cancel(sessionId: string): Promise<void> {
-		if (!this.connection) {
+		// §3: Stop ends a synthetic turn's UI at once; its settle waits for
+		// the engine's `cancelled` turn_end.
+		this.handler.reportStop(sessionId);
+		const connection = this.conn();
+		if (!connection) {
 			this.cancelAllOperations();
 			return;
 		}
@@ -1092,7 +1514,7 @@ export class AcpClient {
 			this.logger.log(
 				"Sending session/cancel notification...",
 			);
-			await this.connection.agent.notify(acp.methods.agent.session.cancel, { sessionId });
+			await connection.agent.notify(acp.methods.agent.session.cancel, { sessionId });
 			this.logger.log(
 				"Cancellation request sent successfully",
 			);
@@ -1138,8 +1560,9 @@ export class AcpClient {
 		this.cancelAllOperations();
 
 		// Close stdin and kill the tree (I211: one shared teardown routine).
-		// killProcessTree() nulls this.agentProcess.
-		this.killProcessTree();
+		// killProcessTree() nulls this.agentProcess. The process ended on its
+		// own (Agent-Spawned Sessions §3: cause `exited`).
+		this.killProcessTree("exited");
 
 		// Clear connection state so the next reconnect starts clean.
 		this.connection = null;
@@ -1151,6 +1574,12 @@ export class AcpClient {
 	/** OS boundary for process teardown; overridden in tests. */
 	private processOps: ProcessOps = nodeProcessOps;
 
+	/**
+	 * Bumped on every teardown (killProcessTree), retiring the callbacks of
+	 * the connection that was live (b1 review N4).
+	 */
+	private connectionGeneration = 0;
+
 	/** Teardowns still escalating in the background (I211). */
 	private pendingTeardowns = new Set<Promise<void>>();
 
@@ -1159,6 +1588,15 @@ export class AcpClient {
 	 * escalation, survivor check) has finished.
 	 */
 	whenTornDown(): Promise<void> {
+		// §2: a detached helper also waits for its parent's teardown.
+		return Promise.all([
+			...this.pendingTeardowns,
+			...this.parentTeardowns,
+		]).then(() => undefined);
+	}
+
+	/** This client's own background teardowns, as they stand now. */
+	private ownTeardowns(): Promise<void> {
 		return Promise.all([...this.pendingTeardowns]).then(() => undefined);
 	}
 
@@ -1174,12 +1612,23 @@ export class AcpClient {
 	 * background; client state is cleared immediately.
 	 * Windows: closes stdin, then taskkill /T /F.
 	 */
-	private killProcessTree(): void {
+	private killProcessTree(cause: TeardownCause = "ended-by-plugin"): void {
+		this.connectionGeneration++;
+		// §2 Detaching: clients attached to this process detach with the
+		// cause, once per process (the set is emptied here).
+		const attached = this.takeAttachedClients();
+		this.killOwnProcess(cause);
+		this.finishDetach(attached.clients, cause, this.ownTeardowns());
+	}
+
+	/** The OS part of {@link killProcessTree}: only this client's own process. */
+	private killOwnProcess(cause: TeardownCause): void {
 		if (!this.agentProcess) return;
 
 		const proc = this.agentProcess;
 		const pid = proc.pid;
 		this.agentProcess = null;
+		this.handler.resetProcessTracking(cause);
 		this.logger.log(`Killing process tree (PID: ${pid})`);
 
 		if (Platform.isWin || !pid) {
@@ -1225,9 +1674,28 @@ export class AcpClient {
 	}
 
 	/**
+	 * I388: mark this client as belonging to a closed tab. Every later or
+	 * in-flight initialize refuses to spawn. Idempotent; call before
+	 * disconnect() on every close path.
+	 */
+	retire(): void {
+		this.retired = true;
+	}
+
+	isRetired(): boolean {
+		return this.retired;
+	}
+
+	/**
 	 * Disconnect from the agent and clean up resources.
 	 */
 	disconnect(): Promise<void> {
+		// §2: an attached client drops only its attachment.
+		if (this.attachedTo) {
+			this.logger.log("Dropping the helper attachment...");
+			this.dropAttachment();
+			return Promise.resolve();
+		}
 		this.logger.log("Disconnecting...");
 		// I270: a later initialize() must start fresh, not coalesce onto an
 		// attempt this disconnect superseded (that attempt then rejects).
@@ -1259,10 +1727,9 @@ export class AcpClient {
 	 * Check if the agent connection is initialized and ready.
 	 */
 	isInitialized(): boolean {
+		const l = this.launch();
 		return (
-			this.isInitializedFlag &&
-			this.connection !== null &&
-			this.agentProcess !== null
+			l.isInitializedFlag && this.conn() !== null && l.agentProcess !== null
 		);
 	}
 
@@ -1278,20 +1745,21 @@ export class AcpClient {
 	 * relaunch on an older CLI, whose engine isn't verified.
 	 */
 	getLaunchKey(): string | null {
-		if (!this.currentConfig) return null;
-		if (this.currentConfig.kiroEngine && !this.currentLaunchPinned) return null;
-		return agentLaunchKey(this.currentConfig);
+		const l = this.launch();
+		if (!l.currentConfig) return null;
+		if (l.currentConfig.kiroEngine && !l.currentLaunchPinned) return null;
+		return agentLaunchKey(l.currentConfig);
 	}
 
 	getInitializeResult(): InitializeResult | null {
-		return this.cachedInitResult;
+		return this.launch().cachedInitResult;
 	}
 
 	/**
 	 * Get the ID of the currently connected agent.
 	 */
 	getCurrentAgentId(): string | null {
-		return this.currentAgentId;
+		return this.launch().currentAgentId;
 	}
 
 	/**
@@ -1329,7 +1797,7 @@ export class AcpClient {
 	 */
 	async setSessionModel(sessionId: string, modelId: string): Promise<void> {
 		// Kiro CLI V3 rejects session/set_model; never put it on the wire.
-		if (!allowsLegacySetModel(this.currentConfig)) {
+		if (!allowsLegacySetModel(this.launch().currentConfig)) {
 			throw new Error(
 				"session/set_model is not supported on Kiro CLI V3; use the model config option",
 			);
@@ -1418,13 +1886,22 @@ export class AcpClient {
 	}
 
 	/**
+	 * Register a callback for helper-session events ([[Agent-Spawned
+	 * Sessions]] §1 Telling the view). Connection-scoped, like MCP auth
+	 * events: a link is about a session no tab follows yet.
+	 */
+	onHelperEvent(callback: (event: HelperEvent) => void): () => void {
+		return this.handler.onHelperEvent(callback);
+	}
+
+	/**
 	 * V3: reconnect an MCP server with a fresh sign-in. The server then sends
 	 * `_kiro/openExternalUrl`. Not advertised by the server (K7); the caller
 	 * falls back to a plain notice when this rejects. Resolves once the server
 	 * finishes the reset, which can take as long as the sign-in itself.
 	 */
 	async resetMcpServer(serverName: string): Promise<void> {
-		if (this.currentConfig?.kiroEngine !== "v3") {
+		if (this.launch().currentConfig?.kiroEngine !== "v3") {
 			throw new Error("MCP sign-in through resetServer needs the Kiro V3 engine");
 		}
 		const connection = this.requireConnection();
@@ -1462,12 +1939,30 @@ export class AcpClient {
 	 * @throws Error if connection is not available
 	 */
 	private requireConnection(): acp.ClientConnection {
-		if (!this.connection) {
+		const connection = this.conn();
+		if (!connection) {
 			throw new Error(
 				"Connection not initialized. Call initialize() first.",
 			);
 		}
-		return this.connection;
+		return connection;
+	}
+
+	/**
+	 * The connection every request goes through ([[Agent-Spawned Sessions]]
+	 * §2 Attached client). Writes to the client's own process fields
+	 * (initialize, teardown) never go through it.
+	 */
+	private conn(): acp.ClientConnection | null {
+		return this.attachedTo ? this.attachedTo.conn() : this.connection;
+	}
+
+	/**
+	 * The client whose launch state is read: config, engine, initialize
+	 * result, agent ID, recent stderr (§2 Attached client). Reads only.
+	 */
+	private launch(): AcpClient {
+		return this.attachedTo ? this.attachedTo.launch() : this;
 	}
 
 	/**
@@ -1564,6 +2059,20 @@ export class AcpClient {
 	 * @returns Promise resolving to session result with modes and models
 	 */
 	async loadSession(sessionId: string, cwd: string): Promise<SessionResult> {
+		// §2 Adopt: the helper is already live on the parent's process; the
+		// load sends nothing and replays nothing.
+		if (this.attachedTo) {
+			if (sessionId !== this.attachedHelperId) {
+				throw new AttachedSessionError("loadSession");
+			}
+			this.currentSessionId = sessionId;
+			const configOptions = this.handler.adoptConfigOptions();
+			return {
+				sessionId,
+				...(configOptions ? { configOptions } : {}),
+				replayedConversationUpdates: undefined,
+			};
+		}
 		const connection = this.requireConnection();
 		this.unsentSessionIds.delete(sessionId);
 
@@ -1576,7 +2085,7 @@ export class AcpClient {
 			let replayedConversationUpdates = 0;
 			// Count the replay while the request is in flight: agents send the
 			// conversation before the response (I264).
-			this.handler.beginReplayCount(sessionId);
+			const replayGeneration = this.handler.beginReplayCount(sessionId);
 			const response = await connection.agent
 				.request(acp.methods.agent.session.load, {
 					sessionId,
@@ -1585,7 +2094,7 @@ export class AcpClient {
 				})
 				.finally(() => {
 					replayedConversationUpdates =
-						this.handler.endReplayCount(sessionId);
+						this.handler.endReplayCount(sessionId, replayGeneration);
 				});
 
 			this.logger.log(
@@ -1616,6 +2125,7 @@ export class AcpClient {
 		sessionId: string,
 		cwd: string,
 	): Promise<SessionResult> {
+		if (this.attachedTo) throw new AttachedSessionError("resumeSession");
 		const connection = this.requireConnection();
 		this.unsentSessionIds.delete(sessionId);
 
@@ -1654,6 +2164,7 @@ export class AcpClient {
 	 * @returns Promise resolving to session result with new sessionId
 	 */
 	async forkSession(sessionId: string, cwd: string): Promise<SessionResult> {
+		if (this.attachedTo) throw new AttachedSessionError("forkSession");
 		const connection = this.requireConnection();
 
 		try {
@@ -1689,8 +2200,10 @@ export class AcpClient {
  */
 export function registerClientHandlers(
 	app: acp.ClientApp,
-	handler: AcpHandler,
+	rawHandler: AcpHandler,
+	isLive: () => boolean = () => true,
 ): acp.ClientApp {
+	const handler = gateClientCallbacks(rawHandler, isLive);
 	return app
 		.onNotification(acp.methods.client.session.update, (ctx) =>
 			handler.sessionUpdate(ctx.params),
@@ -1708,6 +2221,18 @@ export function registerClientHandlers(
 			MCP_SERVER_INITIALIZED_METHOD,
 			parseMcpServerInitialized,
 			(ctx) => handler.mcpServerInitialized(ctx.params),
+		)
+		// Kiro CLI V3 session tools (Agent-Spawned Sessions §1, §4): roster
+		// rows and incoming messages. b1 records facts only.
+		.onNotification(
+			KIRO_SESSIONS_CHANGED_METHOD,
+			parseSessionsChanged,
+			(ctx) => handler.sessionsChanged(ctx.params),
+		)
+		.onNotification(
+			KIRO_SESSION_NOTIFY_METHOD,
+			parseSessionNotify,
+			(ctx) => handler.sessionNotify(ctx.params),
 		)
 		.onRequest(acp.methods.client.session.requestPermission, (ctx) =>
 			handler.requestPermission(ctx.params),
@@ -1748,4 +2273,41 @@ export function registerClientHandlers(
 			(params: unknown) => params,
 			() => Promise.resolve(handler.terminalShellType()),
 		);
+}
+
+/**
+ * The handler methods a connection calls, gated by `isLive` (b1 review N4).
+ * Once the connection is retired (its process torn down), notifications are
+ * dropped, a permission request is answered `cancelled`, and any other
+ * request fails, so a killed process's late items never reach the handler.
+ */
+export function gateClientCallbacks(
+	handler: AcpHandler,
+	isLive: () => boolean,
+): AcpHandler {
+	const retired = () => Promise.reject(new Error("ACP connection retired"));
+	return new Proxy(handler, {
+		get(target, prop, receiver) {
+			const value: unknown = Reflect.get(target, prop, receiver);
+			if (typeof value !== "function") return value;
+			const fn = value as (...args: unknown[]) => unknown;
+			return (...args: unknown[]) => {
+				if (isLive()) return fn.apply(target, args) as unknown;
+				switch (prop) {
+					case "requestPermission":
+						return Promise.resolve({ outcome: { outcome: "cancelled" } });
+					case "sessionUpdate":
+					case "sessionsChanged":
+					case "sessionNotify":
+						return Promise.resolve();
+					case "mcpOauthRequest":
+					case "mcpServerInitialized":
+					case "mcpStatus":
+						return undefined;
+					default:
+						return retired();
+				}
+			};
+		},
+	});
 }

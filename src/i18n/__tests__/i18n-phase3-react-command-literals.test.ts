@@ -141,6 +141,14 @@ const PER_FILE_ALLOW: Record<string, string[]> = {
 	"utils/error-utils.ts": [
 		// I270: internal; createSession drops this error, it is never shown.
 		"Agent initialization was superseded",
+		// I388: internal; a superseded initialize is dropped, never shown.
+		"AcpClient retired: tab closed",
+		// Error class names, set as literals so minification keeps them.
+		"InitializeSupersededError",
+		"ClientRetiredError",
+		// Agent-Spawned Sessions §2: internal; the restore flow shows its own row.
+		"Not available on a helper tab's attached client:",
+		"AttachedSessionError",
 		"API key is missing",
 		"LoadAPIKeyError",
 		"empty response text",
@@ -153,6 +161,7 @@ const PER_FILE_ALLOW: Record<string, string[]> = {
 		"npm: not found",
 		"permission denied",
 		"command not found",
+		"'npm' is not recognized",
 		"@latest",
 	],
 	"services/update-checker.ts": [
@@ -192,7 +201,7 @@ function isUserFacingLiteral(s: string, fileAllow: Set<string>): boolean {
 	const trimmed = s.trim();
 	if (!/[A-Za-z]{2}/.test(trimmed)) return false; // no words at all
 	if (GLOBAL_ALLOW.has(trimmed) || fileAllow.has(trimmed)) return false;
-	if (/^(settings|notices|modals|commands|chat)\./.test(trimmed)) {
+	if (/^(settings|notices|modals|commands|chat|firstRun)\./.test(trimmed)) {
 		return false; // t() keys
 	}
 	// Log/debug convention: `[Tag] message` — stays English (Decision 7).

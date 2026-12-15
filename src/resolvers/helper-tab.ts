@@ -1,0 +1,158 @@
+/**
+ * Helper-tab decisions ([[Agent-Spawned Sessions]] §1, §2 Label and
+ * Marking, §4). Pure and total: no React, no Obsidian.
+ */
+import type { ChatMessage } from "../types/chat";
+import type { SpawnedBy } from "../types/tab";
+
+/** A session's short ID, as rows and labels show it. */
+export function shortSessionId(id: string): string {
+	return id.slice(0, 8);
+}
+
+export type EngineTitleDecision =
+	| { kind: "apply"; title: string }
+	| { kind: "skip" };
+
+/**
+ * Whether an engine title (a roster `title` or a titled
+ * `session_info_update`) becomes the tab label and the record title. Only
+ * in a tab with `spawnedBy`, never over a custom label or a record the
+ * user renamed, and never for an empty or already-applied title.
+ */
+export function decideEngineTitle(input: {
+	title: string | null | undefined;
+	isHelperTab: boolean;
+	labelIsCustom: boolean;
+	recordMarked: boolean;
+	lastApplied: string | null;
+}): EngineTitleDecision {
+	const title = input.title?.trim();
+	if (!title) return { kind: "skip" };
+	if (!input.isHelperTab || input.labelIsCustom || input.recordMarked) {
+		return { kind: "skip" };
+	}
+	if (title === input.lastApplied) return { kind: "skip" };
+	return { kind: "apply", title };
+}
+
+/**
+ * The parent a helper tab's mark and banner name. While the parent tab is
+ * open: its current label, as a button. Once it is gone: the label at link
+ * time, as plain text.
+ */
+export function deriveHelperParent(
+	spawnedBy: SpawnedBy,
+	openParent: { label: string } | null,
+): { label: string; open: boolean } {
+	if (!openParent) return { label: spawnedBy.label, open: false };
+	const label = openParent.label.trim() ? openParent.label : spawnedBy.label;
+	return { label, open: true };
+}
+
+/** §4: the two lookups a sender label is resolved from. */
+export interface SenderLabelLookups {
+	/** The label of the tab holding the session (the §1 holder lookup). */
+	tabLabel: (id: string) => string | null;
+	/** The session's engine title on this connection. */
+	engineTitle: (id: string) => string | null;
+}
+
+/**
+ * §4 sender label, resolved when the row is written: the tab label, else
+ * the engine title, else the short ID; `unknown` when no caller is given.
+ */
+export function deriveSenderLabel(
+	callerSessionId: string | null,
+	lookup: SenderLabelLookups,
+	unknown: string,
+): string {
+	if (!callerSessionId) return unknown;
+	const tab = lookup.tabLabel(callerSessionId)?.trim();
+	if (tab) return tab;
+	const title = lookup.engineTitle(callerSessionId)?.trim();
+	if (title) return title;
+	return shortSessionId(callerSessionId);
+}
+
+/**
+ * §1: the parent the attach-in-place "Stopped" row names: the holder tab's
+ * label, else the parent's short ID; null when the parent is unknown.
+ */
+export function helpersStoppedParentLabel(
+	parentSessionId: string | null,
+	holderLabel: string | null,
+): string | null {
+	if (holderLabel?.trim()) return holderLabel;
+	return parentSessionId ? shortSessionId(parentSessionId) : null;
+}
+
+/**
+ * §2 epoch guard: what an action that read the attachment epoch on entry
+ * sees now. Null while the epoch is unchanged; otherwise whether the tab
+ * runs a helper now ("started") or no longer does ("stopped").
+ */
+export function decideEpochStop(
+	entry: { epoch: number },
+	now: { epoch: number; attached: boolean },
+): "started" | "stopped" | null {
+	if (now.epoch === entry.epoch) return null;
+	return now.attached ? "started" : "stopped";
+}
+
+/**
+ * §2 Fork: Session History's fork action is disabled on the row of the
+ * helper the tab runs on its parent's process. Other rows are unchanged.
+ */
+export function rowForkBlocked(
+	sessionId: string,
+	attachedHelperId: string | null,
+): boolean {
+	return attachedHelperId !== null && sessionId === attachedHelperId;
+}
+
+/**
+ * §2 First send by the user: a user message the plugin sent carries a
+ * `sentAt`; one a load replayed has none.
+ */
+export function hasSentUserMessage(messages: readonly ChatMessage[]): boolean {
+	return messages.some(
+		(m) => m.role === "user" && typeof m.sentAt === "number",
+	);
+}
+
+/** The slice of a tab's client an action reads for the epoch guard. */
+export interface EpochPort {
+	getEpoch: () => number;
+	isAttached: () => boolean;
+}
+
+/** What an action tells the tab when the guard stops it (§2 epoch guard). */
+export type HelperActionName =
+	| "newChat"
+	| "newChatInDirectory"
+	| "agentSwitch"
+	| "reload"
+	| "hardReload";
+
+export interface EpochGuard {
+	/** Null while the action is current, else why it must stop. */
+	stop: () => "started" | "stopped" | null;
+	/** The action dropped the attachment itself: take the new epoch. */
+	rebase: () => void;
+}
+
+/** §2 epoch guard: read on entry, checked after every await. */
+export function makeEpochGuard(port: EpochPort): EpochGuard {
+	let entry = { epoch: port.getEpoch() };
+	return {
+		stop: () =>
+			decideEpochStop(entry, {
+				epoch: port.getEpoch(),
+				attached: port.isAttached(),
+			}),
+		rebase: () => {
+			entry = { epoch: port.getEpoch() };
+		},
+	};
+}

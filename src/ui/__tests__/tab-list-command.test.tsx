@@ -1,138 +1,25 @@
 /**
- * Show tab list command — spec [[Agent Console Show Tab List Hotkey]].
+ * Chevron and show-tab-list wiring for the searchable tab list
+ * ([[Agent Console Type to Filter Tab List]] § Entry points), plus the row
+ * rendering the old Menu list pinned ([[Agent Console Show Tab List
+ * Hotkey]], I278, Tab Attention States).
  *
- * The chevron (`˅`) tab list is the one surface that shows every tab and its
- * status at once (a birds-eye view of "which session is done / needs me").
- * Until now it was mouse-only. The `show-tab-list` plugin command makes it
- * hotkey-bindable by opening that same list.
- *
- * These tests pin the live wiring, not a pure function:
- *   - TabBar registers an opener via `onRegisterShowTabList`.
- *   - Invoking that opener clicks the chevron, which routes through the real
- *     `showMenuAtEvent` helper. A programmatic `.click()` carries detail === 0
- *     / clientX,Y === 0 — the keyboard-activation signature — so the menu is
- *     anchored to the chevron rect (`showAtPosition`, the I115 fix), NOT the
- *     viewport origin, and lists every tab with its state icon.
+ *   - TabBar registers a chevron getter, so the command can anchor the
+ *     panel under it after revealing the view.
+ *   - A chevron click opens the panel with the chevron element (no Menu).
+ *   - Each panel row carries the strip's state class and Lucide icon,
+ *     hidden from screen readers; the active tab's title is bold.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render } from "@testing-library/react";
 import * as React from "react";
-
-// Recorder shared with the hoisted obsidian mock.
-const h = vi.hoisted(() => {
-	interface FakeItem {
-		title?: string;
-		bold?: boolean;
-		icon?: string;
-		iconEl?: HTMLElement | null;
-		checked?: boolean;
-		click?: (e: unknown) => void;
-	}
-	const menus: Array<{
-		items: FakeItem[];
-		shown: boolean;
-		via: string | null;
-		native?: boolean;
-		noIcon?: boolean;
-	}> = [];
-	// I278: shared so tests can see which element got which Lucide id.
-	const setIcon = vi.fn();
-	return { menus, setIcon };
-});
-
-vi.mock("obsidian", () => {
-	class Menu {
-		items: Array<{
-			title?: string;
-			bold?: boolean;
-			icon?: string;
-			iconEl?: HTMLElement | null;
-			checked?: boolean;
-			click?: (e: unknown) => void;
-		}> = [];
-		_record = {
-			items: this.items,
-			shown: false,
-			via: null as string | null,
-			native: undefined as boolean | undefined,
-			noIcon: undefined as boolean | undefined,
-		};
-		constructor() {
-			h.menus.push(this._record);
-		}
-		addItem(cb: (item: unknown) => void) {
-			const item: {
-				title?: string;
-				bold?: boolean;
-				icon?: string;
-				iconEl?: HTMLElement | null;
-				checked?: boolean;
-				click?: (e: unknown) => void;
-			} = {};
-			const api = {
-				setTitle(t: string | DocumentFragment) {
-					item.title =
-						typeof t === "string" ? t : (t.textContent ?? "");
-					item.bold =
-						typeof t !== "string" &&
-						t.querySelector("strong") !== null;
-					item.iconEl =
-						typeof t === "string"
-							? null
-							: t.querySelector<HTMLElement>(
-									".agent-client-tab-state-icon",
-								);
-					return api;
-				},
-				setIcon(i: string) {
-					item.icon = i;
-					return api;
-				},
-				setChecked(v: boolean) {
-					item.checked = v;
-					return api;
-				},
-				onClick(fn: (e: unknown) => void) {
-					item.click = fn;
-					return api;
-				},
-			};
-			cb(api);
-			this.items.push(item);
-			return this;
-		}
-		showAtMouseEvent() {
-			this._record.shown = true;
-			this._record.via = "mouse";
-		}
-		showAtPosition() {
-			this._record.shown = true;
-			this._record.via = "position";
-		}
-		onHide() {}
-		setUseNativeMenu(v: boolean) {
-			this._record.native = v;
-			return this;
-		}
-		setNoIcon() {
-			this._record.noIcon = true;
-			return this;
-		}
-	}
-	return { Menu, setIcon: h.setIcon, setTooltip: vi.fn() };
-});
-
-// Keep the real showMenuAtEvent so the chevron → helper → menu positioning
-// runs end-to-end (the I115 keyboard-anchoring path is what we're verifying);
-// only registerOpenMenu is stubbed.
-vi.mock("../../utils/menu-registry", async (importOriginal) => {
-	const actual =
-		await importOriginal<typeof import("../../utils/menu-registry")>();
-	return { ...actual, registerOpenMenu: vi.fn() };
-});
+import { App, setIcon } from "obsidian";
+import { Menu } from "../../__test_stubs__/obsidian";
 
 import { TabBar, stateIcon, type TabBarProps } from "../TabBar";
+import { TabListModal } from "../TabListModal";
 import type { TabInfo, TabState } from "../../types/tab";
+import type { TabSnapshot } from "../../types/tab-search";
 
 function tab(partial: Partial<TabInfo>): TabInfo {
 	return {
@@ -160,85 +47,64 @@ function baseProps(over: Partial<TabBarProps>): TabBarProps {
 	};
 }
 
-beforeEach(() => {
-	h.menus.length = 0;
+const noSnap = (): TabSnapshot => ({
+	savedTitle: null,
+	lastActivityMs: null,
+	cwd: "",
+	isDefaultCwd: false,
+	agentName: "Kiro CLI",
 });
 
-describe("show-tab-list command wiring (TabBar.onRegisterShowTabList)", () => {
-	it("registers an opener function on mount", () => {
-		const onRegisterShowTabList = vi.fn();
-		render(<TabBar {...baseProps({ onRegisterShowTabList })} />);
-		expect(onRegisterShowTabList).toHaveBeenCalledTimes(1);
-		expect(typeof onRegisterShowTabList.mock.calls[0][0]).toBe("function");
+let modal: TabListModal | null = null;
+function openPanel(tabs: TabInfo[], activeTabId: string): TabListModal {
+	modal = new TabListModal(new App() as never, {
+		anchorEl: null,
+		tabs,
+		activeTabId,
+		describeTab: noSnap,
+		sort: "tab-order",
+		onSortChange: vi.fn(),
+		closeTab: vi.fn(),
+		chooseTab: vi.fn(),
+		viewDoc: document,
+		focusView: vi.fn(),
+		onClosed: vi.fn(),
+	});
+	modal.open();
+	return modal;
+}
+
+beforeEach(() => {
+	Menu.instances.length = 0;
+	vi.mocked(setIcon).mockClear();
+});
+afterEach(() => {
+	modal?.close();
+	modal = null;
+	document.body.replaceChildren();
+});
+
+describe("show-tab-list wiring (TabBar)", () => {
+	it("registers a getter for the chevron on mount", () => {
+		const onRegisterTabListAnchor = vi.fn();
+		const { container } = render(<TabBar {...baseProps({ onRegisterTabListAnchor })} />);
+		expect(onRegisterTabListAnchor).toHaveBeenCalledTimes(1);
+		const get = onRegisterTabListAnchor.mock.calls[0][0] as () => HTMLElement | null;
+		expect(get()).toBe(container.querySelector(".agent-client-tab-bar-chevron"));
 	});
 
-	it("invoking the opener pops the tab list anchored to the chevron (keyboard path), listing every tab with its state icon", () => {
-		let opener: (() => void) | undefined;
-		const onSelectTab = vi.fn();
-		render(
-			<TabBar
-				{...baseProps({
-					onSelectTab,
-					onRegisterShowTabList: (fn) => {
-						opener = fn;
-					},
-					tabs: [
-						tab({ tabId: "t1", label: "Done", state: "ready" }),
-						tab({ tabId: "t2", label: "Working", state: "busy" }),
-						tab({
-							tabId: "t3",
-							label: "Waiting",
-							state: "permission",
-						}),
-					],
-					activeTabId: "t2",
-				})}
-			/>,
-		);
-
-		expect(opener).toBeTypeOf("function");
-		opener?.();
-
-		expect(h.menus).toHaveLength(1);
-		const menu = h.menus[0];
-		expect(menu.shown).toBe(true);
-		// Command/keyboard activation → anchored to the chevron rect, not (0,0).
-		expect(menu.via).toBe("position");
-		// Every tab listed by label. I278: the state icon lives in the title,
-		// in a span with the strip's state class, so it gets the same color and
-		// animation. The native icon slot is unused and suppressed.
-		expect(menu.items.map((i) => i.title)).toEqual([
-			"Done",
-			"Working",
-			"Waiting",
-		]);
-		expect(menu.items.every((i) => i.icon === undefined)).toBe(true);
-		expect(menu.noIcon).toBe(true);
-		expect(menu.items.map((i) => i.iconEl?.className)).toEqual([
-			"agent-client-tab-state-icon agent-client-tab-state-ready",
-			"agent-client-tab-state-icon agent-client-tab-state-busy",
-			"agent-client-tab-state-icon agent-client-tab-state-permission",
-		]);
-		// Tab Attention States: the active tab is marked with a bold label, not
-		// a checkmark, because a tick now means "finished while you were away".
-		expect(menu.items.map((i) => i.bold ?? false)).toEqual([
-			false,
-			true,
-			false,
-		]);
-		expect(menu.items.some((i) => i.checked)).toBe(false);
-		// I238/I278: native (OS) menus render plain-text titles and would drop
-		// the icon span, so the list forces a DOM menu.
-		expect(menu.native).toBe(false);
-
-		// Selecting an item routes through onSelectTab.
-		menu.items[0].click?.(new MouseEvent("click"));
-		expect(onSelectTab).toHaveBeenCalledWith("t1");
+	it("a chevron click opens the tab list with the chevron, not a Menu", () => {
+		const onOpenTabList = vi.fn();
+		const { container } = render(<TabBar {...baseProps({ onOpenTabList })} />);
+		const chevron = container.querySelector<HTMLButtonElement>(".agent-client-tab-bar-chevron")!;
+		chevron.click();
+		expect(onOpenTabList).toHaveBeenCalledWith(chevron);
+		expect(Menu.instances).toHaveLength(0);
 	});
-	// I278: every state, not just the three above, gets its class and icon in
-	// the dropdown, and the icon is hidden from screen readers (the row has no
-	// state label, and an aria-label would pop a tooltip over the open menu).
-	it("each dropdown row carries its state class, its Lucide icon, and aria-hidden", () => {
+});
+
+describe("tab list rows", () => {
+	it("each row carries its state class, its Lucide icon, and aria-hidden", () => {
 		const states: TabState[] = [
 			"ready",
 			"busy",
@@ -251,50 +117,26 @@ describe("show-tab-list command wiring (TabBar.onRegisterShowTabList)", () => {
 			"connecting",
 			"failed",
 		];
-		let opener: (() => void) | undefined;
-		render(
-			<TabBar
-				{...baseProps({
-					onRegisterShowTabList: (fn) => {
-						opener = fn;
-					},
-					tabs: states.map((s, i) =>
-						tab({ tabId: `t${i}`, label: s, state: s }),
-					),
-					activeTabId: "t0",
-				})}
-			/>,
+		const m = openPanel(
+			states.map((s, i) => tab({ tabId: `t${i}`, label: s, state: s })),
+			"t0",
 		);
-		h.setIcon.mockClear();
-		opener?.();
-		const menu = h.menus[h.menus.length - 1];
+		const rows = Array.from(m.resultContainerEl.querySelectorAll<HTMLElement>(".agent-client-tab-list-row"));
+		expect(rows).toHaveLength(states.length);
 		states.forEach((s, i) => {
-			const el = menu.items[i].iconEl;
-			expect(el?.className).toBe(
-				`agent-client-tab-state-icon agent-client-tab-state-${s}`,
-			);
+			const el = rows[i].querySelector<HTMLElement>(".agent-client-tab-state-icon");
+			expect(el?.className).toBe(`agent-client-tab-state-icon agent-client-tab-state-${s}`);
 			expect(el?.getAttribute("aria-hidden")).toBe("true");
-			expect(h.setIcon).toHaveBeenCalledWith(el, stateIcon(s));
+			expect(setIcon).toHaveBeenCalledWith(el, stateIcon(s));
 		});
 	});
 
-	// I278 review M3: the strip span's classes stay owned by React, so a state
-	// change can't leave a stale class (a ready tab that keeps spinning).
-	it("a strip state change leaves only the new state class", () => {
-		const props = baseProps({
-			tabs: [tab({ tabId: "t1", label: "A", state: "busy" })],
-			activeTabId: "t1",
-		});
-		const { container, rerender } = render(<TabBar {...props} />);
-		rerender(
-			<TabBar
-				{...props}
-				tabs={[tab({ tabId: "t1", label: "A", state: "ready" })]}
-			/>,
+	it("the active tab's title is bold; the others are not", () => {
+		const m = openPanel(
+			[tab({ tabId: "a", label: "Done" }), tab({ tabId: "b", label: "Working", state: "busy" })],
+			"b",
 		);
-		const el = container.querySelector(".agent-client-tab-state-icon");
-		expect(el?.className).toBe(
-			"agent-client-tab-state-icon agent-client-tab-state-ready",
-		);
+		const rows = Array.from(m.resultContainerEl.querySelectorAll<HTMLElement>(".agent-client-tab-list-row"));
+		expect(rows.map((r) => r.querySelector("strong")?.textContent ?? null)).toEqual([null, "Working"]);
 	});
 });

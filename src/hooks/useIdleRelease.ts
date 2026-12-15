@@ -38,6 +38,8 @@ export interface UseIdleReleaseArgs {
 	hasForkSource: boolean;
 	/** Agent process up AND a session bound to this tab. */
 	liveSession: boolean;
+	/** Attached to a parent tab's process: never armed ([[Agent-Spawned Sessions]] §7). */
+	attached?: boolean;
 	busy: readonly BusySignal[];
 	/** Debug-only threshold override; see ProcessHoldInput.thresholdMs. */
 	thresholdMs?: number;
@@ -66,9 +68,11 @@ export function useIdleRelease(args: UseIdleReleaseArgs): UseIdleReleaseApi {
 	const timerRef = useRef<number | null>(null);
 
 	const busyKey = args.busy.join(",");
+	const attached = args.attached === true;
 	const prevRef = useRef({
 		isActive: args.isActive,
 		liveSession: args.liveSession,
+		attached,
 		busyKey,
 	});
 
@@ -79,6 +83,7 @@ export function useIdleRelease(args: UseIdleReleaseArgs): UseIdleReleaseApi {
 			origin: a.origin,
 			hasForkSource: a.hasForkSource,
 			liveSession: a.liveSession,
+			attached: a.attached === true,
 			busy: a.busy,
 			idleMs: clock() - (lastActivityRef.current ?? clock()),
 			thresholdMs: a.thresholdMs,
@@ -123,17 +128,21 @@ export function useIdleRelease(args: UseIdleReleaseArgs): UseIdleReleaseApi {
 		const resetClock =
 			prev.isActive !== args.isActive ||
 			(!prev.liveSession && args.liveSession) ||
+			// A detached helper tab starts a fresh idle hour.
+			(prev.attached && !attached) ||
 			(prev.busyKey !== "" && busyKey === "");
 		if (resetClock) lastActivityRef.current = clock();
 		prevRef.current = {
 			isActive: args.isActive,
 			liveSession: args.liveSession,
+			attached,
 			busyKey,
 		};
 		evaluate();
 	}, [
 		args.isActive,
 		args.liveSession,
+		attached,
 		args.origin,
 		args.hasForkSource,
 		args.thresholdMs,

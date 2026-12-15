@@ -381,8 +381,42 @@ export function isAgentStartupError(error: unknown): error is AgentStartupError 
 export class InitializeSupersededError extends Error {
 	constructor() {
 		super("Agent initialization was superseded");
-		this.name = InitializeSupersededError.name;
+		// A literal: the production build minifies class names.
+		this.name = "InitializeSupersededError";
 	}
+}
+
+/**
+ * I388: an initialize on a client whose tab was closed. A closed tab must
+ * never start an agent, and nobody is left to show an error to, so it is a
+ * kind of superseded (silent) initialize.
+ */
+export class ClientRetiredError extends InitializeSupersededError {
+	constructor() {
+		super();
+		this.message = "AcpClient retired: tab closed";
+		this.name = "ClientRetiredError";
+	}
+}
+
+/**
+ * [[Agent-Spawned Sessions]] §2: a helper tab's client runs on its parent
+ * tab's Kiro process, so it can't create, resume, fork or load any other
+ * session, and can't open a side session. Its own failure kind: a restore
+ * never falls back to a new session on it.
+ */
+export class AttachedSessionError extends Error {
+	constructor(operation: string) {
+		super(`Not available on a helper tab's attached client: ${operation}`);
+		// A literal: the production build minifies class names.
+		this.name = "AttachedSessionError";
+	}
+}
+
+export function isAttachedSessionError(
+	error: unknown,
+): error is AttachedSessionError {
+	return error instanceof AttachedSessionError;
 }
 
 export function isInitializeSuperseded(

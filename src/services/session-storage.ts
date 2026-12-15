@@ -10,7 +10,7 @@ import { Platform } from "obsidian";
 
 import type { AgentClientPluginSettings } from "../plugin";
 import type AgentClientPlugin from "../plugin";
-import type { ChatMessage, MessageContent } from "../types/chat";
+import type { ChatMessage, MessageContent, Role } from "../types/chat";
 import type { ContextNote } from "../types/context";
 import { sanitizeContextNotes } from "./context-validator";
 import type { SavedSessionInfo } from "../types/session";
@@ -35,6 +35,72 @@ import {
 // ============================================================================
 
 /**
+ * The load-edge check for rows the plugin wrote (Agent-Spawned Sessions
+ * §11). A `system` message must hold exactly one item of a system type this
+ * build knows or of a type it doesn't know (kept, rendered as unsupported),
+ * and a `system_note` or `session_notification` item, in any message, must
+ * have the documented field types. Other messages pass. Pure.
+ */
+export function validateSystemMessage(
+	message: ChatMessage,
+): { ok: true } | { ok: false; reason: string } {
+	const content: unknown = message.content;
+	if (!Array.isArray(content)) return { ok: true };
+	for (const item of content as unknown[]) {
+		const bad = checkSystemItem(item);
+		if (bad !== null) return { ok: false, reason: bad };
+	}
+	if (message.role !== "system") {
+		const hasRowItem = (content as Array<{ type?: unknown }>).some(
+			(c) => c?.type === "system_note" || c?.type === "session_notification",
+		);
+		return hasRowItem ? { ok: false, reason: "row item outside a system message" } : { ok: true };
+	}
+	if (content.length !== 1) return { ok: false, reason: `${content.length} items` };
+	const type = (content[0] as { type?: unknown } | null)?.type;
+	if (typeof type !== "string") return { ok: false, reason: "item without a type" };
+	if (KNOWN_NON_SYSTEM_TYPES.has(type)) return { ok: false, reason: `a ${type} item` };
+	return { ok: true };
+}
+
+/** Content types this build knows that never belong in a system message. */
+const KNOWN_NON_SYSTEM_TYPES = new Set([
+	"text",
+	"text_with_context",
+	"agent_thought",
+	"image",
+	"resource_link",
+	"tool_call",
+	"plan",
+	"permission_request",
+	"terminal",
+]);
+
+function isStringOrNull(v: unknown): boolean {
+	return v === null || typeof v === "string";
+}
+
+/** Null when the item is fine (or not a row item); else why it fails. */
+function checkSystemItem(item: unknown): string | null {
+	if (item === null || typeof item !== "object") return null;
+	const c = item as Record<string, unknown>;
+	if (c.type === "system_note") {
+		if (typeof c.text !== "string") return "system_note text";
+		if (typeof c.noteKind !== "string") return "system_note noteKind";
+		return null;
+	}
+	if (c.type === "session_notification") {
+		if (typeof c.text !== "string") return "session_notification text";
+		if (typeof c.senderLabel !== "string") return "session_notification senderLabel";
+		for (const key of ["callerSessionId", "severity", "notifyId"]) {
+			if (!isStringOrNull(c[key])) return `session_notification ${key}`;
+		}
+		return null;
+	}
+	return null;
+}
+
+/**
  * Serialized format for session message files.
  */
 interface SessionMessagesFile {
@@ -43,7 +109,7 @@ interface SessionMessagesFile {
 	agentId: string;
 	messages: Array<{
 		id: string;
-		role: "user" | "assistant";
+		role: Role;
 		content: MessageContent[];
 		timestamp: string;
 	}>;
@@ -704,14 +770,24 @@ export class SessionStorage {
 			// can't trust becomes null (unknown), so it never renders as a
 			// wrong stamp; the rest of the message loads as before.
 			let dropped = 0;
-			const messages = data.messages.map((msg) => {
+			const messages: ChatMessage[] = [];
+			for (const msg of data.messages) {
 				const checked = validateMessageTimeFields({
 					...msg,
 					timestamp: new Date(msg.timestamp),
 				});
 				dropped += checked.dropped;
-				return checked.message;
-			});
+				// §11: a system row whose item fails its check is dropped,
+				// so a bad value never reaches the renderer or the exporter.
+				const row = validateSystemMessage(checked.message);
+				if (!row.ok) {
+					getLogger().debug(
+						`[SessionStorage] Dropped system row ${String(msg.id)} in ${filePath}: ${row.reason}`,
+					);
+					continue;
+				}
+				messages.push(checked.message);
+			}
 			if (dropped > 0) {
 				getLogger().debug(
 					`[SessionStorage] Dropped ${dropped} invalid time field(s) in ${filePath}`,

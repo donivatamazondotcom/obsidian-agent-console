@@ -1,8 +1,13 @@
 import type { PermissionScopeChoice } from "../types/chat";
+import {
+	findNoteReferences,
+	resolveNoteReference,
+} from "../utils/mention-parser";
 import * as React from "react";
 const { useState, useCallback } = React;
-import { setIcon } from "obsidian";
-import type { ChatMessage, MessageContent } from "../types/chat";
+import { Notice, setIcon } from "obsidian";
+import type { ChatMessage, MessageContent, Role } from "../types/chat";
+import { isTurnPrompt } from "../resolvers/turn-prompt";
 import type { AcpClient } from "../acp/acp-client";
 import type AgentClientPlugin from "../plugin";
 import { deriveNewLeaf } from "../utils/link-leaf";
@@ -42,13 +47,10 @@ function TextWithMentions({
 	plugin,
 	autoMentionContext,
 }: TextWithMentionsProps): React.ReactElement {
-	// Match @[[filename]] format only
-	const mentionRegex = /@\[\[([^\]]+)\]\]/g;
 	const parts: React.ReactNode[] = [];
 
-	// Resolve mentions relative to the active file so an ambiguous
-	// basename resolves deterministically, and pass it through as the
-	// link source for opening (C).
+	// The active file is the source for OPENING a link (C); resolution itself
+	// uses an empty source path (see below).
 	const sourcePath = plugin.app.workspace.getActiveFile()?.path ?? "";
 
 	// Add auto-mention badge first if provided
@@ -97,29 +99,22 @@ function TextWithMentions({
 	}
 
 	let lastIndex = 0;
-	let match;
 
-	while ((match = mentionRegex.exec(text)) !== null) {
-		// Add text before the mention
-		if (match.index > lastIndex) {
-			parts.push(text.slice(lastIndex, match.index));
+	// Both forms, outside code ([[Wikilink Note References in the Composer]]).
+	// Resolution uses an empty source path, the same as the pill and the
+	// inlined body, so the chip opens the note that was attached.
+	for (const ref of findNoteReferences(text)) {
+		if (ref.start > lastIndex) {
+			parts.push(text.slice(lastIndex, ref.start));
 		}
-
-		// Extract filename from [[brackets]]
-		const noteName = match[1];
-
-		// Resolve via Obsidian's link resolver (handles ambiguous
-		// basenames relative to the active file) instead of first-match.
-		const file = plugin.app.metadataCache.getFirstLinkpathDest(
-			noteName,
-			sourcePath,
-		);
+		const typed = text.slice(ref.start, ref.end);
+		const label = ref.alias ?? ref.linkpath;
+		const file = resolveNoteReference(plugin.app.metadataCache, ref.linkpath);
 
 		if (file) {
-			// File exists - render as clickable mention
 			parts.push(
 				<span
-					key={match.index}
+					key={ref.start}
 					className="agent-client-text-mention"
 					role="link"
 					tabIndex={0}
@@ -150,15 +145,17 @@ function TextWithMentions({
 						);
 					}}
 				>
-					@{noteName}
+					{ref.form === "at" ? `@${label}` : label}
 				</span>,
 			);
 		} else {
-			// File doesn't exist - render as plain text
-			parts.push(`@${noteName}`);
+			// No such note: the at-form keeps the plain `@Name#H|alias` it
+			// always showed (everything inside the brackets); a bare link
+			// renders exactly as typed.
+			parts.push(ref.form === "at" ? `@${typed.slice(3, -2)}` : typed);
 		}
 
-		lastIndex = match.index + match[0].length;
+		lastIndex = ref.end;
 	}
 
 	// Add any remaining text
@@ -344,7 +341,7 @@ function UserTextWithActions({
 interface ContentBlockProps {
 	content: MessageContent;
 	plugin: AgentClientPlugin;
-	messageRole?: "user" | "assistant";
+	messageRole?: Role;
 	terminalClient?: AcpClient;
 	/** a2ui wiring (optional — absent for consumers without the feature). */
 	a2ui?: A2uiBubbleContext;
@@ -501,9 +498,80 @@ function ContentBlock({
 				</div>
 			);
 
+		case "system_note":
+			// A row the plugin wrote (§11): shown as stored.
+			return <span className="agent-client-system-row-text">{content.text}</span>;
+
+		case "session_notification":
+			// A message from another session (§4). The engine's severity is
+			// kept in the record but not shown: Kiro marks a routine task
+			// hand-off "warning". Its text renders as
+			// markdown and never as a2ui surfaces: only assistant text is
+			// split into surfaces, and buttons answer this tab's own agent.
+			return (
+				<div className="agent-client-system-notify">
+					<div className="agent-client-system-notify-head">
+						<NotifySender
+							plugin={plugin}
+							callerSessionId={content.callerSessionId}
+							senderLabel={content.senderLabel}
+						/>
+					</div>
+					<MarkdownRenderer text={content.text} plugin={plugin} />
+				</div>
+			);
+
 		default:
 			return <span>{t("chat.messages.unsupportedContent")}</span>;
 	}
+}
+
+/**
+ * §4 sender line: "Message from ‹sender›". With a caller ID the sender is a
+ * native button that switches to the tab holding that session (the §1
+ * holder lookup, read on click, never at render), or says the chat isn't
+ * open in a tab. Without one it is plain text.
+ */
+function NotifySender({
+	plugin,
+	callerSessionId,
+	senderLabel,
+}: {
+	plugin: AgentClientPlugin;
+	callerSessionId: string | null;
+	senderLabel: string;
+}) {
+	const MARK = "\u0000";
+	const [before, after = ""] = t("chat.messages.messageFrom", {
+		sender: MARK,
+	}).split(MARK);
+	if (!callerSessionId) {
+		return (
+			<span className="agent-client-system-notify-from">
+				{before}
+				<span className="agent-client-system-notify-sender">{senderLabel}</span>
+				{after}
+			</span>
+		);
+	}
+	return (
+		<span className="agent-client-system-notify-from">
+			{before}
+			<button
+				type="button"
+				className="agent-client-system-notify-sender"
+				onClick={() => {
+					const holder =
+						plugin.viewRegistry?.findSessionHolder(callerSessionId) ?? null;
+					if (holder) holder.reveal();
+					else new Notice(t("notices.chatNotOpenInTab"));
+				}}
+			>
+				{senderLabel}
+			</button>
+			{after}
+		</span>
+	);
 }
 
 // ---------------------------------------------------------------------------
@@ -672,9 +740,12 @@ export const MessageBubble = React.memo(function MessageBubble({
 	const roleClass =
 		message.role === "user"
 			? "agent-client-message-user"
-			: "agent-client-message-assistant";
+			: message.role === "system"
+				? "agent-client-message-system"
+				: "agent-client-message-assistant";
 
-	const sentAt = message.role === "user" && isTime(message.sentAt) ? message.sentAt : null;
+	// A turn prompt (a user message or the engine-turn anchor) shows its sent time.
+	const sentAt = isTurnPrompt(message) && isTime(message.sentAt) ? message.sentAt : null;
 	const hoverTime = hoverTimeOf(message);
 
 	return (

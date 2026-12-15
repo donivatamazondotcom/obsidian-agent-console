@@ -46,6 +46,11 @@ const ZONE = "src/resolvers/";
  * removal, keeping this list honest.
  */
 const GRANDFATHERED: Record<string, string> = {
+	// Agent-Spawned Sessions §8: decided at the acp/ edge by AcpHandler, which
+	// may not import resolvers/ (peer layers, layer-edges.test.ts). Pure and
+	// total; its module also holds the registry the decision reads.
+	"src/acp/helper-sessions.ts::decideUnownedTurnStart":
+		"acp-edge decision; acp/ can't import resolvers/ — 2026-12-13",
 	// A2UI surface + action derivations, co-located with the a2ui service.
 	"src/services/a2ui/action.ts::deriveA2uiActionMessageView":
 		"pending triage — catalogued 2026-07-29",

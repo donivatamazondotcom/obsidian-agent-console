@@ -8,7 +8,7 @@
  */
 
 import { useState, useCallback, useMemo, useRef } from "react";
-import type { TabInfo, TabOrigin, TabState } from "../types/tab";
+import type { SpawnedBy, TabInfo, TabOrigin, TabState } from "../types/tab";
 
 // ============================================================================
 // Types
@@ -29,7 +29,11 @@ export interface UseTabManagerReturn {
 		origin?: TabOrigin,
 		/** Restore a default-named tab with its saved label (reopen closed tab). */
 		labelIsDefault?: boolean,
+		/** Helper tabs: open after the parent and its helpers, marked (§2 Opening). */
+		placement?: AddTabPlacement,
 	) => string;
+	/** Mark or unmark a helper tab ([[Agent-Spawned Sessions]] §2 Marking). */
+	setSpawnedBy: (tabId: string, spawnedBy: SpawnedBy | null) => void;
 	/** Remove a tab by ID. Returns the new active tab ID. */
 	removeTab: (tabId: string) => string | null;
 	/** Remove all tabs except the given one */
@@ -54,9 +58,32 @@ export interface UseTabManagerReturn {
 	prevTab: () => void;
 }
 
+/** Where a new tab goes and what it carries ([[Agent-Spawned Sessions]] §2). */
+export interface AddTabPlacement {
+	/** Insert after this tab and its existing helper tabs; unknown → append. */
+	insertAfter?: string;
+	spawnedBy?: SpawnedBy;
+}
+
 // ============================================================================
 // Helpers
 // ============================================================================
+
+/**
+ * Index a helper of `parentTabId` is inserted at: right after the parent
+ * and the run of its own helper tabs that follows it. Null when the parent
+ * isn't in the list (the caller appends).
+ */
+export function helperInsertIndex(
+	tabs: ReadonlyArray<Pick<TabInfo, "tabId" | "spawnedBy">>,
+	parentTabId: string,
+): number | null {
+	const idx = tabs.findIndex((t) => t.tabId === parentTabId);
+	if (idx === -1) return null;
+	let at = idx + 1;
+	while (at < tabs.length && tabs[at].spawnedBy?.tabId === parentTabId) at++;
+	return at;
+}
 
 function generateTabId(): string {
 	return `tab-${crypto.randomUUID().slice(0, 8)}`;
@@ -156,21 +183,46 @@ export function useTabManager(
 			activate = true,
 			origin: TabOrigin = "fresh",
 			labelIsDefault?: boolean,
+			placement?: AddTabPlacement,
 		): string => {
-			const tab = createTab(
+			const created = createTab(
 				agentId,
 				(id) => displayNameRef.current(id),
 				label,
 				origin,
 				labelIsDefault,
 			);
-			setTabs((prev) => [...prev, tab]);
+			const tab: TabInfo = placement?.spawnedBy
+				? { ...created, spawnedBy: placement.spawnedBy }
+				: created;
+			const after = placement?.insertAfter;
+			setTabs((prev) => {
+				const at = after ? helperInsertIndex(prev, after) : null;
+				if (at === null) return [...prev, tab];
+				return [...prev.slice(0, at), tab, ...prev.slice(at)];
+			});
 			// Background open (activate:false) appends without switching — the
 			// new tab still mounts (all tabs render) and consumes its
 			// initialPrompt, so a background quick-prompt fire sends without
 			// stealing focus from the user's current tab.
 			if (activate) setActiveTabId(tab.tabId);
 			return tab.tabId;
+		},
+		[],
+	);
+
+	const setSpawnedBy = useCallback(
+		(tabId: string, spawnedBy: SpawnedBy | null) => {
+			setTabs((prev) =>
+				prev.map((t) => {
+					if (t.tabId !== tabId) return t;
+					if (spawnedBy) return { ...t, spawnedBy };
+					if (!t.spawnedBy) return t;
+					const rest = { ...t };
+					delete rest.spawnedBy;
+					return rest;
+				}),
+			);
 		},
 		[],
 	);
@@ -338,6 +390,7 @@ export function useTabManager(
 			activeTabId,
 			activeTab,
 			addTab,
+			setSpawnedBy,
 			removeTab,
 			removeOtherTabs,
 			removeTabsToRight,
@@ -355,6 +408,7 @@ export function useTabManager(
 			activeTabId,
 			activeTab,
 			addTab,
+			setSpawnedBy,
 			removeTab,
 			removeOtherTabs,
 			removeTabsToRight,

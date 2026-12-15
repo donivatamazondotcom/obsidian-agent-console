@@ -25,6 +25,24 @@ export function escapeShellArgWindows(arg: string): string {
 }
 
 /**
+ * How to spawn a command that is a `.cmd` shim on Windows (`npm`). Node can't
+ * start one without a shell there: a bare `npm` is ENOENT (no `npm.exe`), and
+ * `npm.cmd` is EINVAL since Node's 2024 `.cmd` hardening. So on Windows it
+ * runs through cmd, each argument passed through `escapeShellArgWindows`;
+ * elsewhere it spawns directly. Only for plugin-constant arguments: cmd
+ * still expands `%VAR%` and `!` under that escaping, so never pass user text.
+ */
+export function prepareShimSpawn(
+	command: string,
+	args: string[],
+): { command: string; args: string[]; shell: boolean } {
+	if (Platform.isWin) {
+		return { command, args: args.map(escapeShellArgWindows), shell: true };
+	}
+	return { command, args, shell: false };
+}
+
+/**
  * Resolve the login shell for the current platform.
  * Uses $SHELL environment variable when available (covers NixOS, etc.),
  * falls back to platform defaults (/bin/zsh on macOS, /bin/sh on Linux).

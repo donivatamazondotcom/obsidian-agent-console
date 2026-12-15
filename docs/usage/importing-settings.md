@@ -6,7 +6,7 @@ The first source it supports is **Agent Client** (the plugin Agent Console is ba
 
 ## What gets imported
 
-- **Agent definitions** – the command, arguments, and environment for Claude Code, Codex, Gemini CLI, and any custom agents you added.
+- **Agent definitions** – the command, arguments, and environment for Kiro CLI, Claude Code, Codex, Gemini CLI, and any custom agents you added.
 - **Your default agent** and general preferences (permissions, notifications, export, and display settings).
 - **API keys** – in most cases these come across without you re-entering anything. See "About your API keys" below.
 

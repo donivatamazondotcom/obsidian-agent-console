@@ -35,7 +35,7 @@ Tick each, or state N/A with a reason in the description:
 
 ## Testing environment
 
-- Agent: <!-- e.g., Claude Code, Codex, Gemini CLI, OpenCode -->
+- Agent: <!-- e.g., Kiro CLI, Claude Code, Codex, Gemini CLI, OpenCode -->
 - OS: <!-- e.g., macOS, Windows, Linux -->
 
 ## Screenshots

@@ -156,6 +156,14 @@ export interface DecideSessionIntentParams {
 	messageCount: number;
 	/** The live agent advertises session/close (AgentCapabilities.closesSessions). */
 	closesSessions: boolean;
+	/**
+	 * The tab runs a helper on its parent's process ([[Agent-Spawned
+	 * Sessions]] §2 Decisions). New chat and agent switch then always
+	 * recreate (never noop or swap-idle), and nothing is retired: the
+	 * helper branch drops the attachment instead, and no `session/close`
+	 * goes to the helper on the parent's connection.
+	 */
+	attached?: boolean;
 }
 
 /**
@@ -176,16 +184,19 @@ export function decideSessionIntent(
 		hasSession,
 		messageCount,
 		closesSessions,
+		attached = false,
 	} = params;
 
 	const targetAgent = requestedAgentId || currentAgentId;
 	const isSwitch = targetAgent !== currentAgentId;
-	const isIdleEmpty = !hasSession && messageCount === 0;
+	// An attached tab with an adopt in flight has no session yet, but it is
+	// not an idle tab: it runs the helper.
+	const isIdleEmpty = !attached && !hasSession && messageCount === 0;
 	// I210: a recreate on the SAME process must not leave the old session
 	// running. A different agent needs nothing here — initialize() replaces
 	// the process when the agent id changes.
 	const retire: SessionRetirement =
-		!hasSession || isSwitch
+		attached || !hasSession || isSwitch
 			? "none"
 			: closesSessions
 				? "close"

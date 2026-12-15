@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { prepareShimSpawn } from "../../utils/platform";
 import {
 	buildInstallArgs,
+	buildInstallEnv,
 	summarizeInstallFailure,
 	installAgent,
 	type InstallProcess,
@@ -112,5 +114,94 @@ describe("installAgent (injected spawn)", () => {
 		expect(result.ok).toBe(false);
 		expect(result.exitCode).toBeNull();
 		expect(result.message).toMatch(/npm|Node/i);
+	});
+});
+
+/**
+ * First-run card § 1: the installer's `npm` runs with the same search PATH
+ * the spawn builds (`buildAgentSearchPath`, global inputs), so the `npm`
+ * probe and the install look in the same places (T16 buildInstallEnv).
+ * Seam: the public `buildInstallEnv` / `installAgent`; faked: the spawn
+ * function, recording the env it is given (R2, R4). Literals (R5).
+ */
+describe("first-run card: install env from the shared search PATH", () => {
+	const inputs = { envPath: undefined, nodePath: "/opt/node/bin/node", wslMode: false };
+
+	it("buildInstallEnv puts the global nodePath directory in the install PATH", async () => {
+		const env = await buildInstallEnv(inputs);
+		expect(env.PATH?.split(":")[0]).toBe("/opt/node/bin");
+	});
+
+	it("installAgent with searchInputs spawns npm with that PATH", async () => {
+		let seen: NodeJS.ProcessEnv | undefined;
+		const spawnFn: InstallSpawn = (cmd, args, opts) => {
+			seen = opts.env;
+			return fakeSpawn({ close: 0 })(cmd, args, opts);
+		};
+		const result = await installAgent("@scope/pkg", { searchInputs: inputs, spawnFn });
+		expect(result.ok).toBe(true);
+		expect(seen?.PATH?.split(":")[0]).toBe("/opt/node/bin");
+	});
+});
+
+describe("installAgent on Windows spawns npm through the shell (I405)", () => {
+	// Node can't spawn `npm` on Windows without a shell: there is only
+	// `npm.cmd`, which needs one (ENOENT without, EINVAL for `npm.cmd`).
+	it("Windows: shell on, the package argument quoted for cmd", async () => {
+		const { Platform } = await import("obsidian");
+		const was = Platform.isWin;
+		(Platform as { isWin: boolean }).isWin = true;
+		try {
+			let seen: { command: string; args: string[]; shell?: boolean } | undefined;
+			const spawnFn: InstallSpawn = (command, args, opts) => {
+				seen = { command, args, shell: opts.shell };
+				return fakeSpawn({ close: 0 })(command, args, opts);
+			};
+			const result = await installAgent("@scope/pkg", { env: {}, spawnFn });
+			expect(result.ok).toBe(true);
+			expect(seen).toEqual({ command: "npm", args: ["install", "-g", "@scope/pkg@latest"], shell: true });
+		} finally {
+			(Platform as { isWin: boolean }).isWin = was;
+		}
+	});
+
+	it("macOS and Linux: no shell, arguments unchanged", async () => {
+		const { Platform } = await import("obsidian");
+		const was = Platform.isWin;
+		(Platform as { isWin: boolean }).isWin = false;
+		try {
+			let shell: boolean | undefined = true;
+			const spawnFn: InstallSpawn = (command, args, opts) => {
+				shell = opts.shell;
+				return fakeSpawn({ close: 0 })(command, args, opts);
+			};
+			await installAgent("@scope/pkg", { env: {}, spawnFn });
+			expect(shell).toBeFalsy();
+		} finally {
+			(Platform as { isWin: boolean }).isWin = was;
+		}
+	});
+});
+
+describe("Windows install failures and escaping (I405)", () => {
+	it("cmd's not-recognized message maps to the no-npm guidance", () => {
+		const out = "'npm' is not recognized as an internal or external command,\r\noperable program or batch file.";
+		expect(summarizeInstallFailure(1, out)).toMatch(/Couldn't find npm/);
+		expect(summarizeInstallFailure(9009, out)).toMatch(/Couldn't find npm/);
+	});
+
+	it("prepareShimSpawn on Windows: shell on, args through escapeShellArgWindows", async () => {
+		const { Platform } = await import("obsidian");
+		const was = Platform.isWin;
+		(Platform as { isWin: boolean }).isWin = true;
+		try {
+			expect(prepareShimSpawn("npm", ["install", "a b"])).toEqual({
+				command: "npm",
+				args: ["install", '"a b"'],
+				shell: true,
+			});
+		} finally {
+			(Platform as { isWin: boolean }).isWin = was;
+		}
 	});
 });

@@ -7,9 +7,16 @@
  * never touch React, Obsidian, or ACP — the `acp/` side-title method and the
  * UI wiring consume them.
  */
+import { AttachedSessionError } from "../utils/error-utils";
 import type { ChatMessage } from "../types/chat";
 import { stripContextBlocks } from "../resolvers/deriveTabLabel";
 import { parseLeadingTitle } from "../utils/titleMarker";
+import { decideAiRenameStart } from "../resolvers/ai-rename-start";
+import {
+	resolveClosesSessions,
+	type ClosesSessionsInput,
+} from "../resolvers/closes-sessions";
+import type { AgentCapabilities, WakeOutcome } from "../types/session";
 
 /** Default cap on the excerpt sent to the side session. */
 export const DEFAULT_EXCERPT_CHARS = 4000;
@@ -134,10 +141,16 @@ export type AiTitleResult =
 	| { kind: "title"; title: string; sideSessionId: string }
 	| { kind: "no-title"; sideSessionId: string }
 	| { kind: "no-content" }
-	/** The tab's agent connection isn't up yet (eager init still running). */
-	| { kind: "not-ready" }
 	/** The agent can't close the side session, so it would leak (I210). */
 	| { kind: "unsupported" }
+	/** Waking the tab didn't connect: launch failed or the load was rejected (I387). */
+	| { kind: "start-failed" }
+	/** A session is bound but its agent process exited (I387). */
+	| { kind: "agent-stopped" }
+	/** A reset (new chat, agent switch, restart) replaced the wake (I387). */
+	| { kind: "superseded" }
+	/** The tab runs on another tab's process ([[Agent-Spawned Sessions]] §2). */
+	| { kind: "helper-tab" }
 	| { kind: "failed"; error: unknown };
 
 /**
@@ -161,6 +174,118 @@ export async function requestAiTitle(args: {
 			? { kind: "title", title, sideSessionId: reply.sessionId }
 			: { kind: "no-title", sideSessionId: reply.sessionId };
 	} catch (error) {
+		if (error instanceof AttachedSessionError) return { kind: "helper-tab" };
 		return { kind: "failed", error };
 	}
+}
+
+/**
+ * What a Rename with AI click needs (I387). Every read is a synchronous
+ * function so the handler sees current values after an `await`, even though
+ * it is registered from an effect with a stale closure.
+ */
+export interface AiRenameDeps {
+	messages: () => ChatMessage[];
+	/** `resolveClosesSessions` for this tab, read now. */
+	closesSessions: () => boolean | null;
+	/** Process initialized and no acquisition in flight or pending. */
+	connected: () => boolean;
+	/** Start the agent through the lazy owner. */
+	wake: () => Promise<WakeOutcome>;
+	port: SideTitlePort;
+	cwd: () => string;
+}
+
+/** The slice of `AcpClient` Rename with AI reads (test seam). */
+export interface AiRenameClientPort extends SideTitlePort {
+	isInitialized(): boolean;
+	getInitializeResult(): {
+		capabilities: Pick<AgentCapabilities, "closesSessions">;
+	} | null;
+}
+
+/**
+ * Build the Rename with AI dependencies the way ChatPanel registers them
+ * (I387): once, from an effect, so every value is read through a function or
+ * a ref at call time. Shared by ChatPanel and its test so the shipped wiring
+ * is the tested wiring.
+ */
+export function buildAiRenameDeps(args: {
+	client: AiRenameClientPort;
+	messagesRef: { current: ChatMessage[] };
+	wakeNowRef: {
+		current: ((processUp: () => boolean) => Promise<WakeOutcome>) | null;
+	};
+	isAcquisitionPendingRef: { current: () => boolean };
+	agentIdRef: { current: string };
+	/** `settings.agentCapabilityCache`, read at call time. */
+	getLaunchCache: () => ClosesSessionsInput["launchCache"];
+	/** `resolveAgentLaunchKey(snapshot, agentId)`. */
+	resolveLaunchKey: (agentId: string) => string | null;
+	cwd: () => string;
+}): AiRenameDeps {
+	const { client } = args;
+	const closesSessions = () =>
+		resolveClosesSessions({
+			initCaps: client.isInitialized()
+				? (client.getInitializeResult()?.capabilities ?? null)
+				: null,
+			launchCache: args.getLaunchCache(),
+			nextLaunchKey: args.agentIdRef.current
+				? args.resolveLaunchKey(args.agentIdRef.current)
+				: null,
+		});
+	return {
+		messages: () => args.messagesRef.current,
+		closesSessions,
+		connected: () =>
+			client.isInitialized() && !args.isAcquisitionPendingRef.current(),
+		wake: () =>
+			args.wakeNowRef.current
+				? args.wakeNowRef.current(() => client.isInitialized())
+				: Promise.resolve("failed"),
+		port: client,
+		cwd: args.cwd,
+	};
+}
+
+/**
+ * Run one Rename with AI request (I387): ask now, or wake the tab through the
+ * lazy owner first and then ask. The decision is read again after the wake
+ * with fresh synchronous reads, so a first-ever Kiro V2 launch (capabilities
+ * learned at that initialize) is refused before any side session opens.
+ * Never throws; never loops.
+ */
+export async function runAiRename(deps: AiRenameDeps): Promise<AiTitleResult> {
+	const decide = () =>
+		decideAiRenameStart({
+			hasContent: buildTitleExcerpt(deps.messages()) !== null,
+			closesSessions: deps.closesSessions(),
+			connected: deps.connected(),
+		}).kind;
+	const ask = () =>
+		requestAiTitle({
+			messages: deps.messages(),
+			port: deps.port,
+			cwd: deps.cwd(),
+		});
+
+	const first = decide();
+	if (first === "no-content") return { kind: "no-content" };
+	if (first === "unsupported") return { kind: "unsupported" };
+	if (first === "request") return ask();
+
+	const woke = await deps.wake();
+	// A first-run card blocked the start (design C § 6). Silent, like a
+	// superseded wake: the card already says what to do.
+	if (woke === "superseded" || woke === "blocked") return { kind: "superseded" };
+	if (woke === "agent-stopped") return { kind: "agent-stopped" };
+	if (woke === "failed") return { kind: "start-failed" };
+
+	const after = decide();
+	if (after === "request") return ask();
+	if (after === "unsupported") return { kind: "unsupported" };
+	if (after === "no-content") return { kind: "no-content" };
+	// Woke but still not connected: report it, don't wake again.
+	return { kind: "start-failed" };
 }

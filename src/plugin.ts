@@ -1,4 +1,5 @@
 import { migrateContextNoteSettings } from "./services/settings-migration";
+import type { TabListSort } from "./types/tab-search";
 import type { UnsentDiscardDecision } from "./resolvers/unsent-discard";
 import { retireClosedTabClient } from "./services/retire-live-session";
 import { initLocale, t } from "./i18n";
@@ -56,6 +57,10 @@ import {
 	popClosedTab,
 	pushClosedTab,
 } from "./services/recently-closed-stack";
+import {
+	createToggleRestore,
+	type ToggleRestore,
+} from "./services/toggle-restore";
 import { AgentClientSettingTab } from "./ui/SettingsTab";
 import { AcpClient } from "./acp/acp-client";
 import { McpAuthManager } from "./services/mcp-auth-manager";
@@ -73,13 +78,32 @@ import {
 	buildAgentDetectionCandidates,
 } from "./services/session-helpers";
 import {
-	detectAvailableAgents,
-	createDetectionCache,
+	DETECTION_MARKER_FILES,
+	detectCliOnlyAgents,
+	detectNodeAvailable,
+	detectPathMissingAgents,
+	detectReadyAgents,
+	parseDetectionMarkers,
 	resolveFirstRunDefaultAgent,
 	type AgentCandidate,
-	type DetectionCache,
+	type DetectionMarkerFile,
+	type DetectionMarkers,
+	type FirstRunProbeAgent,
 } from "./services/agent-detection";
-import { builtInAgentIds } from "./services/builtin-agents";
+import { buildAgentSearchPath, resolveNodeDirectory } from "./utils/paths";
+import {
+	createFirstRunStore,
+	type FirstRunSnapshot,
+	type FirstRunStore,
+} from "./services/first-run-store";
+import type { PathMissingFact, SetupAction } from "./resolvers/first-run-card";
+import { installAgent, type InstallResult } from "./services/agent-installer";
+import { BUILTIN_AGENT_INSTALLS } from "./services/agent-packages";
+import {
+	BUILT_IN_AGENT_KEYS,
+	builtInAgentIds,
+	builtInAgentSettings,
+} from "./services/builtin-agents";
 import {
 	AgentEnvVar,
 	GeminiAgentSettings,
@@ -287,6 +311,12 @@ export interface AgentClientPluginSettings {
 	tabRailWidth: number;
 	/** Last width with names, restored by the rail's toggle (60..260). */
 	tabRailNamedWidth: number;
+	/**
+	 * How the chevron tab list orders its rows while its search box is
+	 * empty. Set only from the list's sort menu; never changes the strip or
+	 * rail order. See [[Agent Console Type to Filter Tab List]].
+	 */
+	tabListSort: TabListSort;
 
 	/**
 	 * Confirm before closing the panel (focused Cmd+W) when it has 2+ open
@@ -375,6 +405,12 @@ export default class AgentClientPlugin extends Plugin {
 	 * (which is empty-stack on a fresh launch).
 	 */
 	private recentlyClosedLeaves: ClosedLeafRecord[] = [];
+	/**
+	 * I400: reopens chat panels after a Settings disable → enable. Created
+	 * only when the chat view registered. See [[I400 Turning the plugin off
+	 * and on in Settings loses chat panels]].
+	 */
+	private toggleRestore: ToggleRestore | null = null;
 
 	/**
 	 * One-shot intent flag, set immediately before opening a deliberately-fresh
@@ -418,16 +454,12 @@ export default class AgentClientPlugin extends Plugin {
 	readonly whatsNewForced: WhatsNewForcedStore = createWhatsNewForcedStore();
 
 	/**
-	 * Session-cached agent-detection result, **invalidatable**. Detection costs
-	 * a login-shell spawn per agent, so it runs at most once per session and is
-	 * shared by first-run onboarding and the getting-started empty state. Lazy:
-	 * never started in onload. `clear()` (via {@link clearAgentDetectionCache})
-	 * forces a re-probe when the user fixes a built-in's command (I-FRO5) or an
-	 * in-plugin install succeeds, so the panel clears without a reload.
+	 * First-run facts store (design C): owns every detection cache, the
+	 * detection epoch, each agent's own answer and the first-run setup
+	 * registry. Created in onload once settings exist; probes are lazy (never
+	 * started in onload). See `services/first-run-store.ts`.
 	 */
-	private _agentDetectionCache: DetectionCache = createDetectionCache(() =>
-		this.probeInstalledAgents(),
-	);
+	private firstRunStore: FirstRunStore | null = null;
 
 	/**
 	 * Create a quick-prompt note (clobber-safe) and open it for editing. Used by
@@ -748,6 +780,7 @@ export default class AgentClientPlugin extends Plugin {
 
 		// Initialize settings store
 		this.settingsService = createSettingsService(this.settings, this);
+		this.firstRunStore = this.createFirstRunStore();
 
 		// Quick Prompts library — scan + watch the configured folder. Created
 		// before registerView so any ChatPanel that mounts can read it (it
@@ -786,12 +819,23 @@ export default class AgentClientPlugin extends Plugin {
 		// the restored leaf, so activateView() mints a fresh id and the
 		// saved tab state never matches. Obsidian auto-unregisters view
 		// types on unload, so registerView does not throw on reload.
-		registerChatViewSafely(
+		const chatViewRegistered = registerChatViewSafely(
 			this,
 			(leaf) => new ChatView(leaf, this),
 			(message) => new Notice(message),
 			(message, error) => getLogger().error(message, error),
 		);
+
+		// I400: a user disable in Settings detaches every chat leaf, and the
+		// re-enable opens none. Snapshot the open chat leaves at unload: this
+		// callback is registered after registerView, and Component.unload runs
+		// callbacks newest-first, so it runs while the leaves still exist.
+		// onUserEnable() reopens them.
+		if (chatViewRegistered) {
+			this.toggleRestore = this.createToggleRestore();
+			const toggleRestore = this.toggleRestore;
+			this.register(() => toggleRestore.snapshot());
+		}
 
 		// I157: migrate leaves persisted under the legacy `agent-client-chat-view`
 		// type (the string shared with the upstream Agent Client plugin — the
@@ -940,6 +984,8 @@ export default class AgentClientPlugin extends Plugin {
 				disposeNotifications();
 				// Fire and forget - don't block Obsidian from quitting
 				for (const [viewId, client] of this._acpClients) {
+					// I388: no initialize still in flight may respawn it.
+					client.retire();
 					client.disconnect().catch((error) => {
 						getLogger().warn(
 							`Quit cleanup error for view ${viewId}:`,
@@ -952,7 +998,67 @@ export default class AgentClientPlugin extends Plugin {
 		);
 	}
 
+	/**
+	 * I400: the user turned the plugin on in Settings (never at startup).
+	 * Reopen the chat panels a Settings disable closed. Obsidian doesn't await
+	 * this hook.
+	 */
+	onUserEnable() {
+		void this.toggleRestore
+			?.restore()
+			.catch((error) =>
+				getLogger().error("[I400] chat panel restore failed", error),
+			);
+	}
+
+	/** I400: the saved tab state a restored chat leaf adopts on mount. */
+	takePendingRestore(leafId: string): PerLeafTabState | null {
+		return this.toggleRestore?.takePendingRestore(leafId) ?? null;
+	}
+
+	private createToggleRestore(): ToggleRestore {
+		const leafId = (leaf: WorkspaceLeaf): string | undefined =>
+			(leaf as unknown as { id?: string }).id;
+		return createToggleRestore({
+			viewType: VIEW_TYPE_CHAT,
+			loadLocalStorage: (key): unknown => this.app.loadLocalStorage(key) as unknown,
+			saveLocalStorage: (key, value) =>
+				this.app.saveLocalStorage(key, value),
+			openChatLeafIds: () =>
+				this.app.workspace
+					.getLeavesOfType(VIEW_TYPE_CHAT)
+					.map(leafId)
+					.filter((id): id is string => typeof id === "string"),
+			savedLeafStates: () => this.settings.perLeafTabStates,
+			restoreEnabled: () => this.settings.restoreTabsOnStartup,
+			whenLayoutReady: (callback) =>
+				this.app.workspace.onLayoutReady(callback),
+			createLeaf: (index) => {
+				const leaf = this.createNewChatLeaf(index > 0);
+				const id = leaf ? leafId(leaf) : undefined;
+				if (!leaf || !id) return null;
+				return {
+					id,
+					setViewState: (state) => leaf.setViewState(state),
+					detach: () => leaf.detach(),
+				};
+			},
+			pruneSavedLeaf: (id) => {
+				void this.settingsService.removeTabStateForLeaf(id);
+			},
+			log: (message, error) => getLogger().error(message, error),
+			now: () => Date.now(),
+		});
+	}
+
 	onunload() {
+		// First-run store: cancel the Settings debounce, unsubscribe from
+		// settings and drop the setup registry.
+		this.firstRunStore?.dispose();
+
+		// I400: drop restores that never mounted.
+		this.toggleRestore?.clear();
+
 		// I14: close any open dropdown menu so a reload (BRAT update,
 		// disable/enable, or the screenshot setup.sh) doesn't leave an orphaned
 		// native popup on screen — it would otherwise survive unload, and the
@@ -984,7 +1090,11 @@ export default class AgentClientPlugin extends Plugin {
 		// Stop watching the Quick Prompts folder.
 		this.quickPromptLibrary?.destroy();
 
-		// Disconnect all ACP clients (kill agent processes)
+		// Disconnect all ACP clients (kill agent processes). Retire every
+		// client first (I388: no initialize still in flight may respawn it),
+		// so a helper tab whose parent disconnects before it sees itself
+		// retired and writes no detach row ([[Agent-Spawned Sessions]] §2).
+		for (const [, client] of this._acpClients) client.retire();
 		for (const [, client] of this._acpClients) {
 			client.disconnect().catch(() => {});
 		}
@@ -999,16 +1109,31 @@ export default class AgentClientPlugin extends Plugin {
 	/**
 	 * Get or create an AcpClient for a specific view.
 	 * Each ChatView has its own AcpClient for independent sessions.
+	 *
+	 * `trackMcpAuth: false` creates a helper tab's client, which will run
+	 * attached to its parent tab's process ([[Agent-Spawned Sessions]] §2):
+	 * MCP auth events arrive on the parent's connection, so the MCP auth
+	 * manager doesn't track it. It is still in the map, so unload and
+	 * `updateAllAutoAllow` reach it.
 	 */
-	getOrCreateAcpClient(viewId: string): AcpClient {
+	getOrCreateAcpClient(
+		viewId: string,
+		opts: { trackMcpAuth?: boolean } = {},
+	): AcpClient {
 		let client = this._acpClients.get(viewId);
-		if (!client) {
+		// I388: a retired client (its tab closed, retirement still finishing)
+		// is never handed out; this id gets a fresh client.
+		if (!client || client.isRetired()) {
+			this.mcpAuthUnsubscribers.get(viewId)?.();
+			this.mcpAuthUnsubscribers.delete(viewId);
 			client = new AcpClient(this);
 			this._acpClients.set(viewId, client);
-			this.mcpAuthUnsubscribers.set(
-				viewId,
-				this.mcpAuthManager.trackClient(viewId, client),
-			);
+			if (opts.trackMcpAuth !== false) {
+				this.mcpAuthUnsubscribers.set(
+					viewId,
+					this.mcpAuthManager.trackClient(viewId, client),
+				);
+			}
 		}
 		return client;
 	}
@@ -1035,6 +1160,10 @@ export default class AgentClientPlugin extends Plugin {
 		this.mcpAuthUnsubscribers.delete(viewId);
 		const client = this._acpClients.get(viewId);
 		if (client) {
+			// I388: before the first await, so an initialize already in flight
+			// for this tab can't start an agent. The entry stays in the map
+			// until retirement finishes, so quit and unload still reach it.
+			client.retire();
 			try {
 				// I259: an explicit tab close deletes a never-sent session
 				// first. View close, unmount and unload pass nothing (keep).
@@ -1049,7 +1178,10 @@ export default class AgentClientPlugin extends Plugin {
 					error,
 				);
 			}
-			this._acpClients.delete(viewId);
+			// A replacement created while retiring keeps its entry.
+			if (this._acpClients.get(viewId) === client) {
+				this._acpClients.delete(viewId);
+			}
 		}
 		// Note: lastActiveChatViewId is now managed by viewRegistry
 		// Clearing happens automatically when view is unregistered
@@ -1428,6 +1560,16 @@ export default class AgentClientPlugin extends Plugin {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Dev only ([[Agent-Spawned Sessions]] b2 smoke): turn helper sessions on
+	 * for tabs opened after this call. In memory; a reload clears it. Called
+	 * from the console as
+	 * `app.plugins.plugins["agent-console"].setDevSessionToolsOverride({ local: true })`.
+	 */
+	setDevSessionToolsOverride(override: { local?: boolean } | null): void {
+		this.settingsService.setDevSessionToolsOverride(override);
 	}
 
 	/**
@@ -2130,62 +2272,238 @@ export default class AgentClientPlugin extends Plugin {
 	}
 
 	/**
-	 * Detect which known built-in agents are installed, login-shell aware
-	 * (inherits the I01 shim-resolution fix). Memoized for the session so
-	 * the shell spawns happen at most once and onboarding + the
-	 * getting-started empty state share one probe. Fail-soft: a probe error
-	 * yields an empty set rather than rejecting.
+	 * Which configured agents' commands resolve, login-shell aware (inherits
+	 * the I01 shim-resolution fix). Delegates to the first-run facts store, so
+	 * onboarding, the landing picker and the first-run card share one probe
+	 * per detection epoch. Fail-soft: a probe error yields an empty set rather
+	 * than rejecting.
 	 */
 	detectAgents(): Promise<Set<string>> {
-		return this._agentDetectionCache.get();
+		return this.requireFirstRunStore().detectAgents();
+	}
+
+	/** The first-run facts store's current snapshot (synchronous). */
+	firstRunFacts(): FirstRunSnapshot {
+		return this.requireFirstRunStore().getSnapshot();
+	}
+
+	/** Start the facts a first-run card needs, when none exist or run. */
+	ensureFirstRunFacts(): void {
+		this.requireFirstRunStore().ensure();
+	}
+
+	/** Subscribe to first-run store changes; returns the unsubscribe. */
+	onFirstRunFactsChange(listener: () => void): () => void {
+		return this.requireFirstRunStore().subscribe(listener);
+	}
+
+	/** Start a first-run setup step (Add connector, Install, Use default). */
+	startFirstRunSetup(agentId: string, action: SetupAction): void {
+		this.requireFirstRunStore().startSetup(agentId, action);
+	}
+
+	/** The first-run store (created in onload, before any view mounts). */
+	getFirstRunStore(): FirstRunStore {
+		return this.requireFirstRunStore();
+	}
+
+	private requireFirstRunStore(): FirstRunStore {
+		if (!this.firstRunStore) {
+			throw new Error("first-run store used before onload");
+		}
+		return this.firstRunStore;
 	}
 
 	/**
-	 * Invalidate the session detection cache so the next `detectAgents()`
-	 * re-probes. Called when a built-in's command changes in settings (I-FRO5)
-	 * or an in-plugin install succeeds, so the getting-started panel clears and
-	 * the composer re-enables without a reload. Without this, a once-empty probe
-	 * stays empty for the whole session and re-detection silently no-ops.
+	 * Invalidate the detection caches so the next probe runs fresh (a new
+	 * detection epoch). The store calls it after a settled Settings edit and
+	 * after its own setup steps, and the card's Re-detect goes through it, so
+	 * the first-run card and the send block clear without a reload.
 	 */
-	clearAgentDetectionCache(): void {
-		this._agentDetectionCache.clear();
-		// Re-read the Windows registry PATH on the next probe too, so an agent
-		// installed while Obsidian runs is detected (I390). No-op elsewhere.
-		clearWindowsPathCache();
+	clearAgentDetectionCache(origin?: string): void {
+		this.requireFirstRunStore().clear(origin);
 	}
 
 	/**
-	 * Probe which configured agents are installed — built-in AND custom.
+	 * Build the first-run store over the raw, uncached probes. Each probe
+	 * reads the smoke markers first (inert in normal installs) and resolves
+	 * commands with the PATH the spawn builds for that agent (§ 1).
+	 */
+	private createFirstRunStore(): FirstRunStore {
+		return createFirstRunStore({
+			probeReady: (onResult) => this.probeInstalledAgents(onResult),
+			probeCliOnly: (ready) => this.probeCliOnly(ready),
+			probeNode: () => this.probeNode(),
+			probePathMissing: () => this.probePathMissing(),
+			getSettings: () => this.settingsService.getSnapshot(),
+			updateSettings: (updates) =>
+				this.settingsService.updateSettings(updates),
+			subscribeSettings: (listener) =>
+				this.settingsService.subscribe(listener),
+			install: (agentId) => this.runFirstRunInstall(agentId),
+			defaultCommandFor: (agentId) =>
+				builtInAgentSettings(DEFAULT_SETTINGS).find(
+					(a) => a.id === agentId,
+				)?.command ?? null,
+			notifyDefaultAgent: (agentId) => {
+				const name =
+					getAvailableAgentsFromSettings(this.settings).find(
+						(a) => a.id === agentId,
+					)?.displayName ?? agentId;
+				new Notice(t("firstRun.notice.defaultAgent", { agent: name }));
+			},
+			setTimer: (fn, ms) => window.setTimeout(fn, ms),
+			clearTimer: (id) => window.clearTimeout(id),
+		});
+	}
+
+	/**
+	 * Smoke-test markers in the plugin dir (`DETECTION_MARKER_FILES`): files
+	 * that never exist in normal installs, so the first-run card's states are
+	 * smoke-testable on a machine that DOES have agents installed, without
+	 * uninstalling anything. Vault-scoped; smoke tooling creates them. An
+	 * unreadable marker counts as absent.
+	 */
+	private async readDetectionMarkers(): Promise<DetectionMarkers> {
+		const files: Partial<Record<DetectionMarkerFile, string>> = {};
+		const adapter = this.app.vault.adapter;
+		await Promise.all(
+			DETECTION_MARKER_FILES.map(async (name) => {
+				const path = `${this.manifest.dir}/${name}`;
+				try {
+					if (await adapter.exists(path)) {
+						files[name] = await adapter.read(path);
+					}
+				} catch {
+					/* inert — treat as absent */
+				}
+			}),
+		);
+		return parseDetectionMarkers(files);
+	}
+
+	/**
+	 * The search PATH and node dir the spawn would use for this agent, for
+	 * detection (login-shell PATH excluded: the probe shell sources the same
+	 * profile). Empty in WSL mode, where the probe keeps today's lookup.
+	 */
+	private async agentSearch(
+		agentId: string | null,
+	): Promise<{ searchPath?: string; nodeDir?: string }> {
+		const store = this.requireFirstRunStore();
+		const inputs =
+			agentId === null
+				? store.globalSearchInputs()
+				: store.searchInputsFor(agentId);
+		if (inputs.wslMode) return {};
+		return {
+			searchPath: await buildAgentSearchPath(inputs, {
+				includeShellPath: false,
+			}),
+			nodeDir: resolveNodeDirectory(inputs.nodePath),
+		};
+	}
+
+	/**
+	 * Probe which configured agents are found — built-in AND custom.
 	 *
 	 * Candidates come from {@link buildAgentDetectionCandidates}, the single
 	 * enumeration source shared with the landing picker, so a configured agent
-	 * can never be dropped from the detection-gated picker (I171).
+	 * can never be dropped from the detection-gated picker (I171). Do NOT
+	 * reintroduce a hardcoded built-in-only list here — that was the I171 bug
+	 * and is the same class as I167.
 	 *
-	 * Dev/test affordance: a vault-local marker file (`.force-no-agents` in the
-	 * plugin dir) forces an empty result, so the no-agent first-run experience
-	 * is smoke-testable on a machine that DOES have agents installed — without
-	 * uninstalling anything or hand-editing commands. The marker is inert in
-	 * normal installs (the file never exists) and vault-scoped, so it never
-	 * affects another vault. Smoke tooling creates it via `--no-agents`.
+	 * Each agent resolves with its own spawn PATH, an absolute command must
+	 * exist (not in WSL mode), and each answer reports as it lands. Markers:
+	 * `.force-no-agents` (nothing found, wins), `.force-cli-only` (its listed
+	 * ids found), `.force-slow-detect` (2 s delay first).
 	 */
-	private async probeInstalledAgents(): Promise<Set<string>> {
-		const marker = `${this.manifest.dir}/.force-no-agents`;
-		try {
-			if (await this.app.vault.adapter.exists(marker)) {
-				return new Set<string>();
-			}
-		} catch {
-			/* ignore — fall through to real detection */
+	private async probeInstalledAgents(
+		onResult: (agentId: string, found: boolean) => void,
+	): Promise<Set<string>> {
+		// Each detection round (startup, Re-detect, a settled Settings edit,
+		// the check after a setup step) re-reads the Windows registry PATH
+		// once, so an agent installed while Obsidian runs is found (I390).
+		// The round's other probes reuse that read. No-op off Windows.
+		clearWindowsPathCache();
+		const markers = await this.readDetectionMarkers();
+		if (markers.slowDetect) {
+			await new Promise<void>((r) => window.setTimeout(r, 2000));
 		}
-		// Probe EVERY configured agent (built-in + custom) via the single
-		// enumeration source, so detection can never drop a configured agent
-		// from the detection-gated landing picker (I171). Do NOT reintroduce a
-		// hardcoded built-in-only list here — that was the I171 bug and is the
-		// same class as I167.
-		const candidates: AgentCandidate[] = buildAgentDetectionCandidates(
-			this.settings,
+		const candidates: AgentCandidate[] = await Promise.all(
+			buildAgentDetectionCandidates(this.settings).map(async (c) => ({
+				...c,
+				...(await this.agentSearch(c.id)),
+			})),
 		);
-		return detectAvailableAgents(candidates);
+		return detectReadyAgents(candidates, {
+			markers,
+			checkExistence: !this.settings.windowsWslMode,
+			onResult,
+		});
+	}
+
+	/** The built-ins as the first-run probes see them. */
+	private firstRunProbeAgents(): Promise<FirstRunProbeAgent[]> {
+		return Promise.all(
+			BUILT_IN_AGENT_KEYS.map(async (key) => {
+				const agent = this.settings[key];
+				return {
+					id: agent.id,
+					configured: agent.command,
+					defaultCommand: DEFAULT_SETTINGS[key].command,
+					cliProbe: BUILTIN_AGENT_INSTALLS.find((a) => a.id === agent.id)
+						?.cliProbe,
+					...(await this.agentSearch(agent.id)),
+				};
+			}),
+		);
+	}
+
+	/** Built-ins whose CLI is found without their connector (`cliOnly`). */
+	private async probeCliOnly(ready: ReadonlySet<string>): Promise<Set<string>> {
+		return detectCliOnlyAgents({
+			agents: await this.firstRunProbeAgents(),
+			ready,
+			wslMode: this.settings.windowsWslMode,
+			markers: await this.readDetectionMarkers(),
+		});
+	}
+
+	/** Whether `npm` resolves, with the global search inputs (`.force-no-node`). */
+	private async probeNode(): Promise<boolean> {
+		return detectNodeAvailable({
+			wslMode: this.settings.windowsWslMode,
+			markers: await this.readDetectionMarkers(),
+			...(await this.agentSearch(null)),
+		});
+	}
+
+	/** Built-ins whose absolute command is missing (`.force-path-missing`). */
+	private async probePathMissing(): Promise<Map<string, PathMissingFact>> {
+		return detectPathMissingAgents({
+			agents: await this.firstRunProbeAgents(),
+			wslMode: this.settings.windowsWslMode,
+			markers: await this.readDetectionMarkers(),
+		});
+	}
+
+	/**
+	 * The card's Add connector / Install: `npm install -g` with the store's
+	 * global search inputs, so `npm` resolves as the `npm` probe did.
+	 * `.force-install-ok` succeeds after 1.5 s without running npm.
+	 */
+	private async runFirstRunInstall(agentId: string): Promise<InstallResult> {
+		const markers = await this.readDetectionMarkers();
+		if (markers.installOk) {
+			await new Promise<void>((r) => window.setTimeout(r, 1500));
+			return { ok: true, exitCode: 0 };
+		}
+		const pkg = BUILTIN_AGENT_INSTALLS.find((a) => a.id === agentId)?.npmPackage;
+		if (!pkg) return { ok: false, exitCode: null, message: "" };
+		return installAgent(pkg, {
+			searchInputs: this.requireFirstRunStore().globalSearchInputs(),
+		});
 	}
 
 	/**

@@ -41,10 +41,18 @@ The tab bar appears at the top of the chat sidebar. Each tab shows:
 
 A `+` button on the right of the tab bar opens a new tab.
 
-A `˅` chevron beside it opens a dropdown listing **every** tab — including any scrolled out of view. Each entry shows the tab's status icon – the same one the tab itself shows (see the table above). The active tab's name is in bold. Because it shows all sessions at once, it's the quickest way to spot which one is stuck or finished when many tabs are open.
+### Find any tab
+
+The `˅` chevron beside it opens the tab list, a small panel under the chevron that lists **every** tab, including any scrolled out of view. Use it to find the chat you want when many are open, even ones from weeks ago.
+
+- **Type to find a tab** – the search box filters as you type. It looks at each tab's name, its saved chat title, its folder (when it isn't the agent's usual one) and the agent's name. The best matches come first, and the matching letters are highlighted. When a tab matches only on its saved title or folder, that text shows on the right of the row.
+- **See how old each chat is** – each row shows the tab's [status icon](#the-tab-bar), its name and when it last finished a turn: "now", "12m", "2h", "3d", "5w" or "2mo". A chat that hasn't finished a turn since this update shows when it last changed instead. A new tab that hasn't been used yet shows no time. The tab you're on is in bold.
+- **Choose the order** – the sort button next to the search box picks how the list is ordered while the box is empty: last activity (new to old, the default, or old to new), tab order, status (tabs that need you first), or title (A to Z or Z to A). Your choice is kept. It changes only this list, never the order of your tabs.
+- **Close tabs without leaving the list** – hover a row, or select it with the arrow keys, and click the × that replaces its time. `Shift+Delete` closes the selected row too. A closed tab can be reopened as usual.
+- **Keyboard** – focus starts in the search box. `↑` / `↓` move through the rows, `Enter` switches to the tab, and `Esc` closes the list. `Tab` moves to the sort button and the close button. The × at the top right closes the list.
 
 <p align="center">
-  <img src="/images/tab-status-dropdown.webp" alt="Agent Console tab-list dropdown: every session listed with its status icon, in the same color as the tab bar" class="inline-shot" width="600" />
+  <img src="/images/tab-status-dropdown.webp" alt="Agent Console tab list: a search box with a sort button, and every chat with its status icon, name and last activity time" class="inline-shot" width="600" />
 </p>
 
 ## Vertical tabs
@@ -119,13 +127,14 @@ Right-click a tab → **Rename**. Names must be unique within the session (dupli
 
 ### Rename with AI
 
-Get a fresh title for where the conversation is now — not just where it started. Right-click a tab → **Rename with AI**, or run **Rename current tab with AI** from the command palette. The tab's agent reads a short summary of the chat and proposes a title; a small ✨ pulses on the tab while it works.
+Get a fresh title for where the conversation is now — not just where it started. Right-click a tab → **Rename with AI**, or run **Rename current tab with AI** from the command palette. The tab's agent reads a short summary of the chat and proposes a title; a small ✨ pulses on the tab while it works (on the vertical tab rail with names hidden, a small ✨ sits at the corner of the tab's icon instead).
 
 <p align="center">
   <img src="/images/tab-ai-rename-menu.webp" alt="Agent Console tab right-click menu with Rename with AI listed below Rename" />
 </p>
 
-- The request runs off to the side — your conversation and its saved history are not changed, and you can keep chatting while it runs.
+- The request runs off to the side, so the conversation itself is not changed, and you can keep chatting while it runs.
+- It works on an asleep tab too (the moon icon): the tab starts its agent first, then asks for the title. If the agent can't pick up the chat where it left off, you'll see the usual notice that it's continuing from the saved transcript.
 - If you rename the tab yourself before the title comes back, your name wins.
 - If another open tab already has that name, the new title gets a number, like `Fix scroll jitter (2)`.
 - The title is saved to session history, the same as a manual rename.
@@ -157,6 +166,8 @@ Close the last tab and the chat sidebar shows a neutral landing screen — a lau
 - **Open session history** — browse your saved chats and reopen any of them in a fresh tab.
 
 **Bring notes along.** The landing has the same note bar as a normal chat. Pin the note you're working on with the **+** button (or mention others with `@`), and the notes you pin come along into the new chat as its starting context — so the agent has them from the very first message.
+
+If your default agent can't be found, the landing shows a card with the one step to set it up instead of the launcher – see [First Run](/getting-started/first-run).
 
 Nothing connects on its own — the landing just waits for you. Restart Obsidian while you're on the landing and it comes back to the landing, not a surprise new session.
 
@@ -256,6 +267,10 @@ Open tabs survive an Obsidian restart. When you quit and reopen, each sidebar pa
 ### Reopen the panel and pick up where you left off
 
 You don't have to restart Obsidian to get your tabs back. Closed the Agent Console panel? Open it again the normal way — the ribbon icon or the **Open chat** command — and your last set of tabs comes back: every tab, the one you had active, each conversation, and any unsent draft. Opening the panel resumes where you left off, the same way relaunching Obsidian does.
+
+### Turning the plugin off and on
+
+Turned Agent Console off in **Settings → Community plugins** and back on? The chat panels that were open come back with their tabs, conversations and drafts, the same as after a restart. Panels you had closed stay closed. Settings stays open while they come back, and the tabs stay asleep until you type. Restored panels open where new panels go (your chat view location setting), not in their old spot. This follows "Restore tabs on startup" too.
 
 When you actually want a clean slate, choose **Open new view** (in the tab-bar ⌄ menu, or the command of the same name) — that opens a fresh, empty panel and never pulls back old tabs. So "open" resumes and "new" starts fresh, with no overlap. Prefer everything fresh? Turn off Settings → Tabs → "Restore tabs on startup" and every open starts empty.
 

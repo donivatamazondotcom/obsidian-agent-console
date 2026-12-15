@@ -47,6 +47,14 @@ const CARRY_OVER_INTROS: Record<CarryOverKind, string> = {
 export const CARRY_OVER_BUDGET = 10_000;
 const TRIM_NOTICE = "[Earlier messages trimmed]\n\n";
 
+/** `Message from ‹sender›: ‹text›` for a notify row; null for any other message. */
+export function formatNotify(msg: ChatMessage): string | null {
+	const item = msg.content[0];
+	if (msg.role !== "system" || item?.type !== "session_notification") return null;
+	const text = item.text.trim();
+	return text ? `Message from ${item.senderLabel}: ${text}` : null;
+}
+
 /**
  * Extract plain text from a message's content blocks.
  */
@@ -62,6 +70,10 @@ function messageToText(msg: ChatMessage): string {
  * Format a single message as a transcript line.
  */
 function formatMessage(msg: ChatMessage): string {
+	// System rows (§11): a notify is carried as its own line, because a
+	// helper's task arrives as one; plugin notes are left out. The label is
+	// prompt content, so fixed English like `User:` and `Assistant:`.
+	if (msg.role === "system") return formatNotify(msg) ?? "";
 	const role = msg.role === "user" ? "User" : "Assistant";
 	const text = messageToText(msg);
 	if (!text) return "";

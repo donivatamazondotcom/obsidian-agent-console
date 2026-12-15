@@ -1,6 +1,13 @@
 import * as acp from "@agentclientprotocol/sdk";
 
-import type { SessionUpdate } from "../types/session";
+import type {
+	EngineTurnEffectUpdate,
+	SessionConfigOption,
+	SessionUpdate,
+	TeardownCause,
+} from "../types/session";
+import { t } from "../i18n";
+import { toEngineStopKind } from "./stop-kind";
 import type { McpAuthEvent } from "../types/mcp-auth";
 import type {
 	KiroMcpStatusParams,
@@ -12,6 +19,96 @@ import { AcpTypeConverter } from "./type-converter";
 import type { PermissionManager } from "./permission-handler";
 import type { TerminalManager } from "./terminal-handler";
 import type { Logger } from "../utils/logger";
+import {
+	readEngineMarker,
+	readSpawnLink,
+	readSpawnPermission,
+	readToolCallClose,
+	type KiroSessionNotifyParams,
+	type KiroSessionsChangedParams,
+} from "./kiro-session-parsers";
+import {
+	closeSpawn,
+	decideUnownedTurnStart,
+	EMPTY_HELPER_REGISTRY,
+	EMPTY_PENDING_QUEUE,
+	enqueuePending,
+	firstRowNamedParent,
+	hasOpenSpawn,
+	isLinked,
+	linkHelper,
+	openSpawn,
+	recordMarker,
+	recordRosterRow,
+	releaseHeldTurnStarts,
+	setHelperTab,
+	settlePendingApprovals,
+	takePending,
+	type HelperRegistry,
+	type PendingItem,
+	type PendingQueue,
+} from "./helper-sessions";
+import {
+	INITIAL_ENGINE_TURN_STATE,
+	reduceEngineTurn,
+	type EngineTurnInput,
+	type EngineTurnState,
+} from "./engine-turn";
+
+/**
+ * A connection-scoped helper-session event ([[Agent-Spawned Sessions]] §1
+ * Telling the view). Separate from the session-update channel, as MCP auth
+ * events are, because it is about a session no tab follows yet.
+ */
+export type HelperEvent = {
+	kind: "linked";
+	helperId: string;
+	parentSessionId: string;
+	/** The roster title when one arrived before the link. */
+	title: string | null;
+	/** The ID's first roster row already named the parent (loaded again, T12). */
+	firstRowNamedParent: boolean;
+};
+
+type PermissionAnswer = acp.RequestPermissionResponse;
+const CANCELLED: PermissionAnswer = { outcome: { outcome: "cancelled" } };
+
+/** A helper's roster facts: display only (§2 Label and Marking). */
+export interface HelperInfo {
+	title: string | null;
+	reportedStatus: string | null;
+}
+
+/** What the pending queue and an adopt queue keep: the full payload and its arrival time. */
+type QueuedPayload =
+	| { params: acp.SessionNotification; arrivedAt: number }
+	| { params: KiroSessionNotifyParams; arrivedAt: number }
+	| {
+			params: acp.RequestPermissionRequest;
+			arrivedAt: number;
+			resolve: (answer: PermissionAnswer) => void;
+	  };
+
+type QueuedApproval = Extract<QueuedPayload, { resolve: unknown }>;
+
+/** One item a helper's handler holds until its tab adopts (§2 Adopt). */
+type AdoptItem =
+	| { kind: "update"; params: acp.SessionNotification; arrivedAt: number }
+	| { kind: "notify"; params: KiroSessionNotifyParams; arrivedAt: number }
+	| {
+			kind: "approval";
+			params: acp.RequestPermissionRequest;
+			arrivedAt: number;
+			resolve: (answer: PermissionAnswer) => void;
+			settled: boolean;
+	  }
+	/** A row this handler's own managers emitted before adopt. */
+	| { kind: "row"; update: SessionUpdate };
+
+/** The short form of a session ID shown in a row. */
+function shortSessionId(id: string): string {
+	return id.slice(0, 8);
+}
 
 /**
  * Handles incoming ACP protocol events from the agent.
@@ -51,6 +148,45 @@ export class AcpHandler {
 	 */
 	private sideSessions = new Map<string, (text: string) => void>();
 
+	/**
+	 * Agent-Spawned Sessions slice (b), PR b1 (Kiro V3 only). The connection's
+	 * helper registry (§1), the pending queue for sessions no tab follows, the
+	 * engine-turn state of this client's own sessions (§3), and `turn_start`s
+	 * held while a spawn is open (§8). b1 records facts only: nothing reaches
+	 * a tab, a linked helper's queue is cleared, and the I108 drop below is
+	 * unchanged. b2 routes the queue to helper tabs.
+	 */
+	private helperRegistry: HelperRegistry = EMPTY_HELPER_REGISTRY;
+	private pendingQueue: PendingQueue<QueuedPayload> =
+		EMPTY_PENDING_QUEUE as PendingQueue<QueuedPayload>;
+	/**
+	 * b2: a helper's handler per session ID (the helper's attached client).
+	 * Items for a routed ID go to that handler's routed entries.
+	 */
+	private routes = new Map<string, AcpHandler>();
+	private helperListeners = new Set<(event: HelperEvent) => void>();
+	private helperInfoListeners = new Map<string, Set<(info: HelperInfo) => void>>();
+	/**
+	 * b2, on a helper's own handler: the items held from attach until its
+	 * tab adopts. `attaching` is true while the attach is still in progress
+	 * (approvals wait here instead of reaching the manager).
+	 */
+	private adopt: {
+		helperId: string;
+		attaching: boolean;
+		items: AdoptItem[];
+		dropped: number;
+	} | null = null;
+	private engineTurns = new Map<string, EngineTurnState>();
+	private heldTurnStarts = new Set<string>();
+	/**
+	 * Bumped on every process reset, so late results from a killed process
+	 * (a prompt settling, a spawn answered) can't write into the new state.
+	 */
+	private trackingGeneration = 0;
+	/** Outstanding `session/load` per session (overlapping loads, b1 L5). */
+	private loadsOutstanding = new Map<string, number>();
+
 	constructor(
 		private permissionManager: PermissionManager,
 		private terminalManager: TerminalManager,
@@ -59,7 +195,531 @@ export class AcpHandler {
 		private logger: Logger,
 		/** Kiro V3: the shell this client's terminals use (S5). */
 		private getShellType: () => string = () => "unknown",
+		/** Agent-Spawned Sessions: track Kiro V3 session facts (b1). */
+		private isKiroV3: () => boolean = () => false,
 	) {}
+
+	// ====================================================================
+	// Agent-Spawned Sessions (slice (b), PR b1): facts only
+	// ====================================================================
+
+	/** Read-only view for tests and b2 consumers. */
+	getHelperRegistry(): HelperRegistry {
+		return this.helperRegistry;
+	}
+
+	getPendingQueue(): PendingQueue<QueuedPayload> {
+		return this.pendingQueue;
+	}
+
+	/** Register a listener for helper-session events. Returns an unsubscribe fn. */
+	onHelperEvent(callback: (event: HelperEvent) => void): () => void {
+		this.helperListeners.add(callback);
+		return () => this.helperListeners.delete(callback);
+	}
+
+	/**
+	 * Listen for a helper's roster facts (§2 Label and Marking): fires when
+	 * a `_kiro/sessions/changed` row changes its title or reported status.
+	 * The facts never join a transcript. Returns an unsubscribe fn.
+	 */
+	onHelperInfo(helperId: string, callback: (info: HelperInfo) => void): () => void {
+		let set = this.helperInfoListeners.get(helperId);
+		if (!set) {
+			set = new Set();
+			this.helperInfoListeners.set(helperId, set);
+		}
+		set.add(callback);
+		return () => {
+			const current = this.helperInfoListeners.get(helperId);
+			current?.delete(callback);
+			if (current?.size === 0) this.helperInfoListeners.delete(helperId);
+		};
+	}
+
+	/** A session's roster title and reported status, or null when untracked. */
+	getHelperInfo(sessionId: string): HelperInfo | null {
+		const s = this.helperRegistry.sessions[sessionId];
+		if (!s) return null;
+		return { title: s.title ?? null, reportedStatus: s.reportedStatus ?? null };
+	}
+
+	/** Record the tab that holds a linked helper (§1, §5: null when none). */
+	setHelperTab(helperId: string, tabId: string | null): void {
+		this.helperRegistry = setHelperTab(this.helperRegistry, helperId, tabId);
+	}
+
+	// ---------------------------------------------------------------- routes
+
+	/**
+	 * Route a session's items to a helper's handler. Items the pending queue
+	 * holds for it move there in arrival order.
+	 */
+	addRoute(sessionId: string, route: AcpHandler): void {
+		this.routes.set(sessionId, route);
+		const taken = takePending(this.pendingQueue, sessionId);
+		this.pendingQueue = taken.queue;
+		route.acceptQueued(taken.items, taken.dropped);
+	}
+
+	/** Remove a route, only when it belongs to the given handler. */
+	removeRoute(sessionId: string, route: AcpHandler): void {
+		if (this.routes.get(sessionId) === route) this.routes.delete(sessionId);
+	}
+
+	hasRoute(sessionId: string): boolean {
+		return this.routes.has(sessionId);
+	}
+
+	// ------------------------------------------- a helper's own handler (b2)
+
+	/**
+	 * Hold every item for `helperId` until {@link deliverAdoptQueue}. With
+	 * `attaching`, approvals wait here too (a holder's process is being torn
+	 * down, §1); otherwise they reach this handler's manager at once and only
+	 * their rows wait.
+	 */
+	beginAdoptQueue(helperId: string, opts: { attaching: boolean }): void {
+		this.adopt = {
+			helperId,
+			attaching: opts.attaching,
+			items: [],
+			dropped: 0,
+		};
+	}
+
+	/** The attach completed: later approvals go to the manager at once. */
+	finishAttach(): void {
+		if (this.adopt) this.adopt.attaching = false;
+	}
+
+	isAdoptQueueing(): boolean {
+		return this.adopt !== null;
+	}
+
+	/**
+	 * §2 Adopt: the helper's config options from its latest queued
+	 * `config_option_update`, or undefined when none is queued.
+	 */
+	adoptConfigOptions(): SessionConfigOption[] | undefined {
+		const items = this.adopt?.items ?? [];
+		for (let i = items.length - 1; i >= 0; i--) {
+			const item = items[i];
+			if (
+				item?.kind === "update" &&
+				item.params.update.sessionUpdate === "config_option_update"
+			) {
+				return AcpTypeConverter.toSessionConfigOptions(
+					item.params.update.configOptions,
+				);
+			}
+		}
+		return undefined;
+	}
+
+	/**
+	 * Deliver the held items in order (§2 Adopt) and go live. A waiting
+	 * approval is handed to the manager just before its row; one already
+	 * answered `cancelled` is shown once with `addSettled` and never asked.
+	 * Returns how many items the pending queue's cap dropped.
+	 */
+	deliverAdoptQueue(): { dropped: number } {
+		const q = this.adopt;
+		if (!q) return { dropped: 0 };
+		this.adopt = null;
+		for (const item of q.items) {
+			switch (item.kind) {
+				case "update":
+					this.deliverUpdate(item.params, item.arrivedAt);
+					break;
+				case "notify":
+					this.deliverNotify(item.params, item.arrivedAt);
+					break;
+				case "approval":
+					if (item.settled) {
+						this.permissionManager.addSettled(item.params, "cancelled");
+					} else {
+						void this.permissionManager
+							.request(item.params)
+							.then(item.resolve);
+					}
+					break;
+				case "row":
+					this.emitSessionUpdate(item.update);
+					break;
+			}
+		}
+		return { dropped: q.dropped };
+	}
+
+	/**
+	 * Detach: answer the waiting approvals `cancelled` and drop the held
+	 * items without showing them.
+	 */
+	dropAdoptQueue(): void {
+		const q = this.adopt;
+		this.adopt = null;
+		if (!q) return;
+		for (const item of q.items) {
+			if (item.kind === "approval" && !item.settled) item.resolve(CANCELLED);
+		}
+	}
+
+	/** The parent's live forwarding of one routed `session/update`. */
+	routedSessionUpdate(params: acp.SessionNotification, arrivedAt: number): void {
+		if (this.adopt) {
+			this.adopt.items.push({ kind: "update", params, arrivedAt });
+			return;
+		}
+		this.deliverUpdate(params);
+	}
+
+	/** The parent's live forwarding of one routed notify. */
+	routedNotify(params: KiroSessionNotifyParams, arrivedAt: number): void {
+		if (this.adopt) {
+			this.adopt.items.push({ kind: "notify", params, arrivedAt });
+			return;
+		}
+		this.deliverNotify(params);
+	}
+
+	/** The parent's forwarding of a routed approval request. */
+	routedRequestPermission(
+		params: acp.RequestPermissionRequest,
+		arrivedAt: number,
+	): Promise<PermissionAnswer> {
+		const q = this.adopt;
+		if (q?.attaching) {
+			return new Promise((resolve) => {
+				q.items.push({ kind: "approval", params, arrivedAt, resolve, settled: false });
+			});
+		}
+		return this.permissionManager.request(params);
+	}
+
+	/** Items moved from the parent's pending queue when the route is added. */
+	private acceptQueued(
+		items: readonly PendingItem<QueuedPayload>[],
+		dropped: number,
+	): void {
+		if (this.adopt) this.adopt.dropped += dropped;
+		for (const item of items) {
+			const p = item.payload;
+			if (item.kind === "approval") {
+				const a = p as QueuedApproval;
+				if (this.adopt) {
+					this.adopt.items.push({
+						kind: "approval",
+						params: a.params,
+						arrivedAt: a.arrivedAt,
+						resolve: a.resolve,
+						settled: item.settled === true,
+					});
+				} else if (item.settled) {
+					this.permissionManager.addSettled(a.params, "cancelled");
+				} else {
+					void this.permissionManager.request(a.params).then(a.resolve);
+				}
+			} else if (item.kind === "notify") {
+				const n = p as { params: KiroSessionNotifyParams; arrivedAt: number };
+				if (this.adopt) {
+					this.adopt.items.push({ kind: "notify", ...n });
+				} else {
+					this.deliverNotify(n.params, n.arrivedAt);
+				}
+			} else {
+				const u = p as { params: acp.SessionNotification; arrivedAt: number };
+				if (this.adopt) {
+					this.adopt.items.push({ kind: "update", ...u });
+				} else {
+					this.deliverUpdate(u.params, u.arrivedAt);
+				}
+			}
+		}
+	}
+
+	/**
+	 * An approval can't outlive its turn (§1 Working): settle this session's
+	 * requests in this handler's manager and in its adopt queue.
+	 */
+	settleApprovalsFor(sessionId: string): void {
+		this.permissionManager.cancelForSession(sessionId);
+		for (const item of this.adopt?.items ?? []) {
+			if (
+				item.kind === "approval" &&
+				!item.settled &&
+				item.params.sessionId === sessionId
+			) {
+				item.settled = true;
+				item.resolve(CANCELLED);
+			}
+		}
+	}
+
+	getEngineTurnState(sessionId: string): EngineTurnState {
+		return this.engineTurns.get(sessionId) ?? INITIAL_ENGINE_TURN_STATE;
+	}
+
+	/**
+	 * Called by AcpClient around each `session/prompt` (§3 rule 2–3). Returns
+	 * the settle callback, bound to this process generation: a prompt from a
+	 * killed process settling late changes nothing.
+	 */
+	reportPromptStart(sessionId: string): () => void {
+		this.feedEngineTurn(sessionId, { kind: "prompt_start" });
+		const generation = this.trackingGeneration;
+		let settled = false;
+		return () => {
+			if (settled || generation !== this.trackingGeneration) return;
+			settled = true;
+			this.feedEngineTurn(sessionId, { kind: "prompt_settle" });
+		};
+	}
+
+	/**
+	 * The process ended (every agent): every open turn ends and no per-process
+	 * state carries over — replay counts, load windows, the helper registry,
+	 * the pending queue and held turn_starts. Bumps the process generation.
+	 */
+	resetProcessTracking(cause: TeardownCause = "ended-by-plugin"): void {
+		this.replayCounts.clear();
+		for (const id of [...this.engineTurns.keys()]) {
+			this.feedEngineTurn(id, { kind: "teardown", cause });
+		}
+		this.engineTurns.clear();
+		this.loadsOutstanding.clear();
+		this.trackingGeneration++;
+		this.helperRegistry = EMPTY_HELPER_REGISTRY;
+		// Nobody can answer a dead process's queued approvals.
+		for (const id of this.pendingQueue.order) {
+			for (const item of this.pendingQueue.items[id] ?? []) {
+				if (item.kind === "approval" && !item.settled) {
+					(item.payload as QueuedApproval).resolve(CANCELLED);
+				}
+			}
+		}
+		this.pendingQueue = EMPTY_PENDING_QUEUE as PendingQueue<QueuedPayload>;
+		this.heldTurnStarts.clear();
+	}
+
+	/** `session/cancel` for a session this client follows (§3: `stop`). */
+	reportStop(sessionId: string): void {
+		this.feedEngineTurn(sessionId, { kind: "stop" });
+	}
+
+	/**
+	 * A session ended on a live process (`session/close`, §3: `teardown`):
+	 * its synthetic turn ends with the cause and its turn state is dropped.
+	 */
+	reportTeardown(sessionId: string, cause: TeardownCause): void {
+		this.feedEngineTurn(sessionId, { kind: "teardown", cause });
+		this.engineTurns.delete(sessionId);
+	}
+
+	/**
+	 * Run the turn resolver for one session and emit its effects to the
+	 * tab as `engine_turn_effect` updates (§3 Reaching the tab).
+	 */
+	private feedEngineTurn(sessionId: string, input: EngineTurnInput): void {
+		if (!this.isKiroV3()) return;
+		const prev = this.engineTurns.get(sessionId) ?? INITIAL_ENGINE_TURN_STATE;
+		const { state, effects } = reduceEngineTurn(prev, input);
+		this.engineTurns.set(sessionId, state);
+		for (const e of effects) {
+			const update: EngineTurnEffectUpdate = {
+				type: "engine_turn_effect",
+				sessionId,
+				effect: e.kind,
+				turnId: e.turnId,
+				...(e.kind === "end"
+					? {
+							cause: e.cause,
+							...(e.stopKind ? { stopKind: e.stopKind } : {}),
+							...(e.teardownCause ? { teardownCause: e.teardownCause } : {}),
+						}
+					: {}),
+			};
+			this.emitSessionUpdate(update);
+		}
+	}
+
+	/** The connection's owned set (§1): this client's session and linked helpers. */
+	private isOwned(sessionId: string): boolean {
+		return (
+			sessionId === this.getCurrentSessionId() ||
+			isLinked(this.helperRegistry, sessionId)
+		);
+	}
+
+	/**
+	 * Link a helper and tell the view (§1). A listener that attaches the
+	 * helper's client adds its route in the same call, and the ID's queued
+	 * items move there; with no route they keep waiting in the pending queue.
+	 */
+	private link(helperId: string, parentSessionId: string): void {
+		if (isLinked(this.helperRegistry, helperId)) return;
+		this.helperRegistry = linkHelper(
+			this.helperRegistry,
+			helperId,
+			parentSessionId,
+			Date.now(),
+		);
+		this.heldTurnStarts.delete(helperId);
+		const event: HelperEvent = {
+			kind: "linked",
+			helperId,
+			parentSessionId,
+			title: this.helperRegistry.sessions[helperId]?.title ?? null,
+			firstRowNamedParent: firstRowNamedParent(
+				this.helperRegistry,
+				helperId,
+				parentSessionId,
+			),
+		};
+		this.logger.log("helperLinked:", {
+			helperId,
+			parentSessionId,
+			queued: this.pendingQueue.items[helperId]?.length ?? 0,
+		});
+		for (const listener of this.helperListeners) listener(event);
+	}
+
+	/** Add an item to the pending queue, answering any approval the cap evicts. */
+	private enqueue(id: string, item: PendingItem<QueuedPayload>): void {
+		const r = enqueuePending(this.pendingQueue, id, item);
+		this.pendingQueue = r.queue;
+		for (const it of r.cancelApprovals) {
+			(it.payload as QueuedApproval).resolve(CANCELLED);
+		}
+	}
+
+	/**
+	 * Settle a session's approvals wherever they wait (§1 Working): this
+	 * client's manager, every routed helper's manager and adopt queue, and
+	 * the pending queue.
+	 */
+	private settleApprovalsEverywhere(sessionId: string): void {
+		this.settleApprovalsFor(sessionId);
+		for (const route of new Set(this.routes.values())) {
+			route.settleApprovalsFor(sessionId);
+		}
+		const s = settlePendingApprovals(this.pendingQueue, sessionId);
+		this.pendingQueue = s.queue;
+		for (const it of s.cancelApprovals) {
+			(it.payload as QueuedApproval).resolve(CANCELLED);
+		}
+	}
+
+	private releaseHeld(): void {
+		if (this.heldTurnStarts.size === 0 || hasOpenSpawn(this.helperRegistry)) {
+			return;
+		}
+		const show = releaseHeldTurnStarts(this.helperRegistry, [
+			...this.heldTurnStarts,
+		]);
+		this.heldTurnStarts.clear();
+		for (const id of show) this.logger.log("unownedSessionWorking:", { id });
+	}
+
+	/** Record Kiro V3 facts from one `session/update` (never emits). */
+	private trackKiroUpdate(sessionId: string, update: unknown): void {
+		const marker = readEngineMarker(update);
+		if (marker) {
+			const owned = this.isOwned(sessionId);
+			if (
+				marker.type === "engine_turn" &&
+				marker.phase === "start" &&
+				!owned
+			) {
+				const d = decideUnownedTurnStart({
+					owned,
+					sideSession: false,
+					linked: false,
+					spawnOpen: hasOpenSpawn(this.helperRegistry),
+				});
+				if (d.kind === "hold") this.heldTurnStarts.add(sessionId);
+				else if (d.kind === "show") {
+					this.logger.log("unownedSessionWorking:", { id: sessionId });
+				}
+			}
+			const r = recordMarker(this.helperRegistry, sessionId, marker);
+			this.helperRegistry = r.registry;
+			if (r.settleApprovals) this.settleApprovalsEverywhere(sessionId);
+			// A turn_end or a new turn_start can close spawns (§1 Working).
+			if (marker.type === "engine_turn") this.releaseHeld();
+		}
+		if (this.isOwned(sessionId)) {
+			const helperId = readSpawnLink(update);
+			if (helperId) this.link(helperId, sessionId);
+			const closed = readToolCallClose(update);
+			if (closed) {
+				this.helperRegistry = closeSpawn(
+					this.helperRegistry,
+					closed.toolCallId,
+				);
+				this.releaseHeld();
+			}
+		}
+	}
+
+	/** `_kiro/sessions/changed` (V3): registry facts and roster links. */
+	sessionsChanged(params: KiroSessionsChangedParams): Promise<void> {
+		if (!this.isKiroV3()) return Promise.resolve();
+		for (const row of params.upserted) {
+			const before = this.getHelperInfo(row.sessionId);
+			this.helperRegistry = recordRosterRow(this.helperRegistry, row);
+			const after = this.getHelperInfo(row.sessionId);
+			const listeners = this.helperInfoListeners.get(row.sessionId);
+			if (
+				after &&
+				listeners &&
+				((before?.title ?? null) !== after.title ||
+					(before?.reportedStatus ?? null) !== after.reportedStatus)
+			) {
+				for (const listener of [...listeners]) listener(after);
+			}
+			if (row.parentSessionId && this.isOwned(row.parentSessionId)) {
+				this.link(row.sessionId, row.parentSessionId);
+			}
+		}
+		return Promise.resolve();
+	}
+
+	/**
+	 * `_kiro/session/notify` (V3, §4): a row for the tab's own session, the
+	 * routed helper's handler for a helper, the pending queue otherwise.
+	 */
+	sessionNotify(params: KiroSessionNotifyParams): Promise<void> {
+		if (!this.isKiroV3() || this.sideSessions.has(params.sessionId)) {
+			return Promise.resolve();
+		}
+		const id = params.sessionId;
+		const arrivedAt = Date.now();
+		if (id === this.getCurrentSessionId()) {
+			this.deliverNotify(params);
+			return Promise.resolve();
+		}
+		const route = this.routes.get(id);
+		if (route) {
+			route.routedNotify(params, arrivedAt);
+			return Promise.resolve();
+		}
+		this.enqueue(id, { kind: "notify", payload: { params, arrivedAt } });
+		return Promise.resolve();
+	}
+
+	/** Emit a notify as a `session_notification` update for its session. */
+	private deliverNotify(params: KiroSessionNotifyParams, arrivedAt?: number): void {
+		this.emitSessionUpdate({
+			type: "session_notification",
+			sessionId: params.sessionId,
+			callerSessionId: params.callerSessionId ?? null,
+			severity: params.severity ?? null,
+			message: params.message,
+			notifyId: params.notifyId ?? null,
+			...(arrivedAt !== undefined ? { arrivedAt } : {}),
+		});
+	}
 
 	// ====================================================================
 	// Callback Registration
@@ -80,14 +740,34 @@ export class AcpHandler {
 	}
 
 	/** Start counting replayed conversation updates for a load (I264). */
-	beginReplayCount(sessionId: string): void {
+	beginReplayCount(sessionId: string): number {
 		this.replayCounts.set(sessionId, 0);
+		const n = this.loadsOutstanding.get(sessionId) ?? 0;
+		this.loadsOutstanding.set(sessionId, n + 1);
+		if (n === 0) this.feedEngineTurn(sessionId, { kind: "load_start" });
+		return this.trackingGeneration;
 	}
 
-	/** Stop counting and return how many conversation updates arrived. */
-	endReplayCount(sessionId: string): number {
+	/**
+	 * Stop counting and return how many conversation updates arrived.
+	 * `generation` is what `beginReplayCount` returned: a load from a killed
+	 * process ending late changes nothing (the reset already cleared it).
+	 */
+	endReplayCount(sessionId: string, generation?: number): number {
+		// A load from a killed process ending late touches neither the new
+		// load's replay count (I264) nor its load window.
+		if (generation !== undefined && generation !== this.trackingGeneration) {
+			return 0;
+		}
 		const n = this.replayCounts.get(sessionId) ?? 0;
 		this.replayCounts.delete(sessionId);
+		const loads = (this.loadsOutstanding.get(sessionId) ?? 1) - 1;
+		if (loads > 0) {
+			this.loadsOutstanding.set(sessionId, loads);
+		} else {
+			this.loadsOutstanding.delete(sessionId);
+			this.feedEngineTurn(sessionId, { kind: "load_settle" });
+		}
 		return n;
 	}
 
@@ -107,6 +787,12 @@ export class AcpHandler {
 
 	/** Emit a session update to all listeners. Filters by current sessionId. */
 	emitSessionUpdate(update: SessionUpdate): void {
+		// b2: before its tab adopts, a helper's own rows (approval rows from
+		// its manager) wait in the adopt queue in order (§2 Adopt).
+		if (this.adopt && update.sessionId === this.adopt.helperId) {
+			this.adopt.items.push({ kind: "row", update });
+			return;
+		}
 		const currentId = this.getCurrentSessionId();
 		// Drop updates that carry a non-empty sessionId not matching the current
 		// session — even when currentId is null (the hard-reload teardown window
@@ -139,6 +825,55 @@ export class AcpHandler {
 			}
 			return Promise.resolve();
 		}
+		if (this.isKiroV3()) {
+			const arrivedAt = Date.now();
+			this.trackKiroUpdate(sessionId, update);
+			// Helper traffic, linked or not, doesn't count toward this tab's
+			// empty-response check (Agent-Spawned Sessions § Hot-path cost).
+			if (sessionId !== this.getCurrentSessionId()) {
+				const route = this.routes.get(sessionId);
+				if (route) route.routedSessionUpdate(params, arrivedAt);
+				else {
+					this.enqueue(sessionId, {
+						kind: "update",
+						payload: { params, arrivedAt },
+					});
+				}
+				return Promise.resolve();
+			}
+		}
+		this.deliverUpdate(params);
+		return Promise.resolve();
+	}
+
+	/**
+	 * Everything `sessionUpdate` does after its routing step: the update
+	 * count, replay tagging, the turn resolver, conversion and emit. A
+	 * helper's handler runs this for routed items and skips the registry
+	 * records, which its parent's handler already made (§3 A helper's own
+	 * handler). `arrivedAt` is set for an item delivered from a queue.
+	 */
+	private deliverUpdate(
+		params: acp.SessionNotification,
+		arrivedAt?: number,
+	): void {
+		const update = params.update;
+		const sessionId = params.sessionId;
+		if (this.isKiroV3() && sessionId === this.getCurrentSessionId()) {
+			const marker = readEngineMarker(update);
+			if (marker?.type === "engine_turn") {
+				this.feedEngineTurn(
+					sessionId,
+					marker.phase === "start"
+						? { kind: "turn_start", turnId: marker.turnId }
+						: {
+								kind: "turn_end",
+								turnId: marker.turnId,
+								stopKind: toEngineStopKind(marker.stopReason),
+							},
+				);
+			}
+		}
 		this.promptSessionUpdateCount++;
 		const replayed = this.replayCounts.get(sessionId);
 		if (replayed !== undefined && isConversationUpdate(update.sessionUpdate)) {
@@ -151,11 +886,12 @@ export class AcpHandler {
 		// Chat Timestamps: an update inside a load's replay window is history,
 		// so it is tagged here, where it enters, and message state gives it
 		// no times (Decision 8).
-		const emit =
-			replayed !== undefined
-				? (u: SessionUpdate) =>
-						this.emitSessionUpdate({ ...u, replayed: true })
-				: (u: SessionUpdate) => this.emitSessionUpdate(u);
+		const tags = {
+			...(replayed !== undefined ? { replayed: true } : {}),
+			...(arrivedAt !== undefined ? { arrivedAt } : {}),
+		};
+		const emit = (u: SessionUpdate) =>
+			this.emitSessionUpdate({ ...u, ...tags });
 
 		switch (update.sessionUpdate) {
 			case "agent_message_chunk":
@@ -258,7 +994,6 @@ export class AcpHandler {
 				// intentionally ignored by this router. break keeps prior behavior.
 				break;
 		}
-		return Promise.resolve();
 	}
 
 	requestPermission(
@@ -267,7 +1002,71 @@ export class AcpHandler {
 		if (this.sideSessions.has(params.sessionId)) {
 			return Promise.resolve({ outcome: { outcome: "cancelled" } });
 		}
-		return this.permissionManager.request(params);
+		const spawnToolCallId = this.isKiroV3()
+			? readSpawnPermission(params)
+			: null;
+		const answer = this.routePermission(params);
+		if (!spawnToolCallId) return answer;
+		// §8: a spawn is open from an allow answer (user or Auto-allow).
+		const owner = params.sessionId;
+		const generation = this.trackingGeneration;
+		return answer.then((res) => {
+			if (
+				generation === this.trackingGeneration &&
+				isAllowAnswer(params, res) &&
+				this.isOwned(owner)
+			) {
+				this.helperRegistry = openSpawn(
+					this.helperRegistry,
+					owner,
+					spawnToolCallId,
+				);
+			}
+			return res;
+		});
+	}
+
+	/**
+	 * Who answers a request (§1 Approvals and terminals before adopt): the
+	 * tab's own session here; a routed helper on its handler; a linked
+	 * helper with no route waits in the pending queue; an unknown ID is
+	 * shown in this tab, labelled and keyed by the asking session.
+	 */
+	private routePermission(
+		params: acp.RequestPermissionRequest,
+	): Promise<PermissionAnswer> {
+		const id = params.sessionId;
+		const current = this.getCurrentSessionId();
+		if (!this.isKiroV3() || id === current) {
+			return this.permissionManager.request(params);
+		}
+		const arrivedAt = Date.now();
+		const route = this.routes.get(id);
+		if (route) return route.routedRequestPermission(params, arrivedAt);
+		if (isLinked(this.helperRegistry, id)) {
+			return new Promise((resolve) => {
+				this.enqueue(id, {
+					kind: "approval",
+					payload: { params, arrivedAt, resolve },
+				});
+			});
+		}
+		if (current === null) return this.permissionManager.request(params);
+		return this.permissionManager.request(params, {
+			sessionId: current,
+			title: t("helperSessions.unknownSessionAsks", {
+				id: shortSessionId(id),
+				title: params.toolCall?.title ?? "",
+			}),
+		});
+	}
+
+	/** A routed helper's handler for a terminal request, if any (§1). */
+	private terminalRoute(sessionId: string): AcpHandler | undefined {
+		if (!this.isKiroV3() || sessionId === this.getCurrentSessionId()) {
+			return undefined;
+		}
+		return this.routes.get(sessionId);
 	}
 
 	// ====================================================================
@@ -378,6 +1177,8 @@ export class AcpHandler {
 	createTerminal(
 		params: acp.CreateTerminalRequest,
 	): Promise<acp.CreateTerminalResponse> {
+		const route = this.terminalRoute(params.sessionId);
+		if (route) return route.createTerminal(params);
 		this.logger.log(
 			"createTerminal called with params:",
 			params,
@@ -396,6 +1197,8 @@ export class AcpHandler {
 	terminalOutput(
 		params: acp.TerminalOutputRequest,
 	): Promise<acp.TerminalOutputResponse> {
+		const route = this.terminalRoute(params.sessionId);
+		if (route) return route.terminalOutput(params);
 		const result = this.terminalManager.getOutput(params.terminalId);
 		if (!result) {
 			throw new Error(`Terminal ${params.terminalId} not found`);
@@ -406,12 +1209,16 @@ export class AcpHandler {
 	async waitForTerminalExit(
 		params: acp.WaitForTerminalExitRequest,
 	): Promise<acp.WaitForTerminalExitResponse> {
+		const route = this.terminalRoute(params.sessionId);
+		if (route) return await route.waitForTerminalExit(params);
 		return await this.terminalManager.waitForExit(params.terminalId);
 	}
 
 	killTerminal(
 		params: acp.KillTerminalRequest,
 	): Promise<acp.KillTerminalResponse> {
+		const route = this.terminalRoute(params.sessionId);
+		if (route) return route.killTerminal(params);
 		const success = this.terminalManager.killTerminal(params.terminalId);
 		if (!success) {
 			throw new Error(`Terminal ${params.terminalId} not found`);
@@ -422,6 +1229,8 @@ export class AcpHandler {
 	releaseTerminal(
 		params: acp.ReleaseTerminalRequest,
 	): Promise<acp.ReleaseTerminalResponse> {
+		const route = this.terminalRoute(params.sessionId);
+		if (route) return route.releaseTerminal(params);
 		const success = this.terminalManager.releaseTerminal(params.terminalId);
 		if (!success) {
 			this.logger.log(
@@ -451,6 +1260,17 @@ export function carriesToolOutput(meta: unknown): boolean {
 	return TOOL_OUTPUT_META_KEYS.some((key) =>
 		Object.prototype.hasOwnProperty.call(meta, key),
 	);
+}
+
+/** Whether a permission answer picked one of the request's allow options. */
+function isAllowAnswer(
+	params: acp.RequestPermissionRequest,
+	res: acp.RequestPermissionResponse,
+): boolean {
+	if (res.outcome.outcome !== "selected") return false;
+	const id = res.outcome.optionId;
+	const option = params.options.find((o) => o.optionId === id);
+	return option?.kind === "allow_once" || option?.kind === "allow_always";
 }
 
 /**

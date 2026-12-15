@@ -1,4 +1,6 @@
+import { deriveHelperParent } from "../resolvers/helper-tab";
 import {
+	FileSystemAdapter,
 	ItemView,
 	WorkspaceLeaf,
 	Menu,
@@ -21,6 +23,7 @@ import type {
 	IChatViewContainer,
 	IChatTabHandle,
 	ChatViewType,
+	SessionHolder,
 } from "../services/view-registry";
 import * as React from "react";
 const { useEffect, useMemo, useCallback, useRef, useState } = React;
@@ -34,6 +37,7 @@ import type {
 	TabState,
 	PerLeafTabState,
 	PersistedTabInfo,
+	SpawnedBy,
 } from "../types/tab";
 import type { NewTabPromptOpts, QuickPrompt } from "../types/quick-prompt";
 import type { QuickPromptGesture } from "../services/quick-prompts-logic";
@@ -74,8 +78,8 @@ import { planHistoryOpen } from "../resolvers/chat-target";
 import { runChatLinkCopy } from "../services/chat-link-copy";
 import type { OpenChatBridge, OpenRecordResult } from "../types/chat-link";
 import type { ChatId } from "../types/session";
-import { GettingStarted, type GettingStartedInfo } from "./MessageList";
-import { installAgent } from "../services/agent-installer";
+import { FirstRunCardView, useFirstRunCard, useFirstRunFacts } from "./FirstRunCard";
+import { useWhatsNewHold } from "../hooks/useWhatsNewHold";
 import { deriveAgentPickerOptions } from "../resolvers/agent-picker-options";
 import { resolveInitialAgentId } from "../resolvers/resolveInitialAgentId";
 import { parseSessionEngine } from "../resolvers/session-engine";
@@ -91,22 +95,33 @@ import { VaultService } from "../services/vault-service";
 import {
 	applyRecordIdReport,
 	buildTabIdentitySignature,
+	clearHelperSessionEntries,
 	getCurrentAgent,
 	resolveRecordIdForSave,
 	resolveSessionIdForSave,
 } from "../services/session-helpers";
+import { decideAiRenameNotice } from "../resolvers/ai-rename-notice";
 import { decideAiTitleApply } from "../resolvers/ai-title-apply";
 import {
 	buildClosedLeafRecord,
 	buildClosedTabRecord,
-	resolveRestoredLeaf,
+	resolveMountRestore,
 } from "../services/recently-closed-stack";
 import {
 	matchPromptsForNote,
 	type NoteMatchContext,
 } from "../services/quick-prompts-logic";
-import type { AcpClient } from "../acp/acp-client";
+import type { AcpClient, HelperEvent } from "../acp/acp-client";
+import { findSessionRecord } from "../services/session-record";
 import { VIEW_TYPE_CHAT } from "./chat-view-type";
+import { useTabListPanel } from "./useTabListPanel";
+import {
+	TabListModal,
+	createTabSnapshotSource,
+	waitForTabListAnchor,
+} from "./TabListModal";
+import { resolveCwdForAgent } from "../services/session-helpers";
+import { isSameDirectory } from "../utils/platform";
 import { t } from "../i18n";
 import { useDayStoreRegistration } from "./TimeStamp";
 
@@ -248,6 +263,72 @@ export function persistedToRuntime(persisted: PersistedTabInfo[]): TabInfo[] {
 	}));
 }
 
+/** What a view does with a `linked` helper event ([[Agent-Spawned Sessions]] §1, §2). */
+export type HelperLinkPlan =
+	| {
+			kind: "attach-in-place";
+			holder: SessionHolder;
+			spawnedBy: SpawnedBy;
+			/** The user's rename of the helper's record, for the tab it marks. */
+			renamedTitle: string | null;
+	  }
+	| {
+			kind: "open-tab";
+			insertAfter: string;
+			label: string;
+			/** The label is the user's rename of the helper's record (§2 Label). */
+			labelIsCustom: boolean;
+			spawnedBy: SpawnedBy;
+	  };
+
+/**
+ * One tab per helper, on every link: a tab holding the helper ID in any
+ * view is attached in place; otherwise a tab opens after the parent,
+ * labelled with the engine's title, or "Helper of ‹parent tab label›"
+ * before one arrives.
+ */
+export function planHelperLink(input: {
+	holder: SessionHolder | null;
+	parent: { tabId: string; sessionId: string; label: string };
+	title: string | null;
+	/** The helper record's title when the user renamed it (`titleIsCustom`). */
+	renamedTitle?: string | null;
+}): HelperLinkPlan {
+	const spawnedBy: SpawnedBy = {
+		tabId: input.parent.tabId,
+		sessionId: input.parent.sessionId,
+		label: input.parent.label,
+	};
+	const renamed = input.renamedTitle?.trim() ? input.renamedTitle : null;
+	if (input.holder) {
+		return {
+			kind: "attach-in-place",
+			holder: input.holder,
+			spawnedBy,
+			renamedTitle: renamed,
+		};
+	}
+	if (renamed) {
+		return {
+			kind: "open-tab",
+			insertAfter: input.parent.tabId,
+			label: renamed,
+			labelIsCustom: true,
+			spawnedBy,
+		};
+	}
+	const title = input.title?.trim();
+	return {
+		kind: "open-tab",
+		insertAfter: input.parent.tabId,
+		label: title
+			? title
+			: t("chat.helperSessions.defaultLabel", { parent: input.parent.label }),
+		labelIsCustom: false,
+		spawnedBy,
+	};
+}
+
 /**
  * Build the quick-prompt match context from the workspace's active note, for
  * the zero-tab landing's quick-prompt chips. No active note → empty context
@@ -308,13 +389,17 @@ function ChatComponent({
 	//     stays a single fresh tab. "New" is the only path that doesn't
 	//     restore. Gated on the "Restore tabs on startup" setting.
 	//     See [[ACP Restore Tabs on View Reopen]].
+	//   - Toggle restore (I400): a leaf the plugin opened after a Settings
+	//     disable → enable takes the entry registered for exactly its id,
+	//     before the stack, so pairing never depends on render order.
 	const [restoredLeaf] = useState<PerLeafTabState | null>(() =>
-		resolveRestoredLeaf(readPersistedLeafState(plugin, viewId), () =>
-			!plugin.consumeForceFreshView() &&
-			plugin.settings.restoreTabsOnStartup
-				? plugin.adoptClosedLeaf()
-				: null,
-		),
+		resolveMountRestore({
+			idMatch: readPersistedLeafState(plugin, viewId),
+			takePending: () => plugin.takePendingRestore(viewId),
+			consumeForceFresh: () => plugin.consumeForceFreshView(),
+			restoreEnabled: plugin.settings.restoreTabsOnStartup,
+			adoptClosed: () => plugin.adoptClosedLeaf(),
+		}),
 	);
 	// When the resolved source was adopted (its leafId differs from this fresh
 	// leaf's viewId), hand it to useTabPersistence as the restore source so
@@ -365,6 +450,11 @@ function ChatComponent({
 		}
 		return map;
 	}, [restoredLeaf]);
+
+	// Helper tabs work in their parent's folder ([[Agent-Spawned Sessions]] §2).
+	const [helperCwdByTabId, setHelperCwdByTabId] = useState<
+		Record<string, string>
+	>({});
 
 	// Per-tab restored session mode, keyed by tabId (I231). Validated at the
 	// deserialize edge: only a non-empty string is passed on; anything else
@@ -554,12 +644,28 @@ function ChatComponent({
 		});
 	}, [plugin, viewId]);
 
+	// [[Agent-Spawned Sessions]] §1 Telling the view: one `onHelperEvent`
+	// subscription per tab client this view creates. The handler is read
+	// through a ref because it closes over the latest tabs.
+	const helperEventRef = useRef<
+		(tabId: string, client: AcpClient, event: HelperEvent) => void
+	>(() => {});
+	const helperUnsubsRef = useRef(new Map<string, () => void>());
+
 	const getOrCreateClient = useCallback(
-		(tabId: string): AcpClient => {
+		(tabId: string, opts?: { trackMcpAuth?: boolean }): AcpClient => {
 			let client = acpClientsRef.current.get(tabId);
 			if (!client) {
-				client = plugin.getOrCreateAcpClient(tabId);
-				acpClientsRef.current.set(tabId, client);
+				const created = plugin.getOrCreateAcpClient(tabId, opts);
+				client = created;
+				acpClientsRef.current.set(tabId, created);
+				helperUnsubsRef.current.get(tabId)?.();
+				helperUnsubsRef.current.set(
+					tabId,
+					created.onHelperEvent((event) =>
+						helperEventRef.current(tabId, created, event),
+					),
+				);
 			}
 			return client;
 		},
@@ -568,8 +674,13 @@ function ChatComponent({
 
 	const removeClient = useCallback(
 		async (tabId: string, unsentDiscard?: UnsentDiscardDecision) => {
-			await plugin.removeAcpClient(tabId, unsentDiscard);
+			// I388: drop the view's ref first, so the view-unmount sweep can't
+			// call removeAcpClient a second time mid-discard and this view
+			// never hands out the retiring client.
 			acpClientsRef.current.delete(tabId);
+			helperUnsubsRef.current.get(tabId)?.();
+			helperUnsubsRef.current.delete(tabId);
+			await plugin.removeAcpClient(tabId, unsentDiscard);
 			tabSessionIdsRef.current.delete(tabId);
 			tabRecordIdsRef.current.delete(tabId);
 		},
@@ -579,6 +690,8 @@ function ChatComponent({
 	// Cleanup all clients on unmount
 	useEffect(() => {
 		return () => {
+			for (const unsub of helperUnsubsRef.current.values()) unsub();
+			helperUnsubsRef.current.clear();
 			for (const tabId of acpClientsRef.current.keys()) {
 				void plugin.removeAcpClient(tabId);
 			}
@@ -1071,21 +1184,18 @@ function ChatComponent({
 			setAiRenamingTabIds(new Set(aiRenamingRef.current));
 			try {
 				const result = await handle.requestAiTitle();
-				if (result.kind === "no-content") {
-					new Notice(t("notices.aiRenameNothingYet"));
-					return;
-				}
-				if (result.kind === "not-ready") {
-					new Notice(t("notices.aiRenameNotReady"));
-					return;
-				}
-				if (result.kind === "unsupported") {
-					new Notice(t("notices.aiRenameUnsupported"));
-					return;
-				}
-				if (result.kind === "failed") {
-					getLogger().warn("[F15] AI rename failed:", result.error);
-					new Notice(t("notices.aiRenameFailed"));
+				// I387: one decision for apply / notice / silence (tab closed
+				// while its agent was starting, or a reset replaced the wake).
+				const outcome = decideAiRenameNotice(
+					result.kind,
+					tabsRef.current.some((x) => x.tabId === tabId),
+				);
+				if (outcome.kind === "silent") return;
+				if (outcome.kind === "notice") {
+					if (result.kind === "failed") {
+						getLogger().warn("[F15] AI rename failed:", result.error);
+					}
+					new Notice(t(outcome.key));
 					return;
 				}
 				const now = tabsRef.current;
@@ -1178,6 +1288,26 @@ function ChatComponent({
 		[],
 	);
 
+	// [[Agent-Spawned Sessions]] §2 The helper branch: the tab left its
+	// helper, so it loses the mark and banner and no map still names it.
+	const handleHelperDeparted = useCallback(
+		(tabId: string, helperId: string) => {
+			tabManager.setSpawnedBy(tabId, null);
+			clearHelperSessionEntries(
+				[tabSessionIdsRef.current, persistedSessionIdsRef.current],
+				tabId,
+				helperId,
+			);
+			setSessionSignature(
+				buildTabIdentitySignature(
+					tabSessionIdsRef.current,
+					tabRecordIdsRef.current,
+				),
+			);
+		},
+		[tabManager],
+	);
+
 	// I269: a record id minted, adopted or dropped saves the tab state too.
 	const handleRecordIdChange = useCallback(
 		(tabId: string, recordId: string | null) => {
@@ -1196,6 +1326,225 @@ function ChatComponent({
 		},
 		[],
 	);
+
+	// ============================================================
+	// [[Agent-Spawned Sessions]] §1 holder lookup and §2 opening
+	// ============================================================
+
+	/**
+	 * The tab of this view that holds `sessionId`: open, restored, released
+	 * or detached. Reads the live and persisted session maps and the tab's
+	 * client, which keeps its session ID across a detach.
+	 */
+	const findHolderTabId = useCallback((sessionId: string): string | null => {
+		for (const tab of tabsRef.current) {
+			const held =
+				tabSessionIdsRef.current.get(tab.tabId) === sessionId ||
+				persistedSessionIdsRef.current.get(tab.tabId) === sessionId ||
+				acpClientsRef.current.get(tab.tabId)?.getSessionId() === sessionId;
+			if (held) return tab.tabId;
+		}
+		return null;
+	}, []);
+
+	const sessionHolderFor = useCallback(
+		(tabId: string): SessionHolder | null => {
+			const tab = tabsRef.current.find((t) => t.tabId === tabId);
+			if (!tab) return null;
+			return {
+				viewId: view.viewId,
+				tabId,
+				label: tab.label,
+				reveal: () => {
+					tabManager.setActiveTab(tabId);
+					view.revealOwningLeaf();
+				},
+				attachHelper: (parent, helperId, spawnedBy, opts = {}) => {
+					const client = getOrCreateClient(tabId);
+					void client
+						.attach(parent, helperId, {
+							tabId,
+							parentGeneration: opts.parentGeneration,
+						})
+						.then(() => {
+							// §2 Marking: only once the client reports the attach,
+							// so an attach that stopped at the §1 recheck leaves no mark.
+							if (
+								!client.isAttached() ||
+								client.getAttachedHelperId() !== helperId
+							) {
+								return;
+							}
+							const current = tabsRef.current.find((t) => t.tabId === tabId);
+							if (!spawnedBy || !current || current.spawnedBy) return;
+							tabManager.setSpawnedBy(tabId, spawnedBy);
+							if (opts.renamedTitle) {
+								tabManager.setTabLabel(tabId, opts.renamedTitle, true);
+							}
+						})
+						.catch((err: unknown) =>
+							getLogger().warn("[ChatView] Attach in place failed:", err),
+						);
+				},
+			};
+		},
+		[view, tabManager, getOrCreateClient],
+	);
+
+	useEffect(() => {
+		view.setSessionHolderSource((sessionId) => {
+			const tabId = findHolderTabId(sessionId);
+			return tabId ? sessionHolderFor(tabId) : null;
+		});
+		view.setTabHolderSource((tabId) => sessionHolderFor(tabId));
+		return () => {
+			view.setSessionHolderSource(null);
+			view.setTabHolderSource(null);
+		};
+	}, [view, findHolderTabId, sessionHolderFor]);
+
+	/**
+	 * A helper tab's parent (§2 Marking): open in this view (read from its
+	 * tabs, reactive), else in another view through the registry when the
+	 * banner renders.
+	 */
+	const helperParentFor = (tab: TabInfo): { label: string; open: boolean } | null => {
+		if (!tab.spawnedBy) return null;
+		const parentId = tab.spawnedBy.tabId;
+		const here = tabManager.tabs.find((t) => t.tabId === parentId);
+		const open = here
+			? { label: here.label }
+			: (plugin.viewRegistry.findTab(parentId) ?? null);
+		return deriveHelperParent(tab.spawnedBy, open);
+	};
+	const helperParentLabel = (tab: TabInfo): string =>
+		helperParentFor(tab)?.label ?? tab.spawnedBy?.label ?? "";
+	const revealHelperParent = (tab: TabInfo): void => {
+		const parentId = tab.spawnedBy?.tabId;
+		if (!parentId) return;
+		const holder =
+			sessionHolderFor(parentId) ?? plugin.viewRegistry.findTab(parentId);
+		if (holder) holder.reveal();
+		else new Notice(t("notices.chatNotOpenInTab"));
+	};
+
+	/**
+	 * A `linked` event from a tab client of this view: attach the tab that
+	 * already holds the helper, in any view, or open a background tab after
+	 * the parent, attached before its panel mounts.
+	 */
+	const handleHelperLinked = useCallback(
+		async (emitterTabId: string, parentClient: AcpClient, event: HelperEvent) => {
+			if (event.kind !== "linked") return;
+			// §1 recheck: read before any await, so a parent process that
+			// ends during the record load is seen.
+			const parentGeneration = parentClient.getProcessGeneration();
+			const parentTabId =
+				findHolderTabId(event.parentSessionId) ?? emitterTabId;
+			const parentTab = tabsRef.current.find((t) => t.tabId === parentTabId);
+			if (!parentTab) return;
+			// The local record that holds the helper's ID: its rename (§2
+			// Label) and, for a new tab, its transcript.
+			const record = findSessionRecord(
+				plugin.settingsService.getSavedSessions(),
+				{ by: "sessionId", id: event.helperId },
+			);
+			const renamedTitle =
+				record?.titleIsCustom === true ? (record.title ?? null) : null;
+			const plan = planHelperLink({
+				holder: plugin.viewRegistry.findSessionHolder(event.helperId),
+				parent: {
+					tabId: parentTabId,
+					sessionId: event.parentSessionId,
+					label: parentTab.label,
+				},
+				title: event.title,
+				renamedTitle,
+			});
+			if (plan.kind === "attach-in-place") {
+				plan.holder.attachHelper(parentClient, event.helperId, plan.spawnedBy, {
+					parentGeneration,
+					renamedTitle: plan.renamedTitle,
+				});
+				return;
+			}
+			const [messages, contextNotes] = record
+				? await Promise.all([
+						persistenceStorage.loadSessionMessages(
+							record.sessionId,
+							record.recordId,
+						),
+						persistenceStorage.loadSessionContextNotes(
+							record.sessionId,
+							record.recordId,
+						),
+					])
+				: [null, null];
+			// The await may have let another link or a holder appear.
+			// §1: the parent's process ended during the load; open no tab.
+			if (parentClient.getProcessGeneration() !== parentGeneration) return;
+			const late = plugin.viewRegistry.findSessionHolder(event.helperId);
+			if (late) {
+				late.attachHelper(parentClient, event.helperId, plan.spawnedBy, {
+					parentGeneration,
+					renamedTitle,
+				});
+				return;
+			}
+			if (!tabsRef.current.some((t) => t.tabId === parentTabId)) return;
+			const newTabId = tabManager.addTab(
+				parentTab.agentId,
+				plan.label,
+				false,
+				"fresh",
+				false,
+				{ insertAfter: plan.insertAfter, spawnedBy: plan.spawnedBy },
+			);
+			// The user's rename sticks as a custom label (§2 Label).
+			if (plan.labelIsCustom) tabManager.setTabLabel(newTabId, plan.label, true);
+			// Attach before the panel mounts, so it never spawns its own process.
+			const client = getOrCreateClient(newTabId, { trackMcpAuth: false });
+			void client
+				.attach(parentClient, event.helperId, {
+					tabId: newTabId,
+					parentGeneration,
+				})
+				.catch((err: unknown) =>
+					getLogger().warn("[ChatView] Helper attach failed:", err),
+				);
+			const cwd = getWorkingDirectoryForTab(parentTabId);
+			if (cwd) {
+				setHelperCwdByTabId((prev) => ({ ...prev, [newTabId]: cwd }));
+			}
+			persistedSessionIdsRef.current.set(newTabId, event.helperId);
+			if (record?.recordId) {
+				persistedRecordIdsRef.current.set(newTabId, record.recordId);
+			}
+			setReopenPayload((prev) => ({
+				...prev,
+				[newTabId]: {
+					sessionId: event.helperId,
+					messages: messages ?? [],
+					contextNotes: contextNotes ?? [],
+					// §11: the record is created with the engine's title.
+					...(event.title?.trim() ? { agentTitle: event.title.trim() } : {}),
+				},
+			}));
+		},
+		[
+			plugin,
+			tabManager,
+			findHolderTabId,
+			getOrCreateClient,
+			getWorkingDirectoryForTab,
+			persistenceStorage,
+		],
+	);
+	helperEventRef.current = (tabId, client, event) => {
+		void handleHelperLinked(tabId, client, event).catch((err: unknown) =>
+			getLogger().warn("[ChatView] Helper link failed:", err),
+		);
+	};
 
 	/** Find a tab that owns the given session ID (for I20: avoid restoring an already-open session) */
 	const findTabBySessionId = useCallback(
@@ -1425,57 +1774,46 @@ function ChatComponent({
 	// which spawns a matched-or-new tab (works at zero tabs).
 	const landingHistory = useLandingHistoryModal(plugin, openSessionInTab);
 
-	// ── Zero-tab landing: view-level agent detection (no ChatPanel host) ──
-	// Probe once; re-probe when reset to null (Re-detect / post-install).
-	// Optimistic: while probing (null) assume an agent is present so a
-	// returning user sees the composer landing, not a flash of install rows.
-	const [landingDetectedAgentIds, setLandingDetectedAgentIds] =
-		useState<Set<string> | null>(null);
-	useEffect(() => {
-		if (landingDetectedAgentIds !== null) return;
-		let cancelled = false;
-		void plugin.detectAgents().then((ids) => {
-			if (!cancelled) setLandingDetectedAgentIds(ids);
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [plugin, landingDetectedAgentIds]);
-
-	// Getting-started info for the no-agent landing (no-tabs-no-agent): the
-	// shared shell (install rows + Re-detect + settings). Pick spawns a tab on
-	// the chosen agent; install / redetect re-probe. See § UX review + § Harmonization.
-	const landingGettingStarted = useMemo<GettingStartedInfo>(() => {
-		const installed = landingDetectedAgentIds ?? new Set<string>();
-		return {
-			location: "no-tabs",
-			detectedAgents: plugin
-				.getAvailableAgents()
-				.filter((a) => installed.has(a.id)),
-			onPickAgent: (agentId: string) => {
+	// ── First-run facts (design C § 2, § 7) ──
+	// One subscription to the plugin's facts store: the zero-tab landing's
+	// card and agent picker, and the What's new hold. Probes start only at
+	// zero tabs (a tab's gate starts its own); the store seeds synchronously.
+	const firstRunStore = plugin.getFirstRunStore();
+	const landingAgentId = plugin.settings.defaultAgentId;
+	const firstRunSnapshot = useFirstRunFacts(firstRunStore, {
+		targetAgentId: landingAgentId,
+		getSettings: () => plugin.settings,
+		enabled: tabs.length === 0,
+	});
+	// The landing card (no session, so no Try anyway). Chat with opens a tab
+	// on that agent; the store makes it the default.
+	const landingFirstRun = useFirstRunCard({
+		store: firstRunStore,
+		getSettings: () => plugin.settings,
+		snapshot: firstRunSnapshot,
+		surface: {
+			targetAgentId: landingAgentId,
+			surface: "landing",
+			messageCount: 0,
+			sessionReachedReady: false,
+		},
+		actions: {
+			chat: (agentId) => {
 				tabManager.addTab(agentId);
 			},
-			onOpenSettings: () => {
+			openSettings: () => {
 				const s = plugin.app as unknown as {
 					setting: { open(): void; openTabById(id: string): void };
 				};
 				s.setting.open();
 				s.setting.openTabById(plugin.manifest.id);
 			},
-			onRedetect: () => {
-				plugin.clearAgentDetectionCache();
-				setLandingDetectedAgentIds(null);
+			openUrl: (url) => {
+				window.open(url, "_blank");
 			},
-			onInstall: async (npmPackage, onOutput) => {
-				const result = await installAgent(npmPackage, { onOutput });
-				if (result.ok) {
-					plugin.clearAgentDetectionCache();
-					setLandingDetectedAgentIds(null);
-				}
-				return result;
-			},
-		};
-	}, [landingDetectedAgentIds, plugin, tabManager]);
+			copyText: (text) => navigator.clipboard.writeText(text),
+		},
+	});
 
 	// Landing "New chat with an agent" — resolver-gated (detected agents only,
 	// default-marked, shown only on a real choice). The decision lives in
@@ -1485,7 +1823,7 @@ function ChatComponent({
 			e.preventDefault();
 			const picker = deriveAgentPickerOptions({
 				available: plugin.getAvailableAgents(),
-				detected: landingDetectedAgentIds,
+				detected: plugin.firstRunFacts().facts?.ready ?? null,
 				defaultAgentId: plugin.settings.defaultAgentId,
 			});
 			const menu = new Menu();
@@ -1505,7 +1843,7 @@ function ChatComponent({
 			}
 			showMenuAtEvent(menu, e);
 		},
-		[plugin, landingDetectedAgentIds, tabManager],
+		[plugin, tabManager],
 	);
 
 	// ============================================================
@@ -1544,7 +1882,8 @@ function ChatComponent({
 				activeCallbacksRef.current?.flushSessionSave(),
 			requestAiTitle: async () =>
 				(await activeCallbacksRef.current?.requestAiTitle()) ?? {
-					kind: "not-ready",
+					kind: "failed",
+					error: new Error("No chat panel registered for the active tab"),
 				},
 			getAiRenameAffordance: (inFlight) =>
 				activeCallbacksRef.current?.getAiRenameAffordance(inFlight) ?? {
@@ -1613,10 +1952,10 @@ function ChatComponent({
 		});
 	}, [view, recentlyClosed]);
 
-	// Wire the TabBar's "open tab list" capability to the view class so the
-	// show-tab-list plugin command (hotkey-bindable) can trigger it.
-	const handleRegisterShowTabList = useCallback(
-		(fn: () => void) => view.setShowTabList(fn),
+	// The chevron's element, registered by whichever tab surface is mounted,
+	// so the show-tab-list command can anchor the panel under it.
+	const handleRegisterTabListAnchor = useCallback(
+		(getAnchor: () => HTMLElement | null) => view.setTabListAnchor(getAnchor),
 		[view],
 	);
 
@@ -1650,6 +1989,65 @@ function ChatComponent({
 		refocusViewAfterWhatsNew,
 	);
 
+	// What's new hold (design C § 7): held while the agent the user would
+	// talk to (the active tab's, or the default at zero tabs) is a built-in
+	// the facts didn't find, until a tab's session reaches ready for it.
+	const whatsNewHold = useWhatsNewHold({
+		snapshot: firstRunSnapshot,
+		settings: plugin.settings,
+		defaultAgentId: landingAgentId,
+		tabs,
+		activeTabId,
+	});
+	const shownWhatsNew = whatsNewHold.held ? null : whatsNewNotice;
+
+	// Searchable tab list ([[Agent Console Type to Filter Tab List]]). Above
+	// the zero-tab early return so the hook count never changes. Close and
+	// choose go through the latest handlers (useTabListPanel); saved records
+	// are read once per open.
+	const tabListPanel = useTabListPanel({
+		app: plugin.app,
+		tabs,
+		activeTabId,
+		closeTab: handleCloseTab,
+		chooseTab: (tabId) => {
+			if (!view.isAttached()) return;
+			tabManager.setActiveTab(tabId);
+			view.focus();
+		},
+		createSnapshotSource: () => {
+			const agents = plugin.getAvailableAgents();
+			const adapter = plugin.app.vault.adapter;
+			const vaultRoot =
+				adapter instanceof FileSystemAdapter ? adapter.getBasePath() : "";
+			return createTabSnapshotSource({
+				getSavedSessions: () => plugin.settingsService.getSavedSessions(),
+				getRecordId: getRecordIdForTab,
+				getSessionId: getSessionIdForTab,
+				getCwd: getWorkingDirectoryForTab,
+				agentName: (agentId) =>
+					agents.find((a) => a.id === agentId)?.displayName ?? agentId,
+				defaultCwdFor: (agentId) =>
+					vaultRoot
+						? resolveCwdForAgent(plugin.settings, agentId, vaultRoot).dir
+						: null,
+				isSameDirectory,
+				helperParentLabel: (tab) =>
+					tab.spawnedBy ? helperParentLabel(tab) : null,
+			});
+		},
+		getSort: () => plugin.settings.tabListSort,
+		setSort: (tabListSort) =>
+			void plugin.settingsService.updateSettings({ tabListSort }),
+		getViewDoc: () => view.containerEl.ownerDocument,
+		focusView: () => view.focus(),
+		onModalChange: (modal) => view.setTabListModal(modal),
+	});
+	const openTabList = tabListPanel.open;
+	useEffect(() => {
+		view.setOpenTabList(openTabList);
+	}, [view, openTabList]);
+
 	// ============================================================
 	// Render
 	// ============================================================
@@ -1657,20 +2055,15 @@ function ChatComponent({
 	// resting screen and hide the tab bar. A restart restores here too, since
 	// useTabManager honors a restored empty tab set (Decision 5).
 	if (tabs.length === 0) {
-		// Detection-gated (§ UX review): no agent → the shared getting-started
-		// shell (install first, no dead-end launcher); agent (or still probing
-		// → optimistic) → the composer landing. Both faces of the same
-		// reason-tagged empty state.
-		const hasDetectedAgent =
-			landingDetectedAgentIds === null ||
-			landingDetectedAgentIds.size > 0;
+		// The first-run card replaces the composer when the default agent
+		// isn't usable (design C § 6 Landing); otherwise the composer landing.
 		const landingPrompts = matchPromptsForNote(
 			plugin.quickPromptLibrary.getPrompts(),
 			buildLandingNoteContext(plugin),
 		);
 		const agentPicker = deriveAgentPickerOptions({
 			available: plugin.getAvailableAgents(),
-			detected: landingDetectedAgentIds,
+			detected: firstRunSnapshot.facts?.ready ?? null,
 			defaultAgentId: plugin.settings.defaultAgentId,
 		});
 		return (
@@ -1681,8 +2074,16 @@ function ChatComponent({
 					height: "100%",
 				}}
 			>
-				{whatsNewNotice}
-				{hasDetectedAgent ? (
+				{shownWhatsNew}
+				{landingFirstRun.card ? (
+					<div className="agent-client-zero-tab-landing-center agent-client-first-run-landing">
+						<FirstRunCardView
+							card={landingFirstRun.card}
+							onAction={landingFirstRun.onAction}
+							copied={landingFirstRun.copied}
+						/>
+					</div>
+				) : (
 					<ZeroTabLanding
 						plugin={plugin}
 						view={view}
@@ -1708,10 +2109,6 @@ function ChatComponent({
 						onNewChatWithAgent={handleLandingAddTabWithAgent}
 						onOpenHistory={landingHistory.openLandingHistory}
 					/>
-				) : (
-					<div className="agent-client-zero-tab-landing-center">
-						<GettingStarted info={landingGettingStarted} />
-					</div>
 				)}
 			</div>
 		);
@@ -1739,7 +2136,9 @@ function ChatComponent({
 		onCopyChatLink: handleCopyChatLink,
 		onMoveTab: tabManager.moveTab,
 		onAddTabWithAgent: handleAddTabWithAgent,
-		onRegisterShowTabList: handleRegisterShowTabList,
+		onOpenTabList: openTabList,
+		onRegisterTabListAnchor: handleRegisterTabListAnchor,
+		helperParentLabel,
 	};
 
 	return (
@@ -1752,7 +2151,7 @@ function ChatComponent({
 					settingsStore={plugin.settingsService}
 				/>
 			}
-			notice={whatsNewNotice}
+			notice={shownWhatsNew}
 		>
 			{tabs.map((tab) => (
 				<div
@@ -1782,7 +2181,17 @@ function ChatComponent({
 								tabOrigin={tab.origin}
 								tabLabel={tab.label}
 								tabLabelIsDefault={tab.labelIsDefault === true}
-								workingDirectory={restoredCwdByTabId[tab.tabId]}
+								tabLabelIsCustom={tab.labelIsCustom === true}
+								spawnedBy={tab.spawnedBy ?? null}
+								helperParent={helperParentFor(tab)}
+								onRevealHelperParent={() => revealHelperParent(tab)}
+								onHelperDeparted={(helperId) =>
+									handleHelperDeparted(tab.tabId, helperId)
+								}
+								workingDirectory={
+									restoredCwdByTabId[tab.tabId] ??
+									helperCwdByTabId[tab.tabId]
+								}
 								restoredModeId={restoredModeByTabId[tab.tabId]}
 								restoredKiroEngine={restoredEngineByTabId[tab.tabId]}
 								restoredRecordId={persistedRecordIdsRef.current.get(
@@ -1805,9 +2214,13 @@ function ChatComponent({
 									// mirror to Obsidian view-state (TP-I05 / D1).
 									tabManager.setTabAgent(tab.tabId, agentId);
 									view.setAgentId(agentId);
+									whatsNewHold.onAgentChanged(tab.tabId, agentId);
 								}}
 								onStateChange={(state) =>
 									handleTabStateChange(tab.tabId, state)
+								}
+								onSessionStarted={(agentId) =>
+									whatsNewHold.onSessionStarted(tab.tabId, agentId)
 								}
 								onLabelChange={(label) =>
 									handleTabLabelChange(tab.tabId, label)
@@ -2034,9 +2447,14 @@ export class ChatView extends ItemView implements IChatViewContainer {
 	// component (ChatComponent) via the effect that also calls setTabManager.
 	private reopenClosedTabFn: (() => void) | null = null;
 	private closeActiveTabFn: (() => void) | null = null;
-	// Opens the tab list (chevron dropdown), registered by the React component.
-	// Drives the show-tab-list command. See TabBar.onRegisterShowTabList.
-	private showTabListFn: (() => void) | null = null;
+	// Searchable tab list: the opener (registered by ChatComponent), the
+	// chevron getter (registered by TabBar / TabRail) and the open panel,
+	// which onClose closes first.
+	private openTabListFn: ((anchorEl: HTMLElement | null) => void) | null =
+		null;
+	private tabListAnchorFn: (() => HTMLElement | null) | null = null;
+	private tabListModal: TabListModal | null = null;
+	private tabListRequest = 0;
 
 	setReopenClosedTab(fn: () => void): void {
 		this.reopenClosedTabFn = fn;
@@ -2063,6 +2481,33 @@ export class ChatView extends ItemView implements IChatViewContainer {
 		this.reopenClosedTabFn?.();
 	}
 
+	private sessionHolderSource:
+		| ((sessionId: string) => SessionHolder | null)
+		| null = null;
+
+	/** [[Agent-Spawned Sessions]] §1: registered by ChatComponent. */
+	setSessionHolderSource(
+		fn: ((sessionId: string) => SessionHolder | null) | null,
+	): void {
+		this.sessionHolderSource = fn;
+	}
+
+	findSessionHolder(sessionId: string): SessionHolder | null {
+		return this.sessionHolderSource?.(sessionId) ?? null;
+	}
+
+	private tabHolderSource: ((tabId: string) => SessionHolder | null) | null =
+		null;
+
+	/** [[Agent-Spawned Sessions]] §2 Marking: registered by ChatComponent. */
+	setTabHolderSource(fn: ((tabId: string) => SessionHolder | null) | null): void {
+		this.tabHolderSource = fn;
+	}
+
+	findTab(tabId: string): SessionHolder | null {
+		return this.tabHolderSource?.(tabId) ?? null;
+	}
+
 	private liveSessionIdsSource: (() => string[]) | null = null;
 
 	/** I202 review: registered by ChatComponent; see liveSessionIds(). */
@@ -2075,14 +2520,50 @@ export class ChatView extends ItemView implements IChatViewContainer {
 		return this.liveSessionIdsSource?.() ?? [];
 	}
 
-	/** Register the tab-list opener (called by the React TabBar on mount). */
-	setShowTabList(fn: () => void): void {
-		this.showTabListFn = fn;
+	/** Register the tab-list opener (called by ChatComponent). */
+	setOpenTabList(fn: (anchorEl: HTMLElement | null) => void): void {
+		this.openTabListFn = fn;
 	}
 
-	/** Open the tab list (for the show-tab-list Obsidian command). */
+	/** Register the chevron getter (called by TabBar / TabRail on mount). */
+	setTabListAnchor(fn: () => HTMLElement | null): void {
+		this.tabListAnchorFn = fn;
+	}
+
+	/** The open tab list panel, or null (set by useTabListPanel). */
+	setTabListModal(modal: TabListModal | null): void {
+		this.tabListModal = modal;
+	}
+
+	/** True while this view's leaf is still in the workspace. */
+	isAttached(): boolean {
+		return this.app.workspace
+			.getLeavesOfType(VIEW_TYPE_CHAT)
+			.includes(this.leaf);
+	}
+
+	/**
+	 * Open the tab list for the show-tab-list command: reveal the view, wait
+	 * until the chevron's rect is non-zero and unchanged across two frames
+	 * (a sidebar expand animates its width), up to 300 ms, then open anchored
+	 * under it; past 300 ms, open centered.
+	 */
 	showTabList(): void {
-		this.showTabListFn?.();
+		if (this.tabListModal && !this.tabListModal.isGone()) return;
+		// Zero tabs: the landing has no chevron and nothing to list.
+		if ((this.tabManagerRef?.tabs.length ?? 0) === 0) return;
+		const request = ++this.tabListRequest;
+		const isCurrent = () =>
+			request === this.tabListRequest && this.isAttached();
+		void this.app.workspace.revealLeaf(this.leaf).then(() => {
+			if (!isCurrent()) return;
+			waitForTabListAnchor({
+				getAnchor: () => this.tabListAnchorFn?.() ?? null,
+				isCurrent,
+				win: this.containerEl.ownerDocument.defaultView ?? window,
+				onReady: (anchorEl) => this.openTabListFn?.(anchorEl),
+			});
+		});
 	}
 
 	/** Close the active tab (for Obsidian commands) */
@@ -2096,7 +2577,11 @@ export class ChatView extends ItemView implements IChatViewContainer {
 			return;
 		}
 		if (this.tabManagerRef) {
-			this.tabManagerRef.removeTab(this.tabManagerRef.activeTabId);
+			const tabId = this.tabManagerRef.activeTabId;
+			// I388: retire the closed tab's client here too, so nothing still
+			// in flight can start its agent.
+			void this.plugin.removeAcpClient(tabId);
+			this.tabManagerRef.removeTab(tabId);
 		}
 	}
 
@@ -2298,6 +2783,11 @@ export class ChatView extends ItemView implements IChatViewContainer {
 
 	async onClose(): Promise<void> {
 		this.logger.log("onClose() called");
+
+		// The tab list panel goes first, before any awaited flush, so it can't
+		// act on a view that is closing.
+		this.tabListRequest++;
+		this.tabListModal?.close();
 
 		// Flush tab persistence before unmounting React (U30, T07)
 		if (this.flushSaveFn) {
