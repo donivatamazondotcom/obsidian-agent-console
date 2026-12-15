@@ -354,6 +354,8 @@ export function planHelperLink(input: {
 export function planHelperTabOpen(input: {
 	parentTab: { tabId: string; label: string };
 	parentSessionId: string;
+	/** The helper's session ID (the title rule's short-ID step). */
+	helperSessionId: string;
 	/** The helper's history record, when one exists. */
 	record: { title?: string; titleIsCustom?: boolean } | null;
 	/** The engine's title for the helper on the parent's connection. */
@@ -370,7 +372,7 @@ export function planHelperTabOpen(input: {
 		input.record?.titleIsCustom === true && !!input.record.title?.trim();
 	return {
 		label: deriveHelperTitle({
-			sessionId: input.parentSessionId,
+			sessionId: input.helperSessionId,
 			engineTitle: input.engineTitle,
 			record: input.record,
 			fallback: t("chat.helperSessions.defaultLabel", { parent: input.parentTab.label }),
@@ -1868,6 +1870,7 @@ function ChatComponent({
 			const plan = planHelperTabOpen({
 				parentTab,
 				parentSessionId: parentClient.getSessionId() ?? "",
+				helperSessionId: helperId,
 				record: record ?? null,
 				engineTitle: parentClient.getSessionTitle(helperId),
 			});

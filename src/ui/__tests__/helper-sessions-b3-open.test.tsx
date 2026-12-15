@@ -136,7 +136,7 @@ describe("planHelperTabOpen (§2 steps 2–3)", () => {
 
 	it("inserts after the parent, marked, with the engine title", () => {
 		expect(
-			planHelperTabOpen({ parentTab, parentSessionId: "P", record: null, engineTitle: "Lint docs" }),
+			planHelperTabOpen({ parentTab, parentSessionId: "P", helperSessionId: "H", record: null, engineTitle: "Lint docs" }),
 		).toEqual({
 			label: "Lint docs",
 			labelIsCustom: false,
@@ -149,6 +149,7 @@ describe("planHelperTabOpen (§2 steps 2–3)", () => {
 		const plan = planHelperTabOpen({
 			parentTab,
 			parentSessionId: "P",
+			helperSessionId: "H",
 			record: { title: "My helper", titleIsCustom: true },
 			engineTitle: "Lint docs",
 		});
@@ -158,10 +159,10 @@ describe("planHelperTabOpen (§2 steps 2–3)", () => {
 
 	it("no rename and no engine title: the record's title, else \"Helper of ‹parent›\"", () => {
 		expect(
-			planHelperTabOpen({ parentTab, parentSessionId: "P", record: { title: "Saved" }, engineTitle: null }).label,
+			planHelperTabOpen({ parentTab, parentSessionId: "P", helperSessionId: "H", record: { title: "Saved" }, engineTitle: null }).label,
 		).toBe("Saved");
 		expect(
-			planHelperTabOpen({ parentTab, parentSessionId: "P", record: null, engineTitle: "  " }).label,
+			planHelperTabOpen({ parentTab, parentSessionId: "P", helperSessionId: "H", record: null, engineTitle: "  " }).label,
 		).toBe("Helper of Plan the release");
 	});
 });
