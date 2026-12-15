@@ -138,3 +138,21 @@ export function pickUnseenSeed(
 	if (live.has(tabId)) return live.get(tabId) ?? null;
 	return restored[tabId] ?? null;
 }
+
+/**
+ * The restore edge for a whole saved leaf: each tab's saved mark, keyed by
+ * tab id. Tabs without a mark, or with a bad value (reported through
+ * `onInvalid`), are left out.
+ */
+export function buildRestoredUnseenByTabId(
+	tabs: readonly { tabId: string }[],
+	onInvalid: (raw: unknown) => void,
+): Record<string, TabUnseen> {
+	const map: Record<string, TabUnseen> = {};
+	for (const t of tabs) {
+		const raw: unknown = (t as Record<string, unknown>).unseen;
+		const mark = readPersistedUnseen(raw, onInvalid);
+		if (mark) map[t.tabId] = mark;
+	}
+	return map;
+}

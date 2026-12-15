@@ -255,7 +255,10 @@ describe("I406: useUnseenPersistence (ChatView's live map and debounced trigger)
 		});
 		expect(h.result.current.signature).toBe(first);
 		act(() => vi.advanceTimersByTime(UNSEEN_SAVE_DEBOUNCE_MS));
-		expect(h.result.current.signature).toBe("A:done|B:stopped");
+		const second = h.result.current.signature;
+		expect(second).not.toBe(first);
+		act(() => vi.advanceTimersByTime(UNSEEN_SAVE_DEBOUNCE_MS * 3));
+		expect(h.result.current.signature).toBe(second);
 	});
 
 	it("a tab reporting no mark never changes the signature (test 9)", () => {
@@ -293,6 +296,25 @@ describe("I406: useUnseenPersistence (ChatView's live map and debounced trigger)
 		const h = setup({ restoredUnseenByTabId: { A: { kind: "done" } } });
 		expect(h.result.current.getUnseen("A")).toEqual({ kind: "done" });
 	});
+
+	it.each([
+		["closed", ["A"]],
+		["added", ["A", "B", "C"]],
+	])(
+		"a clear after a tab is %s during the debounce still triggers a save (review M1)",
+		(_label, nextIds) => {
+			vi.useFakeTimers();
+			const h = setup({ tabIds: ["A", "B"] });
+			act(() => h.result.current.report("A", { kind: "done" }));
+			h.rerender({ restoredUnseenByTabId: {}, tabIds: nextIds });
+			act(() => vi.advanceTimersByTime(UNSEEN_SAVE_DEBOUNCE_MS));
+			const beforeView = h.result.current.signature;
+			act(() => h.result.current.report("A", null));
+			act(() => vi.advanceTimersByTime(UNSEEN_SAVE_DEBOUNCE_MS));
+			expect(h.result.current.signature).not.toBe(beforeView);
+			expect(h.result.current.getUnseen("A")).toBeNull();
+		},
+	);
 
 	it("a Retry remount seeds from the live mark, not the startup one (test 10)", () => {
 		const h = setup({ restoredUnseenByTabId: { A: { kind: "done" } } });

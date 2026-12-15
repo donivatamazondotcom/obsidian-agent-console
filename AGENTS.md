@@ -136,9 +136,9 @@ src/
 │   ├── useFirstRunTabGate.ts    # First-run gates for one tab (design C § 6): useFirstRunTabGate (store subscription, setupNeeded, canStart, measured start), useFirstRunTabEffects (queued message back to a draft), useStoredFirstPrompt (a stored first prompt waits for its target's own ready answer)
 │   ├── useWhatsNewHold.ts       # What's new hold for a chat view (design C § 7): held while the active tab's (or, at zero tabs, the default) built-in agent isn't found, until that tab's session reaches ready; a tab's start is forgotten when its agent changes
 │   ├── useQueueOrchestration.ts # #82 React adapter over queueOrchestrationReducer: owns the pending slot, runs effects (acquire / flushDispatch=raw / clearComposer)
-│   ├── useTabPersistence.ts     # Save/restore per-leaf tab state across restarts
+│   ├── useTabPersistence.ts     # Save/restore per-leaf tab state across restarts (incl. each tab's unread mark, I406)
 │   ├── useTabSessionState.ts    # Six-state per-tab session state machine
-│   ├── useTabUnseen.ts          # Runtime half of Tab Attention States: feeds turn ends, sends and viewing events into nextTabUnseen; returns the tab's unseen flag for deriveTabState
+│   ├── useTabUnseen.ts          # Runtime half of Tab Attention States: feeds turn ends, sends and viewing events into nextTabUnseen; returns the tab's unseen flag for deriveTabState (seeded from initialUnseen); useUnseenPersistence — ChatView's live map of each tab's mark and the debounced save trigger (I406)
 │   ├── useWorkingIndicatorPhase.ts # Working face: the indicator phase (idle / working / exit-happy / exit-close) and the one exit timer; captures each eye layer's current look at turn end so the exit starts from it
 │   ├── useRestoredMessages.ts   # Replay transcript for restored tabs with no live session
 │   ├── forkSessionFlow.ts       # prepareForkAcquisition — before a fork: initialize a stopped agent and read fork support from the running process (a reload restarts first, I251)
@@ -296,7 +296,7 @@ src/
 │   ├── stamp-age.ts                # deriveStampAge — a stamp's hover age in minutes/hours/calendar days/weeks/months/years; never a date (Chat Timestamps)
 │   ├── stamp-date-scope.ts         # deriveStampDateScope — today / thisYear / otherYear for a stamp, from the day store's DST-safe bounds (Decision 7)
 │   ├── tab-search.ts               # Searchable tab list core: buildTabSearchCandidates, rankTabSearch (field tier → score → tab order), sortTabList (six sorts, status groups), formatShortAgo, clipMatchValue, record index (record id then session id), lastActivityOf (lastTurnAt → updatedAt), deriveTabListAnchor / decideAnchorWait
-│   ├── tab-unseen.ts               # nextTabUnseen / isBeingViewed — the tab's unseen-result flag: a turn ending while the tab isn't viewed marks finished or stopped early; viewing or sending clears it; a cancel never marks
+│   ├── tab-unseen.ts               # nextTabUnseen / isBeingViewed — the tab's unseen-result flag: a turn ending while the tab isn't viewed marks finished or stopped early; viewing or sending clears it; a cancel never marks. persistUnseen / readPersistedUnseen / unseenSignature / pickUnseenSeed / buildRestoredUnseenByTabId — the saved form of the mark, its restore edge and the save signature (I406)
 │   ├── working-indicator.ts        # decideIndicatorTransition — which exit the working face plays when sending stops: happy on endTurn/unknown, close on any other ending, hide under reduced motion
 │   ├── tab-keyboard-nav.ts         # deriveTabKeyTarget — pure resolver for Left/Right/Home/End focus movement across the tab strip (WAI-ARIA tabs, manual activation; TS-I08); `orientation: "vertical"` uses Up/Down for the tab rail
 │   ├── whats-new.ts                # releaseCore / deriveWhatsNewHighlights / releaseNotesUrl / nextLastSeenVersion — which "What's new" highlights show after an update (I300)

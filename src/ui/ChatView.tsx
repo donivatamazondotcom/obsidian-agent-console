@@ -38,7 +38,6 @@ import type {
 	PerLeafTabState,
 	PersistedTabInfo,
 	SpawnedBy,
-	TabUnseen,
 } from "../types/tab";
 import type { NewTabPromptOpts, QuickPrompt } from "../types/quick-prompt";
 import type { QuickPromptGesture } from "../services/quick-prompts-logic";
@@ -73,7 +72,7 @@ import {
 	type TabPersistenceStorage,
 } from "../hooks/useTabPersistence";
 import { useUnseenPersistence } from "../hooks/useTabUnseen";
-import { readPersistedUnseen } from "../resolvers/tab-unseen";
+import { buildRestoredUnseenByTabId } from "../resolvers/tab-unseen";
 import { useRecentlyClosedTabs } from "../hooks/useRecentlyClosedTabs";
 import { useLandingHistoryModal } from "../hooks/useLandingHistoryModal";
 import { useOpenChatBridge } from "../hooks/useOpenChatBridge";
@@ -475,17 +474,13 @@ function ChatComponent({
 	// Per-tab restored unread mark, keyed by tabId (I406). Read through the
 	// one validator at the deserialize edge: absent is no mark, anything that
 	// isn't a saved kind is logged and dropped. Never fails the tab set.
-	const restoredUnseenByTabId = useMemo(() => {
-		const map: Record<string, TabUnseen> = {};
-		for (const t of restoredLeaf?.tabs ?? []) {
-			const raw: unknown = (t as unknown as Record<string, unknown>).unseen;
-			const mark = readPersistedUnseen(raw, (bad) =>
+	const restoredUnseenByTabId = useMemo(
+		() =>
+			buildRestoredUnseenByTabId(restoredLeaf?.tabs ?? [], (bad) =>
 				getLogger().warn("[ChatView] Dropped invalid unseen mark on tab:", bad),
-			);
-			if (mark) map[t.tabId] = mark;
-		}
-		return map;
-	}, [restoredLeaf]);
+			),
+		[restoredLeaf],
+	);
 
 	// Per-tab restored Kiro engine, keyed by tabId (D2). Read through the one
 	// validator at the deserialize edge: an invalid value is dropped and

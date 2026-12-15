@@ -1290,8 +1290,6 @@ export function ChatPanel({
 	// Stable refs for tab callbacks (avoid re-render loops from inline arrow props)
 	const onStateChangeRef = useRef(onStateChange);
 	onStateChangeRef.current = onStateChange;
-	const onUnseenChangeRef = useRef(onUnseenChange);
-	onUnseenChangeRef.current = onUnseenChange;
 	const onLabelChangeRef = useRef(onLabelChange);
 	onLabelChangeRef.current = onLabelChange;
 	const onHelperDepartedRef = useRef(onHelperDeparted);
@@ -3096,11 +3094,9 @@ export function ChatPanel({
 		isActive: isActive ?? false,
 		containerRef,
 		initialUnseen: restoredUnseen,
+		// I406: report the mark so ChatView saves it across a reload or restart.
+		onUnseenChange,
 	});
-	// I406: report the mark so ChatView saves it across a reload or restart.
-	useEffect(() => {
-		onUnseenChangeRef.current?.(unseen);
-	}, [unseen]);
 	const tabState = deriveTabState({
 		lifecycle: lazySession.state,
 		isSending,

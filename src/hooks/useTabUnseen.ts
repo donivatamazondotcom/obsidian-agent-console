@@ -36,12 +36,29 @@ export interface UseTabUnseenInput {
 	 * or its live mark when the same tab remounts (I406). Read once, at mount.
 	 */
 	initialUnseen?: TabUnseen;
+	/**
+	 * Called with the mark on mount and whenever it changes, so ChatView can
+	 * save it (I406). Read through a ref; a new closure each render is fine.
+	 */
+	onUnseenChange?: (unseen: TabUnseen) => void;
 }
 
 export function useTabUnseen(input: UseTabUnseenInput): TabUnseen {
-	const { lastTurnEnd, isUserSending, isActive, containerRef, initialUnseen } =
-		input;
+	const {
+		lastTurnEnd,
+		isUserSending,
+		isActive,
+		containerRef,
+		initialUnseen,
+		onUnseenChange,
+	} = input;
 	const [unseen, dispatch] = useReducer(nextTabUnseen, initialUnseen ?? null);
+
+	const onUnseenChangeRef = useRef(onUnseenChange);
+	onUnseenChangeRef.current = onUnseenChange;
+	useEffect(() => {
+		onUnseenChangeRef.current?.(unseen);
+	}, [unseen]);
 
 	const isActiveRef = useRef(isActive);
 	isActiveRef.current = isActive;
@@ -125,8 +142,10 @@ export interface UseUnseenPersistenceReturn {
 	/** The mark a tab's panel starts from when it mounts. */
 	seedFor: (tabId: string) => TabUnseen;
 	/**
-	 * Save trigger for `useTabPersistence`: the marked tabs as sorted
-	 * `tabId:kind` pairs, updated after the debounce and only when it changes.
+	 * Save trigger for `useTabPersistence`: an opaque value that changes,
+	 * after the debounce, each time the marked tabs differ from the last
+	 * computed set. A counter rather than the set itself, so a save is never
+	 * skipped when the set returns to a value the trigger last showed.
 	 */
 	signature: string;
 }
@@ -161,8 +180,12 @@ export function useUnseenPersistence(
 		return marks;
 	}, []);
 
-	const [signature, setSignature] = useState(() => unseenSignature(marksNow()));
-	const lastSigRef = useRef(signature);
+	// The trigger is a counter (review M1): the cleanup below moves
+	// `lastSigRef` without a save, so a string state could already hold the
+	// next value and React would drop the update.
+	const [saveTick, setSaveTick] = useState(0);
+	const lastSigRef = useRef<string | null>(null);
+	if (lastSigRef.current === null) lastSigRef.current = unseenSignature(marksNow());
 	const timerRef = useRef<number | null>(null);
 
 	const report = useCallback(
@@ -174,7 +197,7 @@ export function useUnseenPersistence(
 				const next = unseenSignature(marksNow());
 				if (next === lastSigRef.current) return;
 				lastSigRef.current = next;
-				setSignature(next);
+				setSaveTick((n) => n + 1);
 			}, UNSEEN_SAVE_DEBOUNCE_MS);
 		},
 		[marksNow],
@@ -204,5 +227,5 @@ export function useUnseenPersistence(
 		};
 	}, []);
 
-	return { report, getUnseen, seedFor: getUnseen, signature };
+	return { report, getUnseen, seedFor: getUnseen, signature: String(saveTick) };
 }
