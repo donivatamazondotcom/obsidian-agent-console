@@ -1,5 +1,6 @@
 import {
 	deriveSenderLabel,
+	shortSessionId,
 	type SenderLabelLookups,
 } from "../resolvers/helper-tab";
 import type { PermissionScopeChoice } from "../types/chat";
@@ -332,6 +333,21 @@ export interface UseAgentMessagesReturn {
 	getLiveTurnClock: () => LiveTurnClock | null;
 }
 
+/** b3 §6: the text of a helper-limit row (plural by count). */
+export function helperSpawnNoteText(
+	note: "limit_rejected" | "unasked",
+	count: number,
+): string {
+	if (note === "limit_rejected") {
+		return count === 1
+			? t("chat.messages.helperLimitRejected_one")
+			: t("chat.messages.helperLimitRejected_other", { count });
+	}
+	return count === 1
+		? t("chat.messages.helperUnasked_one")
+		: t("chat.messages.helperUnasked_other", { count });
+}
+
 // ============================================================================
 // Hook Implementation
 // ============================================================================
@@ -505,12 +521,10 @@ export function useAgentMessages(
 	// Permission wait: start of the open stretch, and the turn's total so far.
 	const waitStartedAtRef = useRef<number | null>(null);
 	const turnWaitMsRef = useRef(0);
-	// Whether a permission was active at the last render (edge detection).
+	// Whether this tab's own request waited at the last render (edge
+	// detection). Read from the manager, never from rows: a restored row
+	// (I360) and a helper's request shown here (b3 §1) never count.
 	const hadPermissionRef = useRef(false);
-	// True while the active permission is one restored from disk. It can't
-	// be answered (the restarted PermissionManager doesn't know it), so it
-	// never counts as waiting (I360). Cleared when it falls.
-	const restoredPromptActiveRef = useRef(false);
 
 	// ============================================================
 	// Streaming Update Batching
@@ -592,7 +606,14 @@ export function useAgentMessages(
 	 * prompt of the synthetic slot, as sendMessage does with a user message.
 	 */
 	const startSyntheticTurn = useCallback(
-		(turnId: string, sessionId: string, sentAt: number, continuesRun = false): void => {
+		(
+			turnId: string,
+			sessionId: string,
+			sentAt: number,
+			continuesRun = false,
+			/** b3 §2 step 5: a replayed prompt starts the turn; no anchor. */
+			adoptPromptId: string | null = null,
+		): void => {
 			const prior = syntheticTurnRef.current;
 			// A wake on its own starts a new run; one held behind a prompt, or
 			// one replacing a live wake (rule 4), continues the run.
@@ -602,22 +623,21 @@ export function useAgentMessages(
 			if (prior) settleSyntheticSlot(prior, prior.endReason);
 			// §11 Writing a row: the pending batch goes first.
 			flushPendingUpdates();
-			const promptId = crypto.randomUUID();
-			const anchor = createSystemNote(
-				promptId,
-				"engine_turn",
-				t("chat.messages.engineTurnStarted"),
-				sentAt,
-			);
-			setMessages((prev) => [...prev, anchor]);
+			const promptId = adoptPromptId ?? crypto.randomUUID();
+			if (adoptPromptId === null) {
+				const anchor = createSystemNote(
+					promptId,
+					"engine_turn",
+					t("chat.messages.engineTurnStarted"),
+					sentAt,
+				);
+				setMessages((prev) => [...prev, anchor]);
+			}
 			lastUpdateAtRef.current = sentAt;
 			heldChunkRef.current = null;
 			hasUpdateRef.current = false;
 			lastOutputAtByCallRef.current.clear();
-			waitStartedAtRef.current =
-				hadPermissionRef.current && !restoredPromptActiveRef.current
-					? sentAt
-					: null;
+			waitStartedAtRef.current = hadPermissionRef.current ? sentAt : null;
 			turnWaitMsRef.current = 0;
 			const ui = deferred<SyntheticWaitResult>();
 			const done = deferred<SyntheticWaitResult>();
@@ -691,12 +711,13 @@ export function useAgentMessages(
 			if (u.effect === "start") {
 				// A start the suppression window drops leaves no turn.
 				if (ignoreUpdatesRef.current) return;
-				const sentAt = u.arrivedAt ?? Date.now();
+				// b3 §2 step 5: an open helper turn runs from its turn_start.
+				const sentAt = u.startedAt ?? u.arrivedAt ?? Date.now();
 				if (liveTurnRef.current?.livePromptId != null) {
 					heldStartRef.current = { turnId: u.turnId, sessionId: u.sessionId, sentAt };
 					return;
 				}
-				startSyntheticTurn(u.turnId, u.sessionId, sentAt);
+				startSyntheticTurn(u.turnId, u.sessionId, sentAt, false, u.promptId ?? null);
 				return;
 			}
 			if (held?.turnId === u.turnId) {
@@ -761,9 +782,37 @@ export function useAgentMessages(
 				handleEngineTurnEffect(update);
 				return;
 			}
+			// b3 §8: the working row, under the edge's row ID (its Stop's key).
+			// Written even during a load's replay suppression: it is live state
+			// the engine never replays (code review M1).
+			if (update.type === "session_working_here") {
+				flushPendingUpdates();
+				const row = createSystemNote(
+					update.rowId,
+					"session_working_here",
+					t("chat.messages.sessionWorkingHere", {
+						name: update.title ?? shortSessionId(update.workingSessionId),
+					}),
+					update.arrivedAt ?? Date.now(),
+				);
+				setMessages((prev) => [...prev, row]);
+				return;
+			}
 			if (ignoreUpdatesRef.current) return;
 			if (update.type === "session_notification") {
 				appendNotify(update);
+				return;
+			}
+			// b3 §6: the helper-limit rows.
+			if (update.type === "helper_spawn_note") {
+				flushPendingUpdates();
+				const row = createSystemNote(
+					crypto.randomUUID(),
+					update.note === "limit_rejected" ? "helper_limit_rejected" : "helper_unasked",
+					helperSpawnNoteText(update.note, update.count),
+					update.arrivedAt ?? Date.now(),
+				);
+				setMessages((prev) => [...prev, row]);
 				return;
 			}
 			// I203: drop the cancelled turn's trailing content chunks.
@@ -1114,7 +1163,6 @@ export function useAgentMessages(
 		lastOutputAtByCallRef.current.clear();
 		waitStartedAtRef.current = null;
 		turnWaitMsRef.current = 0;
-		restoredPromptActiveRef.current = false;
 		sendAttemptedRef.current = false;
 		// I295: drop a send still preparing for the cleared chat, and stop a
 		// live turn's late result or error from landing on it.
@@ -1131,8 +1179,6 @@ export function useAgentMessages(
 			heldChunkRef.current = null;
 			hasUpdateRef.current = false;
 			lastOutputAtByCallRef.current.clear();
-			restoredPromptActiveRef.current =
-				findActivePermission(localMessages) !== null;
 			setMessages(localMessages);
 			rebuildToolCallIndex(localMessages, toolCallIndexRef.current);
 			streamContinuityRef.current = createStreamContinuity();
@@ -1367,10 +1413,7 @@ export function useAgentMessages(
 			// A permission already on screen at the send (left open by the
 			// last turn, or asked between turns) counts from the send: there
 			// is no rising edge to start it. A restored one never counts.
-			waitStartedAtRef.current =
-				hadPermissionRef.current && !restoredPromptActiveRef.current
-					? sentAt
-					: null;
+			waitStartedAtRef.current = hadPermissionRef.current ? sentAt : null;
 			turnWaitMsRef.current = 0;
 			// I257: arm before the prompt goes out, so no echo can precede it.
 			liveTurnRef.current = {
@@ -1501,25 +1544,48 @@ export function useAgentMessages(
 
 	const hasActivePermission = activePermission !== null;
 
+	// b3 §1: whether a request of this tab's own session waits (active or
+	// queued behind a helper's), read from the manager. A helper's request
+	// shown here adds nothing to this turn's wait.
+	const sessionIdForWait = session.sessionId;
+	const [ownWait, setOwnWait] = useState(false);
+	useEffect(() => {
+		const client = agentClient as Partial<
+			Pick<AcpClient, "hasPendingWait" | "onPendingWaitChange">
+		>;
+		if (
+			!sessionIdForWait ||
+			typeof client.hasPendingWait !== "function" ||
+			typeof client.onPendingWaitChange !== "function"
+		) {
+			setOwnWait(false);
+			return;
+		}
+		const read = () => setOwnWait(client.hasPendingWait?.(sessionIdForWait) ?? false);
+		read();
+		return client.onPendingWaitChange((id) => {
+			if (id === sessionIdForWait) read();
+		});
+	}, [agentClient, sessionIdForWait]);
+
 	// Chat Timestamps: time with a permission pending is left out of the
-	// turn's working time. Only the head request is active, so stretches
-	// never overlap. Edges outside a live turn are ignored.
+	// turn's working time. Stretches never overlap: the fact is one boolean.
+	// Edges outside a live turn are ignored.
 	useEffect(() => {
 		const had = hadPermissionRef.current;
-		hadPermissionRef.current = hasActivePermission;
-		if (hasActivePermission && !had) {
+		hadPermissionRef.current = ownWait;
+		if (ownWait && !had) {
 			if (liveTurnRef.current?.livePromptId || isSyntheticLive()) {
 				waitStartedAtRef.current = Date.now();
 			}
-		} else if (!hasActivePermission && had) {
-			restoredPromptActiveRef.current = false;
+		} else if (!ownWait && had) {
 			const started = waitStartedAtRef.current;
 			if (started !== null) {
 				turnWaitMsRef.current += Math.max(0, Date.now() - started);
 				waitStartedAtRef.current = null;
 			}
 		}
-	}, [hasActivePermission]);
+	}, [ownWait]);
 
 	const approvePermission = useCallback(
 		async (

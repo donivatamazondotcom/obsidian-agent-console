@@ -21,6 +21,12 @@ export interface GroupReopenDeps<L> {
 	pushBack: (group: ClosedTabGroup) => void;
 	/** True when some open tab in any panel already holds this session. */
 	isHeld: (sessionId: string) => boolean;
+	/**
+	 * Agent-Spawned Sessions b3 §5: open a helper that is live again through
+	 * its parent (§2) and return true, so it is never loaded in a second
+	 * process. Returns false for anything else.
+	 */
+	openLive?: (sessionId: string) => boolean;
 	/** Switch to the tab that holds this session. */
 	reveal: (sessionId: string) => void;
 	/** Load one record's transcript and context notes. Must not reject. */
@@ -48,9 +54,18 @@ export function createGroupReopener<L>(
 				return;
 			}
 			const ordered = planGroupReopen(group);
-			const fresh = ordered.filter((r) => !deps.isHeld(r.sessionId));
+			const fresh: ClosedTabRecord[] = [];
+			let openedLive = false;
+			for (const r of ordered) {
+				if (deps.isHeld(r.sessionId)) continue;
+				if (deps.openLive?.(r.sessionId) === true) {
+					openedLive = true;
+					continue;
+				}
+				fresh.push(r);
+			}
 			if (fresh.length === 0) {
-				deps.reveal(ordered[0].sessionId);
+				if (!openedLive) deps.reveal(ordered[0].sessionId);
 				return;
 			}
 			const loaded: L[] = [];

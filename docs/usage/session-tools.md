@@ -27,6 +27,13 @@ It can't change other sessions, run them, or send them messages. Reading saved s
 
 Kiro can start a turn in a chat on its own, for example when another session sends it a message. The chat then shows a **Kiro started a turn** row, with the agent's reply below it, the same way a reply to your own message appears. The message itself shows as **Message from ‹sender›**, naming the tab that sent it, or that session's title, or the start of its ID.
 
+## The other session tools
+
+The same section has two more toggles, both off by default:
+
+- **Start helper sessions** lets the agent start helper sessions that work beside this chat. See [Helper Sessions](./helper-sessions.md).
+- **Message other sessions** lets this chat message sessions it didn't start. It works only between sessions in the same Kiro process, which today means a chat and its helpers.
+
 ## Example
 
 Ask: "Which of my sessions is working on the `feature/export` branch?" The agent searches your sessions and names the one that is.

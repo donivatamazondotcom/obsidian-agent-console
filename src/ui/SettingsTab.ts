@@ -76,6 +76,7 @@ import {
 	collectAgentIdsExcept,
 	resolveUniqueAgentId,
 	resolveAgentKiroEngine,
+	setKiroSessionTool,
 } from "../services/session-helpers";
 import {
 	type BuiltInAgentKey,
@@ -84,6 +85,30 @@ import {
 import type { AntigravityAgentSettings } from "../types/agent";
 import { deriveImportPlacement } from "../utils/settings-layout";
 import { redrawPreservingScroll } from "../utils/preserve-scroll";
+
+/** The Kiro session tools rows ([[Agent-Spawned Sessions]] § Slice (a)), in order. */
+const SESSION_TOOL_ORDER = ["awareness", "local", "messaging"] as const;
+type SessionToolKey = (typeof SESSION_TOOL_ORDER)[number];
+const SESSION_TOOL_KEYS = {
+	awareness: {
+		name: "settings.kiroSessionTools.awareness.name",
+		desc: "settings.kiroSessionTools.awareness.desc",
+	},
+	local: {
+		name: "settings.kiroSessionTools.local.name",
+		desc: "settings.kiroSessionTools.local.desc",
+	},
+	messaging: {
+		name: "settings.kiroSessionTools.messaging.name",
+		desc: "settings.kiroSessionTools.messaging.desc",
+	},
+} as const;
+
+/** A session tools row's help text, with the V3 note on V2. */
+function sessionToolDesc(key: SessionToolKey, v3: boolean): string {
+	const desc = t(SESSION_TOOL_KEYS[key].desc);
+	return v3 ? desc : `${t("settings.kiroSessionTools.needsV3")} ${desc}`;
+}
 
 /**
  * One row of a built-in agent's settings page. A single row list feeds both
@@ -940,8 +965,32 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					desc: t("settings.autoAllowPermissions.desc"),
 					control: { type: "toggle", key: "autoAllowPermissions" },
 				},
+				{
+					name: t("settings.helperTabLimit.name"),
+					desc: t("settings.helperTabLimit.desc"),
+					render: (setting) => this.configureHelperLimit(setting),
+				},
 			],
 		};
+	}
+
+	/**
+	 * [[Agent-Spawned Sessions]] §6: "Most helpers working at once"
+	 * (`helperTabLimit`, 1–20 or Unlimited). Kiro's request to start one more
+	 * is declined at the limit.
+	 */
+	private configureHelperLimit(setting: Setting): void {
+		setting.addDropdown((dropdown) => {
+			dropdown.addOption("unlimited", t("settings.helperTabLimit.unlimited"));
+			for (let n = 1; n <= 20; n++) dropdown.addOption(String(n), String(n));
+			const limit = this.plugin.settings.helperTabLimit;
+			dropdown.setValue(limit === null ? "unlimited" : String(limit));
+			dropdown.onChange(async (value) => {
+				await this.plugin.settingsService.updateSettings({
+					helperTabLimit: value === "unlimited" ? null : Number(value),
+				});
+			});
+		});
 	}
 
 	private exportPage(): SettingDefinitionPage {
@@ -1709,6 +1758,12 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					}),
 			);
 
+		this.configureHelperLimit(
+			new Setting(containerEl)
+				.setName(t("settings.helperTabLimit.name"))
+				.setDesc(t("settings.helperTabLimit.desc")),
+		);
+
 		this.renderCollapsibleSection(
 			containerEl,
 			t("settings.section.export"),
@@ -2207,8 +2262,32 @@ export class AgentClientSettingTab extends PluginSettingTab {
 
 	private kiroRows(): AgentRow[] {
 		// Session tools ([[Agent-Spawned Sessions]] § Slice (a)): enabled only
-		// on V3; the engine dropdown calls this so the row follows it live.
-		let refreshSessionTools = (): void => {};
+		// on V3; the engine dropdown calls this so the rows follow it live.
+		const refreshers: Array<() => void> = [];
+		const refreshSessionTools = (): void => refreshers.forEach((r) => r());
+		const sessionToolRow = (key: SessionToolKey): AgentRow => ({
+			name: t(SESSION_TOOL_KEYS[key].name),
+			desc: t(SESSION_TOOL_KEYS[key].desc),
+			render: (setting) => {
+				setting.addToggle((toggle) => {
+					toggle
+						.setValue(this.plugin.settings.kiro.kiroSessionTools?.[key] === true)
+						.onChange(async (value) => {
+							const kiro = { ...this.plugin.settings.kiro };
+							const tools = setKiroSessionTool(kiro.kiroSessionTools, key, value);
+							if (tools) kiro.kiroSessionTools = tools;
+							else delete kiro.kiroSessionTools;
+							await this.plugin.settingsService.updateSettings({ kiro });
+						});
+					refreshers.push(() => {
+						const v3 = resolveKiroEngine(this.plugin.settings.kiro) === "v3";
+						toggle.setDisabled(!v3);
+						setting.setDesc(sessionToolDesc(key, v3));
+					});
+					refreshers[refreshers.length - 1]();
+				});
+			},
+		});
 		return [
 			{
 				name: t("settings.authentication.name"),
@@ -2265,35 +2344,9 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					);
 				},
 			},
-			{
-				name: t("settings.kiroSessionTools.awareness.name"),
-				desc: t("settings.kiroSessionTools.awareness.desc"),
-				render: (setting) => {
-					setting.addToggle((toggle) => {
-						toggle
-							.setValue(
-								this.plugin.settings.kiro.kiroSessionTools?.awareness === true,
-							)
-							.onChange(async (value) => {
-								const kiro = { ...this.plugin.settings.kiro };
-								if (value) kiro.kiroSessionTools = { awareness: true };
-								else delete kiro.kiroSessionTools;
-								await this.plugin.settingsService.updateSettings({ kiro });
-							});
-						refreshSessionTools = () => {
-							const v3 =
-								resolveKiroEngine(this.plugin.settings.kiro) === "v3";
-							toggle.setDisabled(!v3);
-							setting.setDesc(
-								v3
-									? t("settings.kiroSessionTools.awareness.desc")
-									: `${t("settings.kiroSessionTools.needsV3")} ${t("settings.kiroSessionTools.awareness.desc")}`,
-							);
-						};
-						refreshSessionTools();
-					});
-				},
-			},
+			sessionToolRow("awareness"),
+			sessionToolRow("local"),
+			sessionToolRow("messaging"),
 			{
 				name: t("settings.arguments.name2"),
 				desc: t("settings.arguments.desc2"),
@@ -3013,37 +3066,37 @@ export class AgentClientSettingTab extends PluginSettingTab {
 			!isKiroCliCommand(agent.command),
 		);
 
-		// Session tools row ([[Agent-Spawned Sessions]] § Slice (a)): shown
+		// Session tools rows ([[Agent-Spawned Sessions]] § Slice (a)): shown
 		// with the engine row, enabled only when the agent resolves to V3.
-		const sessionToolsRow = new Setting(blockEl)
-			.setName(t("settings.kiroSessionTools.awareness.name"))
-			.setDesc(t("settings.kiroSessionTools.awareness.desc"))
-			.addToggle((toggle) => {
-				toggle
-					.setValue(agent.kiroSessionTools?.awareness === true)
-					.onChange(async (value) => {
+		const refreshers: Array<() => void> = [];
+		for (const key of SESSION_TOOL_ORDER) {
+			const row = new Setting(blockEl)
+				.setName(t(SESSION_TOOL_KEYS[key].name))
+				.setDesc(t(SESSION_TOOL_KEYS[key].desc))
+				.addToggle((toggle) => {
+					toggle
+						.setValue(agent.kiroSessionTools?.[key] === true)
+						.onChange(async (value) => {
+							const entry = this.plugin.settings.customAgents[index];
+							const tools = setKiroSessionTool(entry.kiroSessionTools, key, value);
+							if (tools) entry.kiroSessionTools = tools;
+							else delete entry.kiroSessionTools;
+							await this.flushSettings();
+						});
+					refreshers.push(() => {
 						const entry = this.plugin.settings.customAgents[index];
-						if (value) entry.kiroSessionTools = { awareness: true };
-						else delete entry.kiroSessionTools;
-						await this.flushSettings();
+						const v3 =
+							resolveAgentKiroEngine(this.plugin.settings, entry.id) === "v3";
+						row.settingEl.classList.toggle(
+							"agent-client-setting-hidden",
+							!isKiroCliCommand(entry.command),
+						);
+						toggle.setDisabled(!v3);
+						row.setDesc(sessionToolDesc(key, v3));
 					});
-				refreshSessionTools = () => {
-					const entry = this.plugin.settings.customAgents[index];
-					const shown = isKiroCliCommand(entry.command);
-					const v3 =
-						resolveAgentKiroEngine(this.plugin.settings, entry.id) === "v3";
-					sessionToolsRow.settingEl.classList.toggle(
-						"agent-client-setting-hidden",
-						!shown,
-					);
-					toggle.setDisabled(!v3);
-					sessionToolsRow.setDesc(
-						v3
-							? t("settings.kiroSessionTools.awareness.desc")
-							: `${t("settings.kiroSessionTools.needsV3")} ${t("settings.kiroSessionTools.awareness.desc")}`,
-					);
-				};
-			});
+				});
+		}
+		refreshSessionTools = () => refreshers.forEach((r) => r());
 		refreshSessionTools();
 
 		new Setting(blockEl)

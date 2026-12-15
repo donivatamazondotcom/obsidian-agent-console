@@ -51,7 +51,24 @@ export interface TrackedSession {
 	 * already named the parent is an existing helper loaded again (T12).
 	 */
 	firstRowParent?: string | null;
+	/**
+	 * b3: when the current turn's `turn_start` arrived (ms); unset while no
+	 * turn is open. The Helpers tray's time counts from it while working.
+	 */
+	turnStartedAt?: number;
+	/**
+	 * b3: the last `turn_end` (its stop reason, `end_turn` when the marker
+	 * carried none) and when it arrived (ms). Sets the tray row's state.
+	 */
+	lastTurnEnd?: { reason: string; at: number };
+	/**
+	 * b3: the latest `tool_call` or approval title of a helper no tab shows,
+	 * the tray row's tooltip. Display only; never decides anything.
+	 */
+	lastActivity?: string;
 }
+
+export type { HelperRequestLocation, HelperRowFacts } from "../types/session";
 
 export interface HelperRegistry {
 	sessions: Readonly<Record<string, TrackedSession>>;
@@ -108,6 +125,8 @@ export function recordMarker(
 	reg: HelperRegistry,
 	sessionId: string,
 	ev: EngineTurnEvent | EngineInteractionEvent,
+	/** b3: arrival time (ms), recorded on the turn facts when given. */
+	now?: number,
 ): MarkerResult {
 	const s = get(reg, sessionId);
 	if (ev.type === "engine_interaction") {
@@ -139,17 +158,60 @@ export function recordMarker(
 			openSpawns: [],
 		};
 		return {
-			registry: put(reg, sessionId, { ...base, currentTurnId: ev.turnId }),
+			registry: put(reg, sessionId, {
+				...base,
+				currentTurnId: ev.turnId,
+				...(now !== undefined ? { turnStartedAt: now } : {}),
+			}),
 			settleApprovals: replaced,
 		};
 	}
 	if (s.currentTurnId !== null && s.currentTurnId !== ev.turnId) {
 		return { registry: reg, settleApprovals: false };
 	}
+	const closed: TrackedSession = { ...closeTurn(s, s.currentTurnId) };
+	delete closed.turnStartedAt;
+	if (now !== undefined) {
+		closed.lastTurnEnd = { reason: ev.stopReason ?? "end_turn", at: now };
+	}
 	return {
-		registry: put(reg, sessionId, closeTurn(s, s.currentTurnId)),
+		registry: put(reg, sessionId, closed),
 		settleApprovals: true,
 	};
+}
+
+/**
+ * Record the latest tool or approval title of a helper no tab shows
+ * (b3 §1, the tray row's tooltip).
+ */
+export function setLastActivity(
+	reg: HelperRegistry,
+	sessionId: string,
+	text: string,
+): HelperRegistry {
+	const s = reg.sessions[sessionId];
+	if (!s || s.lastActivity === text) return reg;
+	return put(reg, sessionId, { ...s, lastActivity: text });
+}
+
+/**
+ * How many linked helpers are working (b3 §1 Counting working helpers): an
+ * open turn, an open interaction, or a pending request. `pendingFor` is the
+ * OR of every `PermissionManager` that can hold the helper's requests (the
+ * parent's and, while its tab is open, the helper client's). Walks the
+ * registry, not the attached clients, so a helper with no tab counts. The
+ * §6 limit, the §7 `helpers` signal, its confirms and "Stopped ‹N›" all
+ * read this.
+ */
+export function countWorkingHelpers(
+	reg: HelperRegistry,
+	pendingFor: (sessionId: string) => boolean,
+): number {
+	let n = 0;
+	for (const id of linkedHelperIds(reg)) {
+		if (isWorking(reg, id, pendingFor(id))) n += 1;
+	}
+	return n;
 }
 
 /**
@@ -166,6 +228,20 @@ export function isWorking(
 	if (hasPendingApproval) return true;
 	if (!s) return false;
 	return s.currentTurnId !== null || s.openInteractions.length > 0;
+}
+
+/**
+ * b3 §1: a titled `session_info_update` for a tab-less helper names it, as
+ * a roster `title` does. Only the title changes; no roster facts.
+ */
+export function setHelperTitle(
+	reg: HelperRegistry,
+	sessionId: string,
+	title: string,
+): HelperRegistry {
+	const s = reg.sessions[sessionId];
+	if (!s || s.title === title) return reg;
+	return put(reg, sessionId, { ...s, title });
 }
 
 /** Record a roster row: title, display status, parent relationship. */
@@ -274,6 +350,50 @@ export function closeSpawn(
 
 export function hasOpenSpawn(reg: HelperRegistry): boolean {
 	return Object.values(reg.sessions).some((s) => s.openSpawns.length > 0);
+}
+
+/**
+ * b3 §6: the reserved spawns. A reservation is an open spawn: made when a
+ * `create_session` request is answered allow or auto-allowed, released when
+ * that tool call ends (completed with the link, or failed) and on the
+ * asking turn's `turn_end`. Counted over every session of the connection,
+ * so nested spawns count too.
+ */
+export function openSpawnCount(reg: HelperRegistry): number {
+	let n = 0;
+	for (const s of Object.values(reg.sessions)) n += s.openSpawns.length;
+	return n;
+}
+
+/** Whether the spawn with this `toolCallId` is open (reserved). */
+export function isSpawnOpen(reg: HelperRegistry, toolCallId: string): boolean {
+	return Object.values(reg.sessions).some((s) =>
+		s.openSpawns.some((sp) => sp.toolCallId === toolCallId),
+	);
+}
+
+/** Whether `ownerSessionId` has any open (reserved) spawn. */
+export function hasOpenSpawnIn(reg: HelperRegistry, ownerSessionId: string): boolean {
+	return (reg.sessions[ownerSessionId]?.openSpawns.length ?? 0) > 0;
+}
+
+export type SpawnRequestDecision =
+	| { kind: "follow" }
+	| { kind: "reject"; count: number };
+
+/**
+ * b3 §6: a `create_session` request at the limit is rejected before
+ * Auto-allow is considered; below it, the normal rules apply. `limit` null
+ * is Unlimited. The count is the working helpers plus the reserved spawns.
+ */
+export function decideSpawnRequest(input: {
+	limit: number | null;
+	working: number;
+	reserved: number;
+}): SpawnRequestDecision {
+	const count = input.working + input.reserved;
+	if (input.limit === null || count < input.limit) return { kind: "follow" };
+	return { kind: "reject", count };
 }
 
 export type UnownedTurnStartDecision =

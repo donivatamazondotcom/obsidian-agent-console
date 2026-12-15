@@ -291,6 +291,17 @@ describe("deriveLiveTurnActivity: the ticker's read of the transcript", () => {
 		expect(a?.line).toBe("· 10s");
 	});
 
+	it("b3 T27c: a helper's request shown in this chat (askedBy) is not a running call", () => {
+		const messages = [
+			msg("user", "p1", []),
+			msg("assistant", "a1", [
+				item({ toolCallId: "helper-ask", status: "pending", startedAt: T0, endedAt: null, askedBy: "helper-1" }),
+			]),
+		];
+		const a = deriveLiveTurnActivity(messages, clock({ promptId: "p1", hasUpdate: true }), () => null, T0 + 30 * SEC);
+		expect(a?.rows ?? {}).toEqual({});
+	});
+
 	it("a Codex-style row with an unknown terminal id and no output yet shows elapsed time only", () => {
 		const messages = [
 			msg("user", "p1", []),

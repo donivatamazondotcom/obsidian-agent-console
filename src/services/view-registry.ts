@@ -48,6 +48,41 @@ export interface SessionHolder {
 			renamedTitle?: string | null;
 		},
 	): void;
+	/** b3 §2: this tab's client is attached as `helperId`'s tab. */
+	isAttachedHelper?(helperId: string): boolean;
+	/**
+	 * b3 §2: run the helper's load again (`adoptNow`) after a failed one; a
+	 * tab already bound to the helper does nothing.
+	 */
+	retryHelperLoad?(): void;
+	/**
+	 * b3 §12 Review, run in this (process-owning) tab: go to `helperId`'s
+	 * held request. Doesn't switch tabs; call `reveal()` for that.
+	 */
+	reviewHelperRequest?(helperId: string): void;
+}
+
+/**
+ * b3 §2 `findHelperParent`: the tab whose Kiro process runs a live linked
+ * helper, and the way to open the helper's tab in that tab's view.
+ */
+export interface HelperParent {
+	readonly viewId: string;
+	/** The parent's tab (the process-owning tab). */
+	readonly tabId: string;
+	readonly label: string;
+	/** The parent tab's session ID (the helper tab's `spawnedBy`). */
+	readonly sessionId: string;
+	/** The parent's process generation when found (§1 recheck). */
+	readonly generation: number;
+	/** The parent's client, which runs the helper. */
+	readonly client: AcpClient;
+	/**
+	 * Open the helper's tab in this view: after the parent and its helper
+	 * tabs, active, the view revealed, attached for a load before its
+	 * panel mounts (b3 §2 steps 2–4).
+	 */
+	openHelper(helperId: string): void;
 }
 
 // ============================================================================
@@ -203,6 +238,8 @@ export interface IChatViewContainer {
 	findSessionHolder?(sessionId: string): SessionHolder | null;
 	/** The tab with this ID, if this view has it (§2 Marking: the banner's parent). */
 	findTab?(tabId: string): SessionHolder | null;
+	/** b3 §2: the tab of this view whose process runs the live helper `sessionId`. */
+	findHelperParent?(sessionId: string): HelperParent | null;
 
 	// ============================================================
 	// Quick Prompts
@@ -431,6 +468,18 @@ export class ChatViewRegistry {
 		for (const view of this.views.values()) {
 			const holder = view.findSessionHolder?.(sessionId) ?? null;
 			if (holder) return holder;
+		}
+		return null;
+	}
+
+	/**
+	 * b3 §2: the tab, in any view, whose Kiro process runs `sessionId` as a
+	 * live linked helper. Null when none does (the helper isn't live).
+	 */
+	findHelperParent(sessionId: string): HelperParent | null {
+		for (const view of this.views.values()) {
+			const found = view.findHelperParent?.(sessionId) ?? null;
+			if (found) return found;
 		}
 		return null;
 	}

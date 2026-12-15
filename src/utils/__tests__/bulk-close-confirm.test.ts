@@ -23,7 +23,8 @@ describe("requestBulkClose (T1)", () => {
 		const confirm = vi.fn();
 		requestBulkClose({ count: 2, enabled: true, confirm, run });
 		expect(run).not.toHaveBeenCalled();
-		expect(confirm).toHaveBeenCalledWith(run);
+		// b3 §7: the confirm also gets the working-helper count (none here).
+		expect(confirm).toHaveBeenCalledWith(run, 0);
 	});
 
 	it("runs at once when the setting is off", () => {

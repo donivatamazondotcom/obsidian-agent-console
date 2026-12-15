@@ -34,7 +34,20 @@ export type SystemNoteKind =
 	| "attach_failed"
 	| "now_runs_in"
 	| "helpers_stopped"
-	| "process_ended";
+	| "process_ended"
+	/** b3 §6: a `create_session` request rejected at the helper limit. */
+	| "helper_limit_rejected"
+	/** b3 §6: a helper linked with no reservation, over the limit. */
+	| "helper_unasked"
+	/** b3 §8: a session no tab holds is working on this tab's process. */
+	| "session_working_here";
+
+/** The helper's task on a `create_session` approval (b3 §6). */
+export interface SpawnTask {
+	prompt: string;
+	agent?: string;
+	model?: string;
+}
 
 /**
  * Status of a tool call execution.
@@ -296,6 +309,14 @@ export type MessageContent = (
 			waitMs?: number | null;
 			/** True when a turn end closed it while still open. Wins at render. */
 			interrupted?: boolean;
+			/**
+			 * b3: the session that asked, on a request row shown under another
+			 * session (a helper's request in its parent's chat). Never one of
+			 * this chat's own calls.
+			 */
+			askedBy?: string;
+			/** b3 §6: on a `create_session` request row, the helper's task. */
+			spawnTask?: SpawnTask;
 	  }
 	| {
 			type: "plan";

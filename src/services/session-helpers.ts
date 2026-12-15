@@ -18,6 +18,7 @@ import type {
 	GeminiAgentSettings,
 	AntigravityAgentSettings,
 	CodexAgentSettings,
+	KiroSessionToolsSettings,
 } from "../types/agent";
 import type { ChatSession, SavedSessionInfo } from "../types/session";
 import type { AgentCandidate } from "./agent-detection";
@@ -297,12 +298,6 @@ export function resolveAgentKiroEngine(
 export function resolveAgentSessionTools(
 	settings: Pick<AgentClientPluginSettings, "kiro" | "customAgents">,
 	agentId: string,
-	/**
-	 * b2's dev-only override ([[Agent-Spawned Sessions]] Delivery plan),
-	 * never persisted. Its `local` turns helpers on for a V3 agent; a saved
-	 * value can't until b3.
-	 */
-	devOverride?: { local?: boolean } | null,
 ): InitialSessionTools {
 	if (resolveAgentKiroEngine(settings, agentId) !== "v3") return {};
 	let tools;
@@ -315,8 +310,25 @@ export function resolveAgentSessionTools(
 	}
 	return {
 		...(tools?.awareness === true ? { awareness: true } : {}),
-		...(devOverride?.local === true ? { local: true } : {}),
+		...(tools?.local === true ? { local: true } : {}),
+		...(tools?.messaging === true ? { messaging: true } : {}),
 	};
+}
+
+/**
+ * One session-tools toggle's write (§ Slice (a) UI): set or clear `key`
+ * only, keeping the others; undefined once every key is off, so the field
+ * is removed then.
+ */
+export function setKiroSessionTool(
+	tools: KiroSessionToolsSettings | undefined,
+	key: keyof KiroSessionToolsSettings,
+	on: boolean,
+): KiroSessionToolsSettings | undefined {
+	const next: KiroSessionToolsSettings = { ...tools };
+	if (on) next[key] = true;
+	else delete next[key];
+	return Object.keys(next).length > 0 ? next : undefined;
 }
 
 /**

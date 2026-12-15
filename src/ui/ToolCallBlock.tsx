@@ -20,6 +20,7 @@ import {
 	type DiffLine,
 } from "../utils/toolCallDiff";
 import { McpAuthBanner } from "./McpAuthBanner";
+import { deriveAskedByAnswer, readHelperLink, type AskedByAnswer } from "../resolvers/helper-tab";
 import { t } from "../i18n";
 import {
 	deriveToolRowTime,
@@ -32,6 +33,7 @@ import type { DaySnapshot } from "../types/chat-time";
 import { formatDuration } from "../utils/time-format";
 import { formatStampRange, formatStampTime } from "./TimeStamp";
 import { useTurnActivitySlice } from "./turn-activity-context";
+import { useHelperTitle } from "./helper-link-ports";
 // import { MarkdownRenderer } from "./shared/MarkdownRenderer";
 
 // Re-exported so existing importers (e.g. the I78 word-diff test) keep their
@@ -145,6 +147,76 @@ function RowTime({ time, toolCallId }: { time: ToolRowTime; toolCallId: string }
 	}
 }
 
+/**
+ * b3 §13 and §1: what a tool call row needs from its panel to open a
+ * helper and to name the helper that asked. Absent outside a chat panel,
+ * so the link and the line don't render there.
+ */
+export interface HelperLinkPorts {
+	/** Open the helper's tab (§2) or its saved record, or say it isn't saved. */
+	openHelper(sessionId: string): void;
+	/** The helper's title (deriveHelperTitle: a user rename, engine title, record title, else short ID). */
+	helperTitle(sessionId: string): string;
+	/** The saved records' change subscription that `helperTitle` reads (b3 delta-2). */
+	subscribe: (listener: () => void) => () => void;
+}
+
+export const HelperLinkContext = React.createContext<HelperLinkPorts | null>(null);
+
+/** §13 "Open helper": its name follows the helper's title (b3 delta-2). */
+function OpenHelperButton({ ports, helperId }: { ports: HelperLinkPorts; helperId: string }) {
+	const title = useHelperTitle(ports, helperId);
+	return (
+		<button
+			type="button"
+			className="agent-client-tool-call-open-helper"
+			aria-label={t("chat.toolCall.openHelperNamed", { title })}
+			onClick={(e) => {
+				e.stopPropagation();
+				ports.openHelper(helperId);
+			}}
+		>
+			{t("chat.toolCall.openHelper")}
+			<LucideIcon
+				name="arrow-up-right"
+				className="agent-client-tool-call-open-helper-icon"
+				decorative
+			/>
+		</button>
+	);
+}
+
+/** §1 "‹answer› · Runs in helper ‹title›", following renames (b3 delta-2). */
+function RunsInHelperLine({
+	ports,
+	helperId,
+	answer,
+}: {
+	ports: HelperLinkPorts;
+	helperId: string;
+	answer: AskedByAnswer;
+}) {
+	const title = useHelperTitle(ports, helperId);
+	return (
+		<div className="agent-client-tool-call-asked-by">
+			{`${answerWord(answer)} · ${t("chat.toolCall.runsInHelper", { title })}`}
+		</div>
+	);
+}
+
+function answerWord(answer: AskedByAnswer): string {
+	switch (answer) {
+		case "allowed":
+			return t("chat.toolCall.answer.allowed");
+		case "always_allowed":
+			return t("chat.toolCall.answer.alwaysAllowed");
+		case "denied":
+			return t("chat.toolCall.answer.denied");
+		case "cancelled":
+			return t("chat.toolCall.answer.cancelled");
+	}
+}
+
 export const ToolCallBlock = React.memo(function ToolCallBlock({
 	content,
 	plugin,
@@ -173,6 +245,21 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 			setSelectedOptionId(permissionRequest?.selectedOptionId);
 		}
 	}, [permissionRequest?.selectedOptionId]);
+
+	// b3 §13 "Open helper" and §1 "Runs in helper ‹title›". Read before the
+	// collapsed early return, like every hook here.
+	const helperPorts = React.useContext(HelperLinkContext);
+	const helperLinkId = helperPorts ? readHelperLink(content.rawOutput) : null;
+	const askedByAnswer =
+		helperPorts && content.askedBy ? deriveAskedByAnswer(permissionRequest) : null;
+	const helperLinkEl =
+		helperLinkId !== null && helperPorts ? (
+			<OpenHelperButton ports={helperPorts} helperId={helperLinkId} />
+		) : null;
+	const askedByEl =
+		askedByAnswer !== null && content.askedBy && helperPorts ? (
+			<RunsInHelperLine ports={helperPorts} helperId={content.askedBy} answer={askedByAnswer} />
+		) : null;
 
 	// Get vault path for relative path display
 	const vaultPath = useMemo(() => {
@@ -290,11 +377,13 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	}${timeAria ? ` ${timeAria}` : ""}`;
 
 	if (!isExpanded) {
-		return (
-			<>
+		const summary = (
 				<button
 					type="button"
-					className="agent-client-message-tool-call agent-client-message-tool-call-summary"
+					className={`agent-client-message-tool-call agent-client-message-tool-call-summary${
+						helperLinkEl ? " agent-client-tool-call-has-link" : ""
+					}`}
+					data-tool-call-id={content.toolCallId}
 					aria-expanded={false}
 					aria-controls={contentId}
 					aria-label={ariaLabel}
@@ -326,16 +415,34 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 				</span>
 				<RowTime time={rowTime} toolCallId={content.toolCallId} />
 				</button>
+		);
+		return (
+			<>
+				{helperLinkEl ? (
+					<div className="agent-client-tool-call-row">
+						{summary}
+						{helperLinkEl}
+					</div>
+				) : (
+					summary
+				)}
+				{askedByEl}
 				<McpAuthBanner content={content} plugin={plugin} />
 			</>
 		);
 	}
 
 	return (
-		<div className="agent-client-message-tool-call">
+		// b3 §12 Review finds a request row by this key.
+		<div
+			className={`agent-client-message-tool-call${helperLinkEl ? " agent-client-tool-call-row" : ""}`}
+			data-tool-call-id={content.toolCallId}
+		>
 			{/* Header */}
 			<div
-				className="agent-client-message-tool-call-header agent-client-message-tool-call-header-clickable"
+				className={`agent-client-message-tool-call-header agent-client-message-tool-call-header-clickable${
+					helperLinkEl ? " agent-client-tool-call-has-link" : ""
+				}`}
 				onClick={handleHeaderClick}
 				role="button"
 				tabIndex={0}
@@ -397,6 +504,8 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 					</div>
 				)}
 			</div>
+			{helperLinkEl}
+			{askedByEl}
 
 			{/* Expanded body — aria-controls target */}
 			<div id={contentId} role="region" aria-label={t("chat.toolCall.contentRegion", { title: title || t("chat.toolCall.title") })}>
@@ -432,6 +541,32 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 					rawInput={rawInput}
 					rawOutput={content.rawOutput}
 				/>
+			)}
+
+			{/* b3 §6 Spawn approval row: the helper's task. */}
+			{permissionRequest && content.spawnTask && (
+				<div className="agent-client-tool-call-spawn-task">
+					<div className="agent-client-tool-call-spawn-task-label">
+						{t("chat.toolCall.spawnTask")}
+					</div>
+					<div className="agent-client-tool-call-spawn-task-text">
+						{content.spawnTask.prompt}
+					</div>
+					{(content.spawnTask.agent || content.spawnTask.model) && (
+						<div className="agent-client-tool-call-spawn-task-meta">
+							{[
+								content.spawnTask.agent
+									? t("chat.toolCall.spawnAgent", { agent: content.spawnTask.agent })
+									: null,
+								content.spawnTask.model
+									? t("chat.toolCall.spawnModel", { model: content.spawnTask.model })
+									: null,
+							]
+								.filter((s): s is string => s !== null)
+								.join(" · ")}
+						</div>
+					)}
+				</div>
 			)}
 
 			{/* Permission request section */}

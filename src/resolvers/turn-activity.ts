@@ -161,6 +161,8 @@ export function deriveLiveTurnActivity(
 	for (let i = start + 1; i < messages.length; i++) {
 		for (const c of messages[i].content) {
 			if (c.type !== "tool_call" || !isOpen(c)) continue;
+			// b3 §1: a helper's request shown here is the helper's call.
+			if (c.askedBy) continue;
 			const terminal = c.content?.find((x) => x.type === "terminal");
 			runningCalls.push({
 				toolCallId: c.toolCallId,

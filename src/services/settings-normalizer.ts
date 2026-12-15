@@ -189,17 +189,20 @@ export const normalizeEnvVars = (value: unknown): AgentEnvVar[] => {
 // Rebuild a custom agent entry with defaults and cleaned values
 /**
  * Total reader for an agent's saved Kiro session tools. Keeps only boolean
- * `true` values for the switches this build ships (the slice (a) cut:
- * `awareness`); anything else, including a `local` or `messaging` value
- * synced from a newer version, is dropped. Undefined when nothing is on, so
- * the field is persisted only when a toggle is on.
+ * `true` values for `awareness`, `local` and `messaging`; anything else is
+ * dropped. Undefined when nothing is on, so the field is persisted only
+ * when a toggle is on.
  */
 export function readKiroSessionTools(
 	raw: unknown,
 ): KiroSessionToolsSettings | undefined {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
 	const rec = raw as Record<string, unknown>;
-	return rec.awareness === true ? { awareness: true } : undefined;
+	const tools: KiroSessionToolsSettings = {};
+	if (rec.awareness === true) tools.awareness = true;
+	if (rec.local === true) tools.local = true;
+	if (rec.messaging === true) tools.messaging = true;
+	return Object.keys(tools).length > 0 ? tools : undefined;
 }
 
 export const normalizeCustomAgent = (
@@ -388,6 +391,38 @@ function readMaxSavedSessions(raw: unknown): SavedSessionsCap {
 		);
 	}
 	return cap;
+}
+
+/** b3 §6: the helper limit's range and default. */
+export const HELPER_TAB_LIMIT_MIN = 1;
+export const HELPER_TAB_LIMIT_MAX = 20;
+export const DEFAULT_HELPER_TAB_LIMIT = 8;
+
+/**
+ * Most helpers working at once (b3 §6): `null` (Unlimited) or a whole
+ * number 1–20. A missing key is the default without a log. A finite number
+ * out of range or with a fraction is clamped and logged; anything else is
+ * logged and replaced by the default, never coerced silently.
+ */
+function readHelperTabLimit(raw: unknown, fallback: number | null): number | null {
+	if (raw === undefined) return fallback;
+	if (raw === null) return null;
+	if (typeof raw === "number" && Number.isFinite(raw)) {
+		const kept = Math.min(
+			HELPER_TAB_LIMIT_MAX,
+			Math.max(HELPER_TAB_LIMIT_MIN, Math.round(raw)),
+		);
+		if (kept !== raw) {
+			getLogger().warn(
+				`[Settings] helperTabLimit ${String(raw)} is outside 1–20 or not whole; using ${String(kept)}`,
+			);
+		}
+		return kept;
+	}
+	getLogger().warn(
+		`[Settings] Ignoring invalid helperTabLimit ${JSON.stringify(raw) ?? typeof raw}; using ${String(fallback)}`,
+	);
+	return fallback;
 }
 
 /**
@@ -657,6 +692,7 @@ export const DEFAULT_SETTINGS: AgentClientPluginSettings = {
 	tabRailNamedWidth: RAIL_DEFAULT_NAMED_WIDTH,
 	tabListSort: DEFAULT_TAB_LIST_SORT,
 	confirmCloseWithMultipleTabs: true,
+	helperTabLimit: DEFAULT_HELPER_TAB_LIMIT,
 	quickPromptsFolder: "Quick Prompts",
 };
 
@@ -981,6 +1017,7 @@ export function normalizeRawSettings(
 			typeof raw.confirmCloseWithMultipleTabs === "boolean"
 				? raw.confirmCloseWithMultipleTabs
 				: D.confirmCloseWithMultipleTabs,
+		helperTabLimit: readHelperTabLimit(raw.helperTabLimit, D.helperTabLimit),
 		quickPromptsFolder: str(
 			raw.quickPromptsFolder,
 			D.quickPromptsFolder,

@@ -37,7 +37,13 @@ import { AcpTypeConverter } from "./type-converter";
 import { TerminalManager } from "./terminal-handler";
 import type { TerminalTiming } from "../types/chat-time";
 import { PermissionManager } from "./permission-handler";
-import { AcpHandler, type HelperEvent, type HelperInfo } from "./acp-handler";
+import {
+	AcpHandler,
+	type HelperEvent,
+	type HelperInfo,
+	type UnownedWorkingEvent,
+	type WorkingHereStop,
+} from "./acp-handler";
 import {
 	KIRO_SESSION_NOTIFY_METHOD,
 	KIRO_SESSIONS_CHANGED_METHOD,
@@ -70,7 +76,14 @@ import { getLogger, Logger } from "../utils/logger";
 import { toTurnStopKind } from "./stop-kind";
 import type { TeardownCause, TurnStopKind } from "../types/session";
 import type AgentClientPlugin from "../plugin";
-import { isWorking } from "./helper-sessions";
+import {
+	countWorkingHelpers,
+	isLinked,
+	isWorking,
+	linkedHelperIds,
+	type HelperRequestLocation,
+	type HelperRowFacts,
+} from "./helper-sessions";
 import {
 	convertWindowsPathToWsl,
 	getLoginShell,
@@ -188,7 +201,7 @@ class KiroV3Missing extends Error {
 }
 
 export { AttachedSessionError };
-export type { HelperEvent, HelperInfo };
+export type { HelperEvent, HelperInfo, UnownedWorkingEvent, WorkingHereStop };
 
 /**
  * Why a helper tab's client stopped running on its parent's process
@@ -279,6 +292,21 @@ export class AcpClient {
 	private parentTeardowns = new Set<Promise<void>>();
 	/** Clients attached to this client's process (helper tabs). */
 	private attachedClients = new Set<AcpClient>();
+	/**
+	 * b3 §2: how this client attached. `adopt` (an attach in place) takes
+	 * the queue; `load` (an on-demand open) sends `session/load`.
+	 */
+	private attachMode: "adopt" | "load" = "adopt";
+	/** b3 §1 Terminals: this client's own manager, when a helper's is lent. */
+	private ownTerminalManager: TerminalManager;
+	/** b3 §12: tray listeners for pending changes in attached helpers' managers. */
+	private helperRowsListeners = new Set<() => void>();
+	/** Unsubscribes this attached client's pending changes from the parent's rows. */
+	private pendingRowsUnsub: (() => void) | null = null;
+	/** b3: permission-wait listeners (this tab's own wait fact). */
+	private waitListeners = new Set<(sessionId: string) => void>();
+	/** Unsubscribes the parent's manager from this attached tab's wait fact. */
+	private parentWaitUnsub: (() => void) | null = null;
 
 	// Callbacks (none — all events flow through onSessionUpdate via AcpHandler)
 
@@ -297,6 +325,7 @@ export class AcpClient {
 
 		// Initialize managers
 		this.terminalManager = new TerminalManager(plugin);
+		this.ownTerminalManager = this.terminalManager;
 		this.permissionManager = new PermissionManager(
 			{
 				onSessionUpdate: (update) =>
@@ -319,6 +348,14 @@ export class AcpClient {
 					wslMode: this.plugin.settings.windowsWslMode,
 				}),
 			() => this.launch().currentConfig?.kiroEngine === "v3",
+			// b3 §1 Terminals: each linked helper gets its own manager.
+			() => new TerminalManager(plugin),
+			// b3 §6: the limit, and a helper's request waiting here or in its
+			// open tab's manager.
+			() => ({
+				limit: this.plugin.settings.helperTabLimit,
+				pendingFor: (id) => this.helperPending(id),
+			}),
 		);
 	}
 
@@ -880,13 +917,40 @@ export class AcpClient {
 	async attach(
 		parent: AcpClient,
 		helperId: string,
-		opts: { tabId?: string | null; parentGeneration?: number } = {},
+		opts: {
+			tabId?: string | null;
+			parentGeneration?: number;
+			/** b3 §2 step 4: `load` for an on-demand open; `adopt` otherwise. */
+			mode?: "adopt" | "load";
+		} = {},
 	): Promise<void> {
 		if (this.retired) throw new ClientRetiredError();
 		if (parent === this) throw new Error("A client can't attach to itself");
 		if (this.attachedTo === parent && this.attachedHelperId === helperId) {
 			return;
 		}
+		// b3 §2 step 4: a `load` attach keeps the helper tab-less until its
+		// session/load; it waits for no route.
+		if (opts.mode === "load") {
+			await this.attachInner(parent, helperId, opts, "load");
+			return;
+		}
+		// b3 §1: while this attach awaits, the helper's items keep waiting
+		// for its route; an attach that ends without one leaves it tab-less.
+		parent.handler.expectRoute(helperId);
+		try {
+			await this.attachInner(parent, helperId, opts, "adopt");
+		} finally {
+			parent.handler.cancelExpectedRoute(helperId);
+		}
+	}
+
+	private async attachInner(
+		parent: AcpClient,
+		helperId: string,
+		opts: { tabId?: string | null; parentGeneration?: number },
+		mode: "adopt" | "load",
+	): Promise<void> {
 		// §1: the link this attach acts on ended with the parent's process.
 		const parentGone = (): boolean =>
 			opts.parentGeneration !== undefined &&
@@ -911,7 +975,7 @@ export class AcpClient {
 		}
 		const ownProcess = this.agentProcess !== null || this.connection !== null;
 		if (!ownProcess) {
-			this.beginAttached(parent, helperId, opts, false, 0);
+			this.beginAttached(parent, helperId, opts, false, 0, mode);
 			this.finishAttachWait();
 			return;
 		}
@@ -924,7 +988,7 @@ export class AcpClient {
 		// (3) Settle the old process's approvals and terminals (I213).
 		this.cancelAllOperations();
 		// (4) Attach; the panel's adoptNow supersedes any in-flight load.
-		this.beginAttached(parent, helperId, opts, true, own.working);
+		this.beginAttached(parent, helperId, opts, true, own.working, mode);
 		// (5) End the old process, leaving the attachment and session ID.
 		this.teardownOwnProcess(own.clients);
 		this.handler.finishAttach();
@@ -933,6 +997,36 @@ export class AcpClient {
 
 	isAttached(): boolean {
 		return this.attachedTo !== null;
+	}
+
+	/**
+	 * b3 §2 step 4: attached for an on-demand open, whose `loadSession`
+	 * sends `session/load` and renders the replay. False for an adopt.
+	 */
+	isAttachedForLoad(): boolean {
+		return this.attachedTo !== null && this.attachMode === "load";
+	}
+
+	/**
+	 * b3 D6: attached as a helper, meaning the parent's registry lists the
+	 * attached ID as a linked helper. True from the moment `isAttached()`
+	 * turns true for a helper (every helper attach acts on a link), before
+	 * the tab's `spawnedBy` renders; false in a §8-attached tab.
+	 */
+	isAttachedAsHelper(): boolean {
+		const parent = this.attachedTo;
+		const id = this.attachedHelperId;
+		if (!parent || !id) return false;
+		return isLinked(parent.handler.getHelperRegistry(), id);
+	}
+
+	/**
+	 * b3 §2 (`findHelperParent`): `sessionId` is a linked helper on this
+	 * client's own running process. An attached client runs none.
+	 */
+	isLiveHelper(sessionId: string): boolean {
+		if (this.attachedTo !== null || this.connection === null) return false;
+		return isLinked(this.handler.getHelperRegistry(), sessionId);
 	}
 
 	/**
@@ -1037,13 +1131,28 @@ export class AcpClient {
 		opts: { tabId?: string | null },
 		attaching: boolean,
 		stoppedHelpers: number,
+		mode: "adopt" | "load" = "adopt",
 	): void {
 		this.attachedTo = parent;
 		this.attachedHelperId = helperId;
-		this.handler.beginAdoptQueue(helperId, { attaching });
+		this.attachMode = mode;
 		this.permissionManager.setAutoAllow(parent.permissionManager.getAutoAllow());
 		parent.attachedClients.add(this);
-		parent.handler.addRoute(helperId, this.handler);
+		if (mode === "adopt") {
+			this.handler.beginAdoptQueue(helperId, { attaching });
+			parent.handler.addRoute(helperId, this.handler);
+		}
+		// b3 (round-6 Low): the helper turn's wait also counts a request for
+		// it that waits in the parent's area.
+		this.parentWaitUnsub?.();
+		this.parentWaitUnsub = parent.permissionManager.onPendingChange((id) => {
+			if (id === helperId) this.emitWait(id);
+		});
+		// b3 §12: a request this tab holds for the helper is a row fact.
+		this.pendingRowsUnsub?.();
+		this.pendingRowsUnsub = this.permissionManager.onPendingChange((id) => {
+			if (id === helperId) parent.emitHelperRows();
+		});
 		if (opts.tabId !== undefined) {
 			parent.handler.setHelperTab(helperId, opts.tabId);
 		}
@@ -1112,8 +1221,7 @@ export class AcpClient {
 		this.handler.resetProcessTracking(cause);
 		this.handler.dropAdoptQueue();
 		this.cancelAllOperations();
-		this.helperInfoUnsub?.();
-		this.helperInfoUnsub = null;
+		this.leaveParentState();
 		this.attachedTo = null;
 		this.attachedHelperId = null;
 		this.parentTeardowns.add(teardown);
@@ -1154,12 +1262,14 @@ export class AcpClient {
 		}
 		this.cancelAllOperations();
 		parent.handler.removeRoute(helperId, this.handler);
+		// §8: a stopped session gets no working row; an idle one is forgotten.
+		if (working) parent.handler.routeDropped(helperId);
+		else parent.handler.routeReleased(helperId);
 		parent.attachedClients.delete(this);
 		parent.handler.setHelperTab(helperId, null);
 		this.handler.resetProcessTracking("ended-by-plugin");
 		this.handler.dropAdoptQueue();
-		this.helperInfoUnsub?.();
-		this.helperInfoUnsub = null;
+		this.leaveParentState();
 		this.attachedTo = null;
 		this.attachedHelperId = null;
 		this.attachEpoch++;
@@ -1170,6 +1280,307 @@ export class AcpClient {
 			epoch: this.attachEpoch,
 			cause: "dropped",
 		});
+	}
+
+	/**
+	 * b3 §5: the helper tab closes; the helper keeps working. Removes the
+	 * route first, moves the requests this tab holds for the helper to the
+	 * parent with their resolvers, hands the terminal manager back and
+	 * detaches. Sends no `session/cancel` and answers nothing; the helper is
+	 * tab-less again with its row in the tray. A no-op when not attached.
+	 */
+	releaseView(): void {
+		const parent = this.attachedTo;
+		const helperId = this.attachedHelperId;
+		if (!parent || !helperId) return;
+		parent.handler.removeRoute(helperId, this.handler);
+		// §8: a session this tab followed by §8 gets its working row back.
+		parent.handler.routeReleased(helperId);
+		const moved = [
+			...this.handler.takeAdoptApprovals(),
+			...this.permissionManager.takePendingFor(helperId),
+		].sort((a, b) => a.arrivedAt - b.arrivedAt);
+		parent.handler.adoptHelperRequests(moved);
+		parent.attachedClients.delete(this);
+		parent.handler.setHelperTab(helperId, null);
+		this.handler.dropAdoptQueue();
+		this.handler.resetProcessTracking("ended-by-plugin");
+		this.leaveParentState();
+		this.attachedTo = null;
+		this.attachedHelperId = null;
+		this.attachEpoch++;
+		this.finishAttachWait();
+		parent.emitHelperRows();
+		// "dropped": a release adds no row to the closing tab.
+		this.emitAttachChange({
+			attached: false,
+			helperId,
+			epoch: this.attachEpoch,
+			cause: "dropped",
+		});
+	}
+
+	/** Drop what an attachment set up: terminals, listeners, the turn source. */
+	private leaveParentState(): void {
+		this.returnTerminals();
+		this.handler.setOpenTurnSource(null);
+		this.helperInfoUnsub?.();
+		this.helperInfoUnsub = null;
+		this.pendingRowsUnsub?.();
+		this.pendingRowsUnsub = null;
+		const parentWait = this.parentWaitUnsub;
+		this.parentWaitUnsub = null;
+		parentWait?.();
+		this.attachMode = "adopt";
+		if (parentWait && this.currentSessionId) this.emitWait(this.currentSessionId);
+	}
+
+	/** b3 §1 Terminals: use the helper's manager while its tab is open. */
+	private lendTerminals(parent: AcpClient, helperId: string): void {
+		const lent = parent.handler.getHelperTerminals(helperId);
+		if (!lent) return;
+		this.terminalManager = lent;
+		this.handler.setTerminalManager(lent);
+	}
+
+	private returnTerminals(): void {
+		this.terminalManager = this.ownTerminalManager;
+		this.handler.setTerminalManager(this.ownTerminalManager);
+	}
+
+	/**
+	 * b3 §12 Stop: stop a helper running on this client's process, from its
+	 * tray row. Sends `session/cancel` for it, treats its coming `turn_end`
+	 * as a user stop in its open tab, and kills its terminals.
+	 */
+	async cancelHelper(helperId: string): Promise<void> {
+		this.handler.reportHelperStop(helperId);
+		this.handler.killHelperTerminals(helperId);
+		const connection = this.conn();
+		if (!connection) return;
+		try {
+			await connection.agent.notify(acp.methods.agent.session.cancel, {
+				sessionId: helperId,
+			});
+		} catch (error) {
+			this.logger.warn("Failed to cancel the helper:", error);
+		}
+	}
+
+	/**
+	 * b3 §8: the working row's Stop. Sends `session/cancel` for a session
+	 * outside the owned set on this client's connection, only while its row
+	 * still offers the Stop (that turn hasn't ended and no tab took it).
+	 */
+	async stopWorkingHere(sessionId: string): Promise<void> {
+		if (!this.handler.isWorkingHereStoppable(sessionId)) return;
+		const connection = this.conn();
+		if (!connection) return;
+		try {
+			await connection.agent.notify(acp.methods.agent.session.cancel, { sessionId });
+		} catch (error) {
+			this.logger.warn("Failed to cancel the working session:", error);
+		}
+	}
+
+	/**
+	 * b3 §2 Marking: the "now runs in" row is written once per attachment.
+	 * True the first time for `epoch`; false when the panel replays the
+	 * attach signal (a remount). Lives on the client so it survives remount.
+	 */
+	claimRunsInRow(epoch: number): boolean {
+		if (this.runsInRowEpoch === epoch) return false;
+		this.runsInRowEpoch = epoch;
+		return true;
+	}
+	private runsInRowEpoch: number | null = null;
+
+	/** b3 §8: the Stop a working row offers, or null once it is gone. */
+	getWorkingHereStop(rowId: string): WorkingHereStop | null {
+		return this.handler.getWorkingHereStop(rowId);
+	}
+
+	/** b3 §8: fires when a working row gains or loses its Stop. */
+	onWorkingHereChange(callback: () => void): () => void {
+		return this.handler.onWorkingHereChange(callback);
+	}
+
+	/**
+	 * b3 §8: a session outside the owned set started a turn on this
+	 * connection. A view listener attaches the tab that holds it in the same
+	 * call; with none, the handler writes the working row.
+	 */
+	onUnownedWorking(callback: (event: UnownedWorkingEvent) => void): () => void {
+		return this.handler.onUnownedWorking(callback);
+	}
+
+	/**
+	 * b3 §12: one row per linked helper on this client's process, in link
+	 * order, with whether a request from it waits in this client's manager
+	 * or in its open tab's.
+	 */
+	getHelperRows(): HelperRowFacts[] {
+		const reg = this.handler.getHelperRegistry();
+		const own = this.currentSessionId;
+		return linkedHelperIds(reg)
+			.map((id) => {
+				const s = reg.sessions[id];
+				const parentId = s.parentSessionId ?? "";
+				const startedBy =
+					parentId && parentId !== own
+						? {
+								sessionId: parentId,
+								engineTitle: reg.sessions[parentId]?.title?.trim() || null,
+							}
+						: null;
+				return {
+					sessionId: id,
+					parentSessionId: parentId,
+					title: s.title?.trim() ? s.title : null,
+					reportedStatus: s.reportedStatus ?? null,
+					currentTurnId: s.currentTurnId,
+					openInteractions: s.openInteractions.length,
+					turnStartedAt: s.turnStartedAt ?? null,
+					lastTurnEnd: s.lastTurnEnd ?? null,
+					lastActivity: s.lastActivity ?? null,
+					linkedAt: s.linkedAt ?? null,
+					pending: this.helperPending(id),
+					startedBy,
+					tabless: this.handler.isTabless(id),
+				};
+			})
+			.sort((a, b) => (a.linkedAt ?? 0) - (b.linkedAt ?? 0));
+	}
+
+	/**
+	 * b3 §7: how many helpers linked on this client's process are working
+	 * (§1 Working, through `countWorkingHelpers`), a request held here or in
+	 * the helper's open tab included. An attached client owns no process, so
+	 * it counts none: the close gate and the confirms read only the
+	 * process-owning tabs.
+	 */
+	countWorkingHelpers(): number {
+		if (this.attachedTo) return 0;
+		return countWorkingHelpers(this.handler.getHelperRegistry(), (id) =>
+			this.helperPending(id),
+		);
+	}
+
+	/** b3 §7: any helper is linked on this client's process (forced `respawn`). */
+	hasLinkedHelpers(): boolean {
+		if (this.attachedTo) return false;
+		return linkedHelperIds(this.handler.getHelperRegistry()).length > 0;
+	}
+
+	/**
+	 * b3 §12 Review: where `helperId`'s held request is. This client's own
+	 * approval area first, then the helper's open tab.
+	 */
+	locateHelperRequest(helperId: string): HelperRequestLocation {
+		const here = this.permissionManager.locatePendingFor(helperId);
+		if (here) return { kind: "parent", ...here };
+		for (const child of this.attachedClients) {
+			if (
+				child.attachedHelperId === helperId &&
+				child.permissionManager.hasPendingFor(helperId)
+			) {
+				return { kind: "tab" };
+			}
+		}
+		return { kind: "none" };
+	}
+
+	/** A request from `helperId` waits here or in its open tab's manager. */
+	private helperPending(helperId: string): boolean {
+		if (this.permissionManager.hasPendingFor(helperId)) return true;
+		for (const child of this.attachedClients) {
+			if (
+				child.attachedHelperId === helperId &&
+				child.permissionManager.hasPendingFor(helperId)
+			) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * b3 delta-2: the panel's title rule for a tab-less helper's approval
+	 * line, set on this client's own handler. While the client is attached
+	 * its handler serves no process, so the setting is unused until it owns
+	 * one again.
+	 */
+	setHelperTitleResolver(
+		resolver: ((sessionId: string, engineTitle: string | null) => string) | null,
+	): void {
+		this.handler.setHelperTitleResolver(resolver);
+	}
+
+	/** b3 §12: fires when a row fact changes. Returns an unsubscribe fn. */
+	onHelperRowsChange(callback: () => void): () => void {
+		this.helperRowsListeners.add(callback);
+		const unsub = this.handler.onHelperRowsChange(callback);
+		return () => {
+			this.helperRowsListeners.delete(callback);
+			unsub();
+		};
+	}
+
+	private emitHelperRows(): void {
+		for (const listener of [...this.helperRowsListeners]) listener();
+	}
+
+	/**
+	 * b3 §2 step 6: while attached as `sessionId`'s tab, a request for it
+	 * waits in the parent's approval area (the tab's banner says so).
+	 */
+	hasPendingInParent(sessionId: string): boolean {
+		const parent = this.attachedTo;
+		return (
+			parent !== null &&
+			this.attachedHelperId === sessionId &&
+			parent.permissionManager.hasPendingFor(sessionId)
+		);
+	}
+
+	/** Whether a request from `sessionId` waits in this client's manager. */
+	hasPendingFor(sessionId: string): boolean {
+		return this.permissionManager.hasPendingFor(sessionId);
+	}
+
+	/** This client's manager's pending changes, per asking session. */
+	onPendingChange(listener: (sessionId: string) => void): () => void {
+		return this.permissionManager.onPendingChange(listener);
+	}
+
+	/**
+	 * b3 §1, the permission-wait fact for this tab's session: a request of
+	 * its own waits here, active or queued. In an attached helper tab, one
+	 * for the helper waiting in the parent's area counts too. A helper's
+	 * request shown in this tab never does.
+	 */
+	hasPendingWait(sessionId: string): boolean {
+		if (this.permissionManager.hasPendingFor(sessionId)) return true;
+		const parent = this.attachedTo;
+		return (
+			parent !== null &&
+			this.attachedHelperId === sessionId &&
+			parent.permissionManager.hasPendingFor(sessionId)
+		);
+	}
+
+	/** Fires when {@link hasPendingWait} may have changed for a session. */
+	onPendingWaitChange(listener: (sessionId: string) => void): () => void {
+		this.waitListeners.add(listener);
+		const unsub = this.permissionManager.onPendingChange(listener);
+		return () => {
+			this.waitListeners.delete(listener);
+			unsub();
+		};
+	}
+
+	private emitWait(sessionId: string): void {
+		for (const listener of [...this.waitListeners]) listener(sessionId);
 	}
 
 	/**
@@ -1508,7 +1919,7 @@ export class AcpClient {
 		this.handler.reportStop(sessionId);
 		const connection = this.conn();
 		if (!connection) {
-			this.cancelAllOperations();
+			this.cancelOwnOperations();
 			return;
 		}
 		try {
@@ -1522,7 +1933,7 @@ export class AcpClient {
 		} catch (error) {
 			this.logger.warn("Failed to send cancellation:", error);
 		} finally {
-			this.cancelAllOperations();
+			this.cancelOwnOperations();
 		}
 	}
 
@@ -1671,7 +2082,11 @@ export class AcpClient {
 	 * signal). The terminal map itself stays inside `acp/`.
 	 */
 	hasLiveTerminals(): boolean {
-		return this.terminalManager.hasLiveTerminals();
+		// b3 §1 Terminals: a linked helper's command keeps the process too.
+		return (
+			this.terminalManager.hasLiveTerminals() ||
+			this.handler.hasLiveHelperTerminals()
+		);
 	}
 
 	/**
@@ -1982,6 +2397,18 @@ export class AcpClient {
 	}
 
 	/**
+	 * Stop (b3 §1): cancel this client's own requests and unknown IDs', keep
+	 * linked helpers' (each is stopped from its row), and kill only the
+	 * terminals of this client's manager (an attached tab's is the helper's).
+	 */
+	private cancelOwnOperations(): void {
+		this.permissionManager.cancelExcept(
+			linkedHelperIds(this.handler.getHelperRegistry()),
+		);
+		this.terminalManager.killAllTerminals();
+	}
+
+	/**
 	 * When a terminal the plugin runs last printed, exited and was released
 	 * (Chat Timestamps). Synchronous, for the per-second ticker. Null for an
 	 * id the plugin never spawned (Codex puts its own ids in tool content).
@@ -2066,7 +2493,11 @@ export class AcpClient {
 			if (sessionId !== this.attachedHelperId) {
 				throw new AttachedSessionError("loadSession");
 			}
+			if (this.attachMode === "load") {
+				return await this.loadAttachedHelper(this.attachedTo, sessionId, cwd);
+			}
 			this.currentSessionId = sessionId;
+			this.lendTerminals(this.attachedTo, sessionId);
 			const configOptions = this.handler.adoptConfigOptions();
 			return {
 				sessionId,
@@ -2109,6 +2540,63 @@ export class AcpClient {
 			return result;
 		} catch (error) {
 			this.logger.error("Load Session Error:", error);
+			throw error;
+		}
+	}
+
+	/**
+	 * b3 §2 step 4: an on-demand helper tab loads the helper on the parent's
+	 * connection. The route is added in the same step as the request, so
+	 * the replay and the live items after it reach this tab and nothing from
+	 * before. A turn still open when the load settles becomes this tab's
+	 * live engine turn (step 5). A failed load removes the route and hands
+	 * the terminal manager back; the helper stays tab-less.
+	 */
+	private async loadAttachedHelper(
+		parent: AcpClient,
+		helperId: string,
+		cwd: string,
+	): Promise<SessionResult> {
+		const connection = parent.conn();
+		if (!connection) throw new Error("The helper's parent process isn't running");
+		this.currentSessionId = helperId;
+		this.lendTerminals(parent, helperId);
+		this.handler.setOpenTurnSource(() => {
+			const s = parent.handler.getHelperRegistry().sessions[helperId];
+			if (!s?.currentTurnId) return null;
+			return { turnId: s.currentTurnId, startedAt: s.turnStartedAt ?? Date.now() };
+		});
+		const epoch = this.attachEpoch;
+		let replayedConversationUpdates = 0;
+		const replayGeneration = this.handler.beginReplayCount(helperId);
+		parent.handler.addRoute(helperId, this.handler);
+		try {
+			const response = await connection.agent
+				.request(acp.methods.agent.session.load, {
+					sessionId: helperId,
+					cwd: this.toSessionCwd(cwd),
+					mcpServers: [],
+				})
+				.finally(() => {
+					replayedConversationUpdates = this.handler.endReplayCount(
+						helperId,
+						replayGeneration,
+					);
+				});
+			const openTurnPromptId = this.handler.takeOpenTurnPromptId(helperId);
+			return {
+				...AcpTypeConverter.toSessionResult(helperId, response),
+				sessionId: helperId,
+				replayedConversationUpdates,
+				...(openTurnPromptId ? { openTurnPromptId } : {}),
+			};
+		} catch (error) {
+			if (epoch === this.attachEpoch && this.attachedTo === parent) {
+				parent.handler.removeRoute(helperId, this.handler);
+				this.returnTerminals();
+				this.handler.setOpenTurnSource(null);
+			}
+			this.logger.error("Helper load error:", error);
 			throw error;
 		}
 	}

@@ -2235,6 +2235,24 @@ button.agent-client-helper-banner-parent:focus-visible {
 	border-radius: var(--radius-s);
 }
 
+/* Link-styled helper buttons keep a visible keyboard focus ring. */
+button.agent-client-tool-call-open-helper:focus-visible,
+button.agent-client-helper-tray-title:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+	border-radius: var(--radius-s);
+}
+
+/* §8: the working row's Stop, a small native button after the row text
+ * (Agent-Spawned Sessions b3). */
+button.agent-client-system-row-stop {
+	margin-left: 8px;
+	padding: 0 8px;
+	height: auto;
+	font-size: var(--font-ui-smaller);
+	vertical-align: baseline;
+}
+
 /* A blocked fork (helper tab) stays focusable but reads as inert. */
 .agent-client-session-history-fork-icon[aria-disabled="true"] {
 	opacity: 0.4;
@@ -2266,6 +2284,227 @@ button.agent-client-helper-banner-parent:focus-visible {
 	-webkit-box-orient: vertical;
 	overflow: hidden;
 	overflow-wrap: anywhere;
+}
+
+/* b3 §13: "Open helper" on the spawn's tool call. The link sits at the top
+ * right over the summary or header (a sibling, never a nested button);
+ * the summary and header leave room for it. */
+.agent-client-tool-call-row {
+	position: relative;
+}
+
+.agent-client-tool-call-has-link {
+	padding-right: 8em;
+}
+
+.agent-client-tool-call-open-helper {
+	position: absolute;
+	top: 4px;
+	right: 8px;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	height: auto;
+	padding: 2px 4px;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--link-color);
+	font-size: 0.85em;
+	cursor: pointer;
+}
+
+.agent-client-tool-call-open-helper:hover {
+	color: var(--link-color-hover);
+	text-decoration: underline;
+}
+
+.agent-client-tool-call-open-helper-icon {
+	display: inline-flex;
+}
+
+.agent-client-tool-call-open-helper-icon svg {
+	width: 12px;
+	height: 12px;
+}
+
+/* b3 §1: a helper's answered request in the parent: the answer and which
+ * helper runs it. Collapsed, it tucks under the summary row's margin. */
+.agent-client-tool-call-asked-by {
+	color: var(--text-muted);
+	font-size: 0.8em;
+	padding: 0 8px;
+}
+
+button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by,
+.agent-client-tool-call-row + .agent-client-tool-call-asked-by {
+	margin-top: -10px;
+	margin-bottom: 12px;
+}
+
+/* b3 §6 Spawn approval row: the helper's task above the approval buttons. */
+.agent-client-tool-call-spawn-task {
+	margin: 4px 8px 8px;
+	padding: 6px 8px;
+	border-left: 2px solid var(--background-modifier-border);
+	font-size: var(--font-ui-small);
+}
+
+.agent-client-tool-call-spawn-task-label {
+	color: var(--text-muted);
+	margin-bottom: 2px;
+}
+
+.agent-client-tool-call-spawn-task-text {
+	color: var(--text-normal);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 12em;
+	overflow-y: auto;
+}
+
+.agent-client-tool-call-spawn-task-meta {
+	color: var(--text-muted);
+	font-size: 0.9em;
+	margin-top: 2px;
+}
+
+/* The Helpers tray (b3 §12): above the composer in the tab that owns a Kiro
+ * process. 26 px rows (variant C): icon, title link, state word, time, then
+ * Review and Stop. The state icon reuses the tab-strip shapes and classes. */
+.agent-client-helper-tray {
+	margin: var(--size-4-1) var(--size-4-2) 0;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-secondary);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	flex-shrink: 0;
+	/* A long helper list scrolls inside the tray, not the chat. */
+	max-height: 40%;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.agent-client-helper-tray-header {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	width: 100%;
+	height: 26px;
+	padding: 0 var(--size-4-2);
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.agent-client-helper-tray-header:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.agent-client-helper-tray-heading {
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+}
+
+.agent-client-helper-tray-count {
+	white-space: nowrap;
+}
+
+.agent-client-helper-tray-sep {
+	color: var(--text-faint);
+	flex-shrink: 0;
+}
+
+.agent-client-helper-tray-chevron {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	color: var(--text-faint);
+}
+
+.agent-client-helper-tray-chevron svg {
+	width: var(--icon-xs);
+	height: var(--icon-xs);
+}
+
+.agent-client-helper-tray-rows {
+	overflow-y: auto;
+}
+
+.agent-client-helper-tray-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	height: 26px;
+	padding: 0 var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border);
+	min-width: 0;
+}
+
+button.agent-client-helper-tray-title {
+	/* A native button styled as a link; the title shrinks before the rest.
+	 * Button-qualified so it out-ranks Obsidian's centred flex buttons. */
+	display: block;
+	text-align: start;
+	min-width: 0;
+	flex: 0 1 auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	height: auto;
+	padding: 0;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--link-color);
+	text-decoration: underline;
+	font-size: var(--font-ui-smaller);
+	cursor: pointer;
+}
+
+button.agent-client-helper-tray-title:hover {
+	color: var(--link-color-hover);
+	background: transparent;
+	box-shadow: none;
+}
+
+.agent-client-helper-tray-state,
+.agent-client-helper-tray-time {
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+.agent-client-helper-tray-time {
+	font-variant-numeric: tabular-nums;
+}
+
+.agent-client-helper-tray-actions {
+	margin-left: auto;
+	display: flex;
+	gap: var(--size-2-2);
+	flex-shrink: 0;
+}
+
+.agent-client-helper-tray-review,
+.agent-client-helper-tray-stop {
+	height: 20px;
+	padding: 0 var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+}
+
+/* Review (§12): the request row it went to, briefly. An outline in the
+ * accent, no red or green. */
+.agent-client-review-highlight {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+	border-radius: var(--radius-s);
 }
 
 .agent-client-system-notify .agent-client-markdown-text-renderer {

@@ -176,8 +176,8 @@ describe("T3: settings normalizer and resolver", () => {
 	});
 });
 
-describe("T3a: slice-a-only cut", () => {
-	it("a saved local or messaging value is dropped and never sent", async () => {
+describe("T3a: all three switches (b3 commit 14 replaces the slice (a) cut)", () => {
+	it("saved local and messaging values are kept and sent on session/new", async () => {
 		const s = normalizeRawSettings(
 			{
 				kiro: { kiroSessionTools: { local: true, messaging: true } },
@@ -192,19 +192,25 @@ describe("T3a: slice-a-only cut", () => {
 			DEFAULT_SETTINGS,
 			idKey,
 		);
-		expect(s.kiro.kiroSessionTools).toBeUndefined();
-		expect(s.customAgents[0].kiroSessionTools).toEqual({ awareness: true });
-		// Gone after the next save: a second pass over the saved shape keeps it out.
+		expect(s.kiro.kiroSessionTools).toEqual({ local: true, messaging: true });
+		expect(s.customAgents[0].kiroSessionTools).toEqual({ awareness: true, local: true, messaging: true });
+		// Kept after the next save: a second pass over the saved shape.
 		const again = normalizeRawSettings(
 			JSON.parse(JSON.stringify(s)) as Record<string, unknown>,
 			DEFAULT_SETTINGS,
 			idKey,
 		);
-		expect(again.customAgents[0].kiroSessionTools).toEqual({ awareness: true });
+		expect(again.customAgents[0].kiroSessionTools).toEqual({ awareness: true, local: true, messaging: true });
 		const { client, request } = makeClient({ ...cfg("v3"), id: "c" });
 		await client.newSession("/vault", {}, resolveAgentSessionTools(s, "c"));
 		const kiro = (sentParams(request)._meta as { kiro: Record<string, unknown> }).kiro;
-		expect(kiro.settings).toEqual({ sessionTools: { awareness: { enabled: true } } });
+		expect(kiro.settings).toEqual({
+			sessionTools: {
+				awareness: { enabled: true },
+				local: { enabled: true },
+				messaging: { enabled: true },
+			},
+		});
 	});
 
 	it("load, resume and fork never carry session tools", async () => {

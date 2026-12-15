@@ -45,7 +45,26 @@ export type BusySignal =
 	| "terminals"
 	| "draft"
 	/** A turn the engine started is live ([[Agent-Spawned Sessions]] §3). */
-	| "engineTurn";
+	| "engineTurn"
+	/**
+	 * A helper on this tab's process is working, or a tab attached to it is
+	 * active, has a draft or a queued send ([[Agent-Spawned Sessions]] §7).
+	 */
+	| "helpers";
+
+/**
+ * The §7 `helpers` busy signal: a linked helper is working (§1, through
+ * `AcpClient.countWorkingHelpers`), or a tab attached to this connection
+ * holds (`HelperConnectionStore.isHolding`). A helper whose last roster
+ * status is `waiting_on_user` after its `turn_end` is not working, so it
+ * doesn't hold the process (T17).
+ */
+export function deriveHelpersBusy(input: {
+	workingHelpers: number;
+	attachedTabHolding: boolean;
+}): boolean {
+	return input.workingHelpers > 0 || input.attachedTabHolding;
+}
 
 export interface ProcessHoldInput {
 	/** The tab is the visible tab in its view. */
@@ -54,6 +73,12 @@ export interface ProcessHoldInput {
 	origin: TabOrigin;
 	/** The tab is a fork-in-new-tab that must branch from a source session. */
 	hasForkSource: boolean;
+	/**
+	 * b3 §2: the tab was opened to load a helper that isn't live from the
+	 * engine (`restoredHelperLoad`), so it acquires at once like a fork.
+	 * Missing means no.
+	 */
+	helperLoad?: boolean;
 	/** The agent process is up AND a session is bound to this tab. */
 	liveSession: boolean;
 	/**
@@ -76,7 +101,7 @@ export interface ProcessHoldInput {
 }
 
 export type ProcessHoldDecision =
-	| { kind: "hold"; reason: "active" | "fresh" | "fork" | "attached" }
+	| { kind: "hold"; reason: "active" | "fresh" | "fork" | "helper-load" | "attached" }
 	| { kind: "hold"; reason: "busy"; signal: BusySignal }
 	| { kind: "hold"; reason: "warm"; remainingMs: number }
 	| { kind: "defer"; reason: "background-restored" | "setup-needed" }
@@ -100,6 +125,7 @@ export function decideProcessHold(input: ProcessHoldInput): ProcessHoldDecision 
 		};
 	}
 	if (input.hasForkSource) return { kind: "hold", reason: "fork" };
+	if (input.helperLoad === true) return { kind: "hold", reason: "helper-load" };
 	if (input.origin === "fresh") return { kind: "hold", reason: "fresh" };
 	return { kind: "defer", reason: "background-restored" };
 }

@@ -16,7 +16,7 @@ import type {
 	OpenExternalUrlParams,
 } from "./mcp-auth-parsers";
 import { AcpTypeConverter } from "./type-converter";
-import type { PermissionManager } from "./permission-handler";
+import type { MovedPermission, PermissionManager } from "./permission-handler";
 import type { TerminalManager } from "./terminal-handler";
 import type { Logger } from "../utils/logger";
 import {
@@ -29,22 +29,31 @@ import {
 } from "./kiro-session-parsers";
 import {
 	closeSpawn,
+	countWorkingHelpers,
+	decideSpawnRequest,
 	decideUnownedTurnStart,
 	EMPTY_HELPER_REGISTRY,
 	EMPTY_PENDING_QUEUE,
 	enqueuePending,
 	firstRowNamedParent,
 	hasOpenSpawn,
+	hasOpenSpawnIn,
 	isLinked,
+	isSpawnOpen,
+	isWorking,
 	linkHelper,
 	openSpawn,
+	openSpawnCount,
 	recordMarker,
 	recordRosterRow,
+	setHelperTitle,
 	releaseHeldTurnStarts,
 	setHelperTab,
+	setLastActivity,
 	settlePendingApprovals,
 	takePending,
 	type HelperRegistry,
+	type TrackedSession,
 	type PendingItem,
 	type PendingQueue,
 } from "./helper-sessions";
@@ -69,6 +78,23 @@ export type HelperEvent = {
 	/** The ID's first roster row already named the parent (loaded again, T12). */
 	firstRowNamedParent: boolean;
 };
+
+/**
+ * §8: a session outside the owned set started a turn on this connection.
+ * The view attaches the tab that holds `sessionId`, if any, in the same
+ * call; otherwise the handler writes the working row into this tab.
+ */
+export interface UnownedWorkingEvent {
+	sessionId: string;
+	/** The roster title when one arrived. */
+	title: string | null;
+}
+
+/** §8: the session a working row's Stop cancels, and its name. */
+export interface WorkingHereStop {
+	sessionId: string;
+	label: string;
+}
 
 type PermissionAnswer = acp.RequestPermissionResponse;
 const CANCELLED: PermissionAnswer = { outcome: { outcome: "cancelled" } };
@@ -164,7 +190,31 @@ export class AcpHandler {
 	 * Items for a routed ID go to that handler's routed entries.
 	 */
 	private routes = new Map<string, AcpHandler>();
+	/**
+	 * b3: helper IDs whose tab is attaching in place (the attach awaits
+	 * before it adds the route). Their items keep waiting in the pending
+	 * queue; when the attach ends without a route the helper is tab-less.
+	 */
+	private expectedRoutes = new Set<string>();
+	/**
+	 * b3 §1 Terminals: each linked helper's own terminal manager, created at
+	 * link and killed on its Stop and when the process ends.
+	 */
+	private helperTerminals = new Map<string, TerminalManager>();
+	private helperRowsListeners = new Set<() => void>();
 	private helperListeners = new Set<(event: HelperEvent) => void>();
+	private unownedListeners = new Set<(event: UnownedWorkingEvent) => void>();
+	private workingHereListeners = new Set<() => void>();
+	/**
+	 * §8: every session this process shown or attached by §8, so a later
+	 * `turn_start` for it adds nothing. `rowId` is the working row's ID and
+	 * `stoppable` is true until that turn's `turn_end` (null row: a holder
+	 * tab took it).
+	 */
+	private workingHere = new Map<
+		string,
+		{ rowId: string | null; stoppable: boolean; label: string }
+	>();
 	private helperInfoListeners = new Map<string, Set<(info: HelperInfo) => void>>();
 	/**
 	 * b2, on a helper's own handler: the items held from attach until its
@@ -186,6 +236,24 @@ export class AcpHandler {
 	private trackingGeneration = 0;
 	/** Outstanding `session/load` per session (overlapping loads, b1 L5). */
 	private loadsOutstanding = new Map<string, number>();
+	/**
+	 * b3 §2 step 5, per session with a load open: the replayed user message
+	 * being built (its ID) and the last one after the last replayed
+	 * `turn_end`.
+	 */
+	private replayPrompts = new Map<
+		string,
+		{ current: string | null; inUser: boolean }
+	>();
+	/** The prompt the last load gave an open turn, per session. */
+	private openTurnPrompts = new Map<string, string>();
+	/**
+	 * b3, on an attached helper's handler: the parent registry's open turn
+	 * for the helper, read when its load settles.
+	 */
+	private openTurnSource:
+		| (() => { turnId: string; startedAt: number } | null)
+		| null = null;
 
 	constructor(
 		private permissionManager: PermissionManager,
@@ -197,11 +265,47 @@ export class AcpHandler {
 		private getShellType: () => string = () => "unknown",
 		/** Agent-Spawned Sessions: track Kiro V3 session facts (b1). */
 		private isKiroV3: () => boolean = () => false,
-	) {}
+		/**
+		 * b3 §1 Terminals: makes a linked helper's own terminal manager.
+		 * Without one, a helper's terminals use this client's manager.
+		 */
+		private createHelperTerminals: (() => TerminalManager) | null = null,
+		/**
+		 * b3 §6: the helper limit (`null` is Unlimited) and the pending-request
+		 * fact for the working count, from the client that owns the process
+		 * (its manager OR an open helper tab's). Without one there is no
+		 * limit and only this handler's manager counts.
+		 */
+		private helperLimit:
+			| (() => { limit: number | null; pendingFor: (sessionId: string) => boolean })
+			| null = null,
+	) {
+		// b3 §12: a held request opening or settling in this manager is a
+		// fact a helper's tray row reads.
+		this.permissionManager.onPendingChange?.((sessionId) => {
+			if (isLinked(this.helperRegistry, sessionId)) this.emitHelperRows();
+		});
+	}
 
 	// ====================================================================
 	// Agent-Spawned Sessions (slice (b), PR b1): facts only
 	// ====================================================================
+
+	/**
+	 * b3 delta-2: names a helper in its tab-less approval line ("Helper
+	 * ‹title› wants to: …"). Set by the panel that owns this process, from
+	 * the title rule over saved records, so `acp/` reads no records. With
+	 * none set, the registry title, else the short ID.
+	 */
+	private helperTitleResolver:
+		| ((sessionId: string, engineTitle: string | null) => string)
+		| null = null;
+
+	setHelperTitleResolver(
+		resolver: ((sessionId: string, engineTitle: string | null) => string) | null,
+	): void {
+		this.helperTitleResolver = resolver;
+	}
 
 	/** Read-only view for tests and b2 consumers. */
 	getHelperRegistry(): HelperRegistry {
@@ -216,6 +320,115 @@ export class AcpHandler {
 	onHelperEvent(callback: (event: HelperEvent) => void): () => void {
 		this.helperListeners.add(callback);
 		return () => this.helperListeners.delete(callback);
+	}
+
+	/** §8: listen for unowned sessions that start a turn. Returns an unsubscribe fn. */
+	onUnownedWorking(callback: (event: UnownedWorkingEvent) => void): () => void {
+		this.unownedListeners.add(callback);
+		return () => this.unownedListeners.delete(callback);
+	}
+
+	/** §8: fires when a working row gains or loses its Stop. */
+	onWorkingHereChange(callback: () => void): () => void {
+		this.workingHereListeners.add(callback);
+		return () => this.workingHereListeners.delete(callback);
+	}
+
+	/** §8: the Stop a working row offers, or null once it is gone. */
+	getWorkingHereStop(rowId: string): WorkingHereStop | null {
+		for (const [sessionId, e] of this.workingHere) {
+			if (e.rowId === rowId && e.stoppable) return { sessionId, label: e.label };
+		}
+		return null;
+	}
+
+	/** §8: the session's working row still offers its Stop. */
+	isWorkingHereStoppable(sessionId: string): boolean {
+		return this.workingHere.get(sessionId)?.stoppable === true;
+	}
+
+	private emitWorkingHere(): void {
+		for (const listener of this.workingHereListeners) listener();
+	}
+
+	/**
+	 * §8, at once or when the last open spawn closes: attach a tab that
+	 * holds the session (the view's listener starts that attach in the same
+	 * call, so the route is expected when it returns), else write the
+	 * working row with its Stop. A session already shown or attached on
+	 * this process adds nothing.
+	 */
+	private showUnowned(sessionId: string): void {
+		if (this.workingHere.has(sessionId) || this.routes.has(sessionId)) return;
+		const title = this.helperRegistry.sessions[sessionId]?.title?.trim() || null;
+		const entry = {
+			rowId: null as string | null,
+			stoppable: false,
+			label: title ?? shortSessionId(sessionId),
+		};
+		this.workingHere.set(sessionId, entry);
+		this.logger.log("unownedSessionWorking:", { id: sessionId });
+		for (const listener of this.unownedListeners) listener({ sessionId, title });
+		if (this.routes.has(sessionId) || this.expectedRoutes.has(sessionId)) return;
+		this.settleUnshown(sessionId);
+	}
+
+	/**
+	 * §8: a shown session no tab holds now and that has no row yet: write
+	 * its row while its turn is open; otherwise forget it, so its next
+	 * `turn_start` shows it again (code review r2 M1).
+	 */
+	private settleUnshown(sessionId: string): void {
+		const entry = this.workingHere.get(sessionId);
+		if (!entry || entry.rowId !== null) return;
+		if (!this.writeWorkingRow(sessionId)) this.workingHere.delete(sessionId);
+	}
+
+	/**
+	 * §8: a tab attached by §8 let its route go (its tab closed, or New
+	 * chat there dropped it). The session may still work on this process,
+	 * so it gets the working row here, or is forgotten between turns.
+	 */
+	routeReleased(sessionId: string): void {
+		if (isLinked(this.helperRegistry, sessionId) || this.routes.has(sessionId)) return;
+		this.settleUnshown(sessionId);
+	}
+
+	/**
+	 * §8: a tab attached by §8 dropped the session and stopped its turn
+	 * (New chat or agent switch there, "This stops it."): write no row,
+	 * forget it, so a later turn on this process shows it again.
+	 */
+	routeDropped(sessionId: string): void {
+		if (isLinked(this.helperRegistry, sessionId) || this.routes.has(sessionId)) return;
+		if (this.workingHere.get(sessionId)?.rowId === null) {
+			this.workingHere.delete(sessionId);
+		}
+	}
+
+	/**
+	 * §8: write the working row for a shown session that has none yet, while
+	 * its turn is still open (no row for a turn that already ended).
+	 */
+	private writeWorkingRow(sessionId: string): boolean {
+		const entry = this.workingHere.get(sessionId);
+		if (!entry || entry.rowId !== null) return false;
+		if (this.helperRegistry.sessions[sessionId]?.currentTurnId == null) return false;
+		const current = this.getCurrentSessionId();
+		if (current === null) return false;
+		const title = this.helperRegistry.sessions[sessionId]?.title?.trim() || null;
+		entry.label = title ?? shortSessionId(sessionId);
+		entry.rowId = `working-here-${crypto.randomUUID()}`;
+		entry.stoppable = true;
+		this.emitSessionUpdate({
+			type: "session_working_here",
+			sessionId: current,
+			workingSessionId: sessionId,
+			title,
+			rowId: entry.rowId,
+		});
+		this.emitWorkingHere();
+		return true;
 	}
 
 	/**
@@ -247,6 +460,187 @@ export class AcpHandler {
 	/** Record the tab that holds a linked helper (§1, §5: null when none). */
 	setHelperTab(helperId: string, tabId: string | null): void {
 		this.helperRegistry = setHelperTab(this.helperRegistry, helperId, tabId);
+	}
+
+	/**
+	 * b3 §12: fires when a fact a Helpers tray row reads changes (a link, a
+	 * marker, a held request, a title, `lastActivity`), at most once per
+	 * update. Returns an unsubscribe fn.
+	 */
+	onHelperRowsChange(callback: () => void): () => void {
+		this.helperRowsListeners.add(callback);
+		return () => this.helperRowsListeners.delete(callback);
+	}
+
+	private emitHelperRows(): void {
+		for (const listener of [...this.helperRowsListeners]) listener();
+	}
+
+	/**
+	 * Replace the registry, telling the tray when a linked helper's row
+	 * facts changed. A streaming chunk never changes the registry, so it
+	 * costs one identity check.
+	 */
+	private setRegistry(next: HelperRegistry): void {
+		const prev = this.helperRegistry;
+		if (next === prev) return;
+		this.helperRegistry = next;
+		for (const [id, s] of Object.entries(next.sessions)) {
+			if (s.parentSessionId === undefined) continue;
+			const before = prev.sessions[id];
+			if (before === s) continue;
+			if (!before || rowFactsChanged(before, s)) {
+				this.emitHelperRows();
+				return;
+			}
+		}
+	}
+
+	/**
+	 * b3 §1: a linked helper no tab holds or is attaching. Its items reach
+	 * no tab; its approvals go to this client's manager.
+	 */
+	isTabless(helperId: string): boolean {
+		return (
+			isLinked(this.helperRegistry, helperId) &&
+			!this.routes.has(helperId) &&
+			!this.expectedRoutes.has(helperId)
+		);
+	}
+
+	/**
+	 * A tab is attaching in place for `helperId` (b2 §1): keep its items in
+	 * the pending queue until the route is added.
+	 */
+	expectRoute(helperId: string): void {
+		this.expectedRoutes.add(helperId);
+	}
+
+	/**
+	 * The attach ended. With no route, the helper is tab-less and its queue
+	 * is drained (§1 step 2).
+	 */
+	cancelExpectedRoute(helperId: string): void {
+		if (!this.expectedRoutes.delete(helperId)) return;
+		if (this.isTabless(helperId)) this.drainToTabless(helperId);
+		// §8: a holder attach that ended with no route leaves the session
+		// working here unseen; write its working row now.
+		else if (!this.routes.has(helperId)) this.settleUnshown(helperId);
+	}
+
+	/**
+	 * §1 step 2: discard the pending queue for a tab-less helper, apart from
+	 * approvals, which go to this client's manager in arrival order; one
+	 * already answered `cancelled` is shown with `addSettled`.
+	 */
+	private drainToTabless(helperId: string): void {
+		const taken = takePending(this.pendingQueue, helperId);
+		this.pendingQueue = taken.queue;
+		for (const item of taken.items) {
+			if (item.kind !== "approval") continue;
+			const a = item.payload as QueuedApproval;
+			const display = this.tablessDisplay(a.params);
+			if (item.settled) {
+				this.permissionManager.addSettled(a.params, "cancelled", display);
+			} else {
+				void this.permissionManager.request(a.params, display).then(a.resolve);
+			}
+		}
+	}
+
+	/** Where a tab-less helper's request shows: this tab, labelled (§1). */
+	private tablessDisplay(
+		params: acp.RequestPermissionRequest,
+	): { sessionId: string; title: string } | undefined {
+		const current = this.getCurrentSessionId();
+		if (current === null) return undefined;
+		const id = params.sessionId;
+		const engineTitle = this.helperRegistry.sessions[id]?.title?.trim() || null;
+		const title =
+			this.helperTitleResolver?.(id, engineTitle)?.trim() ||
+			engineTitle ||
+			shortSessionId(id);
+		return {
+			sessionId: current,
+			title: t("helperSessions.helperAsks", {
+				title,
+				tool: params.toolCall?.title ?? "",
+			}),
+		};
+	}
+
+	/** b3 §1 Terminals: the helper's own terminal manager, if it has one. */
+	getHelperTerminals(helperId: string): TerminalManager | undefined {
+		return this.helperTerminals.get(helperId);
+	}
+
+	/** True when any linked helper's manager has a live terminal (I209). */
+	hasLiveHelperTerminals(): boolean {
+		for (const m of this.helperTerminals.values()) {
+			if (m.hasLiveTerminals()) return true;
+		}
+		return false;
+	}
+
+	/** The helper was stopped: kill its terminals (§1 Terminals). */
+	killHelperTerminals(helperId: string): void {
+		this.helperTerminals.get(helperId)?.killAllTerminals();
+	}
+
+	/**
+	 * b3 §1 Terminals, on an attached helper's handler: use the helper's
+	 * lent manager (or this client's own again when handed back).
+	 */
+	setTerminalManager(manager: TerminalManager): void {
+		this.terminalManager = manager;
+	}
+
+	/** b3 §2 step 5: where an attached helper's load reads its open turn. */
+	setOpenTurnSource(
+		source: (() => { turnId: string; startedAt: number } | null) | null,
+	): void {
+		this.openTurnSource = source;
+	}
+
+	/** The open turn's prompt the last load of `sessionId` found, then forget it. */
+	takeOpenTurnPromptId(sessionId: string): string | undefined {
+		const id = this.openTurnPrompts.get(sessionId);
+		this.openTurnPrompts.delete(sessionId);
+		return id;
+	}
+
+	/**
+	 * b3 §5: requests a closing helper tab held move here, shown as a
+	 * tab-less helper's are, in their order and with their resolvers.
+	 */
+	adoptHelperRequests(entries: readonly MovedPermission[]): void {
+		for (const entry of entries) {
+			const display = this.tablessDisplay(entry.params) ?? {
+				sessionId: entry.params.sessionId,
+			};
+			this.permissionManager.adoptPending([entry], display);
+		}
+	}
+
+	/**
+	 * b3 §5, on a helper's handler: take the approvals its adopt queue still
+	 * holds unanswered, so a release moves them instead of answering them.
+	 */
+	takeAdoptApprovals(): MovedPermission[] {
+		const q = this.adopt;
+		if (!q) return [];
+		const out: MovedPermission[] = [];
+		q.items = q.items.filter((item) => {
+			if (item.kind !== "approval" || item.settled) return true;
+			out.push({ params: item.params, resolve: item.resolve, arrivedAt: item.arrivedAt });
+			return false;
+		});
+		return out;
+	}
+
+	/** b3 §12 Stop: the helper's coming `turn_end` is a user stop in its open tab. */
+	reportHelperStop(helperId: string): void {
+		this.routes.get(helperId)?.reportStop(helperId);
 	}
 
 	// ---------------------------------------------------------------- routes
@@ -483,13 +877,20 @@ export class AcpHandler {
 	 */
 	resetProcessTracking(cause: TeardownCause = "ended-by-plugin"): void {
 		this.replayCounts.clear();
+		this.replayPrompts.clear();
+		this.openTurnPrompts.clear();
 		for (const id of [...this.engineTurns.keys()]) {
 			this.feedEngineTurn(id, { kind: "teardown", cause });
 		}
 		this.engineTurns.clear();
 		this.loadsOutstanding.clear();
 		this.trackingGeneration++;
+		const hadHelpers = Object.keys(this.helperRegistry.sessions).length > 0;
 		this.helperRegistry = EMPTY_HELPER_REGISTRY;
+		this.expectedRoutes.clear();
+		for (const m of this.helperTerminals.values()) m.killAllTerminals();
+		this.helperTerminals.clear();
+		if (hadHelpers) this.emitHelperRows();
 		// Nobody can answer a dead process's queued approvals.
 		for (const id of this.pendingQueue.order) {
 			for (const item of this.pendingQueue.items[id] ?? []) {
@@ -500,6 +901,11 @@ export class AcpHandler {
 		}
 		this.pendingQueue = EMPTY_PENDING_QUEUE as PendingQueue<QueuedPayload>;
 		this.heldTurnStarts.clear();
+		// §8: no row's Stop outlives the process it would cancel on.
+		if (this.workingHere.size > 0) {
+			this.workingHere.clear();
+			this.emitWorkingHere();
+		}
 	}
 
 	/** `session/cancel` for a session this client follows (§3: `stop`). */
@@ -531,6 +937,12 @@ export class AcpHandler {
 				sessionId,
 				effect: e.kind,
 				turnId: e.turnId,
+				...(e.kind === "start" && e.adopt
+					? {
+							startedAt: e.adopt.startedAt,
+							...(e.adopt.promptId ? { promptId: e.adopt.promptId } : {}),
+						}
+					: {}),
 				...(e.kind === "end"
 					? {
 							cause: e.cause,
@@ -543,11 +955,16 @@ export class AcpHandler {
 		}
 	}
 
-	/** The connection's owned set (§1): this client's session and linked helpers. */
+	/**
+	 * The connection's owned set (§1): this client's session, its linked
+	 * helpers, and sessions of tabs attached to it by §8 (a route that isn't
+	 * a linked helper's).
+	 */
 	private isOwned(sessionId: string): boolean {
 		return (
 			sessionId === this.getCurrentSessionId() ||
-			isLinked(this.helperRegistry, sessionId)
+			isLinked(this.helperRegistry, sessionId) ||
+			this.routes.has(sessionId)
 		);
 	}
 
@@ -556,15 +973,19 @@ export class AcpHandler {
 	 * helper's client adds its route in the same call, and the ID's queued
 	 * items move there; with no route they keep waiting in the pending queue.
 	 */
-	private link(helperId: string, parentSessionId: string): void {
+	private link(
+		helperId: string,
+		parentSessionId: string,
+		reserved: boolean,
+	): void {
 		if (isLinked(this.helperRegistry, helperId)) return;
-		this.helperRegistry = linkHelper(
-			this.helperRegistry,
-			helperId,
-			parentSessionId,
-			Date.now(),
+		this.setRegistry(
+			linkHelper(this.helperRegistry, helperId, parentSessionId, Date.now()),
 		);
 		this.heldTurnStarts.delete(helperId);
+		if (this.createHelperTerminals && !this.helperTerminals.has(helperId)) {
+			this.helperTerminals.set(helperId, this.createHelperTerminals());
+		}
 		const event: HelperEvent = {
 			kind: "linked",
 			helperId,
@@ -582,6 +1003,78 @@ export class AcpHandler {
 			queued: this.pendingQueue.items[helperId]?.length ?? 0,
 		});
 		for (const listener of this.helperListeners) listener(event);
+		// b3 §1: no tab took the helper (no route, no attach in progress).
+		if (this.isTabless(helperId)) this.drainToTabless(helperId);
+		// b3 §6 Assumption: a new helper that linked with no reservation
+		// (Kiro skipped the ask) still links and gets its tray row; the parent
+		// is told when that puts the count over the limit.
+		if (!reserved && !event.firstRowNamedParent) {
+			this.noteUnaskedSpawn(helperId, parentSessionId);
+		}
+	}
+
+	/**
+	 * The §6 count facts: working helpers and reserved spawns, or null when
+	 * there is no limit (Unlimited, or no limit port), so nothing is counted.
+	 */
+	private spawnCount(): {
+		limit: number;
+		working: number;
+		reserved: number;
+		pendingFor: (id: string) => boolean;
+	} | null {
+		const facts = this.helperLimit?.();
+		if (!facts || facts.limit === null) return null;
+		return {
+			limit: facts.limit,
+			working: countWorkingHelpers(this.helperRegistry, facts.pendingFor),
+			reserved: openSpawnCount(this.helperRegistry),
+			pendingFor: facts.pendingFor,
+		};
+	}
+
+	private noteUnaskedSpawn(helperId: string, parentSessionId: string): void {
+		const c = this.spawnCount();
+		if (!c) return;
+		const counted = isWorking(this.helperRegistry, helperId, c.pendingFor(helperId));
+		const count = c.working + c.reserved + (counted ? 0 : 1);
+		if (count <= c.limit) return;
+		this.logger.log("helperLinkedUnasked:", { helperId, parentSessionId, count });
+		this.emitSpawnNote(parentSessionId, "unasked", count);
+	}
+
+	/**
+	 * A §6 row for the tab that shows `sessionId`'s approvals: a routed
+	 * helper's own tab, else this tab (its own session, or a tab-less
+	 * helper's parent).
+	 */
+	private emitSpawnNote(
+		sessionId: string,
+		note: "limit_rejected" | "unasked",
+		count: number,
+	): void {
+		const current = this.getCurrentSessionId();
+		const route = sessionId !== current ? this.routes.get(sessionId) : undefined;
+		if (route) {
+			route.routedRow({ type: "helper_spawn_note", sessionId, note, count });
+			return;
+		}
+		if (current === null) return;
+		this.emitSessionUpdate({ type: "helper_spawn_note", sessionId: current, note, count });
+	}
+
+	/** A row the parent writes into this routed helper's tab, in order. */
+	routedRow(update: SessionUpdate): void {
+		if (this.adopt) {
+			this.adopt.items.push({ kind: "row", update });
+			return;
+		}
+		this.emitSessionUpdate(update);
+	}
+
+	/** Whether a request routed here is answered at once by Auto-allow. */
+	answersAutomatically(): boolean {
+		return this.permissionManager.getAutoAllow?.() === true;
 	}
 
 	/** Add an item to the pending queue, answering any approval the cap evicts. */
@@ -618,14 +1111,19 @@ export class AcpHandler {
 			...this.heldTurnStarts,
 		]);
 		this.heldTurnStarts.clear();
-		for (const id of show) this.logger.log("unownedSessionWorking:", { id });
+		for (const id of show) this.showUnowned(id);
 	}
 
 	/** Record Kiro V3 facts from one `session/update` (never emits). */
-	private trackKiroUpdate(sessionId: string, update: unknown): void {
+	private trackKiroUpdate(
+		sessionId: string,
+		update: unknown,
+		arrivedAt: number,
+	): void {
 		const marker = readEngineMarker(update);
 		if (marker) {
 			const owned = this.isOwned(sessionId);
+			let show = false;
 			if (
 				marker.type === "engine_turn" &&
 				marker.phase === "start" &&
@@ -638,25 +1136,33 @@ export class AcpHandler {
 					spawnOpen: hasOpenSpawn(this.helperRegistry),
 				});
 				if (d.kind === "hold") this.heldTurnStarts.add(sessionId);
-				else if (d.kind === "show") {
-					this.logger.log("unownedSessionWorking:", { id: sessionId });
-				}
+				else if (d.kind === "show") show = true;
 			}
-			const r = recordMarker(this.helperRegistry, sessionId, marker);
-			this.helperRegistry = r.registry;
+			const r = recordMarker(this.helperRegistry, sessionId, marker, arrivedAt);
+			this.setRegistry(r.registry);
 			if (r.settleApprovals) this.settleApprovalsEverywhere(sessionId);
+			// §8: after the registry records the turn (its title, its open turn).
+			if (show) this.showUnowned(sessionId);
+			// §8: that turn's turn_end removes the row's Stop.
+			const shown = this.workingHere.get(sessionId);
+			if (marker.type === "engine_turn" && marker.phase === "end" && shown?.stoppable) {
+				shown.stoppable = false;
+				this.emitWorkingHere();
+			}
 			// A turn_end or a new turn_start can close spawns (§1 Working).
 			if (marker.type === "engine_turn") this.releaseHeld();
 		}
 		if (this.isOwned(sessionId)) {
 			const helperId = readSpawnLink(update);
-			if (helperId) this.link(helperId, sessionId);
 			const closed = readToolCallClose(update);
+			if (helperId) {
+				// b3 §6: the spawn's reservation is released in this same step.
+				const reserved =
+					closed !== null && isSpawnOpen(this.helperRegistry, closed.toolCallId);
+				this.link(helperId, sessionId, reserved);
+			}
 			if (closed) {
-				this.helperRegistry = closeSpawn(
-					this.helperRegistry,
-					closed.toolCallId,
-				);
+				this.setRegistry(closeSpawn(this.helperRegistry, closed.toolCallId));
 				this.releaseHeld();
 			}
 		}
@@ -667,7 +1173,7 @@ export class AcpHandler {
 		if (!this.isKiroV3()) return Promise.resolve();
 		for (const row of params.upserted) {
 			const before = this.getHelperInfo(row.sessionId);
-			this.helperRegistry = recordRosterRow(this.helperRegistry, row);
+			this.setRegistry(recordRosterRow(this.helperRegistry, row));
 			const after = this.getHelperInfo(row.sessionId);
 			const listeners = this.helperInfoListeners.get(row.sessionId);
 			if (
@@ -679,7 +1185,13 @@ export class AcpHandler {
 				for (const listener of [...listeners]) listener(after);
 			}
 			if (row.parentSessionId && this.isOwned(row.parentSessionId)) {
-				this.link(row.sessionId, row.parentSessionId);
+				// b3 §6: a roster row carries no tool call; a parent with an open
+				// spawn is taken to hold this helper's reservation.
+				this.link(
+					row.sessionId,
+					row.parentSessionId,
+					hasOpenSpawnIn(this.helperRegistry, row.parentSessionId),
+				);
 			}
 		}
 		return Promise.resolve();
@@ -704,6 +1216,8 @@ export class AcpHandler {
 			route.routedNotify(params, arrivedAt);
 			return Promise.resolve();
 		}
+		// §4: a tab-less helper's notify reaches no tab.
+		if (this.isTabless(id)) return Promise.resolve();
 		this.enqueue(id, { kind: "notify", payload: { params, arrivedAt } });
 		return Promise.resolve();
 	}
@@ -742,6 +1256,8 @@ export class AcpHandler {
 	/** Start counting replayed conversation updates for a load (I264). */
 	beginReplayCount(sessionId: string): number {
 		this.replayCounts.set(sessionId, 0);
+		this.replayPrompts.set(sessionId, { current: null, inUser: false });
+		this.openTurnPrompts.delete(sessionId);
 		const n = this.loadsOutstanding.get(sessionId) ?? 0;
 		this.loadsOutstanding.set(sessionId, n + 1);
 		if (n === 0) this.feedEngineTurn(sessionId, { kind: "load_start" });
@@ -761,12 +1277,26 @@ export class AcpHandler {
 		}
 		const n = this.replayCounts.get(sessionId) ?? 0;
 		this.replayCounts.delete(sessionId);
+		const prompt = this.replayPrompts.get(sessionId)?.current ?? null;
+		this.replayPrompts.delete(sessionId);
 		const loads = (this.loadsOutstanding.get(sessionId) ?? 1) - 1;
 		if (loads > 0) {
 			this.loadsOutstanding.set(sessionId, loads);
 		} else {
 			this.loadsOutstanding.delete(sessionId);
 			this.feedEngineTurn(sessionId, { kind: "load_settle" });
+			// b3 §2 step 5: in the same step, a turn the parent's registry
+			// still shows open becomes the tab's live engine turn.
+			const open = this.openTurnSource?.() ?? null;
+			if (open) {
+				if (prompt) this.openTurnPrompts.set(sessionId, prompt);
+				this.feedEngineTurn(sessionId, {
+					kind: "adopt_open",
+					turnId: open.turnId,
+					startedAt: open.startedAt,
+					...(prompt ? { promptId: prompt } : {}),
+				});
+			}
 		}
 		return n;
 	}
@@ -827,13 +1357,33 @@ export class AcpHandler {
 		}
 		if (this.isKiroV3()) {
 			const arrivedAt = Date.now();
-			this.trackKiroUpdate(sessionId, update);
+			this.trackKiroUpdate(sessionId, update, arrivedAt);
 			// Helper traffic, linked or not, doesn't count toward this tab's
 			// empty-response check (Agent-Spawned Sessions § Hot-path cost).
 			if (sessionId !== this.getCurrentSessionId()) {
 				const route = this.routes.get(sessionId);
 				if (route) route.routedSessionUpdate(params, arrivedAt);
-				else {
+				else if (this.isTabless(sessionId)) {
+					// §1: a tab-less helper's conversation reaches no tab; the
+					// engine replays it when a tab opens. A tool call's title
+					// is the tray row's tooltip.
+					if (update.sessionUpdate === "tool_call" && update.title) {
+						this.setRegistry(
+							setLastActivity(this.helperRegistry, sessionId, update.title),
+						);
+					}
+					// A titled session_info_update names the helper, as a roster
+					// title does; the parent's view writes it to the record.
+					if (
+						update.sessionUpdate === "session_info_update" &&
+						typeof update.title === "string" &&
+						update.title.trim()
+					) {
+						this.setRegistry(
+							setHelperTitle(this.helperRegistry, sessionId, update.title),
+						);
+					}
+				} else {
 					this.enqueue(sessionId, {
 						kind: "update",
 						payload: { params, arrivedAt },
@@ -844,6 +1394,40 @@ export class AcpHandler {
 		}
 		this.deliverUpdate(params);
 		return Promise.resolve();
+	}
+
+	/**
+	 * b3 §2 step 5, inside a load's replay window: give each replayed user
+	 * message one ID (Kiro's `messageId` when it sends one), and remember the
+	 * last one after the last replayed `turn_end`. Returns the ID for a user
+	 * chunk, undefined otherwise.
+	 */
+	private trackReplayPrompt(sessionId: string, update: unknown): string | undefined {
+		const t2 = this.replayPrompts.get(sessionId);
+		if (!t2) return undefined;
+		const u = update as {
+			sessionUpdate?: string;
+			_meta?: { kiro?: { kind?: unknown; messageId?: unknown } };
+		};
+		if (u.sessionUpdate === "user_message_chunk") {
+			if (!t2.inUser || t2.current === null) {
+				const kiroId = u._meta?.kiro?.messageId;
+				t2.current = typeof kiroId === "string" && kiroId ? kiroId : crypto.randomUUID();
+				t2.inUser = true;
+			}
+			return t2.current;
+		}
+		if (u.sessionUpdate === "session_info_update") {
+			if (u._meta?.kiro?.kind === "turn_end") {
+				t2.current = null;
+				t2.inUser = false;
+			}
+			return undefined;
+		}
+		if (isConversationUpdate(u.sessionUpdate ?? "") || u.sessionUpdate === "tool_call_update") {
+			t2.inUser = false;
+		}
+		return undefined;
 	}
 
 	/**
@@ -879,6 +1463,8 @@ export class AcpHandler {
 		if (replayed !== undefined && isConversationUpdate(update.sessionUpdate)) {
 			this.replayCounts.set(sessionId, replayed + 1);
 		}
+		const replayedMessageId =
+			replayed !== undefined ? this.trackReplayPrompt(sessionId, update) : undefined;
 		this.logger.log("sessionUpdate:", {
 			sessionId,
 			type: update.sessionUpdate,
@@ -896,12 +1482,21 @@ export class AcpHandler {
 		switch (update.sessionUpdate) {
 			case "agent_message_chunk":
 			case "agent_thought_chunk":
-			case "user_message_chunk":
 				if (update.content.type === "text") {
 					emit({
 						type: update.sessionUpdate,
 						sessionId,
 						text: update.content.text,
+					});
+				}
+				break;
+			case "user_message_chunk":
+				if (update.content.type === "text") {
+					emit({
+						type: "user_message_chunk",
+						sessionId,
+						text: update.content.text,
+						...(replayedMessageId ? { messageId: replayedMessageId } : {}),
 					});
 				}
 				break;
@@ -1005,25 +1600,50 @@ export class AcpHandler {
 		const spawnToolCallId = this.isKiroV3()
 			? readSpawnPermission(params)
 			: null;
-		const answer = this.routePermission(params);
-		if (!spawnToolCallId) return answer;
-		// §8: a spawn is open from an allow answer (user or Auto-allow).
+		if (!spawnToolCallId) return this.routePermission(params);
 		const owner = params.sessionId;
+		// b3 §6: at the limit, reject before Auto-allow is considered.
+		const c = this.spawnCount();
+		const decision = c ? decideSpawnRequest(c) : { kind: "follow" as const };
+		if (decision.kind === "reject") {
+			this.logger.log("helperSpawnRejected:", { owner, count: decision.count, limit: c?.limit });
+			this.emitSpawnNote(owner, "limit_rejected", decision.count);
+			return Promise.resolve(rejectAnswer(params));
+		}
+		// §8 and §6: a spawn is open (reserved) from an allow answer. One that
+		// Auto-allow answers is reserved now, so a second request in the same
+		// step sees it; it is released if the answer turns out not to allow.
 		const generation = this.trackingGeneration;
-		return answer.then((res) => {
-			if (
-				generation === this.trackingGeneration &&
-				isAllowAnswer(params, res) &&
-				this.isOwned(owner)
-			) {
-				this.helperRegistry = openSpawn(
-					this.helperRegistry,
-					owner,
-					spawnToolCallId,
-				);
+		const reserveNow = this.answersAutomaticallyFor(owner) && this.isOwned(owner);
+		if (reserveNow) {
+			this.setRegistry(openSpawn(this.helperRegistry, owner, spawnToolCallId));
+		}
+		return this.routePermission(params).then((res) => {
+			if (generation !== this.trackingGeneration) return res;
+			const allowed = isAllowAnswer(params, res);
+			if (reserveNow && !allowed) {
+				this.setRegistry(closeSpawn(this.helperRegistry, spawnToolCallId));
+			} else if (!reserveNow && allowed && this.isOwned(owner)) {
+				this.setRegistry(openSpawn(this.helperRegistry, owner, spawnToolCallId));
 			}
 			return res;
 		});
+	}
+
+	/**
+	 * Whether `sessionId`'s request is answered at once by Auto-allow: a
+	 * routed helper's own manager, else this one. A linked helper whose
+	 * request waits in the pending queue is answered later.
+	 */
+	private answersAutomaticallyFor(sessionId: string): boolean {
+		if (!this.isKiroV3() || sessionId === this.getCurrentSessionId()) {
+			return this.permissionManager.getAutoAllow?.() === true;
+		}
+		const route = this.routes.get(sessionId);
+		if (route) return route.answersAutomatically();
+		if (this.isTabless(sessionId)) return this.permissionManager.getAutoAllow?.() === true;
+		if (isLinked(this.helperRegistry, sessionId)) return false;
+		return this.permissionManager.getAutoAllow?.() === true;
 	}
 
 	/**
@@ -1043,6 +1663,14 @@ export class AcpHandler {
 		const arrivedAt = Date.now();
 		const route = this.routes.get(id);
 		if (route) return route.routedRequestPermission(params, arrivedAt);
+		if (this.isTabless(id)) {
+			const title = params.toolCall?.title;
+			if (title) {
+				this.setRegistry(setLastActivity(this.helperRegistry, id, title));
+			}
+			const display = this.tablessDisplay(params);
+			return this.permissionManager.request(params, display);
+		}
 		if (isLinked(this.helperRegistry, id)) {
 			return new Promise((resolve) => {
 				this.enqueue(id, {
@@ -1066,7 +1694,21 @@ export class AcpHandler {
 		if (!this.isKiroV3() || sessionId === this.getCurrentSessionId()) {
 			return undefined;
 		}
+		// b3 §1 Terminals: a linked helper's own manager, tab or not.
+		if (this.helperTerminals.has(sessionId)) return undefined;
 		return this.routes.get(sessionId);
+	}
+
+	/**
+	 * The manager a non-routed terminal request uses: a linked helper's own
+	 * (b3 §1 Terminals), else this client's.
+	 */
+	private terminalsFor(sessionId: string): TerminalManager {
+		if (sessionId !== this.getCurrentSessionId()) {
+			const own = this.helperTerminals.get(sessionId);
+			if (own) return own;
+		}
+		return this.terminalManager;
 	}
 
 	// ====================================================================
@@ -1184,7 +1826,7 @@ export class AcpHandler {
 			params,
 		);
 
-		const terminalId = this.terminalManager.createTerminal({
+		const terminalId = this.terminalsFor(params.sessionId).createTerminal({
 			command: params.command,
 			args: params.args,
 			cwd: params.cwd || this.getWorkingDirectory(),
@@ -1199,7 +1841,7 @@ export class AcpHandler {
 	): Promise<acp.TerminalOutputResponse> {
 		const route = this.terminalRoute(params.sessionId);
 		if (route) return route.terminalOutput(params);
-		const result = this.terminalManager.getOutput(params.terminalId);
+		const result = this.terminalsFor(params.sessionId).getOutput(params.terminalId);
 		if (!result) {
 			throw new Error(`Terminal ${params.terminalId} not found`);
 		}
@@ -1211,7 +1853,7 @@ export class AcpHandler {
 	): Promise<acp.WaitForTerminalExitResponse> {
 		const route = this.terminalRoute(params.sessionId);
 		if (route) return await route.waitForTerminalExit(params);
-		return await this.terminalManager.waitForExit(params.terminalId);
+		return await this.terminalsFor(params.sessionId).waitForExit(params.terminalId);
 	}
 
 	killTerminal(
@@ -1219,7 +1861,7 @@ export class AcpHandler {
 	): Promise<acp.KillTerminalResponse> {
 		const route = this.terminalRoute(params.sessionId);
 		if (route) return route.killTerminal(params);
-		const success = this.terminalManager.killTerminal(params.terminalId);
+		const success = this.terminalsFor(params.sessionId).killTerminal(params.terminalId);
 		if (!success) {
 			throw new Error(`Terminal ${params.terminalId} not found`);
 		}
@@ -1231,7 +1873,7 @@ export class AcpHandler {
 	): Promise<acp.ReleaseTerminalResponse> {
 		const route = this.terminalRoute(params.sessionId);
 		if (route) return route.releaseTerminal(params);
-		const success = this.terminalManager.releaseTerminal(params.terminalId);
+		const success = this.terminalsFor(params.sessionId).releaseTerminal(params.terminalId);
 		if (!success) {
 			this.logger.log(
 				`releaseTerminal: Terminal ${params.terminalId} not found (may have been already cleaned up)`,
@@ -1262,6 +1904,18 @@ export function carriesToolOutput(meta: unknown): boolean {
 	);
 }
 
+/** b3 §6: the request's reject option, or `cancelled` when it has none. */
+function rejectAnswer(
+	params: acp.RequestPermissionRequest,
+): acp.RequestPermissionResponse {
+	const option =
+		params.options.find((o) => o.kind === "reject_once") ??
+		params.options.find((o) => o.kind === "reject_always");
+	return option
+		? { outcome: { outcome: "selected", optionId: option.optionId } }
+		: { outcome: { outcome: "cancelled" } };
+}
+
 /** Whether a permission answer picked one of the request's allow options. */
 function isAllowAnswer(
 	params: acp.RequestPermissionRequest,
@@ -1284,5 +1938,19 @@ function isConversationUpdate(kind: string): boolean {
 		kind === "agent_message_chunk" ||
 		kind === "agent_thought_chunk" ||
 		kind === "tool_call"
+	);
+}
+
+/** Whether a tracked session's Helpers tray row facts differ (b3 §12). */
+function rowFactsChanged(a: TrackedSession, b: TrackedSession): boolean {
+	return (
+		a.currentTurnId !== b.currentTurnId ||
+		a.openInteractions.join("\n") !== b.openInteractions.join("\n") ||
+		a.turnStartedAt !== b.turnStartedAt ||
+		a.lastTurnEnd !== b.lastTurnEnd ||
+		a.title !== b.title ||
+		a.reportedStatus !== b.reportedStatus ||
+		a.lastActivity !== b.lastActivity ||
+		a.parentSessionId !== b.parentSessionId
 	);
 }

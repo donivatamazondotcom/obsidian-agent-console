@@ -1,5 +1,6 @@
 import { App, Modal } from "obsidian";
 import { t } from "../i18n";
+import { helperStopLine } from "./ConfirmSessionIntentModal";
 import {
 	type BulkCloseKind,
 	deriveBulkCloseCopy,
@@ -16,6 +17,11 @@ export interface BulkCloseSummary {
 	orientation: "horizontal" | "vertical";
 	/** How many can come back with one Reopen closed session tab. */
 	reopenable: number;
+	/**
+	 * Working helpers on the closing tabs' processes ([[Agent-Spawned
+	 * Sessions]] §7); the dialog says closing stops them. Missing = 0.
+	 */
+	workingHelpers?: number;
 }
 
 /**
@@ -55,6 +61,14 @@ export class ConfirmBulkCloseModal extends Modal {
 			text: t(bodyKey, { count, label }),
 			cls: "agent-client-confirm-close-message",
 		});
+
+		const helpers = this.summary.workingHelpers ?? 0;
+		if (helpers > 0) {
+			contentEl.createEl("p", {
+				text: helperStopLine(helpers, "chats"),
+				cls: "agent-client-confirm-close-message",
+			});
+		}
 
 		contentEl.createEl("p", {
 			text: t(hintKey, { reopenable }),

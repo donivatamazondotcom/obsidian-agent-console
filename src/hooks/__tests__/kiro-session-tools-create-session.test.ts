@@ -1,8 +1,8 @@
 /**
  * Kiro V3 session tools at the hook boundary ([[Agent-Spawned Sessions]]
  * § Slice (a), cut tests T2 and T3a): `createSession` reads the live setting
- * at call time and states only `awareness`, never a saved `local` or
- * `messaging`. Entered at the public hook API with only the ACP client port
+ * at call time and states the saved `awareness`, `local` and `messaging`
+ * (b3 commit 14). Entered at the public hook API with only the ACP client port
  * mocked.
  */
 import { describe, it, expect, vi } from "vitest";
@@ -99,7 +99,8 @@ describe("createSession states Kiro session tools from live settings", () => {
 		expect((c.newSession.mock.calls[0] as unknown[])[2]).toEqual({ awareness: true });
 	});
 
-	it("T3a: a stored local or messaging never reaches newSession", async () => {
+	// b3 commit 14: all three saved switches now reach newSession.
+	it("T3a: stored local and messaging reach newSession with awareness", async () => {
 		const c = makeClient();
 		const s = makeSettings({
 			kiroSessionTools: { awareness: true, local: true, messaging: true },
@@ -110,6 +111,10 @@ describe("createSession states Kiro session tools from live settings", () => {
 		await act(async () => {
 			await result.current.createSession(KIRO);
 		});
-		expect((c.newSession.mock.calls[0] as unknown[])[2]).toEqual({ awareness: true });
+		expect((c.newSession.mock.calls[0] as unknown[])[2]).toEqual({
+			awareness: true,
+			local: true,
+			messaging: true,
+		});
 	});
 });

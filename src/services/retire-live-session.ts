@@ -30,6 +30,19 @@ export interface SessionRetirementPort {
 	 * fails.
 	 */
 	discardUnsent?: () => Promise<unknown>;
+	/**
+	 * b3 §7: working helpers on this process, read right before the
+	 * teardown, so a helper that linked while a confirm was open counts.
+	 */
+	countWorkingHelpers?: () => number;
+	/** b3 §7: after a teardown that stopped working helpers ("Stopped ‹N›"). */
+	onHelpersStopped?: (count: number) => void;
+	/**
+	 * b3 §7: a helper is linked on this process now. Read at the retire
+	 * step, so one that linked while a confirm was open still forces the
+	 * respawn the decision would have chosen.
+	 */
+	hasLinkedHelpers?: () => boolean;
 }
 
 export type SessionRetirementOutcome =
@@ -43,11 +56,16 @@ export async function retireLiveSession(
 	port: SessionRetirementPort,
 ): Promise<SessionRetirementOutcome> {
 	await port.discardUnsent?.();
+	// §7: while any helper is linked, every one of these ends the process.
+	if (retire !== "respawn" && port.hasLinkedHelpers?.() === true) {
+		await respawnCountingHelpers(port);
+		return "respawned";
+	}
 	switch (retire) {
 		case "none":
 			return "none";
 		case "respawn":
-			await port.respawn();
+			await respawnCountingHelpers(port);
 			return "respawned";
 		case "close":
 			try {
@@ -58,10 +76,16 @@ export async function retireLiveSession(
 					"session/close failed; respawning the agent instead",
 					error,
 				);
-				await port.respawn();
+				await respawnCountingHelpers(port);
 				return "respawned-after-close-failed";
 			}
 	}
+}
+
+async function respawnCountingHelpers(port: SessionRetirementPort): Promise<void> {
+	const stopped = port.countWorkingHelpers?.() ?? 0;
+	await port.respawn();
+	if (stopped > 0) port.onHelpersStopped?.(stopped);
 }
 
 // ============================================================================
@@ -131,22 +155,47 @@ export function unsentDiscardPortFor(
 	};
 }
 
+/** The AcpClient surface the close route needs (I259, b3 §5). */
+export interface ClosingTabClient extends UnsentDiscardClient {
+	retire: () => void;
+	disconnect: () => Promise<void>;
+	isAttached: () => boolean;
+	getAttachedHelperId: () => string | null;
+	releaseView: () => void;
+}
+
+/** What the close route did: released a helper (b3 §5), or null. */
+export type ClosedTabRetirement = { releasedHelperId: string } | null;
+
 /**
  * Tab close (I259): delete a never-sent session, then kill the tab's agent
- * process. Called only from the explicit close handlers with a decision they
- * took before removing the tab; view close and unmount pass `keep`, because
- * their tab state survives and comes back on restore.
+ * process. Called from every close route (tab close, pane close, view
+ * unmount; the latter pass `keep`, because their tab state survives and
+ * comes back on restore).
+ *
+ * b3 §5: a client still attached after the discard step is released, not
+ * disconnected, so closing a helper's tab never stops the helper; a client
+ * that detached meanwhile is disconnected. The helper ID is read before
+ * the release, and a release that throws after it detached still returns
+ * it (round-4 L1), so the caller can raise the record's `helperStale`.
  */
 export async function retireClosedTabClient(
-	client: UnsentDiscardClient & {
-		retire: () => void;
-		disconnect: () => Promise<void>;
-	},
+	client: ClosingTabClient,
 	decision: UnsentDiscardDecision,
 	warn: (message: string, error: unknown) => void,
-): Promise<void> {
+): Promise<ClosedTabRetirement> {
 	// I388: first, so nothing on the way out can start the agent again.
 	client.retire();
 	await discardUnsentSession(decision, unsentDiscardPortFor(client, warn));
+	const helperId = client.isAttached() ? client.getAttachedHelperId() : null;
+	if (helperId) {
+		try {
+			client.releaseView();
+		} catch (error) {
+			warn("[b3] Helper release failed after it detached", error);
+		}
+		return { releasedHelperId: helperId };
+	}
 	await client.disconnect();
+	return null;
 }

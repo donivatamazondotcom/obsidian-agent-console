@@ -55,12 +55,12 @@ describe("acp/ edge, b1 (facts only)", () => {
 		expect(handler.getPendingQueue().items.H).toHaveLength(1);
 	});
 
-	it("T5: a roster row naming an owned parent links the helper; its queue waits for a route (b2)", async () => {
+	it("T5: a roster row naming an owned parent links the helper; with no tab taking it, its queue is discarded (b3 §1)", async () => {
 		const { handler } = makeHandler();
 		await handler.sessionUpdate(upd("H", chunk));
 		await handler.sessionsChanged({ upserted: [{ sessionId: "H", parentSessionId: "P" }] });
 		expect(handler.getHelperRegistry().sessions.H.parentSessionId).toBe("P");
-		expect(handler.getPendingQueue().items.H).toHaveLength(1);
+		expect(handler.getPendingQueue().items.H).toBeUndefined();
 	});
 
 	it("T5: the create_session tool output links too; a replayed one doesn't", async () => {
@@ -262,6 +262,45 @@ describe("acp/ edge, b1 (facts only)", () => {
 		await handler.sessionUpdate(upd("S", tstart("st")));
 		expect(handler.getHelperRegistry().sessions.S).toBeUndefined();
 		expect(handler.getPendingQueue().items.S).toBeUndefined();
+	});
+});
+
+// b3 commit 13 (§8, T19): the working row the handler writes after a held
+// turn_start, with the spawn answered by the fake manager (open spawn).
+describe("§8 working row while a spawn is open", () => {
+	const rowsFor = (received: SessionUpdate[]) =>
+		received.flatMap((u) => (u.type === "session_working_here" ? [u.workingSessionId] : []));
+	const spawnFailed = (toolCallId: string) => ({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
+
+	it("links with no row when the call completes with that ID", async () => {
+		const { handler, received } = makeHandler();
+		await handler.sessionUpdate(upd("P", tstart("pt")));
+		await handler.requestPermission(spawnPermission("P", "c1"));
+		expect(handler.getHelperRegistry().sessions.P.openSpawns).toHaveLength(1);
+		await handler.sessionUpdate(upd("X", tstart("xt")));
+		expect(rowsFor(received)).toEqual([]);
+		await handler.sessionUpdate(upd("P", linkOutput("c1", "X")));
+		expect(rowsFor(received)).toEqual([]);
+	});
+
+	it("shows the row when the call fails and the turn is still open", async () => {
+		const { handler, received } = makeHandler();
+		await handler.sessionUpdate(upd("P", tstart("pt")));
+		await handler.requestPermission(spawnPermission("P", "c1"));
+		await handler.sessionUpdate(upd("X", tstart("xt")));
+		expect(rowsFor(received)).toEqual([]);
+		await handler.sessionUpdate(upd("P", spawnFailed("c1")));
+		expect(rowsFor(received)).toEqual(["X"]);
+	});
+
+	it("a held turn_start whose turn ended before the spawn closed shows nothing", async () => {
+		const { handler, received } = makeHandler();
+		await handler.sessionUpdate(upd("P", tstart("pt")));
+		await handler.requestPermission(spawnPermission("P", "c1"));
+		await handler.sessionUpdate(upd("X", tstart("xt")));
+		await handler.sessionUpdate(upd("X", tend("xt")));
+		await handler.sessionUpdate(upd("P", spawnFailed("c1")));
+		expect(rowsFor(received)).toEqual([]);
 	});
 });
 

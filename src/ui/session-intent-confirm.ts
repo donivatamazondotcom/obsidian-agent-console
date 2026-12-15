@@ -22,7 +22,16 @@
  */
 
 /** Which transition is being confirmed. Drives the per-case copy + buttons. */
-export type SessionIntentKind = "switch-agent" | "new-chat" | "reload";
+export type SessionIntentKind =
+	| "switch-agent"
+	| "new-chat"
+	| "reload"
+	/**
+	 * [[Agent-Spawned Sessions]] §7: an action with no confirm of its own
+	 * (soft reload, New chat in directory, or one whose usual confirm doesn't
+	 * show) asks only because helpers are working.
+	 */
+	| "stop-helpers";
 
 /** What the modal needs to render the right copy and offer the right choice. */
 export interface SessionIntentConfirmRequest {
@@ -34,6 +43,11 @@ export interface SessionIntentConfirmRequest {
 	 * only non-cancel choice is to proceed and leave the transcript behind.
 	 */
 	canCarryOver: boolean;
+	/**
+	 * §7: working helpers this action stops; the dialog adds the helper
+	 * line when above 0. Missing means none.
+	 */
+	workingHelpers?: number;
 }
 
 /** The user's decision from the confirm/carry-over modal. */

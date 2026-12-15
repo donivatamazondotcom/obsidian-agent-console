@@ -2,6 +2,7 @@ import { migrateContextNoteSettings } from "./services/settings-migration";
 import type { TabListSort } from "./types/tab-search";
 import type { UnsentDiscardDecision } from "./resolvers/unsent-discard";
 import { retireClosedTabClient } from "./services/retire-live-session";
+import { HelperConnectionStore } from "./services/helper-connection-store";
 import { initLocale, t } from "./i18n";
 import type { LanguageSetting } from "./i18n";
 import {
@@ -330,6 +331,15 @@ export interface AgentClientPluginSettings {
 	confirmCloseWithMultipleTabs: boolean;
 
 	/**
+	 * Most helper sessions working at once per Kiro process (b3 §6), 1–20,
+	 * or `null` for Unlimited; default 8. A `create_session` request at the
+	 * limit is rejected before Auto-allow. The key keeps its b2 name; the
+	 * setting reads "Most helpers working at once". See
+	 * [[Agent-Spawned Sessions]] §6.
+	 */
+	helperTabLimit: number | null;
+
+	/**
 	 * Vault folder scanned for Quick Prompts (one markdown note per prompt).
 	 * Default `Quick Prompts`. See [[Agent Console Quick Prompts and Workflows]].
 	 */
@@ -430,6 +440,12 @@ export default class AgentClientPlugin extends Plugin {
 
 	/** Map of viewId to AcpClient for multi-session support */
 	private _acpClients: Map<string, AcpClient> = new Map();
+
+	/**
+	 * Attached panels' active, draft and queued state per parent connection
+	 * ([[Agent-Spawned Sessions]] §7 Busy signal).
+	 */
+	readonly helperConnections = new HelperConnectionStore();
 
 	/**
 	 * Single owner of pending MCP sign-in state across all views.
@@ -1172,11 +1188,21 @@ export default class AgentClientPlugin extends Plugin {
 			try {
 				// I259: an explicit tab close deletes a never-sent session
 				// first. View close, unmount and unload pass nothing (keep).
-				await retireClosedTabClient(
+				const retired = await retireClosedTabClient(
 					client,
 					unsentDiscard ?? { kind: "keep", reason: "no-session" },
 					(message, error) => getLogger().warn(message, error),
 				);
+				// b3 §5: the helper keeps working with no tab, so its record
+				// is stale until a tab that renders its replay saves again.
+				// The client holds no SessionStore; the plugin does.
+				if (retired) {
+					await this.settingsService.sessionStore
+						.markHelperStale(retired.releasedHelperId)
+						.catch((error: unknown) =>
+							getLogger().warn("[b3] markHelperStale failed:", error),
+						);
+				}
 			} catch (error) {
 				getLogger().warn(
 					`Failed to disconnect client for view ${viewId}:`,
@@ -1565,16 +1591,6 @@ export default class AgentClientPlugin extends Plugin {
 			}
 		}
 		return null;
-	}
-
-	/**
-	 * Dev only ([[Agent-Spawned Sessions]] b2 smoke): turn helper sessions on
-	 * for tabs opened after this call. In memory; a reload clears it. Called
-	 * from the console as
-	 * `app.plugins.plugins["agent-console"].setDevSessionToolsOverride({ local: true })`.
-	 */
-	setDevSessionToolsOverride(override: { local?: boolean } | null): void {
-		this.settingsService.setDevSessionToolsOverride(override);
 	}
 
 	/**

@@ -54,6 +54,10 @@ function makeClosingClient() {
 		disconnect: vi.fn(async () => {
 			log.push("disconnect");
 		}),
+		// b3 §5: never attached, so the close route disconnects.
+		isAttached: () => false,
+		getAttachedHelperId: () => null,
+		releaseView: vi.fn(),
 	};
 	return { client, log, releaseDelete };
 }

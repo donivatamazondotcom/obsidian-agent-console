@@ -164,6 +164,13 @@ export interface DecideSessionIntentParams {
 	 * goes to the helper on the parent's connection.
 	 */
 	attached?: boolean;
+	/**
+	 * A helper is linked on this tab's process ([[Agent-Spawned Sessions]]
+	 * §7). Every recreate then ends the process (`respawn`), an agent
+	 * switch included, so each helper detaches and no closed parent is left
+	 * for a helper's reply to wake unseen. Missing means none.
+	 */
+	hasLinkedHelpers?: boolean;
 }
 
 /**
@@ -185,6 +192,7 @@ export function decideSessionIntent(
 		messageCount,
 		closesSessions,
 		attached = false,
+		hasLinkedHelpers = false,
 	} = params;
 
 	const targetAgent = requestedAgentId || currentAgentId;
@@ -195,12 +203,16 @@ export function decideSessionIntent(
 	// I210: a recreate on the SAME process must not leave the old session
 	// running. A different agent needs nothing here — initialize() replaces
 	// the process when the agent id changes.
-	const retire: SessionRetirement =
-		attached || !hasSession || isSwitch
-			? "none"
-			: closesSessions
-				? "close"
-				: "respawn";
+	// §7: with a linked helper, end the process whatever the agent can do.
+	const retire: SessionRetirement = attached
+		? "none"
+		: hasLinkedHelpers
+			? "respawn"
+			: !hasSession || isSwitch
+				? "none"
+				: closesSessions
+					? "close"
+					: "respawn";
 
 	switch (intent) {
 		case "soft-reload":

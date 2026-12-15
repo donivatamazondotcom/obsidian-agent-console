@@ -77,6 +77,7 @@ src/
 │   ├── server-session-cache.ts  # The only reader/writer of serverSessionCache (last session/list per launch, keyed by agentLaunchKey, never agent id) + its settings-edge validation (I270)
 │   ├── session-store.ts         # Single serialized writer of record for savedSessions metadata/title (I114), keyed by recordId (I269)
 │   ├── paste-and-send.ts        # Paste and send's clipboard step: runPasteAndSend (read → deliver or a no-text / couldn't-read notice) + createClipboardReader (Electron system clipboard, navigator fallback)
+│   ├── helper-connection-store.ts # Agent-Spawned Sessions §7: per-parent-session store of attached tabs' active, draft and queued state, read by the parent's `helpers` hold
 │   ├── turn-activity-store.ts   # Chat Timestamps PR 3: per-panel store for the live line and running-row texts (no React); ChatPanel's ticker is its only publisher; reset() keeps the header total; the line's title (an open tool call's name) is its own string
 │   ├── local-day-store.ts       # Chat Timestamps: the plugin's one day store (today's local bounds + time zone) for useSyncExternalStore; per-view focus/visibility re-checks, one always-rescheduling midnight timer, dispose() on unload
 │   ├── mcp-auth-manager.ts      # Single owner of pending MCP sign-in state + queue-aware Notice lifecycle
@@ -180,6 +181,7 @@ src/
 │   ├── LinkOriginBanner.tsx     # One-line "Opened by link · Agent · Mode" banner for a tab whose agent/mode a link chose
 │   ├── CarriedOverPreview.tsx   # Read-only carried-over conversation block (agent switch)
 │   ├── ConfirmSessionIntentModal.ts # Confirm-before-clearing modal (switch / new-chat / hard-reload)
+│   ├── ConfirmHelperCloseModal.ts # Agent-Spawned Sessions §7: "‹N› helper sessions are still working" confirm for closing a parent tab (view-owned)
 │   ├── CorruptionRecoveryModal.ts # Corrupt persisted-state recovery modal
 │   ├── ConfirmCloseModal.ts     # Confirm-before-closing-panel modal (focused Cmd+W with 2+ tabs)
 │   ├── ConfirmBulkCloseModal.ts # Confirm before Close others / Close to the right closes 2+ chats (view-owned; reopenable count hint)
@@ -192,6 +194,8 @@ src/
 │   ├── chat-view-type.ts        # I157: namespaced "agent-console-chat-view" view-type constant (avoids collision with upstream Agent Client)
 │   ├── TabBar.tsx               # Tab bar UI for parallel agent sessions (drag-reorder, +button, status icons)
 │   ├── HelperBanner.tsx         # Banner above a helper tab's messages: "Started by ‹parent›" (a button while the parent tab is open), the shared-folder line and the agent's reported status
+│   ├── HelperTray.tsx           # Agent-Spawned Sessions b3 §12: the Helpers list above the composer of a process-owning tab (header counts, collapse, one row per helper with state, ref-written time, Stop and Review)
+│   ├── helper-link-ports.ts     # Agent-Spawned Sessions b3 delta-2: createHelperLinkPorts (stable tool-call-row ports), createHelperTitleRule (the title rule over saved records for the sender name and approval line), useHelperTitle (per-row useSyncExternalStore, re-renders only on that helper's title change)
 │   ├── TabRail.tsx              # Vertical tab rail (Tab display: Vertical): status-icon keys, piano-key flyouts, resize handle; owns the rail width state ([[Agent Console Vertical Tab Rail]])
 │   ├── TabsLayout.tsx           # One-root, fixed-slot layout for strip or rail + useTabDisplay (primitive subscription) so a display switch never remounts a panel; optional `notice` slot above the panels
 │   ├── WhatsNewCard.tsx         # "What's new" card shown once per chat view after an update (I300) + useWhatsNewNotice (stable element, called above ChatView's zero-tab early return); memoized, three primitive subscriptions
@@ -255,6 +259,8 @@ src/
 │   ├── rail-renaming-mark.ts       # deriveRailRenamingMark — I387: where a rail key shows a running Rename with AI (beside the name, or a corner badge on the icons-only rail; the state icon always stays)
 │   ├── ai-rename-start.ts          # decideAiRenameStart — I387: a Rename with AI click asks now, wakes the tab first (through useLazySession.wakeNow), or reports no-content / unsupported; no lifecycle input
 │   ├── helper-tab.ts               # Agent-Spawned Sessions: engine titles, the helper parent and sender labels, the attachment-epoch guard (decideEpochStop, makeEpochGuard), rowForkBlocked, hasSentUserMessage
+│   ├── helper-tray.ts              # Agent-Spawned Sessions b3 §12: deriveHelperTitle (one title rule: a user rename, engine title, record title, short ID), deriveHelperRow, deriveTrayHeader, visibleTrayRows, decideHelperReview — pure tray decisions from registry facts
+│   ├── intent-confirm.ts           # decideIntentConfirm — Agent-Spawned Sessions §7: merge the helper line into New chat, agent switch and hard reload confirms, or a "stop-helpers" confirm of its own (soft reload, New chat in directory)
 │   ├── turn-prompt.ts              # isTurnPrompt, hasConversation, findTurnStampCarriers — the engine-started turn's anchor row counts as a turn prompt (§11)
 │   ├── bulk-close-targets.ts       # deriveBulkCloseTargets (tab ids frozen at click), deriveBulkClosePlan (confirm-time positions + kept-neighbor anchors), deriveBulkCloseCopy (modal body/hint keys)
 │   ├── group-reopen-activation.ts  # decideGroupReopenActivation — active tab after a group reopen (one → it; 2+ → keep active, else lowest position)

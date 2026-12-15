@@ -34,7 +34,11 @@ import {
 	deriveSessionRecordTitle,
 	resolveSessionMetadataWrite,
 } from "./session-metadata";
-import { findSessionRecord, newRecordId } from "./session-record";
+import {
+	findSessionRecord,
+	newRecordId,
+	withoutHelperFields,
+} from "./session-record";
 
 /**
  * Minimal persistence port the SessionStore owns. A subset of ISettingsAccess
@@ -116,6 +120,8 @@ export class SessionStore {
 			kiroEngine?: "v2" | "v3";
 			/** The save at the end of a turn: stamps `lastTurnAt`. */
 			turnEnded?: boolean;
+			/** b3: the `helperStale` value the tab noted at its replay's start. */
+			helperSyncedTo?: number;
 			now?: string;
 		},
 	): Promise<string | null> {
@@ -141,6 +147,7 @@ export class SessionStore {
 				seedTitle: params.seedTitle ?? null,
 				kiroEngine: params.kiroEngine,
 				turnEnded: params.turnEnded === true,
+				helperSyncedTo: params.helperSyncedTo,
 			});
 			if (write) await this.port.saveSession(write);
 			return recordId;
@@ -173,7 +180,10 @@ export class SessionStore {
 				return existing.recordId;
 			}
 			await this.port.saveSession({
-				...existing,
+				// b3: a fallback to a new session is no longer that helper.
+				...(existing.sessionId !== params.sessionId
+					? withoutHelperFields(existing)
+					: existing),
 				sessionId: params.sessionId,
 				...(params.kiroEngine ? { kiroEngine: params.kiroEngine } : {}),
 			});
@@ -200,6 +210,11 @@ export class SessionStore {
 			 * the serialized section, so a rename queued first always wins.
 			 */
 			keepCustom?: boolean;
+			/**
+			 * b3: a title for a helper no tab shows: write it without moving
+			 * the record to the top of Session History.
+			 */
+			keepRecency?: boolean;
 			now?: string;
 		},
 	): Promise<string | null> {
@@ -220,7 +235,7 @@ export class SessionStore {
 				await this.port.saveSession({
 					...existing,
 					title: resolved,
-					updatedAt: now,
+					...(params.keepRecency ? {} : { updatedAt: now }),
 				});
 				return existing.recordId;
 			}
@@ -303,6 +318,68 @@ export class SessionStore {
 				return recordId;
 			}
 			return null;
+		});
+	}
+
+	/**
+	 * b3 §1 step 1: the record of a helper that linked with no tab holding
+	 * it. Creates one with no messages, `helperOf` and `helperStale: 1` when
+	 * no record holds the session; otherwise raises `helperStale` and sets
+	 * `helperOf` when it is missing, keeping the title and recency. Every
+	 * link marks the record stale. An exception to [[Session History
+	 * Invariants]] invariant 1, like `applySuggestedTitle`'s early create: a
+	 * record with no file loads as an empty transcript. Resolves to the
+	 * record id.
+	 */
+	recordHelperLink(params: {
+		sessionId: string;
+		parentSessionId: string;
+		agentId: string;
+		cwd: string;
+		title: string;
+		now?: string;
+	}): Promise<string | null> {
+		return this.enqueue(async () => {
+			if (!params.sessionId || !params.agentId) return null;
+			const existing = this.find({ sessionId: params.sessionId });
+			if (existing) {
+				await this.port.saveSession({
+					...existing,
+					helperOf: existing.helperOf ?? params.parentSessionId,
+					helperStale: (existing.helperStale ?? 0) + 1,
+				});
+				return existing.recordId;
+			}
+			const now = params.now ?? new Date().toISOString();
+			const recordId = newRecordId();
+			await this.port.saveSession({
+				recordId,
+				sessionId: params.sessionId,
+				agentId: params.agentId,
+				cwd: params.cwd,
+				title: params.title,
+				createdAt: now,
+				updatedAt: now,
+				helperOf: params.parentSessionId,
+				helperStale: 1,
+			});
+			return recordId;
+		});
+	}
+
+	/**
+	 * b3: raise a helper record's `helperStale` (its tab released it, or the
+	 * §8 drop let it go), so the next not-live open replays it from the
+	 * engine. Writes nothing for a record without `helperOf` or no record.
+	 */
+	markHelperStale(sessionId: string): Promise<void> {
+		return this.enqueue(async () => {
+			const existing = this.find({ sessionId });
+			if (!existing?.helperOf) return;
+			await this.port.saveSession({
+				...existing,
+				helperStale: (existing.helperStale ?? 0) + 1,
+			});
 		});
 	}
 

@@ -25,6 +25,14 @@ import {
 afterEach(cleanup);
 
 describe("HelperBanner (§2 Marking)", () => {
+	it("hides the separator from assistive tech (UX rules check)", () => {
+		const { container } = render(
+			<HelperBanner parentLabel="Plan the release" parentOpen onRevealParent={vi.fn()} reportedStatus={null} />,
+		);
+		const sep = container.querySelector('[aria-hidden="true"]');
+		expect(sep?.textContent).toBe(" · ");
+	});
+
 	it("names an open parent as a native button that switches to it", () => {
 		const onRevealParent = vi.fn();
 		const { container } = render(
@@ -94,6 +102,8 @@ describe("runHelperAttach (§1 Stopped row, §2 Attach signal)", () => {
 				rows.push([kind, text]);
 			},
 			parentLabel: () => "Plan the release",
+			attachedAsHelper: () => true,
+			claimRunsInRow: () => true,
 			...over,
 		};
 		return { p, calls, rows };
@@ -127,6 +137,40 @@ describe("runHelperAttach (§1 Stopped row, §2 Attach signal)", () => {
 		expect(rows[0]?.[1]).toBe(
 			"Stopped 1 helper session because abcdef12's Kiro process loaded this session.",
 		);
+	});
+
+	// b3 commit 13, §2 Marking: a tab attached by §8 (not a helper) gets the
+	// "now runs in" row, before adopt; a helper tab gets none.
+	it("a §8 attach writes the 'now runs in' row naming the process's tab, before adopt", () => {
+		const { p, calls, rows } = ports({ attachedAsHelper: () => false });
+		runHelperAttach(change(0), p);
+		expect(calls).toEqual(["caps", "row:now_runs_in", "started", "adopt:H"]);
+		expect(rows[0]?.[1]).toBe("This chat now runs in Plan the release's Kiro process.");
+	});
+
+	it("a §8 attach names the process's session by short ID when no tab holds it", () => {
+		const { p, rows } = ports({ attachedAsHelper: () => false, parentLabel: () => null });
+		runHelperAttach(change(0), p);
+		expect(rows).toEqual([["now_runs_in", "This chat now runs in abcdef12's Kiro process."]]);
+	});
+
+	it("a §8 attach replayed on remount (same epoch) writes the row once (review L3)", () => {
+		let claimed = false;
+		const claimRunsInRow = () => {
+			if (claimed) return false;
+			claimed = true;
+			return true;
+		};
+		const { p, rows } = ports({ attachedAsHelper: () => false, claimRunsInRow });
+		runHelperAttach(change(0), p);
+		runHelperAttach(change(0), p);
+		expect(rows.map((r) => r[0])).toEqual(["now_runs_in"]);
+	});
+
+	it("a helper attach writes no 'now runs in' row", () => {
+		const { rows, p } = ports();
+		runHelperAttach(change(0), p);
+		expect(rows).toEqual([]);
 	});
 });
 

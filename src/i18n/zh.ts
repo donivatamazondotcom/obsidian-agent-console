@@ -468,6 +468,31 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.sessionIntent.reloadBody":
 		"这会重新开始对话。当前对话会保存在历史中。",
 	"modals.sessionIntent.reloadConfirm": "重新加载",
+	"modals.helperStop.title": "要停止辅助会话吗？",
+	"modals.helperStop.confirm": "停止",
+	"modals.helperStop.line_one": "1 个辅助会话仍在工作。此操作会停止它。",
+	"modals.helperStop.line_other": "{count} 个辅助会话仍在工作。此操作会停止它们。",
+	"modals.helperStop.closeTabTitle": "要关闭此聊天吗？",
+	"modals.helperStop.closeTabConfirm": "关闭",
+	"modals.helperStop.closeChatsTitle": "要关闭这些聊天吗？",
+	"modals.helperStop.closeTabLine_one": "1 个辅助会话仍在工作。关闭此标签页会停止它。",
+	"modals.helperStop.closeTabLine_other": "{count} 个辅助会话仍在工作。关闭此标签页会停止它们。",
+	"modals.helperStop.closeChatsLine_one": "1 个辅助会话仍在工作。关闭这些聊天会停止它。",
+	"modals.helperStop.closeChatsLine_other": "{count} 个辅助会话仍在工作。关闭这些聊天会停止它们。",
+	"chat.messages.sessionWorkingHere": "会话 {name} 正在此标签页的 Kiro 进程中工作。",
+	"chat.messages.nowRunsIn": "此聊天现在在 {parent} 的 Kiro 进程中运行。",
+	"settings.kiroSessionTools.local.name": "启动辅助会话",
+	"settings.kiroSessionTools.local.desc":
+		"允许智能体启动辅助会话。每个辅助会话显示在聊天上方的辅助列表中，你可以查看它在做什么、停止它或在标签页中打开它。它的批准请求会出现在此聊天中。除非开启自动允许，Kiro 每次启动前都会询问。辅助会话在同一文件夹中工作，可以编辑相同的文件，你在此聊天中做出的“始终允许”选择也适用于它们。更改将应用于新聊天。",
+	"settings.kiroSessionTools.messaging.name": "向其他会话发送消息",
+	"settings.kiroSessionTools.messaging.desc":
+		"允许此会话向不是它启动的会话发送消息。仅在同一 Kiro 进程中的会话之间有效，目前即一个标签页及其辅助会话。更改将应用于新聊天。",
+	"settings.helperTabLimit.name": "同时工作的辅助会话上限",
+	"settings.helperTabLimit.desc":
+		"一个 Kiro 进程中可同时工作或启动的辅助会话数量。达到上限时，Agent Console 会拒绝 Kiro 再启动一个的请求，并在聊天中说明。",
+	"settings.helperTabLimit.unlimited": "无限制",
+	"chat.messages.helpersStoppedHere_one": "已停止 1 个辅助会话。",
+	"chat.messages.helpersStoppedHere_other": "已停止 {count} 个辅助会话。",
 	"modals.deleteSession.title": "删除会话？",
 	"modals.deleteSession.body": "确定要删除“{title}”吗？",
 	"modals.deleteSession.hint":

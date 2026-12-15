@@ -39,12 +39,82 @@ export function shouldConfirmClose(tabCount: number, enabled: boolean): boolean 
 export function requestBulkClose(args: {
 	count: number;
 	enabled: boolean;
-	confirm: (run: () => void) => void;
+	/** Working helpers on the closing tabs' processes (b3 §7). Missing = 0. */
+	workingHelpers?: number;
+	/** The bulk confirm, with the helper line when `workingHelpers` > 0. */
+	confirm: (run: () => void, workingHelpers: number) => void;
+	/** The helper confirm alone, when the bulk confirm doesn't show. */
+	confirmHelpers?: (run: () => void, workingHelpers: number) => void;
 	run: () => void;
 }): void {
-	if (!shouldConfirmClose(args.count, args.enabled)) {
-		args.run();
-		return;
+	const plan = planCloseConfirm({
+		count: args.count,
+		enabled: args.enabled,
+		workingHelpers: args.workingHelpers ?? 0,
+	});
+	switch (plan.kind) {
+		case "none":
+			args.run();
+			return;
+		case "tabs":
+			args.confirm(args.run, plan.workingHelpers);
+			return;
+		case "helpers":
+			if (args.confirmHelpers) {
+				args.confirmHelpers(args.run, plan.workingHelpers);
+			} else {
+				args.confirm(args.run, plan.workingHelpers);
+			}
+			return;
 	}
-	args.confirm(args.run);
+}
+
+/**
+ * [[Agent-Spawned Sessions]] §7 One close gate: what closing tabs asks.
+ * The multi-tab or bulk confirm shows when its own rule holds, with the
+ * helper line when helpers work; otherwise working helpers get their own
+ * confirm (the multi-tab setting doesn't turn it off); otherwise nothing.
+ */
+export type CloseConfirmPlan =
+	| { kind: "none" }
+	| { kind: "tabs"; workingHelpers: number }
+	| { kind: "helpers"; workingHelpers: number };
+
+export function planCloseConfirm(args: {
+	count: number;
+	enabled: boolean;
+	workingHelpers: number;
+}): CloseConfirmPlan {
+	if (shouldConfirmClose(args.count, args.enabled)) {
+		return { kind: "tabs", workingHelpers: args.workingHelpers };
+	}
+	if (args.workingHelpers > 0) {
+		return { kind: "helpers", workingHelpers: args.workingHelpers };
+	}
+	return { kind: "none" };
+}
+
+/** The client surface the close gate reads. */
+export interface ClosingHelperClient {
+	isAttached: () => boolean;
+	countWorkingHelpers: () => number;
+}
+
+/**
+ * Working helpers over the process-owning tabs being closed (§7). Attached
+ * tabs are skipped: closing a helper's tab never stops it (b3 §5), so
+ * closing a working helper's tab alone, or through Close others with its
+ * parent left open, asks nothing.
+ */
+export function countClosingHelpers(
+	ids: readonly string[],
+	getClient: (tabId: string) => ClosingHelperClient | undefined,
+): number {
+	let n = 0;
+	for (const id of ids) {
+		const client = getClient(id);
+		if (!client || client.isAttached()) continue;
+		n += client.countWorkingHelpers();
+	}
+	return n;
 }

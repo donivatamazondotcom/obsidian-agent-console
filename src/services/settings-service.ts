@@ -47,13 +47,6 @@ export interface ISettingsAccess {
 	getSnapshot(): AgentClientPluginSettings;
 
 	/**
-	 * b2's dev-only session tools override ([[Agent-Spawned Sessions]]
-	 * Delivery plan): held in memory, never persisted, cleared by a reload.
-	 * Optional so older fakes keep working.
-	 */
-	getDevSessionToolsOverride?(): { local?: boolean } | null;
-
-	/**
 	 * The single serialized writer of record for `savedSessions` metadata
 	 * (I114). Every metadata/title write — turn-end, AI title, rename, fork,
 	 * first-message — routes through this one instance so no writer acts on a
@@ -284,16 +277,6 @@ export class SettingsService implements ISettingsAccess {
 	 * @returns Current plugin settings
 	 */
 	getSnapshot = (): AgentClientPluginSettings => this.state;
-
-	private devSessionToolsOverride: { local?: boolean } | null = null;
-
-	getDevSessionToolsOverride = (): { local?: boolean } | null =>
-		this.devSessionToolsOverride;
-
-	/** Dev only: see `getDevSessionToolsOverride`. Never written to disk. */
-	setDevSessionToolsOverride(override: { local?: boolean } | null): void {
-		this.devSessionToolsOverride = override ? { ...override } : null;
-	}
 
 	/**
 	 * Update plugin settings.

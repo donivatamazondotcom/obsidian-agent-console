@@ -1,3 +1,4 @@
+import type { ChatMessage } from "../types/chat";
 import {
 	NO_AGENT_CAPABILITIES,
 	type AgentCapabilities,
@@ -50,6 +51,12 @@ export interface LoadExistingSessionFlowArgs {
 	 * Default true (unchanged I264 behavior).
 	 */
 	hasLocalRecord?: boolean;
+	/**
+	 * b3 §2: a load that must replay a conversation even with nothing on
+	 * screen (a helper record with messages held as the fallback), so an
+	 * empty replay is the I264 `empty` failure. Default false.
+	 */
+	expectsConversation?: boolean;
 	loadSession: (sessionId: string, cwd: string) => Promise<SessionResult>;
 	onLoaded: (result: SessionResult) => void;
 	setIgnoreUpdates: (ignore: boolean) => void;
@@ -77,7 +84,8 @@ export async function loadExistingSessionFlow(
 		// chat: fail, so the owner starts a new session with the transcript.
 		const replay = decideLoadReplay({
 			replayedConversationUpdates: result.replayedConversationUpdates,
-			expectsConversation: haveLocalHistory || !hasLocalRecord,
+			expectsConversation:
+				haveLocalHistory || !hasLocalRecord || args.expectsConversation === true,
 		});
 		if (replay.kind === "empty") {
 			return {
@@ -113,6 +121,8 @@ export interface ReconnectClientPort {
 	 * Optional: older fakes lack it, and a missing one isn't attached.
 	 */
 	isAttached?: () => boolean;
+	/** b3 §2 step 4: attached for an on-demand open (the load replays). */
+	isAttachedForLoad?: () => boolean;
 	getInitializeResult: () => {
 		capabilities: AgentCapabilities;
 		/** Engine the process was launched with (I235). */
@@ -153,10 +163,33 @@ export interface ReconnectExistingSessionArgs {
 	/** A resume attempt threw; the flow falls back to load. Logging only. */
 	onResumeError?: (error: unknown) => void;
 	/**
+	 * b3 §2 step 4: an on-demand helper tab is about to send `session/load`
+	 * and render the replay. ChatPanel clears the transcript (a retry shows
+	 * only the replay, the failure row included) and notes the record's
+	 * `helperStale` value.
+	 */
+	onAttachedReplay?: () => void;
+	/**
 	 * Engine the chat last ran on, from `resolveStoredSessionEngine` (D2).
 	 * Undefined → unknown (old data), which loads as before.
 	 */
 	storedEngine?: SessionEngine;
+	/**
+	 * b3 §2 "Opening a helper that isn't live": the tab mounted empty with
+	 * the record's messages held. The load renders the replay; a failure
+	 * puts the held transcript on screen before the owner's fallback.
+	 */
+	helperRecordLoad?: HelperRecordLoad;
+}
+
+/** b3 §2: a not-live helper's record, loaded from the engine. */
+export interface HelperRecordLoad {
+	/** The record's transcript, held as the fallback. */
+	held: ChatMessage[];
+	/** Note the record's `helperStale` for this tab's saves, before the load. */
+	onReplayStart: () => void;
+	/** Put the held transcript on screen (any failure). */
+	showRecord: (held: ChatMessage[]) => void;
 }
 
 /**
@@ -180,6 +213,22 @@ export interface ReconnectExistingSessionArgs {
 export async function reconnectExistingSession(
 	args: ReconnectExistingSessionArgs,
 ): Promise<SessionAcquisitionResult> {
+	const helper = args.client.isAttached?.() ? undefined : args.helperRecordLoad;
+	if (!helper) return reconnectInner(args);
+	helper.onReplayStart();
+	const result = await reconnectInner({
+		...args,
+		// The tab mounted empty: the replay is the transcript.
+		haveLocalHistory: () => false,
+		expectsConversation: helper.held.length > 0,
+	});
+	if (!result.ok && helper.held.length > 0) helper.showRecord(helper.held);
+	return result;
+}
+
+async function reconnectInner(
+	args: ReconnectExistingSessionArgs & { expectsConversation?: boolean },
+): Promise<SessionAcquisitionResult> {
 	const { sessionId, cwd, client } = args;
 	args.onAttemptStart?.();
 	if (!client.isInitialized()) {
@@ -197,6 +246,10 @@ export async function reconnectExistingSession(
 	// sends nothing and replays nothing, so there is no replay to suppress,
 	// no resume, and no engine to compare (the parent's engine runs it).
 	if (client.isAttached?.()) {
+		// b3 §2 step 4: a load-mode attach renders the replay from an empty
+		// transcript, and any failure keeps the tab on the parent's process.
+		const forLoad = client.isAttachedForLoad?.() === true;
+		if (forLoad) args.onAttachedReplay?.();
 		try {
 			const result = await client.loadSession(sessionId, cwd);
 			args.onLoaded(result);
@@ -205,7 +258,7 @@ export async function reconnectExistingSession(
 			return {
 				ok: false,
 				error: err instanceof Error ? err : new Error(String(err)),
-				failure: classifyRestoreError(err),
+				failure: forLoad ? "attached" : classifyRestoreError(err),
 			};
 		}
 	}
@@ -245,6 +298,7 @@ export async function reconnectExistingSession(
 		cwd,
 		haveLocalHistory,
 		hasLocalRecord: args.hasLocalRecord?.() ?? true,
+		expectsConversation: args.expectsConversation,
 		loadSession: (id, c) => client.loadSession(id, c),
 		onLoaded: args.onLoaded,
 		setIgnoreUpdates: args.setIgnoreUpdates,

@@ -9,9 +9,12 @@ import { setIcon } from "obsidian";
 export function LucideIcon({
 	name,
 	className,
+	decorative,
 }: {
 	name: string;
 	className?: string;
+	/** Hide the icon from assistive tech (a label or word beside it says the same). */
+	decorative?: boolean;
 }) {
 	const ref = useRef<HTMLSpanElement>(null);
 
@@ -21,7 +24,13 @@ export function LucideIcon({
 		}
 	}, [name]);
 
-	return <span ref={ref} className={className} />;
+	return (
+		<span
+			ref={ref}
+			className={className}
+			aria-hidden={decorative ? "true" : undefined}
+		/>
+	);
 }
 
 interface HeaderButtonProps {

@@ -124,6 +124,10 @@ export interface CustomAgentSettings extends BaseAgentSettings {
 export interface KiroSessionToolsSettings {
 	/** "Find other sessions": list, search and read saved session summaries. */
 	awareness?: true;
+	/** "Start helper sessions" (`sessionTools.local`). */
+	local?: true;
+	/** "Message other sessions" (`sessionTools.messaging`). */
+	messaging?: true;
 }
 
 /**

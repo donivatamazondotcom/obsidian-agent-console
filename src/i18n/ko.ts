@@ -480,6 +480,31 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.sessionIntent.reloadBody":
 		"대화를 새로 시작합니다. 현재 대화는 기록에 저장됩니다.",
 	"modals.sessionIntent.reloadConfirm": "다시 시작",
+	"modals.helperStop.title": "도우미 세션을 중지할까요?",
+	"modals.helperStop.confirm": "중지",
+	"modals.helperStop.line_one": "도우미 세션 1개가 아직 작업 중입니다. 이 작업을 하면 중지됩니다.",
+	"modals.helperStop.line_other": "도우미 세션 {count}개가 아직 작업 중입니다. 이 작업을 하면 중지됩니다.",
+	"modals.helperStop.closeTabTitle": "이 채팅을 닫을까요?",
+	"modals.helperStop.closeTabConfirm": "닫기",
+	"modals.helperStop.closeChatsTitle": "이 채팅들을 닫을까요?",
+	"modals.helperStop.closeTabLine_one": "도우미 세션 1개가 아직 작업 중입니다. 이 탭을 닫으면 중지됩니다.",
+	"modals.helperStop.closeTabLine_other": "도우미 세션 {count}개가 아직 작업 중입니다. 이 탭을 닫으면 중지됩니다.",
+	"modals.helperStop.closeChatsLine_one": "도우미 세션 1개가 아직 작업 중입니다. 이 채팅들을 닫으면 중지됩니다.",
+	"modals.helperStop.closeChatsLine_other": "도우미 세션 {count}개가 아직 작업 중입니다. 이 채팅들을 닫으면 중지됩니다.",
+	"chat.messages.sessionWorkingHere": "세션 {name}이(가) 이 탭의 Kiro 프로세스에서 작업 중입니다.",
+	"chat.messages.nowRunsIn": "이제 이 채팅은 {parent}의 Kiro 프로세스에서 실행됩니다.",
+	"settings.kiroSessionTools.local.name": "도우미 세션 시작",
+	"settings.kiroSessionTools.local.desc":
+		"에이전트가 도우미 세션을 시작할 수 있게 합니다. 각 도우미는 채팅 위의 도우미 목록에 표시되며, 작업 내용을 보고 중지하거나 탭으로 열 수 있습니다. 승인 요청은 이 채팅에 표시됩니다. 자동 허용이 꺼져 있으면 Kiro가 시작할 때마다 묻습니다. 도우미는 같은 폴더에서 작업하고 같은 파일을 편집할 수 있으며, 이 채팅에서 선택한 '항상 허용'은 도우미에도 적용됩니다. 변경 사항은 새 채팅에 적용됩니다.",
+	"settings.kiroSessionTools.messaging.name": "다른 세션에 메시지 보내기",
+	"settings.kiroSessionTools.messaging.desc":
+		"이 세션이 시작하지 않은 세션에 메시지를 보낼 수 있게 합니다. 같은 Kiro 프로세스의 세션 사이에서만 작동하며, 현재는 탭과 그 도우미를 뜻합니다. 변경 사항은 새 채팅에 적용됩니다.",
+	"settings.helperTabLimit.name": "동시에 작업하는 도우미 최대 수",
+	"settings.helperTabLimit.desc":
+		"하나의 Kiro 프로세스에서 동시에 작업 중이거나 시작 중일 수 있는 도우미 세션 수입니다. 한도에 도달하면 Agent Console이 Kiro의 추가 시작 요청을 거절하고 채팅에 알립니다.",
+	"settings.helperTabLimit.unlimited": "무제한",
+	"chat.messages.helpersStoppedHere_one": "도우미 세션 1개를 중지했습니다.",
+	"chat.messages.helpersStoppedHere_other": "도우미 세션 {count}개를 중지했습니다.",
 	"modals.deleteSession.title": "세션을 삭제할까요?",
 	"modals.deleteSession.body": '"{title}"을(를) 삭제하시겠습니까?',
 	"modals.deleteSession.hint":
@@ -949,4 +974,41 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 		"{package}: {current} → {latest}.\n터미널에서 다음을 실행하세요:",
 	"modals.mcpAuth.linkExpiry":
 		"로그인 링크는 일정 시간이 지나면 만료됩니다 – 페이지에 오류가 표시되면 세션을 다시 시작해 새 링크를 받으세요.",
+	"chat.toolCall.openHelper": "도우미 열기",
+	"chat.toolCall.openHelperNamed": "도우미 {title} 열기",
+	"chat.toolCall.spawnTask": "다음 작업으로 도우미 세션을 시작합니다:",
+	"chat.toolCall.spawnAgent": "에이전트: {agent}",
+	"chat.toolCall.spawnModel": "모델: {model}",
+	"chat.messages.helperLimitRejected_one":
+		"Kiro가 도우미를 하나 더 시작하려고 했습니다. 작업 중이거나 시작 중인 도우미가 1개로, 설정의 한도입니다.",
+	"chat.messages.helperLimitRejected_other":
+		"Kiro가 도우미를 하나 더 시작하려고 했습니다. 작업 중이거나 시작 중인 도우미가 {count}개로, 설정의 한도입니다.",
+	"chat.messages.helperUnasked_one":
+		"Kiro가 묻지 않고 도우미를 시작했습니다. 작업 중이거나 시작 중인 도우미는 1개입니다.",
+	"chat.messages.helperUnasked_other":
+		"Kiro가 묻지 않고 도우미를 시작했습니다. 작업 중이거나 시작 중인 도우미는 {count}개입니다.",
+	"chat.toolCall.runsInHelper": "도우미 {title}에서 실행",
+	"chat.toolCall.answer.allowed": "허용됨",
+	"chat.toolCall.answer.alwaysAllowed": "항상 허용",
+	"chat.toolCall.answer.denied": "거부됨",
+	"chat.toolCall.answer.cancelled": "취소됨",
+	"notices.helperNotSaved":
+		"[Agent Console] 이 도우미의 채팅은 이 컴퓨터에 저장되어 있지 않아 여기서 열 수 없습니다.",
+	"chat.helperTray.label": "도우미",
+	"chat.helperTray.working": "{count}개 작업 중",
+	"chat.helperTray.needApproval_one": "1개 승인 필요",
+	"chat.helperTray.needApproval_other": "{count}개 승인 필요",
+	"chat.helperTray.noneWorking": "작업 중 없음",
+	"chat.helperTray.state.approval": "승인 필요",
+	"chat.helperTray.state.working": "작업 중",
+	"chat.helperTray.state.done": "완료",
+	"chat.helperTray.state.stopped": "중지됨",
+	"chat.helperTray.state.error": "오류",
+	"chat.helperTray.state.no_turn": "아직 턴 없음",
+	"chat.helperTray.stop": "중지",
+	"chat.helperTray.stopNamed": "{title} 중지",
+	"chat.helperTray.review": "검토",
+	"chat.helperTray.reviewNamed": "{title} 검토",
+	"notices.helperApprovalsAhead_one": "이 요청 앞에 승인 1개가 있습니다.",
+	"notices.helperApprovalsAhead_other": "이 요청 앞에 승인 {count}개가 있습니다.",
 });

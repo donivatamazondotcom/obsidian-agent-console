@@ -340,6 +340,8 @@ function UserTextWithActions({
 
 interface ContentBlockProps {
 	content: MessageContent;
+	/** The message's ID: a §8 working row's key for its Stop (b3). */
+	messageId?: string;
 	plugin: AgentClientPlugin;
 	messageRole?: Role;
 	terminalClient?: AcpClient;
@@ -359,8 +361,51 @@ interface ContentBlockProps {
 ) => Promise<void>;
 }
 
+/**
+ * b3 §8: what the panel tells a working row. `stopFor` returns the row's
+ * Stop while the connection still offers it (until that turn's `turn_end`),
+ * or null. `seq` changes whenever that answer may have changed.
+ */
+export interface WorkingHerePorts {
+	seq?: number;
+	stopFor(rowId: string): { label: string; stop: () => void } | null;
+}
+
+export const WorkingHereContext = React.createContext<WorkingHerePorts | null>(null);
+
+/** A `system_note` row; a §8 working row adds its Stop while it lasts. */
+function SystemNoteRow({
+	content,
+	messageId,
+}: {
+	content: Extract<MessageContent, { type: "system_note" }>;
+	messageId?: string;
+}) {
+	const ports = React.useContext(WorkingHereContext);
+	const stop =
+		content.noteKind === "session_working_here" && messageId && ports
+			? ports.stopFor(messageId)
+			: null;
+	return (
+		<>
+			<span className="agent-client-system-row-text">{content.text}</span>
+			{stop && (
+				<button
+					type="button"
+					className="agent-client-system-row-stop"
+					aria-label={t("chat.helperTray.stopNamed", { title: stop.label })}
+					onClick={stop.stop}
+				>
+					{t("chat.helperTray.stop")}
+				</button>
+			)}
+		</>
+	);
+}
+
 function ContentBlock({
 	content,
+	messageId,
 	plugin,
 	messageRole,
 	terminalClient,
@@ -500,7 +545,7 @@ function ContentBlock({
 
 		case "system_note":
 			// A row the plugin wrote (§11): shown as stored.
-			return <span className="agent-client-system-row-text">{content.text}</span>;
+			return <SystemNoteRow content={content} messageId={messageId} />;
 
 		case "session_notification":
 			// A message from another session (§4). The engine's severity is
@@ -767,6 +812,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 								<ContentBlock
 									key={imgIdx}
 									content={content}
+									messageId={message.id}
 									plugin={plugin}
 									messageRole={message.role}
 									terminalClient={terminalClient}
@@ -798,6 +844,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 							{gapAt !== null && <TimeStamp at={gapAt} variant="gap" />}
 							<ContentBlock
 								content={group.item}
+								messageId={message.id}
 								plugin={plugin}
 								messageRole={message.role}
 								terminalClient={terminalClient}

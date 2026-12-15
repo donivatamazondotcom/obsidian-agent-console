@@ -181,6 +181,9 @@ export function mergeToolCallContent(
 				? update.permissionRequest
 				: existing.permissionRequest,
 	};
+	// b3 §6: the spawn request's task, set by the request row and kept by
+	// every later update of the call.
+	if (update.spawnTask !== undefined) merged.spawnTask = update.spawnTask;
 
 	// Permission times live on the call itself, because permissionRequest is
 	// replaced whole on every merge. An update without them keeps the old.
@@ -324,6 +327,8 @@ export function applyReplayedUserChunk(
 	prev: ChatMessage[],
 	chunk: string,
 	times?: ItemTimes,
+	/** b3: the replayed message's ID, used when the chunk starts a message. */
+	messageId?: string,
 ): ChatMessage[] {
 	const last = prev[prev.length - 1];
 	const current =
@@ -361,12 +366,12 @@ export function applyReplayedUserChunk(
 			},
 		];
 	} else if (text) {
-		next = applyUpdateUserMessage(prev, { type: "text", text }, times);
+		next = applyUpdateUserMessage(prev, { type: "text", text }, times, messageId);
 	}
 	for (const link of links) {
 		if (chipUris.has(link.uri)) continue;
 		chipUris.add(link.uri);
-		next = applyUpdateUserMessage(next, link, times);
+		next = applyUpdateUserMessage(next, link, times, messageId);
 	}
 	return next;
 }
@@ -379,10 +384,12 @@ export function applyUpdateUserMessage(
 	prev: ChatMessage[],
 	content: MessageContent,
 	times?: ItemTimes,
+	/** The new message's ID when one starts (b3 §2 step 5). */
+	messageId?: string,
 ): ChatMessage[] {
 	if (prev.length === 0 || prev[prev.length - 1].role !== "user") {
 		const newMessage: ChatMessage = {
-			id: crypto.randomUUID(),
+			id: messageId ?? crypto.randomUUID(),
 			role: "user",
 			content: [content],
 			timestamp: messageDate(times),
@@ -607,7 +614,7 @@ export function applySingleUpdate(
 		}
 		case "user_message_chunk":
 			if (continuity) continuity.lastApplied = "other";
-			return applyReplayedUserChunk(prev, update.text, times);
+			return applyReplayedUserChunk(prev, update.text, times, update.messageId);
 		case "tool_call":
 		case "tool_call_update":
 			if (continuity) continuity.lastApplied = "other";
@@ -627,6 +634,12 @@ export function applySingleUpdate(
 					permissionRequest: update.permissionRequest,
 					requestedAt: update.requestedAt,
 					answeredAt: update.answeredAt,
+					...(update.type === "tool_call" && update.askedBy
+						? { askedBy: update.askedBy }
+						: {}),
+					...(update.type === "tool_call" && update.spawnTask
+						? { spawnTask: update.spawnTask }
+						: {}),
 				},
 				toolCallIndex,
 				times,
@@ -723,6 +736,8 @@ export function applyTurnEnd(
 
 function isOpenCall(c: ToolCallMessageContent): boolean {
 	if (c.interrupted) return false;
+	// b3 §1: a helper's request shown here belongs to the helper's turn.
+	if (c.askedBy) return false;
 	if (c.status === "pending" || c.status === "in_progress") return true;
 	return (
 		c.permissionRequest?.isCancelled === true &&

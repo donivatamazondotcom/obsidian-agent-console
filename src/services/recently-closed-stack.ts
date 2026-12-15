@@ -177,8 +177,13 @@ export function buildClosedTabRecord(args: {
 	recordId?: string;
 	position: number;
 	afterTabId?: string | null;
+	/**
+	 * b3 §5: the tab is still attached to its parent's process. Its tray
+	 * row and "Open helper" reopen it, so it isn't captured.
+	 */
+	attached?: boolean;
 }): ClosedTabRecord | null {
-	if (args.sessionId === null) return null;
+	if (args.sessionId === null || args.attached === true) return null;
 	return {
 		sessionId: args.sessionId,
 		...(args.recordId ? { recordId: args.recordId } : {}),

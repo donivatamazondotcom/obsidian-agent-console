@@ -119,8 +119,11 @@ describe("b2 acp/ edge: routes, queue and adopt", () => {
 		expect(last.arrivedAt).toBeUndefined();
 	});
 
-	it("a linked ID with no route keeps its items in the pending queue until a route is added (no longer cleared on link)", async () => {
+	it("b3: a linked ID whose attach is in progress keeps its items in the pending queue until the route is added", async () => {
 		const parent = makeClientHandler("P");
+		parent.handler.onHelperEvent((ev) => {
+			if (ev.kind === "linked") parent.handler.expectRoute(ev.helperId);
+		});
 		await parent.handler.sessionUpdate(upd("H", chunk("a")));
 		await parent.handler.sessionUpdate(upd("P", linkOutput("c1", "H")));
 		await parent.handler.sessionUpdate(upd("H", chunk("b")));
@@ -129,6 +132,15 @@ describe("b2 acp/ edge: routes, queue and adopt", () => {
 		parent.handler.addRoute("H", helper.handler);
 		expect(parent.handler.getPendingQueue().items.H).toBeUndefined();
 		expect(helper.received.map((u) => (u as { text?: string }).text)).toEqual(["a", "b"]);
+	});
+
+	it("b3: a linked ID with no route and no attach in progress is tab-less: its queue is discarded at link (b3 §1)", async () => {
+		const parent = makeClientHandler("P");
+		await parent.handler.sessionUpdate(upd("H", chunk("a")));
+		await parent.handler.sessionUpdate(upd("P", linkOutput("c1", "H")));
+		await parent.handler.sessionUpdate(upd("H", chunk("b")));
+		expect(parent.handler.getPendingQueue().items.H).toBeUndefined();
+		expect(parent.received.some((u) => u.type === "agent_message_chunk")).toBe(false);
 	});
 
 	it("the queue keeps each item's full payload (_meta included) (b1 review L2)", async () => {
@@ -282,8 +294,11 @@ describe("b2 acp/ edge: approvals", () => {
 		});
 	});
 
-	it("an approval still in the parent's pending queue (linked, no route) is answered cancelled at its turn_end", async () => {
+	it("an approval still in the parent's pending queue (linked, attach in progress) is answered cancelled at its turn_end", async () => {
 		const parent = makeClientHandler("P");
+		parent.handler.onHelperEvent((ev) => {
+			if (ev.kind === "linked") parent.handler.expectRoute(ev.helperId);
+		});
 		await parent.handler.sessionUpdate(upd("P", linkOutput("c1", "H")));
 		await parent.handler.sessionUpdate(upd("H", tstart("ht")));
 		const answer = parent.handler.requestPermission(ask("H", "t1"));

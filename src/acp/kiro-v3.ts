@@ -29,6 +29,7 @@ import type {
 	PermissionScopeOffer,
 	PromptContent,
 	ResourceLinkPromptContent,
+	SpawnTask,
 } from "../types/chat";
 import { escapeRegExp } from "../utils/injected-blocks";
 
@@ -51,18 +52,21 @@ export interface KiroV3SessionMeta {
 	effortLevel?: string;
 	/** Session tools the client turns on (`sessionTools.<name>.enabled`). */
 	settings?: {
-		sessionTools: { awareness?: { enabled: true }; local?: { enabled: true } };
+		sessionTools: {
+			awareness?: { enabled: true };
+			local?: { enabled: true };
+			messaging?: { enabled: true };
+		};
 	};
 }
 
 /** Session tools to state on `session/new` (only `true` values). */
 export interface InitialSessionTools {
 	awareness?: boolean;
-	/**
-	 * "Start helper sessions" (`sessionTools.local`). b2 sets it only through
-	 * the dev override ([[Agent-Spawned Sessions]] Delivery plan).
-	 */
+	/** "Start helper sessions" (`sessionTools.local`). */
 	local?: boolean;
+	/** "Message other sessions" (`sessionTools.messaging`). */
+	messaging?: boolean;
 }
 
 export interface KiroV3Launch {
@@ -334,6 +338,7 @@ export function kiroV3SessionMeta(
 	const tools: NonNullable<KiroV3SessionMeta["settings"]>["sessionTools"] = {};
 	if (sessionTools.awareness === true) tools.awareness = { enabled: true };
 	if (sessionTools.local === true) tools.local = { enabled: true };
+	if (sessionTools.messaging === true) tools.messaging = { enabled: true };
 	if (Object.keys(tools).length > 0) sessionMeta.settings = { sessionTools: tools };
 	return Object.keys(sessionMeta).length > 0
 		? { _meta: { kiro: sessionMeta } }
@@ -526,6 +531,28 @@ export function kiroShellPattern(command: string): string | undefined {
 	if (first === "" || words.length < 2 || first === "*" || first.includes("=")) return undefined;
 	if (NO_PATTERN_PREFIXES.has(first)) return undefined;
 	return `${first} *`;
+}
+
+/**
+ * b3 §6 Spawn approval row: the task from a request's
+ * `_meta.kiro.createSession` (`prompt`, and `agent` or `model` when
+ * present), or null when there is no non-empty prompt. The probe traces
+ * (Kiro Session Messaging T09–T19) carry `location` and `prompt` only; the
+ * `agent` and `model` keys are read when present and not yet observed.
+ */
+export function readSpawnTask(requestMeta: unknown): SpawnTask | null {
+	if (typeof requestMeta !== "object" || requestMeta === null) return null;
+	const kiro = (requestMeta as { kiro?: unknown }).kiro;
+	if (typeof kiro !== "object" || kiro === null) return null;
+	const cs = (kiro as { createSession?: unknown }).createSession;
+	if (typeof cs !== "object" || cs === null) return null;
+	const { prompt, agent, model } = cs as Record<string, unknown>;
+	if (typeof prompt !== "string" || prompt.trim() === "") return null;
+	return {
+		prompt,
+		...(typeof agent === "string" && agent !== "" ? { agent } : {}),
+		...(typeof model === "string" && model !== "" ? { model } : {}),
+	};
 }
 
 /**

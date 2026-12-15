@@ -244,6 +244,16 @@ export const en = {
 	"settings.kiroSessionTools.awareness.name": "Find other sessions",
 	"settings.kiroSessionTools.awareness.desc":
 		"Lets the agent list and search your other Kiro sessions, read their saved summaries, and keep this chat's own title, summary, status and decisions up to date so your other sessions can find it. It can't change or run other sessions. Changes apply to new chats.",
+	"settings.kiroSessionTools.local.name": "Start helper sessions",
+	"settings.kiroSessionTools.local.desc":
+		"Lets the agent start helper sessions. Each one shows in a Helpers list above the chat, where you can see what it's doing, stop it or open it as a tab. Its approval requests appear in this chat. Kiro asks before each one unless Auto-allow is on. Helpers work in the same folder and can edit the same files, and 'Always allow' choices you make in this chat also apply to them. Changes apply to new chats.",
+	"settings.kiroSessionTools.messaging.name": "Message other sessions",
+	"settings.kiroSessionTools.messaging.desc":
+		"Lets this session message sessions it didn't start. Works only between sessions in the same Kiro process, which today means a tab and its helpers. Changes apply to new chats.",
+	"settings.helperTabLimit.name": "Most helpers working at once",
+	"settings.helperTabLimit.desc":
+		"How many helper sessions can be working or starting at once in one Kiro process. At the limit, Agent Console declines Kiro's request to start another and says so in the chat.",
+	"settings.helperTabLimit.unlimited": "Unlimited",
 	"settings.kiroSessionTools.needsV3": "Needs the V3 engine.",
 	"settings.arguments.desc2":
 		'Enter arguments separated by spaces or new lines. Quote an argument that contains spaces. Kiro CLI requires the "acp" subcommand.',
@@ -597,6 +607,22 @@ export const en = {
 	"modals.sessionIntent.reloadBody":
 		"This starts the conversation fresh. The current one stays saved in History.",
 	"modals.sessionIntent.reloadConfirm": "Reload",
+	"modals.helperStop.title": "Stop helper sessions?",
+	"modals.helperStop.confirm": "Stop them",
+	"modals.helperStop.line_one": "1 helper session is still working. This stops it.",
+	"modals.helperStop.line_other":
+		"{count} helper sessions are still working. This stops them.",
+	"modals.helperStop.closeTabTitle": "Close this chat?",
+	"modals.helperStop.closeTabConfirm": "Close",
+	"modals.helperStop.closeChatsTitle": "Close these chats?",
+	"modals.helperStop.closeTabLine_one":
+		"1 helper session is still working. Closing this tab stops it.",
+	"modals.helperStop.closeTabLine_other":
+		"{count} helper sessions are still working. Closing this tab stops them.",
+	"modals.helperStop.closeChatsLine_one":
+		"1 helper session is still working. Closing these chats stops it.",
+	"modals.helperStop.closeChatsLine_other":
+		"{count} helper sessions are still working. Closing these chats stops them.",
 	"modals.deleteSession.title": "Delete session?",
 	"modals.deleteSession.body": 'Are you sure you want to delete "{title}"?',
 	"modals.deleteSession.hint":
@@ -673,6 +699,8 @@ export const en = {
 	"chat.header.tooltipFolder": "Folder: {value}",
 	// ---- Phase 3: more-menu + tab bar ----
 	"chat.menu.switchAgent": "Switch agent",
+	"chat.menu.newChatWith": "New chat with",
+	"chat.menu.opensNewTab": "Opens a new tab",
 	"chat.menu.openNewView": "Open new view",
 	"chat.menu.newChatInDirectory": "New chat in directory...",
 	"chat.menu.pluginSettings": "Plugin settings",
@@ -1180,11 +1208,54 @@ export const en = {
 	"chat.whatsNew.releaseNotes": "Release notes",
 	"chat.whatsNew.dismiss": "Dismiss",
 	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",
+	"helperSessions.helperAsks": "Helper {title} wants to: {tool}",
+	"chat.toolCall.openHelper": "Open helper",
+	"chat.toolCall.openHelperNamed": "Open helper {title}",
+	"chat.toolCall.spawnTask": "Start a helper session with this task:",
+	"chat.toolCall.spawnAgent": "Agent: {agent}",
+	"chat.toolCall.spawnModel": "Model: {model}",
+	"chat.messages.helperLimitRejected_one":
+		"Kiro asked to start another helper. 1 helper is working or starting, the limit set in Settings.",
+	"chat.messages.helperLimitRejected_other":
+		"Kiro asked to start another helper. {count} helpers are working or starting, the limit set in Settings.",
+	"chat.messages.helperUnasked_one":
+		"Kiro started a helper without asking. 1 helper is working or starting.",
+	"chat.messages.helperUnasked_other":
+		"Kiro started a helper without asking. {count} helpers are working or starting.",
+	"chat.toolCall.runsInHelper": "Runs in helper {title}",
+	"chat.toolCall.answer.allowed": "Allowed",
+	"chat.toolCall.answer.alwaysAllowed": "Always allowed",
+	"chat.toolCall.answer.denied": "Denied",
+	"chat.toolCall.answer.cancelled": "Canceled",
+	"notices.helperNotSaved":
+		"[Agent Console] That helper's chat isn't saved on this computer, so it can't open here.",
+	"chat.helperTray.label": "Helpers",
+	"chat.helperTray.working": "{count} working",
+	"chat.helperTray.needApproval_one": "1 needs approval",
+	"chat.helperTray.needApproval_other": "{count} need approval",
+	"chat.helperTray.noneWorking": "none working",
+	"chat.helperTray.state.approval": "Needs approval",
+	"chat.helperTray.state.working": "Working",
+	"chat.helperTray.state.done": "Done",
+	"chat.helperTray.state.stopped": "Stopped",
+	"chat.helperTray.state.error": "Error",
+	"chat.helperTray.state.no_turn": "No turn yet",
+	"chat.helperTray.stop": "Stop",
+	"chat.helperTray.stopNamed": "Stop {title}",
+	"chat.helperTray.review": "Review",
+	"chat.helperTray.reviewNamed": "Review {title}",
+	"notices.helperApprovalsAhead_one": "1 approval is ahead of this one.",
+	"notices.helperApprovalsAhead_other": "{count} approvals are ahead of this one.",
 	"chat.helperSessions.defaultLabel": "Helper of {parent}",
 	"chat.helperSessions.startedBy": "Started by {parent}",
 	"chat.helperSessions.sameFolder":
 		"Works in the same folder and can edit the same files.",
 	"chat.helperSessions.reportedStatus": "Status the agent reported: {status}",
+	"chat.helperSessions.waitingInParent": "Waiting for your approval in {parent}",
+	"chat.messages.sessionWorkingHere": "Session {name} is working in this tab's Kiro process.",
+	"chat.messages.nowRunsIn": "This chat now runs in {parent}'s Kiro process.",
+	"chat.messages.helpersStoppedHere_one": "Stopped 1 helper session.",
+	"chat.messages.helpersStoppedHere_other": "Stopped {count} helper sessions.",
 	"chat.messages.helpersStopped_one":
 		"Stopped 1 helper session because {parent}'s Kiro process loaded this session.",
 	"chat.messages.helpersStopped_other":

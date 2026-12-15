@@ -2,6 +2,7 @@
  * Helper-tab decisions ([[Agent-Spawned Sessions]] §1, §2 Label and
  * Marking, §4). Pure and total: no React, no Obsidian.
  */
+import { t } from "../i18n";
 import type { ChatMessage } from "../types/chat";
 import type { SpawnedBy } from "../types/tab";
 
@@ -36,6 +37,50 @@ export function decideEngineTitle(input: {
 	return { kind: "apply", title };
 }
 
+export type HelperOpenDecision =
+	| { kind: "not-live" }
+	| { kind: "open-tab" }
+	| { kind: "switch"; attachInPlace: boolean };
+
+/**
+ * b3 §2, one tab per helper on every open path: a helper that isn't live
+ * takes the ordinary open; a live one is switched to when a tab holds its
+ * ID (attached in place first when that tab isn't attached to it), and
+ * otherwise opens a tab in its parent's view.
+ */
+export function decideHelperOpen(input: {
+	live: boolean;
+	holder: { attachedToHelper: boolean } | null;
+}): HelperOpenDecision {
+	if (!input.live) return { kind: "not-live" };
+	if (!input.holder) return { kind: "open-tab" };
+	return { kind: "switch", attachInPlace: !input.holder.attachedToHelper };
+}
+
+/**
+ * b3 §1 (T34): which helpers' engine titles the parent's view writes to
+ * their records. A helper seen for the first time writes nothing (its link
+ * record carries the title); a later, different, non-empty title for a
+ * tab-less helper is written; a helper with a tab open writes nothing,
+ * because its panel writes the title. Helpers no longer in the rows are
+ * forgotten.
+ */
+export function collectHelperTitleWrites(
+	seen: ReadonlyMap<string, string | null>,
+	rows: ReadonlyArray<{ sessionId: string; title: string | null; tabless: boolean }>,
+): { seen: Map<string, string | null>; writes: { sessionId: string; title: string }[] } {
+	const next = new Map<string, string | null>();
+	const writes: { sessionId: string; title: string }[] = [];
+	for (const row of rows) {
+		const title = row.title?.trim() ? row.title.trim() : null;
+		const before = seen.get(row.sessionId);
+		next.set(row.sessionId, title ?? before ?? null);
+		if (before === undefined || title === null || title === before) continue;
+		if (row.tabless) writes.push({ sessionId: row.sessionId, title });
+	}
+	return { seen: next, writes };
+}
+
 /**
  * The parent a helper tab's mark and banner name. While the parent tab is
  * open: its current label, as a button. Once it is gone: the label at link
@@ -54,13 +99,13 @@ export function deriveHelperParent(
 export interface SenderLabelLookups {
 	/** The label of the tab holding the session (the §1 holder lookup). */
 	tabLabel: (id: string) => string | null;
-	/** The session's engine title on this connection. */
+	/** The helper's title by deriveHelperTitle (a user rename, the engine title on this connection, the record title). */
 	engineTitle: (id: string) => string | null;
 }
 
 /**
  * §4 sender label, resolved when the row is written: the tab label, else
- * the engine title, else the short ID; `unknown` when no caller is given.
+ * the helper title (deriveHelperTitle), else the short ID; `unknown` when no caller is given.
  */
 export function deriveSenderLabel(
 	callerSessionId: string | null,
@@ -79,6 +124,16 @@ export function deriveSenderLabel(
  * §1: the parent the attach-in-place "Stopped" row names: the holder tab's
  * label, else the parent's short ID; null when the parent is unknown.
  */
+/**
+ * [[Agent-Spawned Sessions]] §7: the parent tab's row after New chat, an
+ * agent switch or a reload ended its process while helpers worked.
+ */
+export function helpersStoppedHereText(count: number): string {
+	return count === 1
+		? t("chat.messages.helpersStoppedHere_one")
+		: t("chat.messages.helpersStoppedHere_other", { count });
+}
+
 export function helpersStoppedParentLabel(
 	parentSessionId: string | null,
 	holderLabel: string | null,
@@ -155,4 +210,128 @@ export function makeEpochGuard(port: EpochPort): EpochGuard {
 			entry = { epoch: port.getEpoch() };
 		},
 	};
+}
+
+export type HelperTabActionDecision = {
+	kind: "open_new_tab" | "in_place";
+	action: HelperActionName;
+};
+
+/**
+ * b3 D6: in a helper tab, the panel menu's agent picks and New chat in
+ * directory open a new tab, so no action erases what the helper is doing.
+ * A helper tab is one attached as a helper, or one carrying `spawnedBy`
+ * (attached or detached). A tab attached by §8 is a helper tab only when
+ * `spawnedBy` is set; otherwise it keeps the in-place branch. `action` is
+ * carried for the stop row and changes nothing.
+ */
+export function decideHelperTabAction(input: {
+	attachedAsHelper: boolean;
+	spawnedBy: boolean;
+	action: HelperActionName;
+}): HelperTabActionDecision {
+	const helperTab = input.attachedAsHelper || input.spawnedBy;
+	return { kind: helperTab ? "open_new_tab" : "in_place", action: input.action };
+}
+
+/**
+ * b3 D6 menu wording: in a helper tab the agent section is headed "New
+ * chat with" with no check, and New chat in directory carries an "Opens a
+ * new tab" note; elsewhere "Switch agent" with the current agent checked.
+ * Returns i18n keys, so the menu stays the only place that renders.
+ */
+export function deriveAgentMenuSection(input: {
+	helperTab: boolean;
+	/** `indexOfCurrentAgent`: -1 when no agent matches. */
+	currentAgentIndex: number;
+}): {
+	headingKey: "chat.menu.newChatWith" | "chat.menu.switchAgent";
+	checkedIndex: number | null;
+	directoryNoteKey: "chat.menu.opensNewTab" | null;
+} {
+	if (input.helperTab) {
+		return {
+			headingKey: "chat.menu.newChatWith",
+			checkedIndex: null,
+			directoryNoteKey: "chat.menu.opensNewTab",
+		};
+	}
+	return {
+		headingKey: "chat.menu.switchAgent",
+		checkedIndex: input.currentAgentIndex >= 0 ? input.currentAgentIndex : null,
+		directoryNoteKey: null,
+	};
+}
+
+/**
+ * b3 §2 "Opening a helper that isn't live": a record with `helperOf` that
+ * is stale (`helperStale > helperSynced`) opens into a tab that loads it
+ * from the engine with the replay shown, the record held as the fallback.
+ * Any other record is an ordinary restore with the record on screen.
+ */
+export function decideNotLiveHelperOpen(input: {
+	helperOf: string | undefined;
+	stale: boolean;
+}): { kind: "load-from-engine" } | { kind: "ordinary" } {
+	if (input.helperOf !== undefined && input.stale) return { kind: "load-from-engine" };
+	return { kind: "ordinary" };
+}
+
+/**
+ * b3 §13: the helper a spawn tool call created, read from its saved
+ * `rawOutput`: an object, or a string that parses as JSON to an object (a
+ * replayed spawn), with a string `sessionId` and `relationshipRecorded ===
+ * true` (the §1 link shape). Null for anything else; never throws.
+ */
+export function readHelperLink(rawOutput: unknown): string | null {
+	let out: unknown = rawOutput;
+	if (typeof out === "string") {
+		try {
+			out = JSON.parse(out);
+		} catch {
+			return null;
+		}
+	}
+	if (typeof out !== "object" || out === null || Array.isArray(out)) return null;
+	const rec = out as Record<string, unknown>;
+	return typeof rec.sessionId === "string" && rec.relationshipRecorded === true
+		? rec.sessionId
+		: null;
+}
+
+/**
+ * b3 §13: "Open helper" opens a live helper (§2) or its saved record; with
+ * neither, it says the chat isn't saved on this computer.
+ */
+export function decideHelperLinkOpen(input: {
+	live: boolean;
+	hasRecord: boolean;
+}): "open" | "not_saved" {
+	return input.live || input.hasRecord ? "open" : "not_saved";
+}
+
+export type AskedByAnswer = "allowed" | "always_allowed" | "denied" | "cancelled";
+
+/**
+ * b3 §1 "Its row in the parent": the answer a helper's request row shows
+ * once it is answered or settled; null while it waits.
+ */
+export function deriveAskedByAnswer(
+	request:
+		| {
+				options: readonly { optionId: string; kind: string }[];
+				selectedOptionId?: string;
+				isCancelled?: boolean;
+		  }
+		| undefined,
+): AskedByAnswer | null {
+	if (!request) return null;
+	if (request.isCancelled === true) return "cancelled";
+	if (request.selectedOptionId === undefined) return null;
+	const option = request.options.find((o) => o.optionId === request.selectedOptionId);
+	const kind = option?.kind;
+	if (kind === "allow_once") return "allowed";
+	if (kind === "allow_always") return "always_allowed";
+	if (kind === "reject_once" || kind === "reject_always") return "denied";
+	return null;
 }

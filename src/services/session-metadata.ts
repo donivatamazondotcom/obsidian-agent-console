@@ -6,6 +6,7 @@
  */
 
 import type { ChatMessage } from "../types/chat";
+import { withoutHelperFields } from "./session-record";
 import type { SavedSessionInfo } from "../types/session";
 import { parseSessionEngine } from "../resolvers/session-engine";
 import { getLogger } from "../utils/logger";
@@ -132,6 +133,12 @@ export function resolveSessionMetadataWrite(
 		 * or failed). Sets `lastTurnAt` to `now`; every other save keeps it.
 		 */
 		turnEnded?: boolean;
+		/**
+		 * b3: the `helperStale` value the saving tab noted when it started a
+		 * replay of this session. `helperSynced` rises to it and never
+		 * falls; ignored when the save moves the record to another session.
+		 */
+		helperSyncedTo?: number;
 	},
 ): SavedSessionInfo | null {
 	const title = deriveSessionRecordTitle({
@@ -144,10 +151,24 @@ export function resolveSessionMetadataWrite(
 		getLogger().warn("[SessionStore] Dropped invalid Kiro engine:", raw),
 	);
 	if (existing) {
+		// b3: a save that moves the record to another session means the chat
+		// is no longer that helper.
+		const base =
+			existing.sessionId !== params.sessionId
+				? withoutHelperFields(existing)
+				: params.helperSyncedTo !== undefined
+					? {
+							...existing,
+							helperSynced: Math.max(
+								existing.helperSynced ?? 0,
+								params.helperSyncedTo,
+							),
+						}
+					: existing;
 		// I269: the turn save moves the record to the tab's current agent
 		// session; the record id never changes.
 		return {
-			...existing,
+			...base,
 			sessionId: params.sessionId,
 			agentId: params.agentId,
 			title,

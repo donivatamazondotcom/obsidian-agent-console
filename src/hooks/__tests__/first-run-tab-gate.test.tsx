@@ -639,6 +639,8 @@ describe("an attached helper tab", () => {
 					adoptNow: (id) => void hook.result.current.lazy.adoptNow(id),
 					appendRow: () => {},
 					parentLabel: () => null,
+					attachedAsHelper: () => true,
+					claimRunsInRow: () => true,
 				},
 			);
 			for (let i = 0; i < 10; i++) await Promise.resolve();

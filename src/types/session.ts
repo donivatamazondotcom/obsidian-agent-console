@@ -401,6 +401,7 @@ import type {
 	ToolKind,
 	ToolCallStatus,
 	PermissionOption,
+	SpawnTask,
 } from "./chat";
 import type { ErrorInfo, ProcessError } from "./errors";
 
@@ -458,6 +459,11 @@ export interface AgentThoughtChunk extends SessionUpdateBase {
 export interface UserMessageChunk extends SessionUpdateBase {
 	type: "user_message_chunk";
 	text: string;
+	/**
+	 * b3 §2 step 5: set on a replayed chunk, the ID of the user message it
+	 * belongs to; message state gives a new message this ID.
+	 */
+	messageId?: string;
 }
 
 /**
@@ -490,6 +496,14 @@ export interface ToolCall extends SessionUpdateBase {
 	requestedAt?: number;
 	/** When the permission was answered (epoch ms). Cancel paths set none. */
 	answeredAt?: number;
+	/**
+	 * b3: the session that asked, set only when the request's row is shown
+	 * under another session (a helper's request in its parent's chat). Such
+	 * a row is never one of the tab's own calls.
+	 */
+	askedBy?: string;
+	/** b3 §6: on a `create_session` request row, the helper's task. */
+	spawnTask?: SpawnTask;
 }
 
 /**
@@ -608,6 +622,10 @@ export interface EngineTurnEffectUpdate extends SessionUpdateBase {
 	stopKind?: EngineStopKind;
 	/** On an `end` caused by a teardown. */
 	teardownCause?: TeardownCause;
+	/** b3 §2 step 5, on a `start` for a helper's open turn: its `turn_start` time. */
+	startedAt?: number;
+	/** b3, with `startedAt`: the replayed prompt's message ID (no anchor). */
+	promptId?: string;
 }
 
 /** A `_kiro/session/notify` for the tab's session (§4). */
@@ -617,6 +635,33 @@ export interface SessionNotificationUpdate extends SessionUpdateBase {
 	severity: string | null;
 	message: string;
 	notifyId: string | null;
+}
+
+/**
+ * b3 §6: a row about the helper limit, for the tab that shows the asking
+ * session's approvals. `limit_rejected`: a `create_session` request was
+ * answered `reject` at the limit. `unasked`: a helper linked with no
+ * reservation and put the count over the limit. `count` is the working
+ * helpers plus the reserved spawns (and, for `unasked`, the new helper).
+ */
+export interface HelperSpawnNoteUpdate extends SessionUpdateBase {
+	type: "helper_spawn_note";
+	note: "limit_rejected" | "unasked";
+	count: number;
+}
+
+/**
+ * b3 §8: a session outside the owned set is working on this tab's process
+ * and no tab holds it. One row, "Session ‹title or short id› is working in
+ * this tab's Kiro process.", with `rowId` as the message ID, so the panel
+ * finds the row's Stop through the client while the turn lasts.
+ */
+export interface SessionWorkingHereUpdate extends SessionUpdateBase {
+	type: "session_working_here";
+	workingSessionId: string;
+	/** The roster title, or null (the row shows the short ID). */
+	title: string | null;
+	rowId: string;
 }
 
 /** Kiro V3 approval bracket: `pending_interaction` / `interaction_resolved`. */
@@ -745,7 +790,9 @@ export type SessionUpdate =
 	| ProcessErrorUpdate
 	| ModelUpdate
 	| EngineTurnEffectUpdate
-	| SessionNotificationUpdate;
+	| SessionNotificationUpdate
+	| HelperSpawnNoteUpdate
+	| SessionWorkingHereUpdate;
 
 /**
  * Session metadata from session/list response.
@@ -840,6 +887,13 @@ export interface SessionResult {
 	 * never had with success and 0 here (I264).
 	 */
 	replayedConversationUpdates?: number;
+
+	/**
+	 * b3 §2 step 5: set by a helper's `session/load` when its replay ended
+	 * inside an open turn: the ID of the last replayed user message after the
+	 * last replayed `turn_end`. The open turn takes it as its prompt.
+	 */
+	openTurnPromptId?: string;
 }
 
 /**
@@ -895,6 +949,24 @@ export interface SavedSessionInfo {
 	 * `parseSessionEngine`. Absent on records saved before D2.
 	 */
 	kiroEngine?: "v2" | "v3";
+	/**
+	 * b3: the parent session this chat was linked to as a helper
+	 * ([[Agent-Spawned Sessions – b3 delta, helper tabs on demand]] §1).
+	 * Set by `SessionStore.recordHelperLink`; cleared by a save that moves the
+	 * record to another session.
+	 */
+	helperOf?: string;
+	/**
+	 * b3: raised by one at every link and every release of the helper's tab;
+	 * values never repeat. With `helperSynced`, says whether the record has
+	 * caught up with the engine's copy (§2 "When the record is replaced").
+	 */
+	helperStale?: number;
+	/**
+	 * b3: the highest `helperStale` value a save caught up with (absent means
+	 * 0). Only rises. The record is stale while `helperStale > helperSynced`.
+	 */
+	helperSynced?: number;
 }
 /**
  * Domain Models for Agent Initialization Results
@@ -1153,3 +1225,44 @@ export type WakeOutcome =
 	| "superseded"
 	| "agent-stopped"
 	| "blocked";
+
+/**
+ * b3 §12: what a Helpers tray row reads about one linked helper, from the
+ * registry and the managers that can hold its requests.
+ */
+export interface HelperRowFacts {
+	sessionId: string;
+	parentSessionId: string;
+	title: string | null;
+	reportedStatus: string | null;
+	currentTurnId: string | null;
+	openInteractions: number;
+	turnStartedAt: number | null;
+	lastTurnEnd: { reason: string; at: number } | null;
+	lastActivity: string | null;
+	linkedAt: number | null;
+	/** A request from the helper waits in a manager (the parent's or its tab's). */
+	pending: boolean;
+	/**
+	 * For a helper started by a helper: the requesting helper's ID and its
+	 * engine title (the UI resolves the name with the title rule, b3 delta-2).
+	 */
+	startedBy: { sessionId: string; engineTitle: string | null } | null;
+	/** b3 §1: no tab shows the helper (no route, no attach in progress). */
+	tabless: boolean;
+}
+
+/** Where a helper's held request is, read from the parent client (b3 §12 Review). */
+export type HelperRequestLocation =
+	| {
+			/** In the parent's approval area (its own manager). */
+			kind: "parent";
+			/** The helper's first held request's row. */
+			toolCallId: string;
+			/** The parent's active request's row (one shows at a time). */
+			activeToolCallId: string;
+			/** Requests queued ahead of the helper's. */
+			ahead: number;
+	  }
+	| { kind: "tab" }
+	| { kind: "none" };
