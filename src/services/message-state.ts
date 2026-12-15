@@ -324,6 +324,8 @@ export function applyReplayedUserChunk(
 	prev: ChatMessage[],
 	chunk: string,
 	times?: ItemTimes,
+	/** b3: the replayed message's ID, used when the chunk starts a message. */
+	messageId?: string,
 ): ChatMessage[] {
 	const last = prev[prev.length - 1];
 	const current =
@@ -361,12 +363,12 @@ export function applyReplayedUserChunk(
 			},
 		];
 	} else if (text) {
-		next = applyUpdateUserMessage(prev, { type: "text", text }, times);
+		next = applyUpdateUserMessage(prev, { type: "text", text }, times, messageId);
 	}
 	for (const link of links) {
 		if (chipUris.has(link.uri)) continue;
 		chipUris.add(link.uri);
-		next = applyUpdateUserMessage(next, link, times);
+		next = applyUpdateUserMessage(next, link, times, messageId);
 	}
 	return next;
 }
@@ -379,10 +381,12 @@ export function applyUpdateUserMessage(
 	prev: ChatMessage[],
 	content: MessageContent,
 	times?: ItemTimes,
+	/** The new message's ID when one starts (b3 §2 step 5). */
+	messageId?: string,
 ): ChatMessage[] {
 	if (prev.length === 0 || prev[prev.length - 1].role !== "user") {
 		const newMessage: ChatMessage = {
-			id: crypto.randomUUID(),
+			id: messageId ?? crypto.randomUUID(),
 			role: "user",
 			content: [content],
 			timestamp: messageDate(times),
@@ -607,7 +611,7 @@ export function applySingleUpdate(
 		}
 		case "user_message_chunk":
 			if (continuity) continuity.lastApplied = "other";
-			return applyReplayedUserChunk(prev, update.text, times);
+			return applyReplayedUserChunk(prev, update.text, times, update.messageId);
 		case "tool_call":
 		case "tool_call_update":
 			if (continuity) continuity.lastApplied = "other";

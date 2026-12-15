@@ -16,7 +16,7 @@ import type {
 	OpenExternalUrlParams,
 } from "./mcp-auth-parsers";
 import { AcpTypeConverter } from "./type-converter";
-import type { PermissionManager } from "./permission-handler";
+import type { MovedPermission, PermissionManager } from "./permission-handler";
 import type { TerminalManager } from "./terminal-handler";
 import type { Logger } from "../utils/logger";
 import {
@@ -200,6 +200,24 @@ export class AcpHandler {
 	private trackingGeneration = 0;
 	/** Outstanding `session/load` per session (overlapping loads, b1 L5). */
 	private loadsOutstanding = new Map<string, number>();
+	/**
+	 * b3 §2 step 5, per session with a load open: the replayed user message
+	 * being built (its ID) and the last one after the last replayed
+	 * `turn_end`.
+	 */
+	private replayPrompts = new Map<
+		string,
+		{ current: string | null; inUser: boolean }
+	>();
+	/** The prompt the last load gave an open turn, per session. */
+	private openTurnPrompts = new Map<string, string>();
+	/**
+	 * b3, on an attached helper's handler: the parent registry's open turn
+	 * for the helper, read when its load settles.
+	 */
+	private openTurnSource:
+		| (() => { turnId: string; startedAt: number } | null)
+		| null = null;
 
 	constructor(
 		private permissionManager: PermissionManager,
@@ -391,6 +409,62 @@ export class AcpHandler {
 	/** The helper was stopped: kill its terminals (§1 Terminals). */
 	killHelperTerminals(helperId: string): void {
 		this.helperTerminals.get(helperId)?.killAllTerminals();
+	}
+
+	/**
+	 * b3 §1 Terminals, on an attached helper's handler: use the helper's
+	 * lent manager (or this client's own again when handed back).
+	 */
+	setTerminalManager(manager: TerminalManager): void {
+		this.terminalManager = manager;
+	}
+
+	/** b3 §2 step 5: where an attached helper's load reads its open turn. */
+	setOpenTurnSource(
+		source: (() => { turnId: string; startedAt: number } | null) | null,
+	): void {
+		this.openTurnSource = source;
+	}
+
+	/** The open turn's prompt the last load of `sessionId` found, then forget it. */
+	takeOpenTurnPromptId(sessionId: string): string | undefined {
+		const id = this.openTurnPrompts.get(sessionId);
+		this.openTurnPrompts.delete(sessionId);
+		return id;
+	}
+
+	/**
+	 * b3 §5: requests a closing helper tab held move here, shown as a
+	 * tab-less helper's are, in their order and with their resolvers.
+	 */
+	adoptHelperRequests(entries: readonly MovedPermission[]): void {
+		for (const entry of entries) {
+			const display = this.tablessDisplay(entry.params) ?? {
+				sessionId: entry.params.sessionId,
+			};
+			this.permissionManager.adoptPending([entry], display);
+		}
+	}
+
+	/**
+	 * b3 §5, on a helper's handler: take the approvals its adopt queue still
+	 * holds unanswered, so a release moves them instead of answering them.
+	 */
+	takeAdoptApprovals(): MovedPermission[] {
+		const q = this.adopt;
+		if (!q) return [];
+		const out: MovedPermission[] = [];
+		q.items = q.items.filter((item) => {
+			if (item.kind !== "approval" || item.settled) return true;
+			out.push({ params: item.params, resolve: item.resolve, arrivedAt: item.arrivedAt });
+			return false;
+		});
+		return out;
+	}
+
+	/** b3 §12 Stop: the helper's coming `turn_end` is a user stop in its open tab. */
+	reportHelperStop(helperId: string): void {
+		this.routes.get(helperId)?.reportStop(helperId);
 	}
 
 	// ---------------------------------------------------------------- routes
@@ -627,6 +701,8 @@ export class AcpHandler {
 	 */
 	resetProcessTracking(cause: TeardownCause = "ended-by-plugin"): void {
 		this.replayCounts.clear();
+		this.replayPrompts.clear();
+		this.openTurnPrompts.clear();
 		for (const id of [...this.engineTurns.keys()]) {
 			this.feedEngineTurn(id, { kind: "teardown", cause });
 		}
@@ -680,6 +756,12 @@ export class AcpHandler {
 				sessionId,
 				effect: e.kind,
 				turnId: e.turnId,
+				...(e.kind === "start" && e.adopt
+					? {
+							startedAt: e.adopt.startedAt,
+							...(e.adopt.promptId ? { promptId: e.adopt.promptId } : {}),
+						}
+					: {}),
 				...(e.kind === "end"
 					? {
 							cause: e.cause,
@@ -896,6 +978,8 @@ export class AcpHandler {
 	/** Start counting replayed conversation updates for a load (I264). */
 	beginReplayCount(sessionId: string): number {
 		this.replayCounts.set(sessionId, 0);
+		this.replayPrompts.set(sessionId, { current: null, inUser: false });
+		this.openTurnPrompts.delete(sessionId);
 		const n = this.loadsOutstanding.get(sessionId) ?? 0;
 		this.loadsOutstanding.set(sessionId, n + 1);
 		if (n === 0) this.feedEngineTurn(sessionId, { kind: "load_start" });
@@ -915,12 +999,26 @@ export class AcpHandler {
 		}
 		const n = this.replayCounts.get(sessionId) ?? 0;
 		this.replayCounts.delete(sessionId);
+		const prompt = this.replayPrompts.get(sessionId)?.current ?? null;
+		this.replayPrompts.delete(sessionId);
 		const loads = (this.loadsOutstanding.get(sessionId) ?? 1) - 1;
 		if (loads > 0) {
 			this.loadsOutstanding.set(sessionId, loads);
 		} else {
 			this.loadsOutstanding.delete(sessionId);
 			this.feedEngineTurn(sessionId, { kind: "load_settle" });
+			// b3 §2 step 5: in the same step, a turn the parent's registry
+			// still shows open becomes the tab's live engine turn.
+			const open = this.openTurnSource?.() ?? null;
+			if (open) {
+				if (prompt) this.openTurnPrompts.set(sessionId, prompt);
+				this.feedEngineTurn(sessionId, {
+					kind: "adopt_open",
+					turnId: open.turnId,
+					startedAt: open.startedAt,
+					...(prompt ? { promptId: prompt } : {}),
+				});
+			}
 		}
 		return n;
 	}
@@ -1010,6 +1108,40 @@ export class AcpHandler {
 	}
 
 	/**
+	 * b3 §2 step 5, inside a load's replay window: give each replayed user
+	 * message one ID (Kiro's `messageId` when it sends one), and remember the
+	 * last one after the last replayed `turn_end`. Returns the ID for a user
+	 * chunk, undefined otherwise.
+	 */
+	private trackReplayPrompt(sessionId: string, update: unknown): string | undefined {
+		const t2 = this.replayPrompts.get(sessionId);
+		if (!t2) return undefined;
+		const u = update as {
+			sessionUpdate?: string;
+			_meta?: { kiro?: { kind?: unknown; messageId?: unknown } };
+		};
+		if (u.sessionUpdate === "user_message_chunk") {
+			if (!t2.inUser || t2.current === null) {
+				const kiroId = u._meta?.kiro?.messageId;
+				t2.current = typeof kiroId === "string" && kiroId ? kiroId : crypto.randomUUID();
+				t2.inUser = true;
+			}
+			return t2.current;
+		}
+		if (u.sessionUpdate === "session_info_update") {
+			if (u._meta?.kiro?.kind === "turn_end") {
+				t2.current = null;
+				t2.inUser = false;
+			}
+			return undefined;
+		}
+		if (isConversationUpdate(u.sessionUpdate ?? "") || u.sessionUpdate === "tool_call_update") {
+			t2.inUser = false;
+		}
+		return undefined;
+	}
+
+	/**
 	 * Everything `sessionUpdate` does after its routing step: the update
 	 * count, replay tagging, the turn resolver, conversion and emit. A
 	 * helper's handler runs this for routed items and skips the registry
@@ -1042,6 +1174,8 @@ export class AcpHandler {
 		if (replayed !== undefined && isConversationUpdate(update.sessionUpdate)) {
 			this.replayCounts.set(sessionId, replayed + 1);
 		}
+		const replayedMessageId =
+			replayed !== undefined ? this.trackReplayPrompt(sessionId, update) : undefined;
 		this.logger.log("sessionUpdate:", {
 			sessionId,
 			type: update.sessionUpdate,
@@ -1059,12 +1193,21 @@ export class AcpHandler {
 		switch (update.sessionUpdate) {
 			case "agent_message_chunk":
 			case "agent_thought_chunk":
-			case "user_message_chunk":
 				if (update.content.type === "text") {
 					emit({
 						type: update.sessionUpdate,
 						sessionId,
 						text: update.content.text,
+					});
+				}
+				break;
+			case "user_message_chunk":
+				if (update.content.type === "text") {
+					emit({
+						type: "user_message_chunk",
+						sessionId,
+						text: update.content.text,
+						...(replayedMessageId ? { messageId: replayedMessageId } : {}),
 					});
 				}
 				break;
@@ -1233,6 +1376,8 @@ export class AcpHandler {
 		if (!this.isKiroV3() || sessionId === this.getCurrentSessionId()) {
 			return undefined;
 		}
+		// b3 §1 Terminals: a linked helper's own manager, tab or not.
+		if (this.helperTerminals.has(sessionId)) return undefined;
 		return this.routes.get(sessionId);
 	}
 

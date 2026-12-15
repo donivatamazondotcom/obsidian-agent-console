@@ -592,7 +592,14 @@ export function useAgentMessages(
 	 * prompt of the synthetic slot, as sendMessage does with a user message.
 	 */
 	const startSyntheticTurn = useCallback(
-		(turnId: string, sessionId: string, sentAt: number, continuesRun = false): void => {
+		(
+			turnId: string,
+			sessionId: string,
+			sentAt: number,
+			continuesRun = false,
+			/** b3 §2 step 5: a replayed prompt starts the turn; no anchor. */
+			adoptPromptId: string | null = null,
+		): void => {
 			const prior = syntheticTurnRef.current;
 			// A wake on its own starts a new run; one held behind a prompt, or
 			// one replacing a live wake (rule 4), continues the run.
@@ -602,14 +609,16 @@ export function useAgentMessages(
 			if (prior) settleSyntheticSlot(prior, prior.endReason);
 			// §11 Writing a row: the pending batch goes first.
 			flushPendingUpdates();
-			const promptId = crypto.randomUUID();
-			const anchor = createSystemNote(
-				promptId,
-				"engine_turn",
-				t("chat.messages.engineTurnStarted"),
-				sentAt,
-			);
-			setMessages((prev) => [...prev, anchor]);
+			const promptId = adoptPromptId ?? crypto.randomUUID();
+			if (adoptPromptId === null) {
+				const anchor = createSystemNote(
+					promptId,
+					"engine_turn",
+					t("chat.messages.engineTurnStarted"),
+					sentAt,
+				);
+				setMessages((prev) => [...prev, anchor]);
+			}
 			lastUpdateAtRef.current = sentAt;
 			heldChunkRef.current = null;
 			hasUpdateRef.current = false;
@@ -691,12 +700,13 @@ export function useAgentMessages(
 			if (u.effect === "start") {
 				// A start the suppression window drops leaves no turn.
 				if (ignoreUpdatesRef.current) return;
-				const sentAt = u.arrivedAt ?? Date.now();
+				// b3 §2 step 5: an open helper turn runs from its turn_start.
+				const sentAt = u.startedAt ?? u.arrivedAt ?? Date.now();
 				if (liveTurnRef.current?.livePromptId != null) {
 					heldStartRef.current = { turnId: u.turnId, sessionId: u.sessionId, sentAt };
 					return;
 				}
-				startSyntheticTurn(u.turnId, u.sessionId, sentAt);
+				startSyntheticTurn(u.turnId, u.sessionId, sentAt, false, u.promptId ?? null);
 				return;
 			}
 			if (held?.turnId === u.turnId) {

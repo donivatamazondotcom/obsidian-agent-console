@@ -59,12 +59,23 @@ export type EngineTurnInput =
 	| { kind: "load_settle" }
 	| { kind: "turn_start"; turnId: string }
 	| { kind: "turn_end"; turnId: string; stopKind?: EngineStopKind }
+	/**
+	 * b3 §2 step 5: a helper tab's load ended while the engine's turn is
+	 * open. Starts the synthetic turn for it, clocked from its `turn_start`
+	 * and, when the replay ended inside it, with its prompt's message ID.
+	 */
+	| { kind: "adopt_open"; turnId: string; startedAt: number; promptId?: string }
 	| { kind: "stop" }
 	/** Process exit, connection close, detach, retire or restore. */
 	| { kind: "teardown"; cause: TeardownCause };
 
 export type EngineTurnEffect =
-	| { kind: "start"; turnId: string }
+	| {
+			kind: "start";
+			turnId: string;
+			/** On a start from `adopt_open`: no anchor when `promptId` is set. */
+			adopt?: { startedAt: number; promptId?: string };
+	  }
 	| {
 			kind: "end";
 			turnId: string;
@@ -169,6 +180,25 @@ export function reduceEngineTurn(
 				};
 			}
 			return { state: { ...state, open }, effects: [] };
+		}
+		case "adopt_open": {
+			if (state.loadOutstanding || state.live?.turnId === input.turnId) {
+				return { state, effects: [] };
+			}
+			const open = state.open.includes(input.turnId)
+				? state.open
+				: [...state.open, input.turnId];
+			const r = startLive({ ...state, open }, input.turnId, []);
+			const adopt = {
+				startedAt: input.startedAt,
+				...(input.promptId ? { promptId: input.promptId } : {}),
+			};
+			return {
+				state: r.state,
+				effects: r.effects.map((e) =>
+					e.kind === "start" && e.turnId === input.turnId ? { ...e, adopt } : e,
+				),
+			};
 		}
 		case "stop": {
 			if (!state.live || state.live.uiEnded) return { state, effects: [] };

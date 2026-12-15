@@ -458,6 +458,11 @@ export interface AgentThoughtChunk extends SessionUpdateBase {
 export interface UserMessageChunk extends SessionUpdateBase {
 	type: "user_message_chunk";
 	text: string;
+	/**
+	 * b3 §2 step 5: set on a replayed chunk, the ID of the user message it
+	 * belongs to; message state gives a new message this ID.
+	 */
+	messageId?: string;
 }
 
 /**
@@ -614,6 +619,10 @@ export interface EngineTurnEffectUpdate extends SessionUpdateBase {
 	stopKind?: EngineStopKind;
 	/** On an `end` caused by a teardown. */
 	teardownCause?: TeardownCause;
+	/** b3 §2 step 5, on a `start` for a helper's open turn: its `turn_start` time. */
+	startedAt?: number;
+	/** b3, with `startedAt`: the replayed prompt's message ID (no anchor). */
+	promptId?: string;
 }
 
 /** A `_kiro/session/notify` for the tab's session (§4). */
