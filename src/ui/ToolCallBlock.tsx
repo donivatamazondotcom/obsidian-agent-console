@@ -20,6 +20,7 @@ import {
 	type DiffLine,
 } from "../utils/toolCallDiff";
 import { McpAuthBanner } from "./McpAuthBanner";
+import { deriveAskedByAnswer, readHelperLink, type AskedByAnswer } from "../resolvers/helper-tab";
 import { t } from "../i18n";
 import {
 	deriveToolRowTime,
@@ -145,6 +146,33 @@ function RowTime({ time, toolCallId }: { time: ToolRowTime; toolCallId: string }
 	}
 }
 
+/**
+ * b3 §13 and §1: what a tool call row needs from its panel to open a
+ * helper and to name the helper that asked. Absent outside a chat panel,
+ * so the link and the line don't render there.
+ */
+export interface HelperLinkPorts {
+	/** Open the helper's tab (§2) or its saved record, or say it isn't saved. */
+	openHelper(sessionId: string): void;
+	/** The helper's title (engine title, record title, else short ID). */
+	helperTitle(sessionId: string): string;
+}
+
+export const HelperLinkContext = React.createContext<HelperLinkPorts | null>(null);
+
+function answerWord(answer: AskedByAnswer): string {
+	switch (answer) {
+		case "allowed":
+			return t("chat.toolCall.answer.allowed");
+		case "always_allowed":
+			return t("chat.toolCall.answer.alwaysAllowed");
+		case "denied":
+			return t("chat.toolCall.answer.denied");
+		case "cancelled":
+			return t("chat.toolCall.answer.cancelled");
+	}
+}
+
 export const ToolCallBlock = React.memo(function ToolCallBlock({
 	content,
 	plugin,
@@ -173,6 +201,35 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 			setSelectedOptionId(permissionRequest?.selectedOptionId);
 		}
 	}, [permissionRequest?.selectedOptionId]);
+
+	// b3 §13 "Open helper" and §1 "Runs in helper ‹title›". Read before the
+	// collapsed early return, like every hook here.
+	const helperPorts = React.useContext(HelperLinkContext);
+	const helperLinkId = helperPorts ? readHelperLink(content.rawOutput) : null;
+	const askedByAnswer =
+		helperPorts && content.askedBy ? deriveAskedByAnswer(permissionRequest) : null;
+	const helperLinkEl =
+		helperLinkId !== null && helperPorts ? (
+			<button
+				type="button"
+				className="agent-client-tool-call-open-helper"
+				onClick={(e) => {
+					e.stopPropagation();
+					helperPorts.openHelper(helperLinkId);
+				}}
+			>
+				{t("chat.toolCall.openHelper")}
+				<LucideIcon name="arrow-up-right" className="agent-client-tool-call-open-helper-icon" />
+			</button>
+		) : null;
+	const askedByEl =
+		askedByAnswer !== null && content.askedBy && helperPorts ? (
+			<div className="agent-client-tool-call-asked-by">
+				{`${answerWord(askedByAnswer)} · ${t("chat.toolCall.runsInHelper", {
+					title: helperPorts.helperTitle(content.askedBy),
+				})}`}
+			</div>
+		) : null;
 
 	// Get vault path for relative path display
 	const vaultPath = useMemo(() => {
@@ -290,11 +347,12 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	}${timeAria ? ` ${timeAria}` : ""}`;
 
 	if (!isExpanded) {
-		return (
-			<>
+		const summary = (
 				<button
 					type="button"
-					className="agent-client-message-tool-call agent-client-message-tool-call-summary"
+					className={`agent-client-message-tool-call agent-client-message-tool-call-summary${
+						helperLinkEl ? " agent-client-tool-call-has-link" : ""
+					}`}
 					data-tool-call-id={content.toolCallId}
 					aria-expanded={false}
 					aria-controls={contentId}
@@ -327,6 +385,18 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 				</span>
 				<RowTime time={rowTime} toolCallId={content.toolCallId} />
 				</button>
+		);
+		return (
+			<>
+				{helperLinkEl ? (
+					<div className="agent-client-tool-call-row">
+						{summary}
+						{helperLinkEl}
+					</div>
+				) : (
+					summary
+				)}
+				{askedByEl}
 				<McpAuthBanner content={content} plugin={plugin} />
 			</>
 		);
@@ -334,10 +404,15 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 
 	return (
 		// b3 §12 Review finds a request row by this key.
-		<div className="agent-client-message-tool-call" data-tool-call-id={content.toolCallId}>
+		<div
+			className={`agent-client-message-tool-call${helperLinkEl ? " agent-client-tool-call-row" : ""}`}
+			data-tool-call-id={content.toolCallId}
+		>
 			{/* Header */}
 			<div
-				className="agent-client-message-tool-call-header agent-client-message-tool-call-header-clickable"
+				className={`agent-client-message-tool-call-header agent-client-message-tool-call-header-clickable${
+					helperLinkEl ? " agent-client-tool-call-has-link" : ""
+				}`}
 				onClick={handleHeaderClick}
 				role="button"
 				tabIndex={0}
@@ -399,6 +474,8 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 					</div>
 				)}
 			</div>
+			{helperLinkEl}
+			{askedByEl}
 
 			{/* Expanded body — aria-controls target */}
 			<div id={contentId} role="region" aria-label={t("chat.toolCall.contentRegion", { title: title || t("chat.toolCall.title") })}>

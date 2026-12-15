@@ -265,3 +265,62 @@ export function decideNotLiveHelperOpen(input: {
 	if (input.helperOf !== undefined && input.stale) return { kind: "load-from-engine" };
 	return { kind: "ordinary" };
 }
+
+/**
+ * b3 §13: the helper a spawn tool call created, read from its saved
+ * `rawOutput`: an object, or a string that parses as JSON to an object (a
+ * replayed spawn), with a string `sessionId` and `relationshipRecorded ===
+ * true` (the §1 link shape). Null for anything else; never throws.
+ */
+export function readHelperLink(rawOutput: unknown): string | null {
+	let out: unknown = rawOutput;
+	if (typeof out === "string") {
+		try {
+			out = JSON.parse(out);
+		} catch {
+			return null;
+		}
+	}
+	if (typeof out !== "object" || out === null || Array.isArray(out)) return null;
+	const rec = out as Record<string, unknown>;
+	return typeof rec.sessionId === "string" && rec.relationshipRecorded === true
+		? rec.sessionId
+		: null;
+}
+
+/**
+ * b3 §13: "Open helper" opens a live helper (§2) or its saved record; with
+ * neither, it says the chat isn't saved on this computer.
+ */
+export function decideHelperLinkOpen(input: {
+	live: boolean;
+	hasRecord: boolean;
+}): "open" | "not_saved" {
+	return input.live || input.hasRecord ? "open" : "not_saved";
+}
+
+export type AskedByAnswer = "allowed" | "always_allowed" | "denied" | "cancelled";
+
+/**
+ * b3 §1 "Its row in the parent": the answer a helper's request row shows
+ * once it is answered or settled; null while it waits.
+ */
+export function deriveAskedByAnswer(
+	request:
+		| {
+				options: readonly { optionId: string; kind: string }[];
+				selectedOptionId?: string;
+				isCancelled?: boolean;
+		  }
+		| undefined,
+): AskedByAnswer | null {
+	if (!request) return null;
+	if (request.isCancelled === true) return "cancelled";
+	if (request.selectedOptionId === undefined) return null;
+	const option = request.options.find((o) => o.optionId === request.selectedOptionId);
+	const kind = option?.kind;
+	if (kind === "allow_once") return "allowed";
+	if (kind === "allow_always") return "always_allowed";
+	if (kind === "reject_once" || kind === "reject_always") return "denied";
+	return null;
+}

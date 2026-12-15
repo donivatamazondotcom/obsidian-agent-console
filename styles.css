@@ -2268,6 +2268,62 @@ button.agent-client-helper-banner-parent:focus-visible {
 	overflow-wrap: anywhere;
 }
 
+/* b3 §13: "Open helper" on the spawn's tool call. The link sits at the top
+ * right over the summary or header (a sibling, never a nested button);
+ * the summary and header leave room for it. */
+.agent-client-tool-call-row {
+	position: relative;
+}
+
+.agent-client-tool-call-has-link {
+	padding-right: 8em;
+}
+
+.agent-client-tool-call-open-helper {
+	position: absolute;
+	top: 4px;
+	right: 8px;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	height: auto;
+	padding: 2px 4px;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: var(--link-color);
+	font-size: 0.85em;
+	cursor: pointer;
+}
+
+.agent-client-tool-call-open-helper:hover {
+	color: var(--link-color-hover);
+	text-decoration: underline;
+}
+
+.agent-client-tool-call-open-helper-icon {
+	display: inline-flex;
+}
+
+.agent-client-tool-call-open-helper-icon svg {
+	width: 12px;
+	height: 12px;
+}
+
+/* b3 §1: a helper's answered request in the parent: the answer and which
+ * helper runs it. Collapsed, it tucks under the summary row's margin. */
+.agent-client-tool-call-asked-by {
+	color: var(--text-muted);
+	font-size: 0.8em;
+	padding: 0 8px;
+}
+
+button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by,
+.agent-client-tool-call-row + .agent-client-tool-call-asked-by {
+	margin-top: -10px;
+	margin-bottom: 12px;
+}
+
 /* The Helpers tray (b3 §12): above the composer in the tab that owns a Kiro
  * process. 26 px rows (variant C): icon, title link, state word, time, then
  * Review and Stop. The state icon reuses the tab-strip shapes and classes. */

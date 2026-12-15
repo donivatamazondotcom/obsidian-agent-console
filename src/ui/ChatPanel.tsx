@@ -2,9 +2,11 @@ import { findSessionRecord } from "../utils/session-record-key";
 import type { SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
 import { HelperTray } from "./HelperTray";
+import { HelperLinkContext, type HelperLinkPorts } from "./ToolCallBlock";
 import { decideHelperReview } from "../resolvers/helper-tray";
 import {
 	decideEngineTitle,
+	decideHelperLinkOpen,
 	decideHelperTabAction,
 	deriveAgentMenuSection,
 	helpersStoppedParentLabel,
@@ -4115,12 +4117,43 @@ export function ChatPanel({
 		}
 	};
 
+	// b3 §13 and §1: the tool call rows' ports. Stable; every call reads the
+	// current props through refs.
+	const onOpenSessionInTabRef = useRef(onOpenSessionInTab);
+	onOpenSessionInTabRef.current = onOpenSessionInTab;
+	const helperLinkPorts = useMemo<HelperLinkPorts>(
+		() => ({
+			openHelper: (id) => {
+				const live = plugin.viewRegistry.findHelperParent(id) !== null;
+				const hasRecord = !!findSessionRecord(plugin.settingsService.getSavedSessions(), {
+					by: "sessionId",
+					id,
+				});
+				if (decideHelperLinkOpen({ live, hasRecord }) === "not_saved") {
+					new Notice(t("notices.helperNotSaved"));
+					return;
+				}
+				void onOpenSessionInTabRef.current?.(id, agentCwdRef.current, "restore");
+			},
+			helperTitle: (id) => {
+				const live = acpClient.getSessionTitle(id)?.trim();
+				if (live) return live;
+				const record = findSessionRecord(plugin.settingsService.getSavedSessions(), {
+					by: "sessionId",
+					id,
+				});
+				return record?.title?.trim() ? record.title.trim() : id.slice(0, 8);
+			},
+		}),
+		[plugin, acpClient],
+	);
+
 	// b3 §12: the tray, in the tab that owns a Kiro process (never attached).
 	const helperTrayElement = acpClient.isAttached() ? null : (
 		<HelperTray
 			source={acpClient}
 			isActive={isActive ?? false}
-			onOpenHelper={(id) => void onOpenSessionInTab?.(id, agentCwd, "restore")}
+			onOpenHelper={(id) => helperLinkPorts.openHelper(id)}
 			onReview={(id) => reviewHelperRequestRef.current(id)}
 			onStop={(id) => void acpClient.cancelHelper(id)}
 		/>
@@ -4354,6 +4387,7 @@ export function ChatPanel({
 	);
 
 	return (
+		<HelperLinkContext.Provider value={helperLinkPorts}>
 		<TurnActivityStoreContext.Provider value={turnActivityStore}>
 		<A2uiTurnStoreContext.Provider value={a2uiTurnStore}>
 		<div
@@ -4394,5 +4428,6 @@ export function ChatPanel({
 		</div>
 		</A2uiTurnStoreContext.Provider>
 		</TurnActivityStoreContext.Provider>
+		</HelperLinkContext.Provider>
 	);
 }

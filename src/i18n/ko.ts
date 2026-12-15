@@ -949,6 +949,13 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 		"{package}: {current} → {latest}.\n터미널에서 다음을 실행하세요:",
 	"modals.mcpAuth.linkExpiry":
 		"로그인 링크는 일정 시간이 지나면 만료됩니다 – 페이지에 오류가 표시되면 세션을 다시 시작해 새 링크를 받으세요.",
+	"chat.toolCall.openHelper": "도우미 열기",
+	"chat.toolCall.runsInHelper": "도우미 {title}에서 실행",
+	"chat.toolCall.answer.allowed": "허용됨",
+	"chat.toolCall.answer.alwaysAllowed": "항상 허용",
+	"chat.toolCall.answer.denied": "거부됨",
+	"chat.toolCall.answer.cancelled": "취소됨",
+	"notices.helperNotSaved": "이 도우미의 채팅은 이 컴퓨터에 저장되어 있지 않습니다.",
 	"chat.helperTray.label": "도우미",
 	"chat.helperTray.working": "{count}개 작업 중",
 	"chat.helperTray.needApproval_one": "1개 승인 필요",
