@@ -2,6 +2,7 @@ import { findSessionRecord } from "../utils/session-record-key";
 import type { SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
 import { HelperTray } from "./HelperTray";
+import { createHelperLinkPorts, createHelperTitleRule } from "./helper-link-ports";
 import { HelperLinkContext, type HelperLinkPorts } from "./ToolCallBlock";
 import { WorkingHereContext, type WorkingHerePorts } from "./MessageBubble";
 import { decideHelperReview } from "../resolvers/helper-tray";
@@ -3149,18 +3150,30 @@ export function ChatPanel({
 		};
 	}, [acpClient, applyEngineTitle]);
 	// §4: a notify row names its sender by the tab holding that session,
-	// else its engine title on this connection, else the short ID.
+	// else the title rule (a user rename, its engine title on this
+	// connection, its record title), else the short ID (b3 delta-2).
 	const setSenderLabelResolver = agent.setSenderLabelResolver;
 	useEffect(() => {
+		const rule = createHelperTitleRule(plugin.settingsService);
 		setSenderLabelResolver({
 			tabLabel: (id) => plugin.viewRegistry.findSessionHolder(id)?.label ?? null,
 			engineTitle: (id) =>
-				typeof acpClient.getSessionTitle === "function"
-					? acpClient.getSessionTitle(id)
-					: null,
+				rule(
+					id,
+					typeof acpClient.getSessionTitle === "function"
+						? acpClient.getSessionTitle(id)
+						: null,
+				),
 		});
 		return () => setSenderLabelResolver(null);
 	}, [acpClient, plugin, setSenderLabelResolver]);
+	// b3 delta-2: a tab-less helper's approval line ("Helper ‹title› wants
+	// to: …") names it by the same rule, read when the request arrives.
+	useEffect(() => {
+		if (typeof acpClient.setHelperTitleResolver !== "function") return;
+		acpClient.setHelperTitleResolver(createHelperTitleRule(plugin.settingsService));
+		return () => acpClient.setHelperTitleResolver(null);
+	}, [acpClient, plugin]);
 	// An attach in place marks the tab after the attach signal (§2 Marking).
 	const spawnedByTabId = spawnedBy?.tabId ?? null;
 	useEffect(() => {
@@ -4269,30 +4282,27 @@ export function ChatPanel({
 	// current props through refs.
 	const onOpenSessionInTabRef = useRef(onOpenSessionInTab);
 	onOpenSessionInTabRef.current = onOpenSessionInTab;
+	// b3 delta-2: stable for the client (no saved-records dependency), so a
+	// save never changes HelperLinkContext; rows with a helper link follow
+	// renames through useHelperTitle.
 	const helperLinkPorts = useMemo<HelperLinkPorts>(
-		() => ({
-			openHelper: (id) => {
-				const live = plugin.viewRegistry.findHelperParent(id) !== null;
-				const hasRecord = !!findSessionRecord(plugin.settingsService.getSavedSessions(), {
-					by: "sessionId",
-					id,
-				});
-				if (decideHelperLinkOpen({ live, hasRecord }) === "not_saved") {
-					new Notice(t("notices.helperNotSaved"));
-					return;
-				}
-				void onOpenSessionInTabRef.current?.(id, agentCwdRef.current, "restore");
-			},
-			helperTitle: (id) => {
-				const live = acpClient.getSessionTitle(id)?.trim();
-				if (live) return live;
-				const record = findSessionRecord(plugin.settingsService.getSavedSessions(), {
-					by: "sessionId",
-					id,
-				});
-				return record?.title?.trim() ? record.title.trim() : id.slice(0, 8);
-			},
-		}),
+		() =>
+			createHelperLinkPorts({
+				settings: plugin.settingsService,
+				engineTitle: (id) => acpClient.getSessionTitle(id),
+				openHelper: (id) => {
+					const live = plugin.viewRegistry.findHelperParent(id) !== null;
+					const hasRecord = !!findSessionRecord(plugin.settingsService.getSavedSessions(), {
+						by: "sessionId",
+						id,
+					});
+					if (decideHelperLinkOpen({ live, hasRecord }) === "not_saved") {
+						new Notice(t("notices.helperNotSaved"));
+						return;
+					}
+					void onOpenSessionInTabRef.current?.(id, agentCwdRef.current, "restore");
+				},
+			}),
 		[plugin, acpClient],
 	);
 
@@ -4323,6 +4333,7 @@ export function ChatPanel({
 	const helperTrayElement = acpClient.isAttached() ? null : (
 		<HelperTray
 			source={acpClient}
+			savedSessions={settings.savedSessions}
 			isActive={isActive ?? false}
 			onOpenHelper={(id) => helperLinkPorts.openHelper(id)}
 			onReview={(id) => reviewHelperRequestRef.current(id)}

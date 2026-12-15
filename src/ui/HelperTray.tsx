@@ -10,7 +10,8 @@
  */
 import * as React from "react";
 import { setTooltip } from "obsidian";
-import type { HelperRowFacts } from "../types/session";
+import type { HelperRowFacts, SavedSessionInfo } from "../types/session";
+import { findSessionRecord } from "../utils/session-record-key";
 import {
 	deriveHelperRow,
 	deriveTrayHeader,
@@ -34,6 +35,12 @@ export interface HelperRowsSource {
 
 export interface HelperTrayProps {
 	source: HelperRowsSource;
+	/**
+	 * The saved records (ChatPanel's settings snapshot), for the title rule:
+	 * a user rename names its row and a nested row's "Started by" (b3
+	 * delta-2). Required, so a caller can't drop the rename by omission.
+	 */
+	savedSessions: readonly SavedSessionInfo[];
 	/** The tab is the active one; the timer runs only then. */
 	isActive: boolean;
 	/** Open the helper's tab (§2), or switch to it. */
@@ -82,6 +89,7 @@ function timeText(facts: HelperRowFacts, now: number): string {
 
 export function HelperTray({
 	source,
+	savedSessions,
 	isActive,
 	onOpenHelper,
 	onReview,
@@ -123,7 +131,14 @@ export function HelperTray({
 	if (facts.length === 0) return null;
 
 	const at = now();
-	const rows = facts.map((f) => deriveHelperRow(f, at));
+	const recordOf = (id: string | undefined) =>
+		id ? (findSessionRecord(savedSessions, { by: "sessionId", id }) ?? null) : null;
+	const rows = facts.map((f) =>
+		deriveHelperRow(f, at, {
+			self: recordOf(f.sessionId),
+			startedBy: recordOf(f.startedBy?.sessionId),
+		}),
+	);
 	const header = deriveTrayHeader(rows);
 	const shown = visibleTrayRows(rows, collapsed);
 

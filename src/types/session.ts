@@ -1243,8 +1243,11 @@ export interface HelperRowFacts {
 	linkedAt: number | null;
 	/** A request from the helper waits in a manager (the parent's or its tab's). */
 	pending: boolean;
-	/** For a helper started by a helper: the requesting helper's title or short ID. */
-	startedBy: string | null;
+	/**
+	 * For a helper started by a helper: the requesting helper's ID and its
+	 * engine title (the UI resolves the name with the title rule, b3 delta-2).
+	 */
+	startedBy: { sessionId: string; engineTitle: string | null } | null;
 	/** b3 §1: no tab shows the helper (no route, no attach in progress). */
 	tabless: boolean;
 }

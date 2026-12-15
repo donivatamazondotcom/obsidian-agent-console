@@ -1426,9 +1426,12 @@ export class AcpClient {
 			.map((id) => {
 				const s = reg.sessions[id];
 				const parentId = s.parentSessionId ?? "";
-				const nestedTitle =
+				const startedBy =
 					parentId && parentId !== own
-						? reg.sessions[parentId]?.title?.trim() || parentId.slice(0, 8)
+						? {
+								sessionId: parentId,
+								engineTitle: reg.sessions[parentId]?.title?.trim() || null,
+							}
 						: null;
 				return {
 					sessionId: id,
@@ -1442,7 +1445,7 @@ export class AcpClient {
 					lastActivity: s.lastActivity ?? null,
 					linkedAt: s.linkedAt ?? null,
 					pending: this.helperPending(id),
-					startedBy: nestedTitle,
+					startedBy,
 					tabless: this.handler.isTabless(id),
 				};
 			})
@@ -1499,6 +1502,18 @@ export class AcpClient {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * b3 delta-2: the panel's title rule for a tab-less helper's approval
+	 * line, set on this client's own handler. While the client is attached
+	 * its handler serves no process, so the setting is unused until it owns
+	 * one again.
+	 */
+	setHelperTitleResolver(
+		resolver: ((sessionId: string, engineTitle: string | null) => string) | null,
+	): void {
+		this.handler.setHelperTitleResolver(resolver);
 	}
 
 	/** b3 §12: fires when a row fact changes. Returns an unsubscribe fn. */

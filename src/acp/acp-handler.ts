@@ -291,6 +291,22 @@ export class AcpHandler {
 	// Agent-Spawned Sessions (slice (b), PR b1): facts only
 	// ====================================================================
 
+	/**
+	 * b3 delta-2: names a helper in its tab-less approval line ("Helper
+	 * ‹title› wants to: …"). Set by the panel that owns this process, from
+	 * the title rule over saved records, so `acp/` reads no records. With
+	 * none set, the registry title, else the short ID.
+	 */
+	private helperTitleResolver:
+		| ((sessionId: string, engineTitle: string | null) => string)
+		| null = null;
+
+	setHelperTitleResolver(
+		resolver: ((sessionId: string, engineTitle: string | null) => string) | null,
+	): void {
+		this.helperTitleResolver = resolver;
+	}
+
 	/** Read-only view for tests and b2 consumers. */
 	getHelperRegistry(): HelperRegistry {
 		return this.helperRegistry;
@@ -539,8 +555,11 @@ export class AcpHandler {
 		const current = this.getCurrentSessionId();
 		if (current === null) return undefined;
 		const id = params.sessionId;
+		const engineTitle = this.helperRegistry.sessions[id]?.title?.trim() || null;
 		const title =
-			this.helperRegistry.sessions[id]?.title?.trim() || shortSessionId(id);
+			this.helperTitleResolver?.(id, engineTitle)?.trim() ||
+			engineTitle ||
+			shortSessionId(id);
 		return {
 			sessionId: current,
 			title: t("helperSessions.helperAsks", {

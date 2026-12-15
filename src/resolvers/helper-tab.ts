@@ -99,13 +99,13 @@ export function deriveHelperParent(
 export interface SenderLabelLookups {
 	/** The label of the tab holding the session (the §1 holder lookup). */
 	tabLabel: (id: string) => string | null;
-	/** The session's engine title on this connection. */
+	/** The helper's title by deriveHelperTitle (a user rename, the engine title on this connection, the record title). */
 	engineTitle: (id: string) => string | null;
 }
 
 /**
  * §4 sender label, resolved when the row is written: the tab label, else
- * the engine title, else the short ID; `unknown` when no caller is given.
+ * the helper title (deriveHelperTitle), else the short ID; `unknown` when no caller is given.
  */
 export function deriveSenderLabel(
 	callerSessionId: string | null,

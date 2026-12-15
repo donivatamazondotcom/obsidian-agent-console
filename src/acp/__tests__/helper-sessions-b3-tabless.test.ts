@@ -144,6 +144,27 @@ describe("b3 acp/ edge: a linked helper with no tab (§1)", () => {
 		expect(row?.title).toBe("Helper HELPER-1 wants to: Run ls");
 	});
 
+	it("T36e (b3 delta-2): a title resolver set by the panel names the helper by its rename; without one, the registry title", async () => {
+		const p = await tablessHelper();
+		await p.handler.sessionsChanged({
+			upserted: [{ sessionId: "H", title: "Review tests", parentSessionId: "P" }],
+		} as unknown as Parameters<AcpHandler["sessionsChanged"]>[0]);
+		const seen: (string | null)[] = [];
+		p.handler.setHelperTitleResolver((id, engineTitle) => {
+			seen.push(engineTitle);
+			return id === "H" ? "My helper" : (engineTitle ?? id);
+		});
+		void p.handler.requestPermission(ask("H", "t1"));
+		await flush();
+		expect(helperRows(p.received).at(-1)?.title).toBe("Helper My helper wants to: Run ls");
+		expect(seen).toEqual(["Review tests"]);
+
+		p.handler.setHelperTitleResolver(null);
+		void p.handler.requestPermission(ask("H", "t2"));
+		await flush();
+		expect(helperRows(p.received).at(-1)?.title).toBe("Helper Review tests wants to: Run ls");
+	});
+
 	it("T27: the helper's turn_end settles it; parent Stop (cancelExcept linked helpers) doesn't, while an unknown ID's request is cancelled", async () => {
 		const p = await tablessHelper();
 		await p.handler.sessionUpdate(upd("H", tstart("ht")));

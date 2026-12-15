@@ -101,6 +101,7 @@ import {
 } from "../hooks/useTabPersistence";
 import { useUnseenPersistence } from "../hooks/useTabUnseen";
 import { buildRestoredUnseenByTabId } from "../resolvers/tab-unseen";
+import { deriveHelperTitle } from "../resolvers/helper-tray";
 import { useRecentlyClosedTabs } from "../hooks/useRecentlyClosedTabs";
 import { useLandingHistoryModal } from "../hooks/useLandingHistoryModal";
 import { useOpenChatBridge } from "../hooks/useOpenChatBridge";
@@ -363,19 +364,18 @@ export function planHelperTabOpen(input: {
 	insertAfter: string;
 	spawnedBy: SpawnedBy;
 } {
+	// Custom only when the rule's first step chose the title: the mark and a
+	// non-empty record title (b3 delta-2 keeps today's meaning).
 	const renamed =
-		input.record?.titleIsCustom === true && input.record.title?.trim()
-			? input.record.title
-			: null;
-	const engine = input.engineTitle?.trim() ? input.engineTitle.trim() : null;
-	const saved = input.record?.title?.trim() ? input.record.title : null;
+		input.record?.titleIsCustom === true && !!input.record.title?.trim();
 	return {
-		label:
-			renamed ??
-			engine ??
-			saved ??
-			t("chat.helperSessions.defaultLabel", { parent: input.parentTab.label }),
-		labelIsCustom: renamed !== null,
+		label: deriveHelperTitle({
+			sessionId: input.parentSessionId,
+			engineTitle: input.engineTitle,
+			record: input.record,
+			fallback: t("chat.helperSessions.defaultLabel", { parent: input.parentTab.label }),
+		}),
+		labelIsCustom: renamed,
 		insertAfter: input.parentTab.tabId,
 		spawnedBy: {
 			tabId: input.parentTab.tabId,

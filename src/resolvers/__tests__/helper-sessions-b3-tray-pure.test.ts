@@ -124,7 +124,7 @@ describe("deriveHelperRow (T26)", () => {
 			facts({
 				lastActivity: "Run npm test",
 				reportedStatus: "running eslint",
-				startedBy: "Plan the release",
+				startedBy: { sessionId: "H0", engineTitle: "Plan the release" },
 			}),
 			NOW,
 		);

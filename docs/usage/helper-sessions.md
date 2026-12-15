@@ -16,11 +16,13 @@ When the agent wants a helper, Kiro asks first. The request shows in the chat as
 
 Helpers work in the same folder as the chat that started them and can edit the same files. "Always allow" choices you make in that chat also apply to its helpers.
 
+Helpers can also edit the same files at the same time, and nothing keeps their edits apart. Two helpers writing one file can overwrite each other's changes, so give parallel helpers separate files, or tasks that only read.
+
 ## The Helpers list
 
 While a chat has helpers, a **Helpers** list sits above the message box. Its header shows how many are working and how many need your approval, and you can collapse it. Each helper has one row:
 
-- its title (click it to open the helper as a tab);
+- its title (click it to open the helper as a tab). If you rename the helper, the new name shows here, on **Open helper** and in the helper's later requests;
 - what it's doing: **Working**, **Needs approval**, **Done**, **Stopped**, **Error** or **No turn yet**;
 - how long it has been in that state;
 - **Stop**, while it works or waits;

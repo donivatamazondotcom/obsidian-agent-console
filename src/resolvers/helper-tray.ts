@@ -4,10 +4,33 @@
  * the header and Review show out. Roster status never sets a state
  * (Decision 9); it only reaches the tooltip.
  */
-import type { HelperRequestLocation, HelperRowFacts } from "../types/session";
+import type { HelperRequestLocation, HelperRowFacts, SavedSessionInfo } from "../types/session";
 
 export type { HelperRequestLocation };
 import { t } from "../i18n";
+
+/** The saved-record facts the title rule reads (b3 delta-2). */
+export type TitleRecord = Pick<SavedSessionInfo, "title" | "titleIsCustom">;
+
+/**
+ * b3 delta-2, the one title rule for a helper: the saved record's title when
+ * the user renamed it (`titleIsCustom`), else the engine title, else the
+ * record's title, else `fallback`, else the short ID. Total; trims.
+ */
+export function deriveHelperTitle(input: {
+	sessionId: string;
+	engineTitle: string | null | undefined;
+	record: TitleRecord | null | undefined;
+	fallback?: string;
+}): string {
+	const saved = input.record?.title?.trim();
+	if (input.record?.titleIsCustom === true && saved) return saved;
+	const engine = input.engineTitle?.trim();
+	if (engine) return engine;
+	if (saved) return saved;
+	if (input.fallback?.trim()) return input.fallback;
+	return input.sessionId.slice(0, 8);
+}
 
 export type HelperRowState =
 	| "approval"
@@ -19,7 +42,7 @@ export type HelperRowState =
 
 export interface HelperRowView {
 	sessionId: string;
-	/** The engine title, else the short ID. */
+	/** deriveHelperTitle: a user rename, else the engine title, else the record title, else the short ID. */
 	title: string;
 	state: HelperRowState;
 	/**
@@ -38,8 +61,17 @@ export interface HelperRowView {
 	tooltip: string | null;
 }
 
-/** b3 §12 "What sets the state". */
-export function deriveHelperRow(record: HelperRowFacts, now: number): HelperRowView {
+/**
+ * b3 §12 "What sets the state". `saved` holds the helper's and its
+ * requesting helper's saved records for the title rule (b3 delta-2); the
+ * one-second time path omits it, because it reads only `elapsedMs`.
+ */
+export function deriveHelperRow(
+	facts: HelperRowFacts,
+	now: number,
+	saved?: { self: TitleRecord | null; startedBy: TitleRecord | null },
+): HelperRowView {
+	const record = facts;
 	const waiting = record.pending || record.openInteractions > 0;
 	const turnOpen = record.currentTurnId !== null;
 	let state: HelperRowState;
@@ -64,13 +96,22 @@ export function deriveHelperRow(record: HelperRowFacts, now: number): HelperRowV
 	if (record.reportedStatus?.trim()) {
 		lines.push(t("chat.helperSessions.reportedStatus", { status: record.reportedStatus.trim() }));
 	}
-	if (record.startedBy?.trim()) {
-		lines.push(t("chat.helperSessions.startedBy", { parent: record.startedBy.trim() }));
+	if (record.startedBy) {
+		const parent = deriveHelperTitle({
+			sessionId: record.startedBy.sessionId,
+			engineTitle: record.startedBy.engineTitle,
+			record: saved?.startedBy ?? null,
+		});
+		lines.push(t("chat.helperSessions.startedBy", { parent }));
 	}
 
 	return {
 		sessionId: record.sessionId,
-		title: record.title?.trim() ? record.title.trim() : record.sessionId.slice(0, 8),
+		title: deriveHelperTitle({
+			sessionId: record.sessionId,
+			engineTitle: record.title,
+			record: saved?.self ?? null,
+		}),
 		state,
 		since,
 		elapsedMs: since === null ? 0 : Math.max(0, now - since),

@@ -33,6 +33,7 @@ import type { DaySnapshot } from "../types/chat-time";
 import { formatDuration } from "../utils/time-format";
 import { formatStampRange, formatStampTime } from "./TimeStamp";
 import { useTurnActivitySlice } from "./turn-activity-context";
+import { useHelperTitle } from "./helper-link-ports";
 // import { MarkdownRenderer } from "./shared/MarkdownRenderer";
 
 // Re-exported so existing importers (e.g. the I78 word-diff test) keep their
@@ -154,11 +155,54 @@ function RowTime({ time, toolCallId }: { time: ToolRowTime; toolCallId: string }
 export interface HelperLinkPorts {
 	/** Open the helper's tab (§2) or its saved record, or say it isn't saved. */
 	openHelper(sessionId: string): void;
-	/** The helper's title (engine title, record title, else short ID). */
+	/** The helper's title (deriveHelperTitle: a user rename, engine title, record title, else short ID). */
 	helperTitle(sessionId: string): string;
+	/** The saved records' change subscription that `helperTitle` reads (b3 delta-2). */
+	subscribe: (listener: () => void) => () => void;
 }
 
 export const HelperLinkContext = React.createContext<HelperLinkPorts | null>(null);
+
+/** §13 "Open helper": its name follows the helper's title (b3 delta-2). */
+function OpenHelperButton({ ports, helperId }: { ports: HelperLinkPorts; helperId: string }) {
+	const title = useHelperTitle(ports, helperId);
+	return (
+		<button
+			type="button"
+			className="agent-client-tool-call-open-helper"
+			aria-label={t("chat.toolCall.openHelperNamed", { title })}
+			onClick={(e) => {
+				e.stopPropagation();
+				ports.openHelper(helperId);
+			}}
+		>
+			{t("chat.toolCall.openHelper")}
+			<LucideIcon
+				name="arrow-up-right"
+				className="agent-client-tool-call-open-helper-icon"
+				decorative
+			/>
+		</button>
+	);
+}
+
+/** §1 "‹answer› · Runs in helper ‹title›", following renames (b3 delta-2). */
+function RunsInHelperLine({
+	ports,
+	helperId,
+	answer,
+}: {
+	ports: HelperLinkPorts;
+	helperId: string;
+	answer: AskedByAnswer;
+}) {
+	const title = useHelperTitle(ports, helperId);
+	return (
+		<div className="agent-client-tool-call-asked-by">
+			{`${answerWord(answer)} · ${t("chat.toolCall.runsInHelper", { title })}`}
+		</div>
+	);
+}
 
 function answerWord(answer: AskedByAnswer): string {
 	switch (answer) {
@@ -210,32 +254,11 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 		helperPorts && content.askedBy ? deriveAskedByAnswer(permissionRequest) : null;
 	const helperLinkEl =
 		helperLinkId !== null && helperPorts ? (
-			<button
-				type="button"
-				className="agent-client-tool-call-open-helper"
-				aria-label={t("chat.toolCall.openHelperNamed", {
-					title: helperPorts.helperTitle(helperLinkId),
-				})}
-				onClick={(e) => {
-					e.stopPropagation();
-					helperPorts.openHelper(helperLinkId);
-				}}
-			>
-				{t("chat.toolCall.openHelper")}
-				<LucideIcon
-					name="arrow-up-right"
-					className="agent-client-tool-call-open-helper-icon"
-					decorative
-				/>
-			</button>
+			<OpenHelperButton ports={helperPorts} helperId={helperLinkId} />
 		) : null;
 	const askedByEl =
 		askedByAnswer !== null && content.askedBy && helperPorts ? (
-			<div className="agent-client-tool-call-asked-by">
-				{`${answerWord(askedByAnswer)} · ${t("chat.toolCall.runsInHelper", {
-					title: helperPorts.helperTitle(content.askedBy),
-				})}`}
-			</div>
+			<RunsInHelperLine ports={helperPorts} helperId={content.askedBy} answer={askedByAnswer} />
 		) : null;
 
 	// Get vault path for relative path display

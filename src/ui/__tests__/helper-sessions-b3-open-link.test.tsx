@@ -59,6 +59,7 @@ function renderWith(content: ToolCall, ports: Partial<HelperLinkPorts> = {}) {
 	const full: HelperLinkPorts = {
 		openHelper: vi.fn(),
 		helperTitle: vi.fn(() => "Lint the docs"),
+		subscribe: () => () => {},
 		...ports,
 	};
 	const view = render(

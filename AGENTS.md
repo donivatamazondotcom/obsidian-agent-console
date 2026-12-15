@@ -195,6 +195,7 @@ src/
 │   ├── TabBar.tsx               # Tab bar UI for parallel agent sessions (drag-reorder, +button, status icons)
 │   ├── HelperBanner.tsx         # Banner above a helper tab's messages: "Started by ‹parent›" (a button while the parent tab is open), the shared-folder line and the agent's reported status
 │   ├── HelperTray.tsx           # Agent-Spawned Sessions b3 §12: the Helpers list above the composer of a process-owning tab (header counts, collapse, one row per helper with state, ref-written time, Stop and Review)
+│   ├── helper-link-ports.ts     # Agent-Spawned Sessions b3 delta-2: createHelperLinkPorts (stable tool-call-row ports), createHelperTitleRule (the title rule over saved records for the sender name and approval line), useHelperTitle (per-row useSyncExternalStore, re-renders only on that helper's title change)
 │   ├── TabRail.tsx              # Vertical tab rail (Tab display: Vertical): status-icon keys, piano-key flyouts, resize handle; owns the rail width state ([[Agent Console Vertical Tab Rail]])
 │   ├── TabsLayout.tsx           # One-root, fixed-slot layout for strip or rail + useTabDisplay (primitive subscription) so a display switch never remounts a panel; optional `notice` slot above the panels
 │   ├── WhatsNewCard.tsx         # "What's new" card shown once per chat view after an update (I300) + useWhatsNewNotice (stable element, called above ChatView's zero-tab early return); memoized, three primitive subscriptions
@@ -258,7 +259,7 @@ src/
 │   ├── rail-renaming-mark.ts       # deriveRailRenamingMark — I387: where a rail key shows a running Rename with AI (beside the name, or a corner badge on the icons-only rail; the state icon always stays)
 │   ├── ai-rename-start.ts          # decideAiRenameStart — I387: a Rename with AI click asks now, wakes the tab first (through useLazySession.wakeNow), or reports no-content / unsupported; no lifecycle input
 │   ├── helper-tab.ts               # Agent-Spawned Sessions: engine titles, the helper parent and sender labels, the attachment-epoch guard (decideEpochStop, makeEpochGuard), rowForkBlocked, hasSentUserMessage
-│   ├── helper-tray.ts              # Agent-Spawned Sessions b3 §12: deriveHelperRow, deriveTrayHeader, visibleTrayRows, decideHelperReview — pure tray decisions from registry facts
+│   ├── helper-tray.ts              # Agent-Spawned Sessions b3 §12: deriveHelperTitle (one title rule: a user rename, engine title, record title, short ID), deriveHelperRow, deriveTrayHeader, visibleTrayRows, decideHelperReview — pure tray decisions from registry facts
 │   ├── intent-confirm.ts           # decideIntentConfirm — Agent-Spawned Sessions §7: merge the helper line into New chat, agent switch and hard reload confirms, or a "stop-helpers" confirm of its own (soft reload, New chat in directory)
 │   ├── turn-prompt.ts              # isTurnPrompt, hasConversation, findTurnStampCarriers — the engine-started turn's anchor row counts as a turn prompt (§11)
 │   ├── bulk-close-targets.ts       # deriveBulkCloseTargets (tab ids frozen at click), deriveBulkClosePlan (confirm-time positions + kept-neighbor anchors), deriveBulkCloseCopy (modal body/hint keys)
