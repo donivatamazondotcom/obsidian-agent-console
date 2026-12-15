@@ -673,6 +673,8 @@ export const en = {
 	"chat.header.tooltipFolder": "Folder: {value}",
 	// ---- Phase 3: more-menu + tab bar ----
 	"chat.menu.switchAgent": "Switch agent",
+	"chat.menu.newChatWith": "New chat with",
+	"chat.menu.opensNewTab": "Opens a new tab",
 	"chat.menu.openNewView": "Open new view",
 	"chat.menu.newChatInDirectory": "New chat in directory...",
 	"chat.menu.pluginSettings": "Plugin settings",

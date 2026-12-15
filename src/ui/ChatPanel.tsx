@@ -3,6 +3,8 @@ import type { SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
 import {
 	decideEngineTitle,
+	decideHelperTabAction,
+	deriveAgentMenuSection,
 	helpersStoppedParentLabel,
 	makeEpochGuard,
 	type EpochGuard,
@@ -390,6 +392,12 @@ export interface ChatPanelProps {
 	 * `spawnedBy` and the session-map entries that still name it.
 	 */
 	onHelperDeparted?: (helperId: string) => void;
+	/**
+	 * b3 D6: in a helper tab, the panel menu's agent picks and New chat in
+	 * directory open a new, empty tab through this, instead of acting in
+	 * place. `cwd` seeds the new tab's folder.
+	 */
+	onOpenNewChat?: (request: { agentId: string; cwd?: string }) => void;
 	/** Restored message history for this tab (from tab persistence). Seeded into the message list on async arrival while idle (I43). */
 	restoredMessages?: ChatMessage[];
 	/** Restored context notes for this tab (from tab persistence). Rehydrates the context strip on async arrival while idle (I61). */
@@ -712,6 +720,67 @@ export function runHelperDeparture(
 	ports.clearStatus();
 }
 
+/** What a dispatcher reads at entry for b3 D6. */
+export interface HelperTabEntryPorts {
+	/** `AcpClient.isAttachedAsHelper()`, read now. */
+	isAttachedAsHelper: () => boolean;
+	/** The tab carries `spawnedBy` (marked as a helper tab). */
+	hasSpawnedBy: () => boolean;
+	/** Open a new tab for the action; null when the host gives no port. */
+	openNewChat: (() => void) | null;
+}
+
+/**
+ * b3 D6, read at the entry of the in-place dispatchers (before the epoch
+ * guard, the session intent and any confirm): in a helper tab the action
+ * opens a new tab and the helper tab is left as it is. Returns true when
+ * the caller must stop. With no port it still stops, because a helper tab
+ * has no action that erases what it is doing.
+ */
+export function openInNewTabIfHelperTab(
+	action: HelperActionName,
+	ports: HelperTabEntryPorts,
+): boolean {
+	const decision = decideHelperTabAction({
+		attachedAsHelper: ports.isAttachedAsHelper(),
+		spawnedBy: ports.hasSpawnedBy(),
+		action,
+	});
+	if (decision.kind === "in_place") return false;
+	ports.openNewChat?.();
+	return true;
+}
+
+/** The §8-attached tab's drop (b3 D4). */
+export interface AttachmentDropPorts {
+	getAttachedHelperId: () => string | null;
+	/** The client's `disconnect()`, which on an attached client is the drop. */
+	disconnect: () => Promise<void>;
+	/** The session's history record carries `helperOf`. */
+	hasHelperOf: (sessionId: string) => boolean;
+	/** `SessionStore.markHelperStale`. */
+	markHelperStale: (sessionId: string) => Promise<void>;
+	warn: (message: string, error: unknown) => void;
+}
+
+/**
+ * b3 D4: the in-place drop left after D6 is in a tab attached by §8. A
+ * helper woken there (an old helper after a restart) keeps working on the
+ * process, so its record is stale once the tab lets it go. Reads the
+ * attached ID right before `disconnect()` (which clears it), and raises
+ * `helperStale` only when that read named a session whose record has
+ * `helperOf`; a client that detached while a confirm was open raises
+ * nothing. Quit and unload reach the drop without this port.
+ */
+export function dropAttachmentRaisingStale(ports: AttachmentDropPorts): void {
+	const sessionId = ports.getAttachedHelperId();
+	void ports.disconnect();
+	if (!sessionId || !ports.hasHelperOf(sessionId)) return;
+	ports.markHelperStale(sessionId).catch((error: unknown) =>
+		ports.warn("[b3] markHelperStale failed:", error),
+	);
+}
+
 /** What an engine title reaches ([[Agent-Spawned Sessions]] §2 Label). */
 export interface EngineTitlePorts {
 	isHelperTab: () => boolean;
@@ -781,6 +850,7 @@ export function ChatPanel({
 	helperParent = null,
 	onRevealHelperParent,
 	onHelperDeparted,
+	onOpenNewChat,
 	restoredMessages,
 	restoredContextNotes,
 	historyRecoverable,
@@ -1299,6 +1369,17 @@ export function ChatPanel({
 	onLabelChangeRef.current = onLabelChange;
 	const onHelperDepartedRef = useRef(onHelperDeparted);
 	onHelperDepartedRef.current = onHelperDeparted;
+	const onOpenNewChatRef = useRef(onOpenNewChat);
+	onOpenNewChatRef.current = onOpenNewChat;
+	// b3 D6: the facts the dispatchers read at entry, at click time.
+	const helperTabEntryPorts = useCallback(
+		(openNewChat: () => void): HelperTabEntryPorts => ({
+			isAttachedAsHelper: () => acpClient.isAttachedAsHelper(),
+			hasSpawnedBy: () => spawnedByRef.current != null,
+			openNewChat: onOpenNewChatRef.current ? openNewChat : null,
+		}),
+		[acpClient],
+	);
 
 	const handleLabelChangeFromRestore = useCallback((label: string) => {
 		onLabelChangeRef.current?.(label);
@@ -1342,6 +1423,21 @@ export function ChatPanel({
 	const handleNewChatWithPersist = useCallback(
 		async (requestedAgentId?: string) => {
 			try {
+				// b3 D6: in a helper tab, an agent pick (the current one
+				// included) or New chat opens a new tab. Read first, before
+				// the `noop` return below.
+				if (
+					openInNewTabIfHelperTab(
+						requestedAgentId ? "agentSwitch" : "newChat",
+						helperTabEntryPorts(() =>
+							onOpenNewChatRef.current?.({
+								agentId: requestedAgentId ?? session.agentId,
+							}),
+						),
+					)
+				) {
+					return;
+				}
 				// [[Agent-Spawned Sessions]] §2: read on entry; checked after
 				// every await below.
 				const attached = acpClient.isAttached();
@@ -1609,6 +1705,22 @@ export function ChatPanel({
 	const handleNewChatInDirectory = useCallback(
 		async (directory: string) => {
 			try {
+				// b3 D6: read when the user picks the folder, so a tab that
+				// became a helper tab while the modal was open still opens
+				// a new tab.
+				if (
+					openInNewTabIfHelperTab(
+						"newChatInDirectory",
+						helperTabEntryPorts(() =>
+							onOpenNewChatRef.current?.({
+								agentId: session.agentId,
+								cwd: directory,
+							}),
+						),
+					)
+				) {
+					return;
+				}
 				// [[Agent-Spawned Sessions]] §2: read on entry; checked after
 				// every await below.
 				const attached = acpClient.isAttached();
@@ -1710,9 +1822,23 @@ export function ChatPanel({
 			const menu = new Menu();
 			registerOpenMenu(menu);
 
+			// b3 D6: in a helper tab the agent picks open a new tab, so the
+			// section reads "New chat with" and no agent is checked.
+			const menuSection = deriveAgentMenuSection({
+				helperTab: decideHelperTabAction({
+					attachedAsHelper: acpClient.isAttachedAsHelper(),
+					spawnedBy: spawnedByRef.current != null,
+					action: "agentSwitch",
+				}).kind === "open_new_tab",
+				currentAgentIndex: indexOfCurrentAgent(
+					plugin.getAvailableAgents(),
+					session.agentId,
+				),
+			});
+
 			// -- Switch agent section --
 			menu.addItem((item: MenuItem) => {
-				item.setTitle(t("chat.menu.switchAgent")).setIsLabel(true);
+				item.setTitle(t(menuSection.headingKey)).setIsLabel(true);
 			});
 
 			// Read the agent list fresh at click time so settings edits (added
@@ -1722,10 +1848,7 @@ export function ChatPanel({
 			// Mark at most ONE row: the first entry matching the tab's agentId.
 			// A duplicate id (custom agent colliding a built-in) can no longer
 			// produce two checkmarks; all configured agents stay visible (I105).
-			const currentAgentIdx = indexOfCurrentAgent(
-				menuAgents,
-				session.agentId,
-			);
+			const currentAgentIdx = menuSection.checkedIndex;
 
 			menuAgents.forEach((agent, idx) => {
 				menu.addItem((item: MenuItem) => {
@@ -1751,7 +1874,18 @@ export function ChatPanel({
 			});
 
 			menu.addItem((item: MenuItem) => {
-				item.setTitle(t("chat.menu.newChatInDirectory"))
+				const noteKey = menuSection.directoryNoteKey;
+				item.setTitle(
+					noteKey
+						? createFragment((frag) => {
+								frag.createDiv({ text: t("chat.menu.newChatInDirectory") });
+								frag.createDiv({
+									text: t(noteKey),
+									cls: "agent-client-menu-item-note",
+								});
+							})
+						: t("chat.menu.newChatInDirectory"),
+				)
 					.setIcon("folder-open")
 					.onClick(() => {
 						const modal = new ChangeDirectoryModal(
@@ -1784,6 +1918,7 @@ export function ChatPanel({
 			agentCwd,
 			handleNewChatInDirectory,
 			handleOpenSettings,
+			acpClient,
 		],
 	);
 
@@ -2287,7 +2422,20 @@ export function ChatPanel({
 			attached,
 			lazyReset: lazySession.reset,
 			unbindSessionId: agent.unbindSessionId,
-			drop: () => void acpClient.disconnect(),
+			// b3 D4: only a §8-attached tab still drops in place (D6).
+			drop: () =>
+				dropAttachmentRaisingStale({
+					getAttachedHelperId: () => acpClient.getAttachedHelperId(),
+					disconnect: () => acpClient.disconnect(),
+					hasHelperOf: (id) =>
+						findSessionRecord(plugin.settingsService.getSavedSessions(), {
+							by: "sessionId",
+							id,
+						})?.helperOf !== undefined,
+					markHelperStale: (id) =>
+						plugin.settingsService.sessionStore.markHelperStale(id),
+					warn: (message, error) => getLogger().warn(message, error),
+				}),
 			forgetSessionId: (id) => acpClient.forgetSessionId(id),
 			clearFromView: (id) => onHelperDepartedRef.current?.(id),
 			clearStatus: () => setHelperStatus(null),

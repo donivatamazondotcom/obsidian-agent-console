@@ -994,6 +994,19 @@ export class AcpClient {
 	}
 
 	/**
+	 * b3 D6: attached as a helper, meaning the parent's registry lists the
+	 * attached ID as a linked helper. True from the moment `isAttached()`
+	 * turns true for a helper (every helper attach acts on a link), before
+	 * the tab's `spawnedBy` renders; false in a §8-attached tab.
+	 */
+	isAttachedAsHelper(): boolean {
+		const parent = this.attachedTo;
+		const id = this.attachedHelperId;
+		if (!parent || !id) return false;
+		return isLinked(parent.handler.getHelperRegistry(), id);
+	}
+
+	/**
 	 * b3 §2 (`findHelperParent`): `sessionId` is a linked helper on this
 	 * client's own running process. An attached client runs none.
 	 */

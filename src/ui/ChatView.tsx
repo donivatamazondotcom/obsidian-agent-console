@@ -542,9 +542,11 @@ function ChatComponent({
 		return map;
 	}, [restoredLeaf]);
 
-	// Helper tabs work in their parent's folder ([[Agent-Spawned Sessions]] §2).
-	// b3: the on-demand open (§2) writes it; the link opens no tab.
-	const [helperCwdByTabId, setHelperCwdByTabId] = useState<
+	// A new tab's seeded folder: a helper tab works in its parent's folder
+	// ([[Agent-Spawned Sessions]] §2, written by the on-demand open), and b3
+	// D6's New chat in directory from a helper tab opens a tab in the picked
+	// folder. Read after the restored map; a new tab's ID is never in it.
+	const [seededCwdByTabId, setSeededCwdByTabId] = useState<
 		Record<string, string>
 	>({});
 
@@ -1053,6 +1055,14 @@ function ChatComponent({
 		[],
 	);
 
+	// b3 §5: a tab still attached to its parent's process isn't captured in
+	// Recently closed; its tray row and "Open helper" reopen it.
+	const isTabAttached = useCallback(
+		(tabId: string): boolean =>
+			acpClientsRef.current.get(tabId)?.isAttached() === true,
+		[],
+	);
+
 	const handleCloseTab = useCallback(
 		(tabId: string) => {
 			// Closing the last tab is allowed — it lands on the zero-tab
@@ -1071,6 +1081,7 @@ function ChatComponent({
 						),
 						recordId: getRecordIdForTab(tabId),
 						position: idx,
+						attached: isTabAttached(tabId),
 					}),
 				);
 			}
@@ -1085,6 +1096,7 @@ function ChatComponent({
 			getSessionIdForTab,
 			getRecordIdForTab,
 			snapshotUnsentDiscard,
+			isTabAttached,
 		],
 	);
 
@@ -1116,6 +1128,8 @@ function ChatComponent({
 					recordId: getRecordIdForTab(tab.tabId),
 					position,
 					afterTabId,
+					// b3 §5: an attached helper tab isn't captured.
+					attached: isTabAttached(tab.tabId),
 				});
 				if (record) records.push(record);
 				void removeClient(tab.tabId, unsentDiscard);
@@ -1133,6 +1147,7 @@ function ChatComponent({
 			getSessionIdForTab,
 			getRecordIdForTab,
 			snapshotUnsentDiscard,
+			isTabAttached,
 		],
 	);
 
@@ -1154,7 +1169,7 @@ function ChatComponent({
 					closedTabSessionId(
 						snapshotUnsentDiscard(id),
 						getSessionIdForTab(id),
-					) !== null,
+					) !== null && !isTabAttached(id),
 			).length;
 			const label = current.find((t) => t.tabId === tabId)?.label ?? "";
 			requestBulkClose({
@@ -1180,6 +1195,7 @@ function ChatComponent({
 			closeTabsById,
 			getSessionIdForTab,
 			snapshotUnsentDiscard,
+			isTabAttached,
 		],
 	);
 
@@ -1211,6 +1227,13 @@ function ChatComponent({
 			recentlyClosed.captureGroup(group, group[0]?.position ?? 0),
 		isHeld: (sessionId) =>
 			plugin.viewRegistry.findSessionHolder(sessionId) !== null,
+		// b3 §5: a helper that is live again opens through §2, never in a
+		// second process.
+		openLive: (sessionId) =>
+			runLiveHelperOpen(sessionId, {
+				findHelperParent: (sid) => plugin.viewRegistry.findHelperParent(sid),
+				findSessionHolder: (sid) => plugin.viewRegistry.findSessionHolder(sid),
+			}) !== null,
 		reveal: (sessionId) =>
 			plugin.viewRegistry.findSessionHolder(sessionId)?.reveal(),
 		load: async (record) => {
@@ -1689,6 +1712,19 @@ function ChatComponent({
 	 * empty transcript and the helper ID kept, reveal this view, and attach
 	 * the tab's client for a load before its panel mounts.
 	 */
+	// b3 D6: in a helper tab, the menu's agent picks and New chat in
+	// directory open a new, empty tab (placed and activated as addTab places
+	// any new tab); the helper tab is untouched. A picked folder seeds the
+	// new tab's folder in the same handler, so its first render reads it.
+	const openNewChatFromHelperTab = useCallback(
+		(request: { agentId: string; cwd?: string }) => {
+			const newTabId = tabManager.addTab(request.agentId);
+			const cwd = request.cwd;
+			if (cwd) setSeededCwdByTabId((prev) => ({ ...prev, [newTabId]: cwd }));
+		},
+		[tabManager],
+	);
+
 	const openHelperTab = useCallback(
 		(parentTabId: string, parentClient: AcpClient, helperId: string) => {
 			const parentTab = tabsRef.current.find((t) => t.tabId === parentTabId);
@@ -1726,7 +1762,7 @@ function ChatComponent({
 					getLogger().warn("[ChatView] Helper attach failed:", err),
 				);
 			const cwd = getWorkingDirectoryForTab(parentTabId);
-			if (cwd) setHelperCwdByTabId((prev) => ({ ...prev, [newTabId]: cwd }));
+			if (cwd) setSeededCwdByTabId((prev) => ({ ...prev, [newTabId]: cwd }));
 			persistedSessionIdsRef.current.set(newTabId, helperId);
 			if (record?.recordId) {
 				persistedRecordIdsRef.current.set(newTabId, record.recordId);
@@ -2452,8 +2488,9 @@ function ChatComponent({
 								}
 								workingDirectory={
 									restoredCwdByTabId[tab.tabId] ??
-									helperCwdByTabId[tab.tabId]
+									seededCwdByTabId[tab.tabId]
 								}
+								onOpenNewChat={openNewChatFromHelperTab}
 								restoredModeId={restoredModeByTabId[tab.tabId]}
 								restoredUnseen={unseenPersistence.seedFor(tab.tabId)}
 								onUnseenChange={(unseen) =>

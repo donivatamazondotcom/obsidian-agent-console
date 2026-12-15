@@ -584,6 +584,8 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.header.tooltipFolder": "フォルダ: {value}",
 	// ---- Phase 3: more-menu + tab bar ----
 	"chat.menu.switchAgent": "エージェントを切り替え",
+	"chat.menu.newChatWith": "新しいチャットを開始",
+	"chat.menu.opensNewTab": "新しいタブで開きます",
 	"chat.menu.openNewView": "新しいビューを開く",
 	"chat.menu.newChatInDirectory": "ディレクトリで新しいチャット...",
 	"chat.menu.pluginSettings": "プラグイン設定",

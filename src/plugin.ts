@@ -1172,11 +1172,21 @@ export default class AgentClientPlugin extends Plugin {
 			try {
 				// I259: an explicit tab close deletes a never-sent session
 				// first. View close, unmount and unload pass nothing (keep).
-				await retireClosedTabClient(
+				const retired = await retireClosedTabClient(
 					client,
 					unsentDiscard ?? { kind: "keep", reason: "no-session" },
 					(message, error) => getLogger().warn(message, error),
 				);
+				// b3 §5: the helper keeps working with no tab, so its record
+				// is stale until a tab that renders its replay saves again.
+				// The client holds no SessionStore; the plugin does.
+				if (retired) {
+					await this.settingsService.sessionStore
+						.markHelperStale(retired.releasedHelperId)
+						.catch((error: unknown) =>
+							getLogger().warn("[b3] markHelperStale failed:", error),
+						);
+				}
 			} catch (error) {
 				getLogger().warn(
 					`Failed to disconnect client for view ${viewId}:`,

@@ -200,3 +200,54 @@ export function makeEpochGuard(port: EpochPort): EpochGuard {
 		},
 	};
 }
+
+export type HelperTabActionDecision = {
+	kind: "open_new_tab" | "in_place";
+	action: HelperActionName;
+};
+
+/**
+ * b3 D6: in a helper tab, the panel menu's agent picks and New chat in
+ * directory open a new tab, so no action erases what the helper is doing.
+ * A helper tab is one attached as a helper, or one carrying `spawnedBy`
+ * (attached or detached). A tab attached by §8 is a helper tab only when
+ * `spawnedBy` is set; otherwise it keeps the in-place branch. `action` is
+ * carried for the stop row and changes nothing.
+ */
+export function decideHelperTabAction(input: {
+	attachedAsHelper: boolean;
+	spawnedBy: boolean;
+	action: HelperActionName;
+}): HelperTabActionDecision {
+	const helperTab = input.attachedAsHelper || input.spawnedBy;
+	return { kind: helperTab ? "open_new_tab" : "in_place", action: input.action };
+}
+
+/**
+ * b3 D6 menu wording: in a helper tab the agent section is headed "New
+ * chat with" with no check, and New chat in directory carries an "Opens a
+ * new tab" note; elsewhere "Switch agent" with the current agent checked.
+ * Returns i18n keys, so the menu stays the only place that renders.
+ */
+export function deriveAgentMenuSection(input: {
+	helperTab: boolean;
+	/** `indexOfCurrentAgent`: -1 when no agent matches. */
+	currentAgentIndex: number;
+}): {
+	headingKey: "chat.menu.newChatWith" | "chat.menu.switchAgent";
+	checkedIndex: number | null;
+	directoryNoteKey: "chat.menu.opensNewTab" | null;
+} {
+	if (input.helperTab) {
+		return {
+			headingKey: "chat.menu.newChatWith",
+			checkedIndex: null,
+			directoryNoteKey: "chat.menu.opensNewTab",
+		};
+	}
+	return {
+		headingKey: "chat.menu.switchAgent",
+		checkedIndex: input.currentAgentIndex >= 0 ? input.currentAgentIndex : null,
+		directoryNoteKey: null,
+	};
+}

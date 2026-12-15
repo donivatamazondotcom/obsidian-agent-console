@@ -131,22 +131,47 @@ export function unsentDiscardPortFor(
 	};
 }
 
+/** The AcpClient surface the close route needs (I259, b3 §5). */
+export interface ClosingTabClient extends UnsentDiscardClient {
+	retire: () => void;
+	disconnect: () => Promise<void>;
+	isAttached: () => boolean;
+	getAttachedHelperId: () => string | null;
+	releaseView: () => void;
+}
+
+/** What the close route did: released a helper (b3 §5), or null. */
+export type ClosedTabRetirement = { releasedHelperId: string } | null;
+
 /**
  * Tab close (I259): delete a never-sent session, then kill the tab's agent
- * process. Called only from the explicit close handlers with a decision they
- * took before removing the tab; view close and unmount pass `keep`, because
- * their tab state survives and comes back on restore.
+ * process. Called from every close route (tab close, pane close, view
+ * unmount; the latter pass `keep`, because their tab state survives and
+ * comes back on restore).
+ *
+ * b3 §5: a client still attached after the discard step is released, not
+ * disconnected, so closing a helper's tab never stops the helper; a client
+ * that detached meanwhile is disconnected. The helper ID is read before
+ * the release, and a release that throws after it detached still returns
+ * it (round-4 L1), so the caller can raise the record's `helperStale`.
  */
 export async function retireClosedTabClient(
-	client: UnsentDiscardClient & {
-		retire: () => void;
-		disconnect: () => Promise<void>;
-	},
+	client: ClosingTabClient,
 	decision: UnsentDiscardDecision,
 	warn: (message: string, error: unknown) => void,
-): Promise<void> {
+): Promise<ClosedTabRetirement> {
 	// I388: first, so nothing on the way out can start the agent again.
 	client.retire();
 	await discardUnsentSession(decision, unsentDiscardPortFor(client, warn));
+	const helperId = client.isAttached() ? client.getAttachedHelperId() : null;
+	if (helperId) {
+		try {
+			client.releaseView();
+		} catch (error) {
+			warn("[b3] Helper release failed after it detached", error);
+		}
+		return { releasedHelperId: helperId };
+	}
 	await client.disconnect();
+	return null;
 }
