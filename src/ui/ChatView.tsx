@@ -63,7 +63,11 @@ import type { QuickPromptGesture } from "../services/quick-prompts-logic";
 
 // Utility imports
 import { getLogger, Logger } from "../utils/logger";
-import { requestBulkClose, shouldConfirmClose } from "../utils/close-confirm";
+import {
+	countClosingHelpers,
+	planCloseConfirm,
+	requestBulkClose,
+} from "../utils/close-confirm";
 
 // Context imports
 import { ChatContextProvider } from "./ChatContext";
@@ -79,6 +83,7 @@ import { TabErrorBoundary } from "./TabErrorBoundary";
 import { EditTitleModal } from "./SessionHistoryModal";
 import { CorruptionRecoveryModal } from "./CorruptionRecoveryModal";
 import { ConfirmCloseModal } from "./ConfirmCloseModal";
+import { ConfirmHelperCloseModal } from "./ConfirmHelperCloseModal";
 import {
 	type BulkCloseSummary,
 	ConfirmBulkCloseModal,
@@ -1102,12 +1107,23 @@ function ChatComponent({
 		[],
 	);
 
-	const handleCloseTab = useCallback(
+	// [[Agent-Spawned Sessions]] §7 One close gate: working helpers over the
+	// process-owning tabs being closed, never attached tabs.
+	const countHelpersFor = useCallback(
+		(ids: readonly string[]): number =>
+			countClosingHelpers(ids, (id) => acpClientsRef.current.get(id)),
+		[],
+	);
+
+	const closeTabNow = useCallback(
 		(tabId: string) => {
 			// Closing the last tab is allowed — it lands on the zero-tab
 			// landing screen (Decision 1). No single-tab guard here.
-			const idx = tabs.findIndex((t) => t.tabId === tabId);
-			const tab = tabs[idx];
+			// Live list: a confirm may have been open (§7).
+			const current = tabsRef.current;
+			const idx = current.findIndex((t) => t.tabId === tabId);
+			if (idx === -1) return;
+			const tab = current[idx];
 			// I259: decide before the tab (and its handle) goes away.
 			const unsentDiscard = snapshotUnsentDiscard(tabId);
 			if (tab) {
@@ -1128,7 +1144,6 @@ function ChatComponent({
 			tabManager.removeTab(tabId);
 		},
 		[
-			tabs,
 			removeClient,
 			tabManager,
 			recentlyClosed,
@@ -1137,6 +1152,23 @@ function ChatComponent({
 			snapshotUnsentDiscard,
 			isTabAttached,
 		],
+	);
+
+	/**
+	 * Every single-tab close (the tab's ✕ and menu, the close command, the
+	 * tab list's row ✕ and Shift+Delete) asks first when the tab's process
+	 * has working helpers (§7); Cancel leaves the tab in place.
+	 */
+	const handleCloseTab = useCallback(
+		(tabId: string) => {
+			const helpers = countHelpersFor([tabId]);
+			if (helpers > 0) {
+				view.confirmHelperClose(helpers, "tab", () => closeTabNow(tabId));
+				return;
+			}
+			closeTabNow(tabId);
+		},
+		[view, countHelpersFor, closeTabNow],
 	);
 
 	/**
@@ -1214,8 +1246,10 @@ function ChatComponent({
 			requestBulkClose({
 				count: targets.length,
 				enabled: plugin.settings.confirmCloseWithMultipleTabs,
+				// §7: the helper line joins the bulk confirm, or asks alone.
+				workingHelpers: countHelpersFor(targets),
 				run: () => closeTabsById(targets, tabId),
-				confirm: (run) =>
+				confirm: (run, workingHelpers) =>
 					view.confirmBulkClose(
 						{
 							count: targets.length,
@@ -1223,7 +1257,14 @@ function ChatComponent({
 							kind,
 							orientation,
 							reopenable: reopenableCount(captured),
+							workingHelpers,
 						},
+						run,
+					),
+				confirmHelpers: (run, workingHelpers) =>
+					view.confirmHelperClose(
+						workingHelpers,
+						targets.length > 1 ? "chats" : "tab",
 						run,
 					),
 			});
@@ -1231,6 +1272,7 @@ function ChatComponent({
 		[
 			plugin,
 			view,
+			countHelpersFor,
 			closeTabsById,
 			getSessionIdForTab,
 			snapshotUnsentDiscard,
@@ -2296,10 +2338,13 @@ function ChatComponent({
 		view.setCloseActiveTab(() => {
 			handleCloseTab(activeTabId);
 		});
+		view.setCountWorkingHelpers(() =>
+			countHelpersFor(tabsRef.current.map((t) => t.tabId)),
+		);
 		view.setAiRenameActiveTab(() => {
 			void handleAiRenameTab(activeTabId);
 		});
-	}, [view, reopenClosed, handleCloseTab, handleAiRenameTab, activeTabId]);
+	}, [view, reopenClosed, handleCloseTab, handleAiRenameTab, activeTabId, countHelpersFor]);
 
 	// I202 review: tell the view which chats this panel holds (open tabs and
 	// reopenable closed tabs), so eviction and cleanup never touch them even
@@ -2834,6 +2879,9 @@ export class ChatView extends ItemView implements IChatViewContainer {
 	private tabListModal: TabListModal | null = null;
 	/** The open bulk-close confirmation, closed first in onClose. */
 	private bulkCloseModal: ConfirmBulkCloseModal | null = null;
+	/** The open §7 helper-close confirmation, closed first in onClose. */
+	private helperCloseModal: ConfirmHelperCloseModal | null = null;
+	private countWorkingHelpersFn: (() => number) | null = null;
 	private tabListRequest = 0;
 
 	setReopenClosedTab(fn: () => void): void {
@@ -2934,6 +2982,35 @@ export class ChatView extends ItemView implements IChatViewContainer {
 	 * owns the modal so onClose can close it, and `run` does nothing once
 	 * the tab manager is gone (panel unmounted while the modal was open).
 	 */
+	/**
+	 * [[Agent-Spawned Sessions]] §7: confirm a close that stops working
+	 * helpers, when no multi-tab or bulk confirm shows. View-owned like the
+	 * bulk confirm, so onClose closes it and `run` does nothing once the tab
+	 * manager is gone.
+	 */
+	confirmHelperClose(
+		workingHelpers: number,
+		scope: "tab" | "chats",
+		run: () => void,
+	): void {
+		this.helperCloseModal?.close();
+		const modal = new ConfirmHelperCloseModal(
+			this.plugin.app,
+			workingHelpers,
+			scope,
+			() => {
+				if (this.tabManagerRef) run();
+			},
+		);
+		this.helperCloseModal = modal;
+		modal.open();
+	}
+
+	/** Set by the React tree: working helpers on this view's tabs (§7). */
+	setCountWorkingHelpers(fn: (() => number) | null): void {
+		this.countWorkingHelpersFn = fn;
+	}
+
 	confirmBulkClose(summary: BulkCloseSummary, run: () => void): void {
 		this.bulkCloseModal?.close();
 		const modal = new ConfirmBulkCloseModal(this.plugin.app, summary, () => {
@@ -3007,13 +3084,33 @@ export class ChatView extends ItemView implements IChatViewContainer {
 	private handleCloseRequest(): void {
 		const tabCount = this.tabManagerRef?.tabs.length ?? 0;
 		const enabled = this.plugin.settings.confirmCloseWithMultipleTabs;
-		if (!shouldConfirmClose(tabCount, enabled)) {
-			this.leaf.detach();
-			return;
+		// §7: the helper line joins the multi-tab confirm, or asks alone.
+		const plan = planCloseConfirm({
+			count: tabCount,
+			enabled,
+			workingHelpers: this.countWorkingHelpersFn?.() ?? 0,
+		});
+		const detach = () => this.leaf.detach();
+		switch (plan.kind) {
+			case "none":
+				detach();
+				return;
+			case "tabs":
+				new ConfirmCloseModal(
+					this.plugin.app,
+					tabCount,
+					detach,
+					plan.workingHelpers,
+				).open();
+				return;
+			case "helpers":
+				this.confirmHelperClose(
+					plan.workingHelpers,
+					tabCount > 1 ? "chats" : "tab",
+					detach,
+				);
+				return;
 		}
-		new ConfirmCloseModal(this.plugin.app, tabCount, () => {
-			this.leaf.detach();
-		}).open();
 	}
 
 	/** Switch to next tab (for Obsidian commands) */
@@ -3203,6 +3300,8 @@ export class ChatView extends ItemView implements IChatViewContainer {
 		this.tabListModal?.close();
 		this.bulkCloseModal?.close();
 		this.bulkCloseModal = null;
+		this.helperCloseModal?.close();
+		this.helperCloseModal = null;
 
 		// Flush tab persistence before unmounting React (U30, T07)
 		if (this.flushSaveFn) {

@@ -45,7 +45,26 @@ export type BusySignal =
 	| "terminals"
 	| "draft"
 	/** A turn the engine started is live ([[Agent-Spawned Sessions]] §3). */
-	| "engineTurn";
+	| "engineTurn"
+	/**
+	 * A helper on this tab's process is working, or a tab attached to it is
+	 * active, has a draft or a queued send ([[Agent-Spawned Sessions]] §7).
+	 */
+	| "helpers";
+
+/**
+ * The §7 `helpers` busy signal: a linked helper is working (§1, through
+ * `AcpClient.countWorkingHelpers`), or a tab attached to this connection
+ * holds (`HelperConnectionStore.isHolding`). A helper whose last roster
+ * status is `waiting_on_user` after its `turn_end` is not working, so it
+ * doesn't hold the process (T17).
+ */
+export function deriveHelpersBusy(input: {
+	workingHelpers: number;
+	attachedTabHolding: boolean;
+}): boolean {
+	return input.workingHelpers > 0 || input.attachedTabHolding;
+}
 
 export interface ProcessHoldInput {
 	/** The tab is the visible tab in its view. */

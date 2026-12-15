@@ -597,6 +597,22 @@ export const en = {
 	"modals.sessionIntent.reloadBody":
 		"This starts the conversation fresh. The current one stays saved in History.",
 	"modals.sessionIntent.reloadConfirm": "Reload",
+	"modals.helperStop.title": "Stop helper sessions?",
+	"modals.helperStop.confirm": "Stop them",
+	"modals.helperStop.line_one": "1 helper session is still working. This stops it.",
+	"modals.helperStop.line_other":
+		"{count} helper sessions are still working. This stops them.",
+	"modals.helperStop.closeTabTitle": "Close this chat?",
+	"modals.helperStop.closeTabConfirm": "Close",
+	"modals.helperStop.closeChatsTitle": "Close these chats?",
+	"modals.helperStop.closeTabLine_one":
+		"1 helper session is still working. Closing this tab stops it.",
+	"modals.helperStop.closeTabLine_other":
+		"{count} helper sessions are still working. Closing this tab stops them.",
+	"modals.helperStop.closeChatsLine_one":
+		"1 helper session is still working. Closing these chats stops it.",
+	"modals.helperStop.closeChatsLine_other":
+		"{count} helper sessions are still working. Closing these chats stops them.",
 	"modals.deleteSession.title": "Delete session?",
 	"modals.deleteSession.body": 'Are you sure you want to delete "{title}"?',
 	"modals.deleteSession.hint":
@@ -1224,6 +1240,8 @@ export const en = {
 		"Works in the same folder and can edit the same files.",
 	"chat.helperSessions.reportedStatus": "Status the agent reported: {status}",
 	"chat.helperSessions.waitingInParent": "Waiting for your approval in {parent}",
+	"chat.messages.helpersStoppedHere_one": "Stopped 1 helper session.",
+	"chat.messages.helpersStoppedHere_other": "Stopped {count} helper sessions.",
 	"chat.messages.helpersStopped_one":
 		"Stopped 1 helper session because {parent}'s Kiro process loaded this session.",
 	"chat.messages.helpersStopped_other":

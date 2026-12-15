@@ -9,6 +9,7 @@ import {
 	decideHelperLinkOpen,
 	decideHelperTabAction,
 	deriveAgentMenuSection,
+	helpersStoppedHereText,
 	helpersStoppedParentLabel,
 	makeEpochGuard,
 	type EpochGuard,
@@ -78,9 +79,11 @@ import { useComposerFocusReturn } from "../hooks/useComposerFocusReturn";
 import {
 	useChatActions,
 	type HelperTabActionPorts,
+	type ParentHelperPorts,
 } from "../hooks/useChatActions";
 import { ChangeDirectoryModal } from "./ChangeDirectoryModal";
 import { confirmSessionIntent } from "./ConfirmSessionIntentModal";
+import { decideIntentConfirm } from "../resolvers/intent-confirm";
 import { buildCarryOverBlocks } from "../services/carry-over-builder";
 import {
 	buildCarriedOverPreview,
@@ -122,6 +125,7 @@ import {
 } from "../hooks/useFirstRunTabGate";
 import {
 	decideProcessHold,
+	deriveHelpersBusy,
 	type BusySignal,
 } from "../resolvers/process-hold";
 import {
@@ -1254,6 +1258,9 @@ export function ChatPanel({
 	// I322: forward ref to the queue's Edit (created later). An agent switch
 	// that drops a quick prompt's mode gives a held prompt back with it.
 	const releaseHeldPromptRef = useRef<(() => void) | null>(null);
+	// [[Agent-Spawned Sessions]] §7: this tab's helper count and "Stopped"
+	// row, assigned each render once `agent` exists.
+	const parentHelpersRef = useRef<ParentHelperPorts | null>(null);
 	const actions = useChatActions(
 		plugin,
 		agent,
@@ -1274,6 +1281,7 @@ export function ChatPanel({
 		lazyContinuesSessionRef,
 		retirementRef,
 		helperTabRef,
+		parentHelpersRef,
 	);
 
 	const {
@@ -1466,6 +1474,8 @@ export function ChatPanel({
 				// [[Agent-Spawned Sessions]] §2: read on entry; checked after
 				// every await below.
 				const attached = acpClient.isAttached();
+				// §7: read before the confirm; 0 in an attached tab.
+				const workingHelpers = acpClient.countWorkingHelpers();
 				const guard = makeEpochGuard({
 					getEpoch: () => acpClient.getAttachEpoch(),
 					isAttached: () => acpClient.isAttached(),
@@ -1483,6 +1493,7 @@ export function ChatPanel({
 					messageCount: messages.length,
 					closesSessions: session.capabilities?.closesSessions ?? false,
 					attached,
+					hasLinkedHelpers: acpClient.hasLinkedHelpers(),
 				});
 
 				if (decision.kind === "noop") return;
@@ -1530,8 +1541,18 @@ export function ChatPanel({
 						[
 							// --- No silent data loss guard (Track 2) ---
 							async () => {
-								if (messages.length === 0) return;
-								if (isSwitch && !attached) buildCarryOver();
+								// §7: the helper line joins this confirm, or
+								// shows on its own when no confirm would.
+								const request = decideIntentConfirm({
+									kind: isSwitch ? "switch-agent" : "new-chat",
+									hasMessages: messages.length > 0,
+									workingHelpers,
+									canCarryOver: isSwitch,
+								});
+								if (!request) return;
+								if (isSwitch && !attached && messages.length > 0) {
+									buildCarryOver();
+								}
 								const agentName = isSwitch
 									? agent
 											.getAvailableAgents()
@@ -1540,10 +1561,7 @@ export function ChatPanel({
 									: undefined;
 								const confirmResult = await confirmSessionIntent(
 									plugin.app,
-									{
-										kind: isSwitch ? "switch-agent" : "new-chat",
-										canCarryOver: isSwitch,
-									},
+									request,
 									agentName,
 								);
 								if (confirmResult === "cancel") {
@@ -1576,6 +1594,8 @@ export function ChatPanel({
 								// same process before the next session/new. I259:
 								// delete it first when it was never sent to (agent
 								// switch included). Retire is `none` when attached.
+								// §7: `respawn` while a helper is linked, and
+								// "Stopped ‹N›" when one was working.
 								await retirementRef.current?.retire(
 									decision.retire,
 									{
@@ -1583,6 +1603,10 @@ export function ChatPanel({
 										respawn: agent.closeSession,
 										warn: (message, error) =>
 											getLogger().warn(`[I210] ${message}`, error),
+										countWorkingHelpers: () =>
+											parentHelpersRef.current?.countWorkingHelpers() ?? 0,
+										onHelpersStopped: (count) =>
+											parentHelpersRef.current?.reportStopped(count),
 									},
 									unsentDiscard,
 								);
@@ -1753,6 +1777,8 @@ export function ChatPanel({
 					getEpoch: () => acpClient.getAttachEpoch(),
 					isAttached: () => acpClient.isAttached(),
 				});
+				// §7: read before the confirm; 0 in an attached tab.
+				const workingHelpers = acpClient.countWorkingHelpers();
 				const unsentDiscard = retirementRef.current?.snapshot() ?? KEEP_NO_OWNER;
 				const decision = decideSessionIntent({
 					intent: "new-chat-in-directory",
@@ -1761,6 +1787,7 @@ export function ChatPanel({
 					messageCount: messages.length,
 					closesSessions: session.capabilities?.closesSessions ?? false,
 					attached,
+					hasLinkedHelpers: acpClient.hasLinkedHelpers(),
 				});
 				// new-chat-in-directory always resolves to recreate-eager on the
 				// CURRENT agent. (Previously restartSession(undefined, dir) ran
@@ -1770,6 +1797,18 @@ export function ChatPanel({
 
 				const completed = await runGuardedSteps(
 					[
+						// §7: no confirm of its own; working helpers ask.
+						async () => {
+							const request = decideIntentConfirm({
+								kind: "stop-helpers",
+								hasMessages: messages.length > 0,
+								workingHelpers,
+								canCarryOver: false,
+							});
+							if (!request) return;
+							const result = await confirmSessionIntent(plugin.app, request);
+							if (result === "cancel") return false;
+						},
 						// §2 The helper branch.
 						() => {
 							if (!attached) return;
@@ -1789,7 +1828,8 @@ export function ChatPanel({
 							agent.clearMessages();
 							setCarriedOver(null);
 							// I210: retire the old session on this process first
-							// (I259: deleting a never-sent one).
+							// (I259: deleting a never-sent one). §7: `respawn`
+							// while a helper is linked.
 							await retirementRef.current?.retire(
 								decision.retire,
 								{
@@ -1797,6 +1837,10 @@ export function ChatPanel({
 									respawn: agent.closeSession,
 									warn: (message, error) =>
 										getLogger().warn(`[I210] ${message}`, error),
+									countWorkingHelpers: () =>
+										parentHelpersRef.current?.countWorkingHelpers() ?? 0,
+									onHelpersStopped: (count) =>
+										parentHelpersRef.current?.reportStopped(count),
 								},
 								unsentDiscard,
 							);
@@ -1839,6 +1883,7 @@ export function ChatPanel({
 			sessionHistory.invalidateCache,
 			focusAfter,
 			acpClient,
+			plugin,
 		],
 	);
 
@@ -3175,6 +3220,61 @@ export function ChatPanel({
 	}, [detachCommitSeq]);
 
 	// ============================================================
+	// [[Agent-Spawned Sessions]] §7: helpers on this process
+	// ============================================================
+	parentHelpersRef.current = {
+		countWorkingHelpers: () => acpClient.countWorkingHelpers(),
+		reportStopped: (count) =>
+			agent.appendSystemNote("helpers_stopped", helpersStoppedHereText(count)),
+	};
+	// An attached tab publishes its active, draft and queued state, so its
+	// activity holds the process it runs on.
+	const attachedParentSessionId = acpClient.isAttached()
+		? acpClient.getAttachedParentSessionId()
+		: null;
+	const holdActive = isActive ?? false;
+	const holdDraft = inputValue.trim() !== "";
+	const holdQueued = queue.isQueued;
+	useEffect(() => {
+		if (!attachedParentSessionId) {
+			plugin.helperConnections.remove(viewId);
+			return;
+		}
+		plugin.helperConnections.publish(viewId, attachedParentSessionId, {
+			active: holdActive,
+			draft: holdDraft,
+			queued: holdQueued,
+		});
+	}, [plugin, viewId, attachedParentSessionId, holdActive, holdDraft, holdQueued]);
+	useEffect(
+		() => () => plugin.helperConnections.remove(viewId),
+		[plugin, viewId],
+	);
+	// The process-owning tab's `helpers` hold. Read fresh every render; the
+	// subscription only re-renders when the fact changes (one boolean), not
+	// on every helper row change.
+	const readHelpersBusy = (): boolean =>
+		deriveHelpersBusy({
+			workingHelpers: acpClient.countWorkingHelpers(),
+			attachedTabHolding: plugin.helperConnections.isHolding(
+				acpClient.isAttached() ? null : acpClient.getSessionId(),
+			),
+		});
+	const readHelpersBusyRef = useRef(readHelpersBusy);
+	readHelpersBusyRef.current = readHelpersBusy;
+	const [, setHelpersBusy] = useState(false);
+	useEffect(() => {
+		const update = () => setHelpersBusy(readHelpersBusyRef.current());
+		update();
+		const offRows = acpClient.onHelperRowsChange(update);
+		const offStore = plugin.helperConnections.onChange(update);
+		return () => {
+			offRows();
+			offStore();
+		};
+	}, [acpClient, plugin]);
+
+	// ============================================================
 	// I209: release a background tab's agent process after an hour idle
 	// ============================================================
 	// Busy signals hold the process (spec § 1). Order matters only for the
@@ -3191,6 +3291,7 @@ export function ChatPanel({
 	if (isAiRenaming) idleBusy.push("ai-rename");
 	if (acpClient.hasLiveTerminals()) idleBusy.push("terminals");
 	if (inputValue.trim() !== "") idleBusy.push("draft");
+	if (readHelpersBusy()) idleBusy.push("helpers");
 
 	// Debug-only threshold override for smoke tests, set via the console
 	// (`window.__agentConsoleIdleReleaseMs = 60000`). Ignored unless debug mode
@@ -3499,14 +3600,34 @@ export function ChatPanel({
 				}
 				return handleReload(false);
 			}
-			queue.dispatch(
-				hard
-					? { type: "respawn" }
-					: { type: "resume", canResume: true },
-			);
-			return handleReload(hard);
+			// §7: with a working helper, ask first (the hard reload's own
+			// confirm carries the helper line), before the queue changes.
+			const workingHelpers = acpClient.countWorkingHelpers();
+			const request =
+				workingHelpers > 0
+					? decideIntentConfirm({
+							kind: hard ? "reload" : "stop-helpers",
+							hasMessages: hard && messagesRef.current.length > 0,
+							workingHelpers,
+							canCarryOver: false,
+						})
+					: null;
+			const run = (confirmed: boolean) => {
+				queue.dispatch(
+					hard
+						? { type: "respawn" }
+						: { type: "resume", canResume: true },
+				);
+				return handleReload(hard, confirmed ? { confirmed } : undefined);
+			};
+			if (!request) return run(false);
+			return confirmSessionIntent(
+				plugin.app,
+				request,
+				session.agentDisplayName || session.agentId,
+			).then((result) => (result === "cancel" ? undefined : run(true)));
 		},
-		[queue.dispatch, handleReload, acpClient],
+		[queue.dispatch, handleReload, acpClient, plugin, session],
 	);
 	const handleReloadRef = useRef(handleReloadWithQueue);
 	handleNewChatWithPersistRef.current = handleNewChatWithPersist;

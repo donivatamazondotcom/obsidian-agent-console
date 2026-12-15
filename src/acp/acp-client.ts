@@ -71,6 +71,7 @@ import { toTurnStopKind } from "./stop-kind";
 import type { TeardownCause, TurnStopKind } from "../types/session";
 import type AgentClientPlugin from "../plugin";
 import {
+	countWorkingHelpers,
 	isLinked,
 	isWorking,
 	linkedHelperIds,
@@ -1388,6 +1389,26 @@ export class AcpClient {
 				};
 			})
 			.sort((a, b) => (a.linkedAt ?? 0) - (b.linkedAt ?? 0));
+	}
+
+	/**
+	 * b3 §7: how many helpers linked on this client's process are working
+	 * (§1 Working, through `countWorkingHelpers`), a request held here or in
+	 * the helper's open tab included. An attached client owns no process, so
+	 * it counts none: the close gate and the confirms read only the
+	 * process-owning tabs.
+	 */
+	countWorkingHelpers(): number {
+		if (this.attachedTo) return 0;
+		return countWorkingHelpers(this.handler.getHelperRegistry(), (id) =>
+			this.helperPending(id),
+		);
+	}
+
+	/** b3 §7: any helper is linked on this client's process (forced `respawn`). */
+	hasLinkedHelpers(): boolean {
+		if (this.attachedTo) return false;
+		return linkedHelperIds(this.handler.getHelperRegistry()).length > 0;
 	}
 
 	/**

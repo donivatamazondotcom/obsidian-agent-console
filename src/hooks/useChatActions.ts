@@ -83,6 +83,17 @@ export interface SendActionOptions {
  * The helper-tab facts and steps `handleReload` and the first send read
  * ([[Agent-Spawned Sessions]] §2 Actions in an attached helper tab).
  */
+/**
+ * [[Agent-Spawned Sessions]] §7: the process-owning tab's helper facts for
+ * reload, read at call time.
+ */
+export interface ParentHelperPorts {
+	/** Working helpers on this tab's process (`AcpClient.countWorkingHelpers`). */
+	countWorkingHelpers: () => number;
+	/** Write "Stopped ‹N› helper sessions." in this tab. */
+	reportStopped: (count: number) => void;
+}
+
 export interface HelperTabActionPorts {
 	isAttached: () => boolean;
 	getEpoch: () => number;
@@ -114,7 +125,11 @@ export interface UseChatActionsReturn {
 	 * preserved); `hard === true` = hard reload (fresh session, transcript
 	 * cleared). See `Agent Console Reload Control` spec.
 	 */
-	handleReload: (hard: boolean) => Promise<void>;
+	/**
+	 * `confirmed`: the caller already showed the confirm (§7, with the
+	 * helper line), so the hard reload's own confirm is skipped.
+	 */
+	handleReload: (hard: boolean, opts?: { confirmed?: boolean }) => Promise<void>;
 	/** True while a reload (soft or hard) is in progress — drives the header ↻ spinner. */
 	isReloading: boolean;
 
@@ -214,6 +229,8 @@ export function useChatActions(
 	sessionRetirementRef?: { current: SessionRetirementApi | null },
 	/** [[Agent-Spawned Sessions]] §2: the tab's helper facts, read at call time. */
 	helperTabRef?: { current: HelperTabActionPorts | null },
+	/** §7: the process-owning tab's helper facts, read at call time. */
+	parentHelpersRef?: { current: ParentHelperPorts | null },
 ): UseChatActionsReturn {
 	const logger = getLogger();
 
@@ -694,7 +711,7 @@ export function useChatActions(
 	);
 
 	const handleReload = useCallback(
-		async (hard: boolean) => {
+		async (hard: boolean, opts?: { confirmed?: boolean }) => {
 			// [[Agent-Spawned Sessions]] §2: an attached helper tab re-adopts
 			// on a soft reload and refuses a hard one, before anything runs.
 			const helper = helperTabRef?.current ?? null;
@@ -729,7 +746,7 @@ export function useChatActions(
 					// --- No silent data loss guard ---
 					// Hard reload clears the transcript; confirm first, before
 					// the cancel, so Cancel leaves a running turn running.
-					if (messages.length > 0) {
+					if (messages.length > 0 && !opts?.confirmed) {
 						const agentName = session.agentDisplayName || session.agentId;
 						const decision = await confirmSessionIntent(
 							plugin.app,
@@ -759,6 +776,8 @@ export function useChatActions(
 					}
 					agent.clearMessages();
 					const retirement = sessionRetirementRef?.current;
+					// §7: "Stopped ‹N›", counted right before the teardown.
+					const helpers = parentHelpersRef?.current ?? null;
 					if (retirement && unsentDiscard) {
 						await retirement.retire(
 							"respawn",
@@ -767,11 +786,15 @@ export function useChatActions(
 								respawn: agent.closeSession,
 								warn: (message, error) =>
 									logger.warn(message, error),
+								countWorkingHelpers: helpers?.countWorkingHelpers,
+								onHelpersStopped: helpers?.reportStopped,
 							},
 							unsentDiscard,
 						);
 					} else {
+						const stoppedHelpers = helpers?.countWorkingHelpers() ?? 0;
 						await agent.closeSession();
+						if (stoppedHelpers > 0) helpers?.reportStopped(stoppedHelpers);
 					}
 					if (stopped()) return;
 					const acquired = await lazyAcquireNowRef.current?.({
@@ -799,6 +822,10 @@ export function useChatActions(
 				const outcome: { result: ReloadSessionFlowResult | null } = {
 					result: null,
 				};
+				// §7: a soft reload ends the process; "Stopped ‹N›" is counted
+				// as it starts.
+				const stoppedHelpers =
+					parentHelpersRef?.current?.countWorkingHelpers() ?? 0;
 				const path = await reloadNow(
 					async () => {
 						const result = await agent.reloadSession(
@@ -820,6 +847,9 @@ export function useChatActions(
 				// on ready. Nothing new started, so say nothing.
 				// A first-run card blocks the start: nothing began, say nothing.
 				if (path.kind === "busy" || path.kind === "blocked") return;
+				if (stoppedHelpers > 0) {
+					parentHelpersRef?.current?.reportStopped(stoppedHelpers);
+				}
 				if (path.kind === "connected") {
 					// I251: a tab with no bound session (restored from history,
 					// released, fresh) connected through the lazy owner. A fallback
@@ -873,6 +903,7 @@ export function useChatActions(
 			logger,
 			plugin.app,
 			helperTabRef,
+			parentHelpersRef,
 		],
 	);
 

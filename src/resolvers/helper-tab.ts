@@ -2,6 +2,7 @@
  * Helper-tab decisions ([[Agent-Spawned Sessions]] §1, §2 Label and
  * Marking, §4). Pure and total: no React, no Obsidian.
  */
+import { t } from "../i18n";
 import type { ChatMessage } from "../types/chat";
 import type { SpawnedBy } from "../types/tab";
 
@@ -123,6 +124,16 @@ export function deriveSenderLabel(
  * §1: the parent the attach-in-place "Stopped" row names: the holder tab's
  * label, else the parent's short ID; null when the parent is unknown.
  */
+/**
+ * [[Agent-Spawned Sessions]] §7: the parent tab's row after New chat, an
+ * agent switch or a reload ended its process while helpers worked.
+ */
+export function helpersStoppedHereText(count: number): string {
+	return count === 1
+		? t("chat.messages.helpersStoppedHere_one")
+		: t("chat.messages.helpersStoppedHere_other", { count });
+}
+
 export function helpersStoppedParentLabel(
 	parentSessionId: string | null,
 	holderLabel: string | null,

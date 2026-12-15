@@ -1,5 +1,6 @@
 import { App, Modal } from "obsidian";
 import { t } from "../i18n";
+import { helperStopLine } from "./ConfirmSessionIntentModal";
 
 /**
  * Confirmation modal shown before closing the Agent Console panel when it has
@@ -19,6 +20,8 @@ export class ConfirmCloseModal extends Modal {
 		app: App,
 		tabCount: number,
 		onConfirm: () => void | Promise<void>,
+		/** [[Agent-Spawned Sessions]] §7: working helpers closing stops. */
+		private readonly workingHelpers = 0,
 	) {
 		super(app);
 		this.tabCount = tabCount;
@@ -35,6 +38,13 @@ export class ConfirmCloseModal extends Modal {
 			text: t("modals.confirmClose.body", { count: this.tabCount }),
 			cls: "agent-client-confirm-close-message",
 		});
+
+		if (this.workingHelpers > 0) {
+			contentEl.createEl("p", {
+				text: helperStopLine(this.workingHelpers, "chats"),
+				cls: "agent-client-confirm-close-message",
+			});
+		}
 
 		contentEl.createEl("p", {
 			text: t("modals.confirmClose.hint"),

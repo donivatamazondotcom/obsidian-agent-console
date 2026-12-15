@@ -30,6 +30,13 @@ export interface SessionRetirementPort {
 	 * fails.
 	 */
 	discardUnsent?: () => Promise<unknown>;
+	/**
+	 * b3 §7: working helpers on this process, read right before the
+	 * teardown, so a helper that linked while a confirm was open counts.
+	 */
+	countWorkingHelpers?: () => number;
+	/** b3 §7: after a teardown that stopped working helpers ("Stopped ‹N›"). */
+	onHelpersStopped?: (count: number) => void;
 }
 
 export type SessionRetirementOutcome =
@@ -47,7 +54,7 @@ export async function retireLiveSession(
 		case "none":
 			return "none";
 		case "respawn":
-			await port.respawn();
+			await respawnCountingHelpers(port);
 			return "respawned";
 		case "close":
 			try {
@@ -58,10 +65,16 @@ export async function retireLiveSession(
 					"session/close failed; respawning the agent instead",
 					error,
 				);
-				await port.respawn();
+				await respawnCountingHelpers(port);
 				return "respawned-after-close-failed";
 			}
 	}
+}
+
+async function respawnCountingHelpers(port: SessionRetirementPort): Promise<void> {
+	const stopped = port.countWorkingHelpers?.() ?? 0;
+	await port.respawn();
+	if (stopped > 0) port.onHelpersStopped?.(stopped);
 }
 
 // ============================================================================

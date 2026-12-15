@@ -27,10 +27,54 @@ interface ModalCopy {
 	confirmCls?: string;
 }
 
+/**
+ * [[Agent-Spawned Sessions]] §7: the line that says working helpers stop.
+ * `action` for a session or process change, `tab` for closing one tab,
+ * `chats` for closing several or the panel.
+ */
+export function helperStopLine(
+	count: number,
+	where: "action" | "tab" | "chats",
+): string {
+	const one = count === 1;
+	switch (where) {
+		case "action":
+			return one
+				? t("modals.helperStop.line_one")
+				: t("modals.helperStop.line_other", { count });
+		case "tab":
+			return one
+				? t("modals.helperStop.closeTabLine_one")
+				: t("modals.helperStop.closeTabLine_other", { count });
+		case "chats":
+			return one
+				? t("modals.helperStop.closeChatsLine_one")
+				: t("modals.helperStop.closeChatsLine_other", { count });
+	}
+}
+
+/** The dialog's copy, with the §7 helper line when helpers work. */
+export function sessionIntentCopy(
+	request: SessionIntentConfirmRequest,
+	agentName?: string,
+): ModalCopy {
+	const copy = getCopy(request, agentName);
+	const helpers = request.workingHelpers ?? 0;
+	if (request.kind === "stop-helpers" || helpers <= 0) return copy;
+	return { ...copy, body: `${copy.body}\n\n${helperStopLine(helpers, "action")}` };
+}
+
 function getCopy(request: SessionIntentConfirmRequest, agentName?: string): ModalCopy {
 	const agent = agentName || t("modals.sessionIntent.agentFallback");
 
 	switch (request.kind) {
+		case "stop-helpers":
+			return {
+				title: t("modals.helperStop.title"),
+				body: helperStopLine(request.workingHelpers ?? 0, "action"),
+				confirmLabel: t("modals.helperStop.confirm"),
+				confirmCls: "mod-warning",
+			};
 		case "switch-agent":
 			return {
 				title: t("modals.sessionIntent.switchTitle", { agent }),
@@ -93,7 +137,7 @@ class SessionIntentModal extends Modal {
 		contentEl.empty();
 		contentEl.addClass("agent-client-confirm-intent");
 
-		const copy = getCopy(this.request, this.agentName);
+		const copy = sessionIntentCopy(this.request, this.agentName);
 
 		contentEl.createEl("h2", { text: copy.title });
 

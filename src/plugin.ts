@@ -2,6 +2,7 @@ import { migrateContextNoteSettings } from "./services/settings-migration";
 import type { TabListSort } from "./types/tab-search";
 import type { UnsentDiscardDecision } from "./resolvers/unsent-discard";
 import { retireClosedTabClient } from "./services/retire-live-session";
+import { HelperConnectionStore } from "./services/helper-connection-store";
 import { initLocale, t } from "./i18n";
 import type { LanguageSetting } from "./i18n";
 import {
@@ -439,6 +440,12 @@ export default class AgentClientPlugin extends Plugin {
 
 	/** Map of viewId to AcpClient for multi-session support */
 	private _acpClients: Map<string, AcpClient> = new Map();
+
+	/**
+	 * Attached panels' active, draft and queued state per parent connection
+	 * ([[Agent-Spawned Sessions]] §7 Busy signal).
+	 */
+	readonly helperConnections = new HelperConnectionStore();
 
 	/**
 	 * Single owner of pending MCP sign-in state across all views.
