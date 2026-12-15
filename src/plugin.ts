@@ -181,6 +181,7 @@ import {
 } from "./services/import/registry";
 import type { ImportSource } from "./services/import/ImportSource";
 import { localDayStore } from "./services/local-day-store";
+import { getFullWindowsPath } from "./utils/platform";
 
 // Re-export for backward compatibility
 export type { AgentEnvVar, CustomAgentSettings };
@@ -2420,6 +2421,12 @@ export default class AgentClientPlugin extends Plugin {
 	private async probeInstalledAgents(
 		onResult: (agentId: string, found: boolean) => void,
 	): Promise<Set<string>> {
+		// Each detection round (startup, Re-detect, a settled Settings edit,
+		// the check after a setup step) re-reads the Windows registry PATH
+		// once, so an agent installed while Obsidian runs is found (I390).
+		// The round's other probes reuse that read; a failed read keeps the
+		// last good one. No-op off Windows.
+		getFullWindowsPath({ fresh: true });
 		const markers = await this.readDetectionMarkers();
 		if (markers.slowDetect) {
 			await new Promise<void>((r) => window.setTimeout(r, 2000));

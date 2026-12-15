@@ -110,6 +110,8 @@ export async function buildInstallEnv(
 	const path = await buildAgentSearchPath(searchInputs, {
 		includeShellPath: true,
 		shellPath: getShellPath,
+		// An npm or Node installed while Obsidian runs must be found (I390).
+		freshRegistry: true,
 	});
 	return withSearchPath(process.env, path);
 }

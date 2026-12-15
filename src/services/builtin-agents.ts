@@ -7,12 +7,14 @@
  * from {@link builtInAgentSettings}. Before this, each kept its own list and
  * a new built-in (OpenCode, #218) reached only some of them.
  *
- * Type-only imports keep this a leaf module, so the settings normalizer can
- * use it without an import cycle (session-helpers imports the normalizer).
+ * Its only runtime import is `utils/paths` (`isPathKey`), which imports
+ * nothing from `services/`, so the settings normalizer can use this module
+ * without an import cycle (session-helpers imports the normalizer).
  * Order is presentation order.
  */
 import type { AgentClientPluginSettings } from "../plugin";
 import type { BaseAgentSettings } from "../types/agent";
+import { isPathKey } from "../utils/paths";
 
 /** Settings keys of the built-in agents, in presentation order. */
 export const BUILT_IN_AGENT_KEYS = [
@@ -47,14 +49,15 @@ type DetectionInputSettings = Pick<
 >;
 
 /**
- * The PATH value an agent's env sets, as the spawn sees it: the exact `PATH`
- * key, last row wins (`toAgentConfig` folds rows into an object). Undefined
- * when the agent sets none.
+ * The PATH value an agent's env sets, as the spawn sees it: the last
+ * PATH-named row wins (`toAgentConfig` folds rows into an object), with the
+ * key matched case-insensitively on Windows (`isPathKey`). Undefined when
+ * the agent sets none.
  */
 export function agentEnvPath(agent: BaseAgentSettings): string | undefined {
 	let path: string | undefined;
 	for (const row of agent.env) {
-		if (row.key === "PATH") path = row.value;
+		if (isPathKey(row.key)) path = row.value;
 	}
 	return path;
 }

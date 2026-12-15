@@ -6,6 +6,7 @@ import { join } from "path";
 import { homedir } from "os";
 import {
 	buildWslShellWrapper,
+	getEnhancedWindowsEnv,
 	getFullWindowsPath,
 	getLoginShell,
 } from "./platform";
@@ -76,12 +77,18 @@ export interface ResolveCommandOptions {
 	searchPath?: string;
 	/** The `nodePath` directory, exported after the login profile runs. */
 	nodeDir?: string;
+	/**
+	 * Windows, without `searchPath`: re-read the registry PATH rather than
+	 * use the cached copy (user-started Auto-detect, I390).
+	 */
+	refreshWindowsPath?: boolean;
 }
 
 /**
  * Resolve the absolute path of a command using `which` (macOS/Linux) or `where` (Windows).
  * If the command is already an absolute path, returns it as-is.
- * Runs asynchronously to avoid blocking the Electron main thread.
+ * The lookup itself runs asynchronously. On Windows, building its env reads
+ * the registry PATH synchronously (cached unless `refreshWindowsPath`).
  *
  * With `searchPath`, the probe runs with that PATH (one `PATH` key), and on
  * macOS/Linux `nodeDir` is exported inside the `-c` string after the profile
@@ -89,7 +96,10 @@ export interface ResolveCommandOptions {
  * probe is unchanged (the SettingsTab auto-detect caller).
  *
  * @param command - Command name (e.g. "node", "claude") or absolute path
- * @param options - Search PATH and node directory, both optional
+ * @param options - Search PATH and node directory, both optional.
+ *   `refreshWindowsPath` (Windows, no `searchPath`): re-read the registry PATH
+ *   instead of using the cached copy. Pass it for user-started lookups
+ *   (Auto-detect), so an agent installed since the last lookup is found (I390).
  * @returns Absolute path string, or null if not found
  */
 export function resolveCommandPath(
@@ -110,10 +120,21 @@ export function resolveCommandPath(
 
 	return new Promise((resolve) => {
 		if (Platform.isWin) {
+			// Merge the registry PATH (I390): Obsidian's own PATH is fixed at
+			// launch, so an agent installed while it runs is otherwise missed.
+			// Same merge as agent launch, so detection and launch agree.
 			execFile(
 				"where",
 				[trimmed],
-				{ timeout: 5000, windowsHide: true, ...(env ? { env } : {}) },
+				{
+					timeout: 5000,
+					windowsHide: true,
+					env:
+						env ??
+						getEnhancedWindowsEnv(process.env, {
+							fresh: options.refreshWindowsPath,
+						}),
+				},
 				(err, stdout) => {
 					if (err) {
 						resolve(null);
@@ -256,7 +277,7 @@ export function getShellPath(): Promise<string | null> {
 
 /** What building an agent's search PATH needs (first-run card § 1). */
 export interface AgentSearchInputs {
-	/** The PATH the agent's own env sets (exact `PATH` key), or undefined. */
+	/** The PATH the agent's own env sets (`agentEnvPathFrom`), or undefined. */
 	envPath: string | undefined;
 	/** The global Node.js path setting. */
 	nodePath: string;
@@ -277,6 +298,37 @@ export interface AgentSearchPathOptions {
 	shellPath?: () => Promise<string | null>;
 	/** Windows registry PATH source (defaults to `getFullWindowsPath`). */
 	registryPath?: () => string | null;
+	/**
+	 * Windows: re-read the registry instead of using the cached copy. The
+	 * spawn and the installer pass true, so an agent installed while Obsidian
+	 * runs is found (I390). Detection passes false: each detection round
+	 * re-reads the registry once up front, and its probes reuse that read.
+	 */
+	freshRegistry?: boolean;
+}
+
+/**
+ * Whether an env key names the PATH variable: case-insensitive on Windows,
+ * where `Path` and `PATH` are one variable (`Path` is how Windows spells
+ * it), exact elsewhere.
+ */
+export function isPathKey(key: string): boolean {
+	return Platform.isWin ? key.toLowerCase() === "path" : key === "PATH";
+}
+
+/**
+ * The PATH an agent's own env sets, as the spawn applies it: the last
+ * PATH-named key wins (env rows fold into an object in row order), so a
+ * Windows `Path=` row overrides like `PATH=` (I390). Undefined when none.
+ */
+export function agentEnvPathFrom(
+	env: Record<string, string> | undefined,
+): string | undefined {
+	let path: string | undefined;
+	for (const [key, value] of Object.entries(env ?? {})) {
+		if (isPathKey(key)) path = value;
+	}
+	return path;
 }
 
 /**
@@ -343,7 +395,9 @@ export async function buildAgentSearchPath(
 	let path = inputs.envPath ?? readEnvPath(env) ?? "";
 
 	if (Platform.isWin && !inputs.wslMode) {
-		const registry = (options.registryPath ?? getFullWindowsPath)();
+		const registry = options.registryPath
+			? options.registryPath()
+			: getFullWindowsPath({ fresh: options.freshRegistry });
 		if (registry) path = mergeRegistryPath(path, registry);
 	}
 

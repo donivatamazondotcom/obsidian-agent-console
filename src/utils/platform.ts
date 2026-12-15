@@ -67,63 +67,98 @@ export function escapeShellArgBash(arg: string): string {
 
 /**
  * Cache for the full Windows PATH to avoid repeated registry queries.
+ * `undefined` = not read yet; `null` = the read failed (remembered for the
+ * session so a blocked `reg.exe` isn't retried on every lookup).
  */
-let cachedFullPath: string | null = null;
+let cachedFullPath: string | null | undefined = undefined;
+
+export interface WindowsPathOptions {
+	/**
+	 * Re-read the registry instead of using the cached copy. Pass it for agent
+	 * launch, in-plugin install and user-started lookups, so an agent installed
+	 * after the last read is found (I390). Terminals keep the cached copy.
+	 */
+	fresh?: boolean;
+}
 
 /**
  * Get the full Windows PATH environment variable from the registry.
  *
- * Electron apps launched from shortcuts don't inherit the full user PATH.
- * This function queries both system and user PATH from the registry
- * and combines them to get the complete PATH.
+ * Electron apps launched from shortcuts don't inherit the full user PATH, and
+ * a process PATH never sees folders an installer adds after launch. This reads
+ * the system and user PATH from the registry and joins them the way Windows
+ * builds a new process's PATH: system first, then user.
+ *
+ * Synchronous (`reg query`): callers on the renderer pay two short blocking
+ * reads per fresh call.
  *
  * @returns The full PATH string, or null if unable to retrieve
  */
-export function getFullWindowsPath(): string | null {
+export function getFullWindowsPath(
+	options: WindowsPathOptions = {},
+): string | null {
 	if (!Platform.isWin) {
 		return null;
 	}
 
-	if (cachedFullPath !== null) {
+	if (!options.fresh && cachedFullPath !== undefined) {
 		return cachedFullPath;
 	}
 
 	try {
-		// Get system PATH from registry
 		const systemPath = execSync(
 			'reg query "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" /v Path',
 			{ encoding: "utf8", windowsHide: true },
 		);
 
-		// Get user PATH from registry
-		const userPath = execSync('reg query "HKCU\\Environment" /v Path', {
-			encoding: "utf8",
-			windowsHide: true,
-		});
+		// A user with no user-level PATH is normal; don't fail the whole read.
+		let userPath = "";
+		try {
+			userPath = execSync('reg query "HKCU\\Environment" /v Path', {
+				encoding: "utf8",
+				windowsHide: true,
+			});
+		} catch {
+			userPath = "";
+		}
 
-		// Parse the registry output to extract PATH values
+		const paths: string[] = [];
 		const systemPathValue = parseRegQueryOutput(systemPath);
 		const userPathValue = parseRegQueryOutput(userPath);
-
-		// Combine system and user PATH (user PATH typically comes first)
-		const paths: string[] = [];
-		if (userPathValue) {
-			paths.push(userPathValue);
-		}
 		if (systemPathValue) {
 			paths.push(systemPathValue);
 		}
+		if (userPathValue) {
+			paths.push(userPathValue);
+		}
 
-		cachedFullPath = paths.join(";");
-		return cachedFullPath;
+		cachedFullPath = paths.length > 0 ? paths.join(";") : null;
 	} catch {
-		// If registry query fails, return null
-		return null;
+		// Keep a good earlier read; remember the failure only if there is none.
+		if (typeof cachedFullPath !== "string") cachedFullPath = null;
 	}
+	return cachedFullPath;
+}
+
+/**
+ * Expand `%VAR%` references the way Windows does for REG_EXPAND_SZ values
+ * (I390). Names resolve against Obsidian's own environment, case-insensitive
+ * as Windows names are. Unknown names stay as written, so a variable an
+ * installer creates after Obsidian started is not expanded until restart.
+ */
+function expandWindowsEnvVars(value: string): string {
+	return value.replace(/%([^%;]+)%/g, (whole, name: string) => {
+		const key = Object.keys(process.env).find(
+			(k) => k.toLowerCase() === name.toLowerCase(),
+		);
+		const v = key ? process.env[key] : undefined;
+		return v ?? whole;
+	});
 }
 
 /**
  * Parse the output of `reg query` command to extract the PATH value.
+ * Only REG_EXPAND_SZ values get `%VAR%` expansion, matching Windows.
  */
 function parseRegQueryOutput(output: string): string | null {
 	// Registry output format:
@@ -132,12 +167,11 @@ function parseRegQueryOutput(output: string): string | null {
 	const lines = output.split("\n");
 	for (const line of lines) {
 		const trimmed = line.trim();
-		// Look for lines containing "Path" and "REG_"
 		if (trimmed.toLowerCase().startsWith("path")) {
-			// Split by REG_SZ or REG_EXPAND_SZ and take the value part
-			const match = trimmed.match(/Path\s+REG_(?:EXPAND_)?SZ\s+(.+)/i);
+			const match = trimmed.match(/Path\s+REG_(EXPAND_)?SZ\s+(.+)/i);
 			if (match) {
-				return match[1].trim();
+				const value = match[2].trim();
+				return match[1] ? expandWindowsEnvVars(value) : value;
 			}
 		}
 	}
@@ -147,49 +181,82 @@ function parseRegQueryOutput(output: string): string | null {
 /**
  * Get enhanced environment variables for Windows.
  *
- * This merges the current process.env with the full PATH from registry,
- * ensuring that executables like python, node, etc. can be found.
+ * Merges the registry PATH into the base env's PATH: the base entries keep
+ * their order and come first, and registry folders not already present are
+ * appended. Windows env names are case-insensitive and the inherited key is
+ * usually `Path`, so the base PATH is found whatever its case, and the result
+ * carries exactly one `PATH` key (two keys that differ only in case make the
+ * child's PATH depend on which one Node picks).
  *
  * @param baseEnv - The base environment variables to enhance
+ * @param options - `fresh: true` re-reads the registry (see WindowsPathOptions)
  * @returns Enhanced environment variables with full PATH
  */
 export function getEnhancedWindowsEnv(
 	baseEnv: NodeJS.ProcessEnv,
+	options: WindowsPathOptions = {},
 ): NodeJS.ProcessEnv {
 	if (!Platform.isWin) {
 		return baseEnv;
 	}
 
-	const fullPath = getFullWindowsPath();
-	if (!fullPath) {
-		return baseEnv;
+	// One PATH key, even when the registry read fails, so later
+	// `env.PATH = …` writes (Node folder, overrides) can't shadow `Path`.
+	const env: NodeJS.ProcessEnv = { ...baseEnv };
+	const pathKeys = Object.keys(env).filter((k) => k.toLowerCase() === "path");
+	// The last key wins: launch spreads process.env (`Path`) before the
+	// agent's Environment variables, so a user's `PATH=` override comes last.
+	const existingPath =
+		pathKeys
+			.map((k) => env[k])
+			.filter((v): v is string => v !== undefined && v !== "")
+			.pop() ?? "";
+	for (const k of pathKeys) {
+		delete env[k];
 	}
 
-	// Merge the full PATH with any existing PATH modifications
-	const existingPath = baseEnv.PATH || "";
-	const existingPaths = existingPath.split(";").filter((p) => p.length > 0);
-	const fullPaths = fullPath.split(";").filter((p) => p.length > 0);
+	const fullPath = getFullWindowsPath(options);
+	if (!fullPath) {
+		if (existingPath) env.PATH = existingPath;
+		return env;
+	}
 
-	// Combine: keep existing modifications first, then add paths from registry
-	// that aren't already present
-	const combinedPaths = [...existingPaths];
-	for (const p of fullPaths) {
+	const combinedPaths = existingPath.split(";").filter((p) => p.length > 0);
+	for (const p of fullPath.split(";").filter((p) => p.length > 0)) {
 		if (!combinedPaths.some((ep) => ep.toLowerCase() === p.toLowerCase())) {
 			combinedPaths.push(p);
 		}
 	}
 
-	return {
-		...baseEnv,
-		PATH: combinedPaths.join(";"),
-	};
+	env.PATH = combinedPaths.join(";");
+	return env;
+}
+
+/**
+ * Set an env variable, matching an existing name case-insensitively on
+ * Windows (where `Path` and `PATH` are the same variable), so the new value
+ * replaces the old instead of sitting beside it under a second key.
+ */
+export function setEnvVar(
+	env: NodeJS.ProcessEnv,
+	name: string,
+	value: string,
+): void {
+	if (Platform.isWin) {
+		for (const k of Object.keys(env)) {
+			if (k !== name && k.toLowerCase() === name.toLowerCase()) {
+				delete env[k];
+			}
+		}
+	}
+	env[name] = value;
 }
 
 /**
  * Clear the cached PATH (useful for testing or when PATH might have changed).
  */
 export function clearWindowsPathCache(): void {
-	cachedFullPath = null;
+	cachedFullPath = undefined;
 }
 
 /**

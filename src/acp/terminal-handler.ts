@@ -3,7 +3,11 @@ import type AgentClientPlugin from "../plugin";
 import { getLogger, Logger } from "../utils/logger";
 import { Platform } from "obsidian";
 import { resolveNodeDirectory } from "../utils/paths";
-import { getEnhancedWindowsEnv, prepareShellCommand } from "../utils/platform";
+import {
+	getEnhancedWindowsEnv,
+	prepareShellCommand,
+	setEnvVar,
+} from "../utils/platform";
 import type { TerminalTiming } from "../types/chat-time";
 
 /**
@@ -78,7 +82,7 @@ export class TerminalManager {
 
 		if (params.env) {
 			for (const envVar of params.env) {
-				env[envVar.name] = envVar.value;
+				setEnvVar(env, envVar.name, envVar.value);
 			}
 		}
 

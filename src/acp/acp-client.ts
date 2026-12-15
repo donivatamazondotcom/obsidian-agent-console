@@ -77,6 +77,7 @@ import {
 	prepareShellCommand,
 } from "../utils/platform";
 import {
+	agentEnvPathFrom,
 	buildAgentSearchPath,
 	resolveNodeDirectory,
 	getShellPath,
@@ -477,11 +478,13 @@ export class AcpClient {
 		const wslMode = this.plugin.settings.windowsWslMode;
 		const searchPath = await buildAgentSearchPath(
 			{
-				envPath: config.env?.PATH,
+				envPath: agentEnvPathFrom(config.env),
 				nodePath: this.plugin.settings.nodePath,
 				wslMode,
 			},
-			{ includeShellPath: true, shellPath: getShellPath },
+			// freshRegistry: an agent installed since the last read must be
+			// found without restarting Obsidian (I390). No-op off Windows.
+			{ includeShellPath: true, shellPath: getShellPath, freshRegistry: true },
 		);
 		const baseEnv: NodeJS.ProcessEnv = withSearchPath(
 			{ ...process.env, ...(config.env || {}) },
