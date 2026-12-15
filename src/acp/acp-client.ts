@@ -1262,6 +1262,7 @@ export class AcpClient {
 		}
 		this.cancelAllOperations();
 		parent.handler.removeRoute(helperId, this.handler);
+		parent.handler.routeReleased(helperId);
 		parent.attachedClients.delete(this);
 		parent.handler.setHelperTab(helperId, null);
 		this.handler.resetProcessTracking("ended-by-plugin");
@@ -1291,6 +1292,8 @@ export class AcpClient {
 		const helperId = this.attachedHelperId;
 		if (!parent || !helperId) return;
 		parent.handler.removeRoute(helperId, this.handler);
+		// §8: a session this tab followed by §8 gets its working row back.
+		parent.handler.routeReleased(helperId);
 		const moved = [
 			...this.handler.takeAdoptApprovals(),
 			...this.permissionManager.takePendingFor(helperId),

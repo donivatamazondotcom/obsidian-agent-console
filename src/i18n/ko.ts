@@ -992,7 +992,8 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.toolCall.answer.alwaysAllowed": "항상 허용",
 	"chat.toolCall.answer.denied": "거부됨",
 	"chat.toolCall.answer.cancelled": "취소됨",
-	"notices.helperNotSaved": "이 도우미의 채팅은 이 컴퓨터에 저장되어 있지 않습니다.",
+	"notices.helperNotSaved":
+		"[Agent Console] 이 도우미의 채팅은 이 컴퓨터에 저장되어 있지 않아 여기서 열 수 없습니다.",
 	"chat.helperTray.label": "도우미",
 	"chat.helperTray.working": "{count}개 작업 중",
 	"chat.helperTray.needApproval_one": "1개 승인 필요",

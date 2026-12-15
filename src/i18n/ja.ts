@@ -1040,7 +1040,8 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.toolCall.answer.alwaysAllowed": "常に許可",
 	"chat.toolCall.answer.denied": "拒否",
 	"chat.toolCall.answer.cancelled": "キャンセル",
-	"notices.helperNotSaved": "そのヘルパーのチャットはこのコンピューターに保存されていません。",
+	"notices.helperNotSaved":
+		"[Agent Console] そのヘルパーのチャットはこのコンピューターに保存されていないため、ここでは開けません。",
 	"chat.helperTray.label": "ヘルパー",
 	"chat.helperTray.working": "{count} 件が作業中",
 	"chat.helperTray.needApproval_one": "1 件が承認待ち",

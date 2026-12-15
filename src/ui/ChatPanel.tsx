@@ -822,6 +822,7 @@ export function dropAttachmentRaisingStale(ports: AttachmentDropPorts): void {
 	const sessionId = ports.getAttachedHelperId();
 	void ports
 		.disconnect()
+		.catch((error: unknown) => ports.warn("[b3] disconnect failed:", error))
 		.then(() => {
 			if (!sessionId || !ports.hasHelperOf(sessionId)) return;
 			return ports.markHelperStale(sessionId);

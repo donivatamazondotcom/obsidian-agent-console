@@ -256,6 +256,60 @@ describe("T19 / T9c §8: a tab that holds the session attaches instead", () => {
 		expect(parent.client.getWorkingHereStop(rows[0].rowId)?.sessionId).toBe("X");
 	});
 
+	it("closing the §8 holder mid-turn (release) shows the working row with a live Stop in the parent (review r2 M1)", async () => {
+		const parent = running("P");
+		const holder = fresh();
+		holderTakes(parent, holder, "X");
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
+		await flush();
+		expect(workingRows(parent.received)).toEqual([]);
+		holder.client.releaseView();
+		const rows = workingRows(parent.received);
+		expect(rows.map((r) => r.workingSessionId)).toEqual(["X"]);
+		expect(parent.client.getWorkingHereStop(rows[0].rowId)?.sessionId).toBe("X");
+		expect(parent.notify).not.toHaveBeenCalledWith(acp.methods.agent.session.cancel, { sessionId: "X" });
+	});
+
+	it("a §8 holder released between turns shows nothing then, and the next turn gets the row (review r2 M1)", async () => {
+		const parent = running("P");
+		const holder = fresh();
+		// The holder's tab closes after the first turn, so no tab holds X then.
+		let tabOpen = true;
+		parent.client.onUnownedWorking((e) => {
+			if (tabOpen) void holder.client.attach(parent.client, e.sessionId);
+		});
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
+		await flush();
+		await parent.c.handler.sessionUpdate(upd("X", tend("x1")));
+		holder.client.releaseView();
+		tabOpen = false;
+		expect(workingRows(parent.received)).toEqual([]);
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
+		expect(workingRows(parent.received).map((r) => r.workingSessionId)).toEqual(["X"]);
+	});
+
+	it("a holder attach that fails after the turn ended lets the next turn show its row (review r2 M1)", async () => {
+		const parent = running("P");
+		const holder = fresh();
+		let release!: () => void;
+		(holder.client as unknown as { initializePromise: Promise<void> }).initializePromise = new Promise<void>((r) => {
+			release = () => {
+				(holder.client as unknown as { retired: boolean }).retired = true;
+				r();
+			};
+		});
+		parent.client.onUnownedWorking((e) => {
+			void holder.client.attach(parent.client, e.sessionId).catch(() => undefined);
+		});
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
+		await parent.c.handler.sessionUpdate(upd("X", tend("x1")));
+		release();
+		await flush();
+		expect(workingRows(parent.received)).toEqual([]);
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
+		expect(workingRows(parent.received).map((r) => r.workingSessionId)).toEqual(["X"]);
+	});
+
 	it("a repeat turn_start for a §8-attached tab does nothing", async () => {
 		const parent = running("P");
 		const holder = fresh();
