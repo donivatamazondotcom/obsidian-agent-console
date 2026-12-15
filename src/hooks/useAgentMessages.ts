@@ -505,12 +505,10 @@ export function useAgentMessages(
 	// Permission wait: start of the open stretch, and the turn's total so far.
 	const waitStartedAtRef = useRef<number | null>(null);
 	const turnWaitMsRef = useRef(0);
-	// Whether a permission was active at the last render (edge detection).
+	// Whether this tab's own request waited at the last render (edge
+	// detection). Read from the manager, never from rows: a restored row
+	// (I360) and a helper's request shown here (b3 §1) never count.
 	const hadPermissionRef = useRef(false);
-	// True while the active permission is one restored from disk. It can't
-	// be answered (the restarted PermissionManager doesn't know it), so it
-	// never counts as waiting (I360). Cleared when it falls.
-	const restoredPromptActiveRef = useRef(false);
 
 	// ============================================================
 	// Streaming Update Batching
@@ -623,10 +621,7 @@ export function useAgentMessages(
 			heldChunkRef.current = null;
 			hasUpdateRef.current = false;
 			lastOutputAtByCallRef.current.clear();
-			waitStartedAtRef.current =
-				hadPermissionRef.current && !restoredPromptActiveRef.current
-					? sentAt
-					: null;
+			waitStartedAtRef.current = hadPermissionRef.current ? sentAt : null;
 			turnWaitMsRef.current = 0;
 			const ui = deferred<SyntheticWaitResult>();
 			const done = deferred<SyntheticWaitResult>();
@@ -1124,7 +1119,6 @@ export function useAgentMessages(
 		lastOutputAtByCallRef.current.clear();
 		waitStartedAtRef.current = null;
 		turnWaitMsRef.current = 0;
-		restoredPromptActiveRef.current = false;
 		sendAttemptedRef.current = false;
 		// I295: drop a send still preparing for the cleared chat, and stop a
 		// live turn's late result or error from landing on it.
@@ -1141,8 +1135,6 @@ export function useAgentMessages(
 			heldChunkRef.current = null;
 			hasUpdateRef.current = false;
 			lastOutputAtByCallRef.current.clear();
-			restoredPromptActiveRef.current =
-				findActivePermission(localMessages) !== null;
 			setMessages(localMessages);
 			rebuildToolCallIndex(localMessages, toolCallIndexRef.current);
 			streamContinuityRef.current = createStreamContinuity();
@@ -1377,10 +1369,7 @@ export function useAgentMessages(
 			// A permission already on screen at the send (left open by the
 			// last turn, or asked between turns) counts from the send: there
 			// is no rising edge to start it. A restored one never counts.
-			waitStartedAtRef.current =
-				hadPermissionRef.current && !restoredPromptActiveRef.current
-					? sentAt
-					: null;
+			waitStartedAtRef.current = hadPermissionRef.current ? sentAt : null;
 			turnWaitMsRef.current = 0;
 			// I257: arm before the prompt goes out, so no echo can precede it.
 			liveTurnRef.current = {
@@ -1511,25 +1500,48 @@ export function useAgentMessages(
 
 	const hasActivePermission = activePermission !== null;
 
+	// b3 §1: whether a request of this tab's own session waits (active or
+	// queued behind a helper's), read from the manager. A helper's request
+	// shown here adds nothing to this turn's wait.
+	const sessionIdForWait = session.sessionId;
+	const [ownWait, setOwnWait] = useState(false);
+	useEffect(() => {
+		const client = agentClient as Partial<
+			Pick<AcpClient, "hasPendingWait" | "onPendingWaitChange">
+		>;
+		if (
+			!sessionIdForWait ||
+			typeof client.hasPendingWait !== "function" ||
+			typeof client.onPendingWaitChange !== "function"
+		) {
+			setOwnWait(false);
+			return;
+		}
+		const read = () => setOwnWait(client.hasPendingWait?.(sessionIdForWait) ?? false);
+		read();
+		return client.onPendingWaitChange((id) => {
+			if (id === sessionIdForWait) read();
+		});
+	}, [agentClient, sessionIdForWait]);
+
 	// Chat Timestamps: time with a permission pending is left out of the
-	// turn's working time. Only the head request is active, so stretches
-	// never overlap. Edges outside a live turn are ignored.
+	// turn's working time. Stretches never overlap: the fact is one boolean.
+	// Edges outside a live turn are ignored.
 	useEffect(() => {
 		const had = hadPermissionRef.current;
-		hadPermissionRef.current = hasActivePermission;
-		if (hasActivePermission && !had) {
+		hadPermissionRef.current = ownWait;
+		if (ownWait && !had) {
 			if (liveTurnRef.current?.livePromptId || isSyntheticLive()) {
 				waitStartedAtRef.current = Date.now();
 			}
-		} else if (!hasActivePermission && had) {
-			restoredPromptActiveRef.current = false;
+		} else if (!ownWait && had) {
 			const started = waitStartedAtRef.current;
 			if (started !== null) {
 				turnWaitMsRef.current += Math.max(0, Date.now() - started);
 				waitStartedAtRef.current = null;
 			}
 		}
-	}, [hasActivePermission]);
+	}, [ownWait]);
 
 	const approvePermission = useCallback(
 		async (

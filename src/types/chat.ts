@@ -296,6 +296,12 @@ export type MessageContent = (
 			waitMs?: number | null;
 			/** True when a turn end closed it while still open. Wins at render. */
 			interrupted?: boolean;
+			/**
+			 * b3: the session that asked, on a request row shown under another
+			 * session (a helper's request in its parent's chat). Never one of
+			 * this chat's own calls.
+			 */
+			askedBy?: string;
 	  }
 	| {
 			type: "plan";

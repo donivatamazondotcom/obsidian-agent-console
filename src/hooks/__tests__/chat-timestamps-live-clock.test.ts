@@ -18,6 +18,10 @@ import type { IMentionService } from "../../utils/mention-parser";
 import type { ChatSession, SessionUpdate, TurnStopKind } from "../../types/session";
 import type { ChatMessage } from "../../types/chat";
 
+import { createPendingPort } from "./fake-pending-port";
+
+let currentPendingPort: ReturnType<typeof createPendingPort> | null = null;
+
 const T0 = Date.UTC(2026, 10, 15, 17, 0, 0);
 const SEC = 1000;
 
@@ -34,7 +38,9 @@ function setup() {
 	const sendPrompt = vi.fn(
 		() => new Promise<{ stopKind: TurnStopKind }>((resolve) => prompts.push({ resolve })),
 	);
-	const agentClient = { sendPrompt } as unknown as AcpClient;
+	const pendingPort = createPendingPort();
+	currentPendingPort = pendingPort;
+	const agentClient = { sendPrompt, ...pendingPort.port } as unknown as AcpClient;
 	const settingsAccess = {
 		getSnapshot: () => ({ titleStrategy: "agent-timestamp", windowsWslMode: false }),
 	} as unknown as ISettingsAccess;
@@ -67,7 +73,11 @@ async function send(result: Result) {
 
 async function feed(result: Result, ...updates: SessionUpdate[]) {
 	act(() => {
-		for (const u of updates) result.current.enqueueUpdate(u);
+		for (const u of updates) {
+			// b3: the manager's pending fact follows the rows it emits.
+			currentPendingPort?.observe(u);
+			result.current.enqueueUpdate(u);
+		}
 	});
 	await flushBatch();
 }

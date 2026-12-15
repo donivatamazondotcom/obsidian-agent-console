@@ -294,6 +294,10 @@ export class AcpClient {
 	private helperRowsListeners = new Set<() => void>();
 	/** Unsubscribes this attached client's pending changes from the parent's rows. */
 	private pendingRowsUnsub: (() => void) | null = null;
+	/** b3: permission-wait listeners (this tab's own wait fact). */
+	private waitListeners = new Set<(sessionId: string) => void>();
+	/** Unsubscribes the parent's manager from this attached tab's wait fact. */
+	private parentWaitUnsub: (() => void) | null = null;
 
 	// Callbacks (none — all events flow through onSessionUpdate via AcpHandler)
 
@@ -1093,6 +1097,12 @@ export class AcpClient {
 			this.handler.beginAdoptQueue(helperId, { attaching });
 			parent.handler.addRoute(helperId, this.handler);
 		}
+		// b3 (round-6 Low): the helper turn's wait also counts a request for
+		// it that waits in the parent's area.
+		this.parentWaitUnsub?.();
+		this.parentWaitUnsub = parent.permissionManager.onPendingChange((id) => {
+			if (id === helperId) this.emitWait(id);
+		});
 		// b3 §12: a request this tab holds for the helper is a row fact.
 		this.pendingRowsUnsub?.();
 		this.pendingRowsUnsub = this.permissionManager.onPendingChange((id) => {
@@ -1268,7 +1278,11 @@ export class AcpClient {
 		this.helperInfoUnsub = null;
 		this.pendingRowsUnsub?.();
 		this.pendingRowsUnsub = null;
+		const parentWait = this.parentWaitUnsub;
+		this.parentWaitUnsub = null;
+		parentWait?.();
 		this.attachMode = "adopt";
+		if (parentWait && this.currentSessionId) this.emitWait(this.currentSessionId);
 	}
 
 	/** b3 §1 Terminals: use the helper's manager while its tab is open. */
@@ -1373,6 +1387,36 @@ export class AcpClient {
 	/** This client's manager's pending changes, per asking session. */
 	onPendingChange(listener: (sessionId: string) => void): () => void {
 		return this.permissionManager.onPendingChange(listener);
+	}
+
+	/**
+	 * b3 §1, the permission-wait fact for this tab's session: a request of
+	 * its own waits here, active or queued. In an attached helper tab, one
+	 * for the helper waiting in the parent's area counts too. A helper's
+	 * request shown in this tab never does.
+	 */
+	hasPendingWait(sessionId: string): boolean {
+		if (this.permissionManager.hasPendingFor(sessionId)) return true;
+		const parent = this.attachedTo;
+		return (
+			parent !== null &&
+			this.attachedHelperId === sessionId &&
+			parent.permissionManager.hasPendingFor(sessionId)
+		);
+	}
+
+	/** Fires when {@link hasPendingWait} may have changed for a session. */
+	onPendingWaitChange(listener: (sessionId: string) => void): () => void {
+		this.waitListeners.add(listener);
+		const unsub = this.permissionManager.onPendingChange(listener);
+		return () => {
+			this.waitListeners.delete(listener);
+			unsub();
+		};
+	}
+
+	private emitWait(sessionId: string): void {
+		for (const listener of [...this.waitListeners]) listener(sessionId);
 	}
 
 	/**

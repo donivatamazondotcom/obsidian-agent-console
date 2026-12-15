@@ -26,6 +26,10 @@ import type {
 } from "../../types/session";
 import type { ChatMessage, MessageContent } from "../../types/chat";
 
+import { createPendingPort } from "./fake-pending-port";
+
+let currentPendingPort: ReturnType<typeof createPendingPort> | null = null;
+
 const T0 = Date.UTC(2026, 10, 15, 17, 0, 0);
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -49,7 +53,9 @@ function setup(titleStrategy = "agent-timestamp") {
 				prompts.push({ resolve, reject });
 			}),
 	);
-	const agentClient = { sendPrompt } as unknown as AcpClient;
+	const pendingPort = createPendingPort();
+	currentPendingPort = pendingPort;
+	const agentClient = { sendPrompt, ...pendingPort.port } as unknown as AcpClient;
 	const settingsAccess = {
 		getSnapshot: () => ({ titleStrategy, windowsWslMode: false }),
 	} as unknown as ISettingsAccess;
@@ -86,7 +92,11 @@ async function send(result: Result, isFirstMessage = false) {
 
 async function feed(result: Result, ...updates: SessionUpdate[]) {
 	act(() => {
-		for (const u of updates) result.current.enqueueUpdate(u);
+		for (const u of updates) {
+			// b3: the manager's pending fact follows the rows it emits.
+			currentPendingPort?.observe(u);
+			result.current.enqueueUpdate(u);
+		}
 	});
 	await flushBatch();
 }
@@ -611,7 +621,9 @@ describe("time waiting on you is left out", () => {
 		await feed(result, tool("tc1", { status: "in_progress" }));
 		at(T0 + 2 * MIN);
 		await act(async () => {
-			result.current.enqueueUpdate(ask("tc1", "r1", true));
+			const a = ask("tc1", "r1", true);
+			currentPendingPort?.observe(a);
+			result.current.enqueueUpdate(a);
 			prompts[0].resolve({ stopKind: "endTurn" });
 			await Promise.resolve();
 		});

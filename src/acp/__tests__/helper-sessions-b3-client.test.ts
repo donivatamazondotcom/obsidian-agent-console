@@ -367,3 +367,19 @@ describe("rows and pending passthrough (§12 data path)", () => {
 		expect(parent.client.getHelperRows()[0].pending).toBe(true);
 	});
 });
+
+describe("round-6 Low: an attached helper tab's wait fact", () => {
+	it("counts a request for the helper waiting in its own manager or in the parent's area, and stops after release", async () => {
+		const { parent, helper } = await tablessPair();
+		await helper.client.attach(parent.client, "H", { mode: "load" });
+		const changes: string[] = [];
+		helper.client.onPendingWaitChange((id) => changes.push(id));
+		// Before the load: a request goes to the parent's area (tab-less).
+		void parent.c.handler.requestPermission(ask("H", "a1"));
+		await flush();
+		expect(helper.client.hasPendingWait("H")).toBe(true);
+		expect(changes).toContain("H");
+		helper.client.releaseView();
+		expect(helper.client.hasPendingWait("H")).toBe(false);
+	});
+});

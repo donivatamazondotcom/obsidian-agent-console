@@ -631,6 +631,9 @@ export function applySingleUpdate(
 					permissionRequest: update.permissionRequest,
 					requestedAt: update.requestedAt,
 					answeredAt: update.answeredAt,
+					...(update.type === "tool_call" && update.askedBy
+						? { askedBy: update.askedBy }
+						: {}),
 				},
 				toolCallIndex,
 				times,
@@ -727,6 +730,8 @@ export function applyTurnEnd(
 
 function isOpenCall(c: ToolCallMessageContent): boolean {
 	if (c.interrupted) return false;
+	// b3 §1: a helper's request shown here belongs to the helper's turn.
+	if (c.askedBy) return false;
 	if (c.status === "pending" || c.status === "in_progress") return true;
 	return (
 		c.permissionRequest?.isCancelled === true &&
