@@ -100,7 +100,8 @@ src/
 │   ├── run-registrations.ts     # I157: onload resilience harness — runs each registration isolated so one failure can't abort the whole load
 │   ├── migrate-legacy-view-type.ts # I157: lossless in-place re-home of panels persisted under the legacy "agent-client-chat-view" type (skipped when Agent Client owns it)
 │   ├── session-dispatch-port.ts # Detached composer-independent send seam (canSendNow via ready+idle gate; a2ui actions dispatch here, never fireOrQueue)
-│   ├── recently-closed-stack.ts # F13 undo-close: closed-tab record + LIFO push/pop/build (pure)
+│   ├── group-reopen.ts          # createGroupReopener — Reopen closed session tab flow: pop group, skip held chats, load 4 at a time, push back if the panel closed, insert; single-flight (pure)
+│   ├── recently-closed-stack.ts # F13 undo-close: closed-tab record + LIFO push/pop/build; bulk closes as groups (pushClosedGroup, 10 groups / 50 records, planGroupReopen, reopenableCount) (pure)
 │   ├── toggle-restore.ts        # I400: reopen chat panels after a Settings disable → enable — unload snapshot of open chat leaf ids (device-local storage), onUserEnable restore loop, per-leaf-id pending pairing taken on ChatView mount
 │   ├── message-queue-logic.ts   # #82 queue-of-one pure decisions: queue/flush/Enter-action/broadcast-skip
 │   ├── queue-orchestration-reducer.ts # #82 dispatch-owning single-slot reducer: (state,event)->{state,effects}; flush is raw-by-construction (closes Q4)
@@ -180,6 +181,7 @@ src/
 │   ├── ConfirmSessionIntentModal.ts # Confirm-before-clearing modal (switch / new-chat / hard-reload)
 │   ├── CorruptionRecoveryModal.ts # Corrupt persisted-state recovery modal
 │   ├── ConfirmCloseModal.ts     # Confirm-before-closing-panel modal (focused Cmd+W with 2+ tabs)
+│   ├── ConfirmBulkCloseModal.ts # Confirm before Close others / Close to the right closes 2+ chats (view-owned; reopenable count hint)
 │   ├── ConfirmResetModal.ts     # Confirm-before-resetting the Obsidian system prompt (only when typed text would be lost)
 │   ├── ConfirmTrashChatsModal.ts # Confirm before moving chats/chat files to the trash (lowering Max saved chats, Clean up unused chat files) – I202
 │   ├── branding.ts              # Agent Console SVG mark + cross-surface branding; FACE_GEOMETRY shared with the working face
@@ -252,6 +254,8 @@ src/
 │   ├── ai-rename-start.ts          # decideAiRenameStart — I387: a Rename with AI click asks now, wakes the tab first (through useLazySession.wakeNow), or reports no-content / unsupported; no lifecycle input
 │   ├── helper-tab.ts               # Agent-Spawned Sessions: engine titles, the helper parent and sender labels, the attachment-epoch guard (decideEpochStop, makeEpochGuard), rowForkBlocked, hasSentUserMessage
 │   ├── turn-prompt.ts              # isTurnPrompt, hasConversation, findTurnStampCarriers — the engine-started turn's anchor row counts as a turn prompt (§11)
+│   ├── bulk-close-targets.ts       # deriveBulkCloseTargets (tab ids frozen at click), deriveBulkClosePlan (confirm-time positions + kept-neighbor anchors), deriveBulkCloseCopy (modal body/hint keys)
+│   ├── group-reopen-activation.ts  # decideGroupReopenActivation — active tab after a group reopen (one → it; 2+ → keep active, else lowest position)
 │   ├── closes-sessions.ts          # resolveClosesSessions — I387: can the launch this tab would use close a side session (running process, else agentCapabilityCache by next launch key, else unknown)
 │   ├── agent-picker-options.ts     # deriveAgentPickerOptions — pure landing agent-picker resolver (detection-gated, default-first, shown only on a real choice)
 │   ├── attach-intake.ts            # deriveAttachIntake — may the composer take files now (hidden / open / locked while queued / full); one decision for the attach button, drop, file paste and remove × (I319); returns the tooltip halves
@@ -312,7 +316,7 @@ src/
 │   └── update-check-decision.ts    # decideUpdateCheck — pure resolver: reuse the saved GitHub update result (6 h), back off after a failure (1 h), or fetch; owns the PluginUpdateCache shape
 ├── utils/                       # Shared utilities (pure functions)
 │   ├── platform.ts              # Shell, WSL, Windows env, command building
-│   ├── close-confirm.ts         # Pure shouldConfirmClose predicate for the multi-tab close gate
+│   ├── close-confirm.ts         # Pure shouldConfirmClose predicate for the multi-tab close gate; requestBulkClose gate for bulk closes
 │   ├── chat-scope-parent.ts     # Pure resolver: parent chat-UI pushed scopes to the view scope so Cmd+W reaches the close guard (I155)
 │   ├── focus-scoped-push.ts     # Push a chat-UI keymap scope onto the global keymap only while the panel is focused; pop on blur so Cmd+W can't leak to the close guard from other leaves (I161)
 │   ├── activeNoteGrabToggle.ts  # Grab/ungrab active note in context strip (hotkey)

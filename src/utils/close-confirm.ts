@@ -28,3 +28,23 @@ export const MULTI_TAB_THRESHOLD = 2;
 export function shouldConfirmClose(tabCount: number, enabled: boolean): boolean {
 	return enabled && tabCount >= MULTI_TAB_THRESHOLD;
 }
+
+/**
+ * Gate for a bulk close from the tab context menu (Close others, Close to
+ * the right / below). Runs `run` at once when no confirmation is needed (one
+ * target, or the setting off); otherwise hands `run` to `confirm`, which
+ * opens the modal and calls it on confirm. `run` closes the ids frozen at
+ * click time. See [[Confirm Bulk Tab Close and Group Reopen]] §1.
+ */
+export function requestBulkClose(args: {
+	count: number;
+	enabled: boolean;
+	confirm: (run: () => void) => void;
+	run: () => void;
+}): void {
+	if (!shouldConfirmClose(args.count, args.enabled)) {
+		args.run();
+		return;
+	}
+	args.confirm(args.run);
+}

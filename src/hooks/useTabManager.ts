@@ -9,6 +9,7 @@
 
 import { useState, useCallback, useMemo, useRef } from "react";
 import type { SpawnedBy, TabInfo, TabOrigin, TabState } from "../types/tab";
+import { decideGroupReopenActivation } from "../resolvers/group-reopen-activation";
 
 // ============================================================================
 // Types
@@ -36,10 +37,20 @@ export interface UseTabManagerReturn {
 	setSpawnedBy: (tabId: string, spawnedBy: SpawnedBy | null) => void;
 	/** Remove a tab by ID. Returns the new active tab ID. */
 	removeTab: (tabId: string) => string | null;
-	/** Remove all tabs except the given one */
-	removeOtherTabs: (tabId: string) => void;
-	/** Remove all tabs to the right of the given one */
-	removeTabsToRight: (tabId: string) => void;
+	/**
+	 * Remove exactly these tab ids (a bulk close's targets, frozen at click).
+	 * When the active tab is removed, `keepActiveId` becomes active; when that
+	 * is gone too, the nearest remaining tab, or "" when none remain. The live
+	 * active id is read inside the updater, never from a closure.
+	 */
+	removeTabs: (ids: readonly string[], keepActiveId: string) => void;
+	/**
+	 * Reopen a closed group: insert every tab at its original bar position in
+	 * one update (ascending position, clamped to the end) and set the active
+	 * tab via decideGroupReopenActivation. Returns the new ids in ascending
+	 * original position.
+	 */
+	insertRestoredTabs: (specs: readonly RestoredTabSpec[]) => string[];
 	/** Switch to a tab */
 	setActiveTab: (tabId: string) => void;
 	/** Update a tab's label */
@@ -56,6 +67,23 @@ export interface UseTabManagerReturn {
 	nextTab: () => void;
 	/** Switch to previous tab (cyclic) */
 	prevTab: () => void;
+}
+
+/** One tab to recreate on reopen ([[Confirm Bulk Tab Close and Group Reopen]] §2). */
+export interface RestoredTabSpec {
+	agentId: string;
+	label: string;
+	/** A manual rename, kept on reopen (I56). */
+	labelIsCustom: boolean;
+	/** The label was still the default name (kept on reopen). */
+	labelIsDefault?: boolean;
+	/** Tab-bar index at close time. */
+	position: number;
+	/**
+	 * Insert after this tab (null = at the start). Absent = insert at
+	 * `position`. A gone anchor falls back to `position`.
+	 */
+	afterTabId?: string | null;
 }
 
 /** Where a new tab goes and what it carries ([[Agent-Spawned Sessions]] §2). */
@@ -257,27 +285,96 @@ export function useTabManager(
 		[activeTabId],
 	);
 
-	const removeOtherTabs = useCallback((tabId: string) => {
-		setTabs((prev) => prev.filter((t) => t.tabId === tabId));
-		setActiveTabId(tabId);
-	}, []);
-
-	const removeTabsToRight = useCallback(
-		(tabId: string) => {
+	const removeTabs = useCallback(
+		(ids: readonly string[], keepActiveId: string) => {
+			const drop = new Set(ids);
 			setTabs((prev) => {
-				const idx = prev.findIndex((t) => t.tabId === tabId);
-				if (idx === -1) return prev;
-				return prev.slice(0, idx + 1);
-			});
-			// If active tab was to the right, switch to the kept tab
-			setTabs((prev) => {
-				if (!prev.find((t) => t.tabId === activeTabId)) {
-					setActiveTabId(tabId);
-				}
-				return prev;
+				const next = prev.filter((t) => !drop.has(t.tabId));
+				if (next.length === prev.length) return prev;
+				const open = new Set(next.map((t) => t.tabId));
+				setActiveTabId((cur) => {
+					if (open.has(cur)) return cur;
+					if (open.has(keepActiveId)) return keepActiveId;
+					if (next.length === 0) return "";
+					// Nearest remaining tab to the old active position:
+					// the first survivor at or after it, else the last one.
+					const from = Math.max(
+						0,
+						prev.findIndex((t) => t.tabId === cur),
+					);
+					const after = prev.slice(from).find((t) => open.has(t.tabId));
+					return (after ?? next[next.length - 1]).tabId;
+				});
+				return next;
 			});
 		},
-		[activeTabId],
+		[],
+	);
+
+	const insertRestoredTabs = useCallback(
+		(specs: readonly RestoredTabSpec[]): string[] => {
+			const ordered = [...specs].sort((a, b) => a.position - b.position);
+			// Build every tab (and its id) before the updater runs, as addTab
+			// does: React may run an updater later or twice.
+			const built = ordered.map((spec) => {
+				const tab = createTab(
+					spec.agentId,
+					(id) => displayNameRef.current(id),
+					spec.label,
+					"restored",
+					spec.labelIsDefault,
+				);
+				return {
+					position: spec.position,
+					afterTabId: spec.afterTabId,
+					tab: spec.labelIsCustom
+						? { ...tab, labelIsCustom: true, labelIsDefault: false }
+						: tab,
+				};
+			});
+			const restoredIds = built.map((b) => b.tab.tabId);
+			if (built.length === 0) return restoredIds;
+			setTabs((prev) => {
+				const next = [...prev];
+				const clamp = (p: number) => Math.min(Math.max(p, 0), next.length);
+				// Last tab inserted per anchor, so a run of restored tabs that
+				// shared an anchor comes back in order after it.
+				const lastAfter = new Map<string | null, string>();
+				for (const { position, afterTabId, tab } of built) {
+					let at: number;
+					if (afterTabId === undefined) {
+						at = clamp(position);
+					} else {
+						const prevInserted = lastAfter.get(afterTabId);
+						const anchorIdx =
+							afterTabId === null
+								? -1
+								: next.findIndex((t) => t.tabId === afterTabId);
+						if (prevInserted !== undefined) {
+							at = next.findIndex((t) => t.tabId === prevInserted) + 1;
+						} else if (afterTabId === null) {
+							at = 0;
+						} else {
+							at = anchorIdx === -1 ? clamp(position) : anchorIdx + 1;
+						}
+						lastAfter.set(afterTabId, tab.tabId);
+					}
+					next.splice(at, 0, tab);
+				}
+				const openIds = next.map((t) => t.tabId);
+				setActiveTabId((cur) =>
+					decideGroupReopenActivation({
+						groupSize: built.length,
+						activeTabId: cur,
+						openIds,
+						restoredIds,
+					}),
+				);
+				return next;
+			});
+			return restoredIds;
+		},
+		[],
 	);
 
 	const setTabLabel = useCallback(
@@ -392,8 +489,8 @@ export function useTabManager(
 			addTab,
 			setSpawnedBy,
 			removeTab,
-			removeOtherTabs,
-			removeTabsToRight,
+			removeTabs,
+			insertRestoredTabs,
 			setActiveTab,
 			setTabLabel,
 			setTabState,
@@ -410,8 +507,8 @@ export function useTabManager(
 			addTab,
 			setSpawnedBy,
 			removeTab,
-			removeOtherTabs,
-			removeTabsToRight,
+			removeTabs,
+			insertRestoredTabs,
 			setActiveTab,
 			setTabLabel,
 			setTabState,

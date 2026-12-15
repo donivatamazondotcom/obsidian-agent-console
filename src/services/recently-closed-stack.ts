@@ -43,10 +43,93 @@ export interface ClosedTabRecord {
 	agentId: string;
 	/** Tab-bar index at close time (best-effort reinsertion on reopen). */
 	position: number;
+	/**
+	 * Bulk closes only: the nearest preceding tab that stayed open (null =
+	 * none). Reopen inserts after it, falling back to `position` when it is
+	 * gone. Absent for a single close, which reopens at `position`.
+	 */
+	afterTabId?: string | null;
 }
 
 /** Default stack depth. Browser keeps ~25; 10 is plenty for accidental closes. */
 export const RECENTLY_CLOSED_CAP = 10;
+
+/**
+ * Most records kept across every group on the per-leaf stack. Bounds the
+ * chats the stack protects from saved-chat cleanup (I202) and the size of a
+ * single bulk-close group. See [[Confirm Bulk Tab Close and Group Reopen]] §2.
+ */
+export const RECENTLY_CLOSED_RECORD_CAP = 50;
+
+/**
+ * One entry on the per-leaf stack: the tabs a single close action closed,
+ * in original bar order. A single close is a group of one; a bulk close
+ * (Close others, Close to the right) is one group, so one Reopen brings the
+ * whole batch back. Reverses F13 Q1 (per-tab records for bulk closes).
+ */
+export type ClosedTabGroup = ClosedTabRecord[];
+
+export interface ClosedGroupCaps {
+	/** Most groups kept. */
+	groups: number;
+	/** Most records kept across all groups. */
+	records: number;
+}
+
+const DEFAULT_GROUP_CAPS: ClosedGroupCaps = {
+	groups: RECENTLY_CLOSED_CAP,
+	records: RECENTLY_CLOSED_RECORD_CAP,
+};
+
+/**
+ * Push one close action's records as a group. An empty group is not pushed.
+ * A group over the record cap keeps the records whose original position is
+ * nearest `anchorPosition` (the clicked tab's index; ties keep the lower
+ * position), in bar order. Then whole groups are dropped from the oldest end
+ * until both caps hold. Never mutates its inputs.
+ */
+export function pushClosedGroup(
+	stack: readonly ClosedTabGroup[],
+	group: readonly ClosedTabRecord[],
+	anchorPosition: number,
+	caps: ClosedGroupCaps = DEFAULT_GROUP_CAPS,
+): ClosedTabGroup[] {
+	if (group.length === 0) return [...stack];
+	let kept: ClosedTabRecord[] = [...group];
+	if (kept.length > caps.records) {
+		kept = [...kept]
+			.sort((a, b) => {
+				const d =
+					Math.abs(a.position - anchorPosition) -
+					Math.abs(b.position - anchorPosition);
+				return d !== 0 ? d : a.position - b.position;
+			})
+			.slice(0, caps.records);
+	}
+	kept.sort((a, b) => a.position - b.position);
+	const next: ClosedTabGroup[] = [...stack, kept];
+	let total = next.reduce((n, g) => n + g.length, 0);
+	while (next.length > caps.groups || total > caps.records) {
+		const dropped = next.shift();
+		total -= dropped ? dropped.length : 0;
+	}
+	return next;
+}
+
+/**
+ * How many of a bulk close's tabs the confirm modal says can come back: the
+ * tabs that will be captured, capped at the record cap.
+ */
+export function reopenableCount(captured: number): number {
+	return Math.min(captured, RECENTLY_CLOSED_RECORD_CAP);
+}
+
+/** A popped group's records in ascending original position (not mutated). */
+export function planGroupReopen(
+	group: readonly ClosedTabRecord[],
+): ClosedTabRecord[] {
+	return [...group].sort((a, b) => a.position - b.position);
+}
 
 /**
  * Push a record onto the stack (newest at the end). Caps the stack at `cap`
@@ -93,6 +176,7 @@ export function buildClosedTabRecord(args: {
 	sessionId: string | null;
 	recordId?: string;
 	position: number;
+	afterTabId?: string | null;
 }): ClosedTabRecord | null {
 	if (args.sessionId === null) return null;
 	return {
@@ -103,6 +187,7 @@ export function buildClosedTabRecord(args: {
 		...(args.tab.labelIsDefault === true ? { labelIsDefault: true } : {}),
 		agentId: args.tab.agentId,
 		position: args.position,
+		...(args.afterTabId !== undefined ? { afterTabId: args.afterTabId } : {}),
 	};
 }
 

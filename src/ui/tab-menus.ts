@@ -39,8 +39,15 @@ function aiRenameMenuTitle(
 export interface TabContextMenuContext {
 	tabs: TabInfo[];
 	onCloseTab: (tabId: string) => void;
-	onCloseOtherTabs: (tabId: string) => void;
-	onCloseTabsToRight: (tabId: string) => void;
+	/** Orientation lets the confirm say "below" on the rail. */
+	onCloseOtherTabs: (
+		tabId: string,
+		orientation: "horizontal" | "vertical",
+	) => void;
+	onCloseTabsToRight: (
+		tabId: string,
+		orientation: "horizontal" | "vertical",
+	) => void;
 	onRenameTab: (tabId: string) => void;
 	onAiRenameTab?: (tabId: string) => void;
 	aiRenamingTabIds?: ReadonlySet<string>;
@@ -127,7 +134,7 @@ export function showTabContextMenu(
 	if (tabs.length > 1) {
 		menu.addItem((item: MenuItem) => {
 			item.setTitle(t("chat.tabBar.closeOthers")).onClick(() => {
-				onCloseOtherTabs(tab.tabId);
+				onCloseOtherTabs(tab.tabId, ctx.orientation);
 			});
 		});
 
@@ -139,7 +146,7 @@ export function showTabContextMenu(
 						? t("chat.tabBar.closeBelow")
 						: t("chat.tabBar.closeToRight"),
 				).onClick(() => {
-					onCloseTabsToRight(tab.tabId);
+					onCloseTabsToRight(tab.tabId, ctx.orientation);
 				});
 			});
 		}
