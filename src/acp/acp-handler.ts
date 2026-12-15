@@ -379,6 +379,18 @@ export class AcpHandler {
 	}
 
 	/**
+	 * §8: a tab attached by §8 dropped the session and stopped its turn
+	 * (New chat or agent switch there, "This stops it."): write no row,
+	 * forget it, so a later turn on this process shows it again.
+	 */
+	routeDropped(sessionId: string): void {
+		if (isLinked(this.helperRegistry, sessionId) || this.routes.has(sessionId)) return;
+		if (this.workingHere.get(sessionId)?.rowId === null) {
+			this.workingHere.delete(sessionId);
+		}
+	}
+
+	/**
 	 * §8: write the working row for a shown session that has none yet, while
 	 * its turn is still open (no row for a turn that already ended).
 	 */

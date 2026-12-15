@@ -310,6 +310,50 @@ describe("T19 / T9c §8: a tab that holds the session attaches instead", () => {
 		expect(workingRows(parent.received).map((r) => r.workingSessionId)).toEqual(["X"]);
 	});
 
+	/** A holder that holds X until it drops it (New chat there). */
+	function droppingHolder(parent: ReturnType<typeof running>) {
+		const holder = fresh();
+		let holds = true;
+		parent.client.onUnownedWorking((e) => {
+			if (holds) void holder.client.attach(parent.client, e.sessionId);
+		});
+		return {
+			holder,
+			drop: async () => {
+				holds = false;
+				await holder.client.disconnect();
+			},
+		};
+	}
+
+	it("New chat in a §8 tab mid-turn stops the session and writes no row in the owning tab (review r3 M1)", async () => {
+		const parent = running("P");
+		const { drop } = droppingHolder(parent);
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
+		await flush();
+		await drop();
+		expect(parent.notify).toHaveBeenCalledWith(acp.methods.agent.session.cancel, { sessionId: "X" });
+		expect(workingRows(parent.received)).toEqual([]);
+		// Its later turn on this process shows again.
+		await parent.c.handler.sessionUpdate(upd("X", tend("x1")));
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
+		const rows = workingRows(parent.received);
+		expect(rows.map((r) => r.workingSessionId)).toEqual(["X"]);
+		expect(parent.client.getWorkingHereStop(rows[0].rowId)?.sessionId).toBe("X");
+	});
+
+	it("a §8 holder dropped between turns lets the next turn show its row (review r3 M1)", async () => {
+		const parent = running("P");
+		const { drop } = droppingHolder(parent);
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
+		await flush();
+		await parent.c.handler.sessionUpdate(upd("X", tend("x1")));
+		await drop();
+		expect(workingRows(parent.received)).toEqual([]);
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
+		expect(workingRows(parent.received).map((r) => r.workingSessionId)).toEqual(["X"]);
+	});
+
 	it("a repeat turn_start for a §8-attached tab does nothing", async () => {
 		const parent = running("P");
 		const holder = fresh();
