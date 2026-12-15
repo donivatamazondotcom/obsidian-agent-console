@@ -176,7 +176,7 @@ export const en = {
 	"settings.tabDisplay.desc":
 		"Show tabs along the top, or as a narrow column of status icons on the right. Drag the column wider to see names.",
 	"settings.confirmBeforeClosingMultiple.desc":
-		"Warn before closing the panel with Cmd+W when it has 2 or more open chats, so you don't lose several running agents at once.",
+		"Ask before closing 2 or more chats at once – Cmd+W on the panel, Close others, or Close to the right.",
 	"settings.autoAllowPermissions.desc":
 		"Automatically allow all permission requests from agents. ⚠️ Use with caution - this gives agents full access to your system.",
 	"settings.filename.desc":
@@ -509,6 +509,13 @@ export const en = {
 	"modals.confirmClose.hint":
 		"Closed chats can be reopened from session history.",
 	"modals.confirmClose.confirm": "Close panel",
+	"modals.confirmBulkClose.title": "Close {count} chats?",
+	"modals.confirmBulkClose.bodyOthers": "This closes every chat except “{label}”.",
+	"modals.confirmBulkClose.bodyRight": "This closes the {count} chats to the right of “{label}”.",
+	"modals.confirmBulkClose.bodyBelow": "This closes the {count} chats below “{label}”.",
+	"modals.confirmBulkClose.hintReopenable": "{reopenable} of these can come back at once with Reopen closed session tab. Closing this panel or reloading Obsidian clears that. All saved chats stay in Session history.",
+	"modals.confirmBulkClose.hintHistoryOnly": "All saved chats stay in Session history.",
+	"modals.confirmBulkClose.confirm": "Close {count} chats",
 	"modals.quickPromptFolder.title": "Where should quick prompts live?",
 	"modals.quickPromptFolder.body":
 		"Pick a folder for your quick prompt notes. They are saved here so you can find and edit them later — you can change this any time in settings.",

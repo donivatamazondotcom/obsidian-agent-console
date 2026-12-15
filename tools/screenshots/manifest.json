@@ -1302,6 +1302,45 @@
 			"captureNote": "v1.3.0 #84. forceTabStates seeds 2 ready tabs; forceCloseConfirm invokes the panel close handler so the real ConfirmCloseModal opens; window-mode .modal crop."
 		},
 		{
+			"name": "confirm-bulk-close",
+			"pending": true,
+			"width": 760,
+			"height": 360,
+			"crop": {
+				"x": 0,
+				"y": 0,
+				"width": 760,
+				"height": 360
+			},
+			"cropSelector": ".modal",
+			"cropPadding": 16,
+			"initialState": {
+				"openNote": "Welcome.md",
+				"clickRibbon": true,
+				"forceTabStates": [
+					{
+						"label": "Draft the launch post",
+						"state": "ready"
+					},
+					{
+						"label": "Summarize meeting notes",
+						"state": "ready"
+					}
+				],
+				"forceBulkCloseConfirm": true
+			},
+			"approvalThreshold": 0.02,
+			"minDistinctColors": 150,
+			"placement": "feature",
+			"purpose": "Ask before Close others or Close to the right closes 2 or more chats, and say how many can come back with one Reopen.",
+			"differentiator": "Confirm bulk tab closes (v2.6.0)",
+			"mustShow": ".agent-client-confirm-close-message",
+			"caption": "One mis-click can't close a panel of chats",
+			"altText": "Agent Console dialog asking to close 2 chats, saying they can come back with Reopen closed session tab, with Cancel focused",
+			"docPage": "docs/usage/tabbed-sessions.md",
+			"captureNote": "Needs a harness hook forceBulkCloseConfirm (like forceCloseConfirm) that runs Close others on the first tab so the real ConfirmBulkCloseModal opens; pending until it exists."
+		},
+		{
 			"name": "editor-quickprompts",
 			"captureMode": "screen-window",
 			"frame": {

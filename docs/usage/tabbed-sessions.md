@@ -151,8 +151,10 @@ Right-click a tab → **Copy link to chat** to copy a link that brings you back 
 - **Middle-click** the tab
 - **Right-click → Close** — same as ×
 - **Vertical tabs:** hover a tab and click its × (when names show), or press `Delete` on a focused tab — see [Vertical tabs](#vertical-tabs)
-- **Right-click → Close Others** — closes every tab except this one
-- **Right-click → Close to the Right** — closes all tabs to the right of this one
+- **Right-click → Close others** — closes every tab except this one
+- **Right-click → Close to the right** ("Close below" on vertical tabs) — closes all tabs to the right of this one
+
+When **Close others** or **Close to the right** would close 2 or more chats, Agent Console asks first – "Close 4 chats?" – with **Cancel** focused, so `Enter` or `Escape` backs out. The dialog also says how many of those chats can come back with one **Reopen closed session tab**. It uses the same setting as the panel prompt below.
 
 **You can close every tab, including the last one.** Closing the final tab clears the workspace to a blank landing screen (below) instead of being blocked — the same way closing the last tab in a browser lands you on a new-tab page. Right-click the only open tab and **Close** is available there too.
 
@@ -171,7 +173,7 @@ If your default agent can't be found, the landing shows a card with the one step
 
 Nothing connects on its own — the landing just waits for you. Restart Obsidian while you're on the landing and it comes back to the landing, not a surprise new session.
 
-Changed your mind about closing? The **Reopen closed session tab** command (see [Commands](/usage/commands)) brings back the chat you just closed — including the last one — with its full conversation.
+Changed your mind about closing? The **Reopen closed session tab** command (see [Commands](/usage/commands)) brings back the chat you just closed — including the last one — with its full conversation. After **Close others** or **Close to the right**, one Reopen brings back the whole batch, in its original order, and leaves you on the tab you were using. Up to 10 close actions (50 chats in total) can be reopened this way until the panel closes or Obsidian reloads; older chats are always in session history. Chats that never started a session have nothing to bring back, and a chat that's already open in another tab isn't opened twice.
 
 <p align="center">
   <img src="/images/zero-tab-landing.webp" alt="Agent Console zero-tab landing: a launcher composer, quick-prompt chips, and New chat / with an agent / Open session history actions" />
@@ -193,7 +195,7 @@ Closing a single tab is easy to undo, but closing the **whole panel** — `Cmd/C
 
 The prompt appears only when the panel has **2 or more** open chats. With a single chat, `Cmd/Ctrl + W` closes immediately — there's nothing ambiguous to confirm.
 
-Turn it off under **Settings → Tabs → "Confirm before closing multiple chats"** (on by default).
+Turn it off under **Settings → Tabs → "Confirm before closing multiple chats"** (on by default). The same setting covers **Close others** and **Close to the right**.
 
 ::: tip Scope
 This guards the keyboard close (`Cmd/Ctrl + W`) — the path that most often fires by accident. Closing the panel from the pane menu still closes immediately; reopen recently closed chats from [Session history](/usage/session-history).

@@ -151,7 +151,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.restoreTabsOnStartup.desc":
 		"Obsidian을 종료할 때 열린 탭을 저장하고 다음 실행 시 복원합니다. 각 화면은 자신의 탭을 독립적으로 복원합니다.",
 	"settings.confirmBeforeClosingMultiple.desc":
-		"열린 채팅이 2개 이상일 때 Cmd+W로 패널을 닫기 전에 경고하여 실행 중인 여러 에이전트를 한꺼번에 잃지 않도록 합니다.",
+		"채팅 2개 이상을 한 번에 닫기 전에 확인합니다(패널에서 Cmd+W, 다른 탭 닫기, 오른쪽 닫기).",
 	"settings.autoAllowPermissions.desc":
 		"에이전트의 모든 권한 요청을 자동으로 허용합니다. ⚠️ 주의해서 사용하세요. 에이전트에게 시스템 전체 접근 권한을 부여합니다.",
 	"settings.filename.desc":
@@ -413,6 +413,13 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 		"열린 채팅이 {count}개 있습니다. 이 패널을 닫으면 모두 닫힙니다.",
 	"modals.confirmClose.hint": "닫은 채팅은 세션 기록에서 다시 열 수 있습니다.",
 	"modals.confirmClose.confirm": "패널 닫기",
+	"modals.confirmBulkClose.title": "채팅 {count}개를 닫을까요?",
+	"modals.confirmBulkClose.bodyOthers": "“{label}”을(를) 제외한 모든 채팅을 닫습니다.",
+	"modals.confirmBulkClose.bodyRight": "“{label}” 오른쪽의 채팅 {count}개를 닫습니다.",
+	"modals.confirmBulkClose.bodyBelow": "“{label}” 아래의 채팅 {count}개를 닫습니다.",
+	"modals.confirmBulkClose.hintReopenable": "이 중 {reopenable}개는 닫은 세션 탭 다시 열기로 한 번에 되돌릴 수 있습니다. 이 패널을 닫거나 Obsidian을 다시 로드하면 되돌릴 수 없습니다. 저장된 채팅은 모두 세션 기록에 남습니다.",
+	"modals.confirmBulkClose.hintHistoryOnly": "저장된 채팅은 모두 세션 기록에 남습니다.",
+	"modals.confirmBulkClose.confirm": "채팅 {count}개 닫기",
 	"modals.quickPromptFolder.title": "빠른 프롬프트를 어디에 저장할까요?",
 	"modals.quickPromptFolder.body":
 		"빠른 프롬프트 노트를 저장할 폴더를 선택하세요. 여기에 저장되므로 나중에 찾아서 수정할 수 있고, 설정에서 언제든지 바꿀 수 있습니다.",

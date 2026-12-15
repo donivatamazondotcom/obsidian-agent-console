@@ -154,7 +154,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.restoreTabsOnStartup.desc":
 		"Obsidian の終了時に開いているタブを保存し、次回起動時に復元します。各ビューは自分のタブを独立して復元します。",
 	"settings.confirmBeforeClosingMultiple.desc":
-		"開いているチャットが 2 つ以上あるとき、Cmd+W でパネルを閉じる前に警告し、実行中の複数のエージェントを一度に失わないようにします。",
+		"2 つ以上のチャットを一度に閉じる前に確認します（パネルでの Cmd+W、他のタブを閉じる、右側を閉じる）。",
 	"settings.autoAllowPermissions.desc":
 		"エージェントからのすべての権限リクエストを自動的に許可します。⚠️ 取り扱い注意——エージェントにシステムへのフルアクセスを与えます。",
 	"settings.filename.desc":
@@ -448,6 +448,13 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.confirmClose.hint":
 		"閉じたチャットはセッション履歴から再び開けます。",
 	"modals.confirmClose.confirm": "パネルを閉じる",
+	"modals.confirmBulkClose.title": "{count} 件のチャットを閉じますか？",
+	"modals.confirmBulkClose.bodyOthers": "「{label}」以外のすべてのチャットを閉じます。",
+	"modals.confirmBulkClose.bodyRight": "「{label}」の右にある {count} 件のチャットを閉じます。",
+	"modals.confirmBulkClose.bodyBelow": "「{label}」の下にある {count} 件のチャットを閉じます。",
+	"modals.confirmBulkClose.hintReopenable": "このうち {reopenable} 件は「閉じたセッションタブを再度開く」でまとめて戻せます。このパネルを閉じるか Obsidian を再読み込みすると戻せなくなります。保存されたチャットはすべてセッション履歴に残ります。",
+	"modals.confirmBulkClose.hintHistoryOnly": "保存されたチャットはすべてセッション履歴に残ります。",
+	"modals.confirmBulkClose.confirm": "{count} 件のチャットを閉じる",
 	"modals.quickPromptFolder.title": "クイックプロンプトの保存先は？",
 	"modals.quickPromptFolder.body":
 		"クイックプロンプトのノートを保存するフォルダーを選んでください。ここに保存されるので、後から探して編集できます — 設定でいつでも変更できます。",

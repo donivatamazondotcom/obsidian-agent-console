@@ -143,7 +143,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.restoreTabsOnStartup.desc":
 		"退出 Obsidian 时保存打开的标签页，下次启动时恢复。每个视图独立恢复自己的标签页。",
 	"settings.confirmBeforeClosingMultiple.desc":
-		"当面板中有 2 个以上聊天时，使用 Cmd+W 关闭前先警告，避免一次丢失多个正在运行的代理。",
+		"一次关闭 2 个以上聊天前先确认（在面板上按 Cmd+W、关闭其他标签页或关闭右侧）。",
 	"settings.autoAllowPermissions.desc":
 		"自动允许代理的所有权限请求。⚠️ 请谨慎使用——这会让代理获得对你系统的完全访问权限。",
 	"settings.filename.desc":
@@ -404,6 +404,13 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 		"你有 {count} 个打开的聊天。关闭此面板将全部关闭。",
 	"modals.confirmClose.hint": "关闭的聊天可以从会话历史中重新打开。",
 	"modals.confirmClose.confirm": "关闭面板",
+	"modals.confirmBulkClose.title": "关闭 {count} 个聊天？",
+	"modals.confirmBulkClose.bodyOthers": "这将关闭除“{label}”之外的所有聊天。",
+	"modals.confirmBulkClose.bodyRight": "这将关闭“{label}”右侧的 {count} 个聊天。",
+	"modals.confirmBulkClose.bodyBelow": "这将关闭“{label}”下方的 {count} 个聊天。",
+	"modals.confirmBulkClose.hintReopenable": "其中 {reopenable} 个可以通过“重新打开已关闭的会话标签页”一次性恢复。关闭此面板或重新加载 Obsidian 后将无法恢复。所有已保存的聊天都会保留在会话历史中。",
+	"modals.confirmBulkClose.hintHistoryOnly": "所有已保存的聊天都会保留在会话历史中。",
+	"modals.confirmBulkClose.confirm": "关闭 {count} 个聊天",
 	"modals.quickPromptFolder.title": "快速提示应保存在哪里？",
 	"modals.quickPromptFolder.body":
 		"为你的快速提示笔记选择一个文件夹。它们会保存在这里，方便以后查找和编辑 — 你随时可以在设置中更改。",

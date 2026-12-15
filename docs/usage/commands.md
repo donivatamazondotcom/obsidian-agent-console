@@ -57,7 +57,7 @@ These appear only when a chat view is open.
 | **Show tab list** | Open the [tab list](tabbed-sessions#find-any-tab) under the ˅ chevron: every tab with its status, name and last activity time, including tabs scrolled out of sight. Type to find a tab, `Enter` to switch, `Shift+Delete` to close it. Opens the chat view first if it's hidden. Bind a hotkey under **Settings → Hotkeys** to open it without reaching for the mouse |
 | **Rename current tab with AI** | Ask the tab's agent for a fresh title for the conversation so far and apply it to the tab and session history. Same as right-click → **Rename with AI**. On an asleep tab it starts the agent first. Not available for agents that can't close a side conversation, such as Kiro CLI V2 |
 | **Close session tab** | Close the active tab |
-| **Reopen closed session tab** | Reopen the most-recently-closed tab and restore its conversation — transcript, agent, label, and pinned context. Repeat to walk further back (browser-style Cmd+Shift+T). Closed tabs are remembered for the current session only |
+| **Reopen closed session tab** | Reopen the most-recently-closed tab and restore its conversation — transcript, agent, label, and pinned context. After **Close others** or **Close to the right**, one press brings back the whole batch in its original order. Repeat to walk further back (browser-style Cmd+Shift+T). Closed tabs are remembered until the panel closes or Obsidian reloads |
 | **Open session history** | Open the session history view to browse, search, restore, fork, rename, or delete past sessions. Bind a hotkey under **Settings → Hotkeys** to open it without reaching for the mouse |
 
 ## Settings Commands

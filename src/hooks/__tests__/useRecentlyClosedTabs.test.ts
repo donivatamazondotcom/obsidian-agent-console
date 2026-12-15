@@ -7,7 +7,10 @@
 import { describe, it, expect } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useRecentlyClosedTabs } from "../useRecentlyClosedTabs";
-import type { ClosedTabRecord } from "../../services/recently-closed-stack";
+import type {
+	ClosedTabGroup,
+	ClosedTabRecord,
+} from "../../services/recently-closed-stack";
 
 function rec(sessionId: string, position = 0): ClosedTabRecord {
 	return {
@@ -20,7 +23,7 @@ function rec(sessionId: string, position = 0): ClosedTabRecord {
 }
 
 describe("useRecentlyClosedTabs", () => {
-	it("reopens captured tabs in LIFO order", () => {
+	it("reopens single closes (groups of one) in LIFO order", () => {
 		const { result } = renderHook(() => useRecentlyClosedTabs());
 
 		act(() => {
@@ -29,16 +32,16 @@ describe("useRecentlyClosedTabs", () => {
 		});
 		expect(result.current.count()).toBe(2);
 
-		let popped: ClosedTabRecord | null = null;
+		let popped: ClosedTabGroup | null = null;
 		act(() => {
 			popped = result.current.reopenLast();
 		});
-		expect(popped!.sessionId).toBe("B");
+		expect(popped![0].sessionId).toBe("B");
 
 		act(() => {
 			popped = result.current.reopenLast();
 		});
-		expect(popped!.sessionId).toBe("A");
+		expect(popped![0].sessionId).toBe("A");
 		expect(result.current.count()).toBe(0);
 	});
 
@@ -56,7 +59,7 @@ describe("useRecentlyClosedTabs", () => {
 	it("returns null when reopening with an empty stack", () => {
 		const { result } = renderHook(() => useRecentlyClosedTabs());
 
-		let popped: ClosedTabRecord | null = rec("x");
+		let popped: ClosedTabGroup | null = [rec("x")];
 		act(() => {
 			popped = result.current.reopenLast();
 		});
@@ -64,7 +67,7 @@ describe("useRecentlyClosedTabs", () => {
 	});
 
 	it("enforces the depth cap", () => {
-		const { result } = renderHook(() => useRecentlyClosedTabs(3));
+		const { result } = renderHook(() => useRecentlyClosedTabs({ groups: 3, records: 50 }));
 
 		act(() => {
 			result.current.capture(rec("A"));
@@ -79,7 +82,7 @@ describe("useRecentlyClosedTabs", () => {
 		act(() => {
 			let r = result.current.reopenLast();
 			while (r) {
-				order.push(r.sessionId);
+				order.push(r[0].sessionId);
 				r = result.current.reopenLast();
 			}
 		});
@@ -98,7 +101,7 @@ describe("useRecentlyClosedTabs", () => {
 
 describe("useRecentlyClosedTabs.sessionIds (I202 review)", () => {
 	it("lists the session ids that can still be reopened", () => {
-		const { result } = renderHook(() => useRecentlyClosedTabs(2));
+		const { result } = renderHook(() => useRecentlyClosedTabs({ groups: 2, records: 50 }));
 		act(() => {
 			result.current.capture(rec("a"));
 			result.current.capture(rec("b"));

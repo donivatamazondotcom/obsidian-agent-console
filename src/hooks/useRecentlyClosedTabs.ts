@@ -2,7 +2,7 @@
  * useRecentlyClosedTabs — per-leaf recently-closed-tab stack (F13).
  *
  * Thin React wrapper over the pure recently-closed-stack helpers. Holds the
- * LIFO stack in a ref (no render depends on it — the reopen command reads it
+ * LIFO stack of groups (one per close action) in a ref (no render depends on it — the reopen command reads it
  * imperatively and surfaces an empty state via Notice), so capturing or
  * reopening a tab never triggers a re-render of the chat view.
  *
@@ -13,28 +13,40 @@
 
 import { useCallback, useMemo, useRef } from "react";
 import {
+	type ClosedGroupCaps,
+	type ClosedTabGroup,
 	type ClosedTabRecord,
-	RECENTLY_CLOSED_CAP,
 	popClosedTab,
-	pushClosedTab,
+	pushClosedGroup,
 } from "../services/recently-closed-stack";
 
 export interface UseRecentlyClosedTabsReturn {
 	/**
-	 * Capture a closed tab. A null record (a never-used tab with no session)
-	 * is ignored, so callers can pass buildClosedTabRecord(...) directly.
+	 * Capture a single closed tab as a group of one. A null record (a
+	 * never-used tab with no session) is ignored, so callers can pass
+	 * buildClosedTabRecord(...) directly.
 	 */
 	capture: (record: ClosedTabRecord | null) => void;
 	/**
-	 * Pop and return the most-recently-closed record, or null when the stack
-	 * is empty. The caller recreates the tab and restores its conversation.
+	 * Capture one bulk close (Close others / Close to the right) as a single
+	 * group, so one Reopen brings the whole batch back. `anchorPosition` is
+	 * the clicked tab's index, used when the group is over the record cap.
+	 * An empty group is ignored.
 	 */
-	reopenLast: () => ClosedTabRecord | null;
-	/** Number of records currently on the stack (for tests / diagnostics). */
+	captureGroup: (
+		records: readonly ClosedTabRecord[],
+		anchorPosition: number,
+	) => void;
+	/**
+	 * Pop and return the most-recently-closed group, or null when the stack
+	 * is empty. The caller recreates its tabs and restores their conversations.
+	 */
+	reopenLast: () => ClosedTabGroup | null;
+	/** Number of groups currently on the stack (for tests / diagnostics). */
 	count: () => number;
 	/**
-	 * Session ids still reopenable from this stack. Their chats must not be
-	 * evicted or cleaned up while they can come back (I202 review).
+	 * Session ids still reopenable from this stack, across every group. Their
+	 * chats must not be evicted or cleaned up while they can come back (I202).
 	 */
 	sessionIds: () => string[];
 	/** History record ids of the closed tabs that had one (I269). */
@@ -42,19 +54,33 @@ export interface UseRecentlyClosedTabsReturn {
 }
 
 export function useRecentlyClosedTabs(
-	cap: number = RECENTLY_CLOSED_CAP,
+	caps?: ClosedGroupCaps,
 ): UseRecentlyClosedTabsReturn {
-	const stackRef = useRef<ClosedTabRecord[]>([]);
+	const stackRef = useRef<ClosedTabGroup[]>([]);
+	const capsRef = useRef(caps);
+	capsRef.current = caps;
+
+	const captureGroup = useCallback(
+		(records: readonly ClosedTabRecord[], anchorPosition: number) => {
+			stackRef.current = pushClosedGroup(
+				stackRef.current,
+				records,
+				anchorPosition,
+				capsRef.current,
+			);
+		},
+		[],
+	);
 
 	const capture = useCallback(
 		(record: ClosedTabRecord | null) => {
 			if (!record) return; // never-used tab — nothing to restore
-			stackRef.current = pushClosedTab(stackRef.current, record, cap);
+			captureGroup([record], record.position);
 		},
-		[cap],
+		[captureGroup],
 	);
 
-	const reopenLast = useCallback((): ClosedTabRecord | null => {
+	const reopenLast = useCallback((): ClosedTabGroup | null => {
 		const { record, stack } = popClosedTab(stackRef.current);
 		stackRef.current = stack;
 		return record;
@@ -63,18 +89,20 @@ export function useRecentlyClosedTabs(
 	const count = useCallback(() => stackRef.current.length, []);
 
 	const sessionIds = useCallback(
-		() => stackRef.current.map((r) => r.sessionId),
+		() => stackRef.current.flatMap((g) => g.map((r) => r.sessionId)),
 		[],
 	);
 
 	const recordIds = useCallback(
 		() =>
-			stackRef.current.flatMap((r) => (r.recordId ? [r.recordId] : [])),
+			stackRef.current.flatMap((g) =>
+				g.flatMap((r) => (r.recordId ? [r.recordId] : [])),
+			),
 		[],
 	);
 
 	return useMemo(
-		() => ({ capture, reopenLast, count, sessionIds, recordIds }),
-		[capture, reopenLast, count, sessionIds, recordIds],
+		() => ({ capture, captureGroup, reopenLast, count, sessionIds, recordIds }),
+		[capture, captureGroup, reopenLast, count, sessionIds, recordIds],
 	);
 }
