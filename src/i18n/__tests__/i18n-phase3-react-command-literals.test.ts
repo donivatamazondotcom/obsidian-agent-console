@@ -161,6 +161,7 @@ const PER_FILE_ALLOW: Record<string, string[]> = {
 		"npm: not found",
 		"permission denied",
 		"command not found",
+		"'npm' is not recognized",
 		"@latest",
 	],
 	"services/update-checker.ts": [

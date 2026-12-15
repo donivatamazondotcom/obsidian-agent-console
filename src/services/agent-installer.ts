@@ -68,12 +68,12 @@ export function summarizeInstallFailure(
 	const text = output.toLowerCase();
 	if (
 		exitCode === 127 ||
-		// cmd.exe's not-found code when run as a batch; through Node's shell
-		// spawn cmd exits 1 instead (probed on Windows 11), so the text decides.
+		// cmd.exe's documented not-recognized errorlevel. Through Node's shell
+		// spawn it exited 1 in the Windows 11 probe, so the text check decides.
 		exitCode === 9009 ||
 		text.includes("command not found") ||
 		text.includes("npm: not found") ||
-		text.includes("is not recognized as an internal or external command") ||
+		text.includes("'npm' is not recognized") ||
 		text.includes("enoent")
 	) {
 		return t("chat.installer.noNpm");
