@@ -307,6 +307,30 @@ export interface AgentSearchPathOptions {
 }
 
 /**
+ * Whether an env key names the PATH variable: case-insensitive on Windows,
+ * where `Path` and `PATH` are one variable (`Path` is how Windows spells
+ * it), exact elsewhere.
+ */
+export function isPathKey(key: string): boolean {
+	return Platform.isWin ? key.toLowerCase() === "path" : key === "PATH";
+}
+
+/**
+ * The PATH an agent's own env sets, as the spawn applies it: the last
+ * PATH-named key wins (env rows fold into an object in row order), so a
+ * Windows `Path=` row overrides like `PATH=` (I390). Undefined when none.
+ */
+export function agentEnvPathFrom(
+	env: Record<string, string> | undefined,
+): string | undefined {
+	let path: string | undefined;
+	for (const [key, value] of Object.entries(env ?? {})) {
+		if (isPathKey(key)) path = value;
+	}
+	return path;
+}
+
+/**
  * Read the PATH from an env object. On Windows the lookup is
  * case-insensitive (as `where` sees it), preferring an exact `PATH` key.
  */

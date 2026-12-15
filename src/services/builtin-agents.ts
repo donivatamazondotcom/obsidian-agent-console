@@ -13,6 +13,7 @@
  */
 import type { AgentClientPluginSettings } from "../plugin";
 import type { BaseAgentSettings } from "../types/agent";
+import { isPathKey } from "../utils/paths";
 
 /** Settings keys of the built-in agents, in presentation order. */
 export const BUILT_IN_AGENT_KEYS = [
@@ -47,14 +48,15 @@ type DetectionInputSettings = Pick<
 >;
 
 /**
- * The PATH value an agent's env sets, as the spawn sees it: the exact `PATH`
- * key, last row wins (`toAgentConfig` folds rows into an object). Undefined
- * when the agent sets none.
+ * The PATH value an agent's env sets, as the spawn sees it: the last
+ * PATH-named row wins (`toAgentConfig` folds rows into an object), with the
+ * key matched case-insensitively on Windows (`isPathKey`). Undefined when
+ * the agent sets none.
  */
 export function agentEnvPath(agent: BaseAgentSettings): string | undefined {
 	let path: string | undefined;
 	for (const row of agent.env) {
-		if (row.key === "PATH") path = row.value;
+		if (isPathKey(row.key)) path = row.value;
 	}
 	return path;
 }

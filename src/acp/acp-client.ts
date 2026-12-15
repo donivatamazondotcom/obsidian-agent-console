@@ -77,6 +77,7 @@ import {
 	prepareShellCommand,
 } from "../utils/platform";
 import {
+	agentEnvPathFrom,
 	buildAgentSearchPath,
 	resolveNodeDirectory,
 	getShellPath,
@@ -477,7 +478,7 @@ export class AcpClient {
 		const wslMode = this.plugin.settings.windowsWslMode;
 		const searchPath = await buildAgentSearchPath(
 			{
-				envPath: config.env?.PATH,
+				envPath: agentEnvPathFrom(config.env),
 				nodePath: this.plugin.settings.nodePath,
 				wslMode,
 			},
