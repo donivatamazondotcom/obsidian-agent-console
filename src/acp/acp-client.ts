@@ -343,6 +343,12 @@ export class AcpClient {
 			() => this.launch().currentConfig?.kiroEngine === "v3",
 			// b3 §1 Terminals: each linked helper gets its own manager.
 			() => new TerminalManager(plugin),
+			// b3 §6: the limit, and a helper's request waiting here or in its
+			// open tab's manager.
+			() => ({
+				limit: this.plugin.settings.helperTabLimit,
+				pendingFor: (id) => this.helperPending(id),
+			}),
 		);
 	}
 

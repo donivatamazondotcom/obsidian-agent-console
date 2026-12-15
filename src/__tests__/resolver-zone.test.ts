@@ -51,6 +51,10 @@ const GRANDFATHERED: Record<string, string> = {
 	// total; its module also holds the registry the decision reads.
 	"src/acp/helper-sessions.ts::decideUnownedTurnStart":
 		"acp-edge decision; acp/ can't import resolvers/ — 2026-12-13",
+	// b3 §6: the helper limit, decided in AcpHandler.requestPermission before
+	// Auto-allow, over the registry this module holds.
+	"src/acp/helper-sessions.ts::decideSpawnRequest":
+		"acp-edge decision; acp/ can't import resolvers/ — 2026-12-14",
 	// A2UI surface + action derivations, co-located with the a2ui service.
 	"src/services/a2ui/action.ts::deriveA2uiActionMessageView":
 		"pending triage — catalogued 2026-07-29",

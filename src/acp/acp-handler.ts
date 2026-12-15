@@ -29,15 +29,21 @@ import {
 } from "./kiro-session-parsers";
 import {
 	closeSpawn,
+	countWorkingHelpers,
+	decideSpawnRequest,
 	decideUnownedTurnStart,
 	EMPTY_HELPER_REGISTRY,
 	EMPTY_PENDING_QUEUE,
 	enqueuePending,
 	firstRowNamedParent,
 	hasOpenSpawn,
+	hasOpenSpawnIn,
 	isLinked,
+	isSpawnOpen,
+	isWorking,
 	linkHelper,
 	openSpawn,
+	openSpawnCount,
 	recordMarker,
 	recordRosterRow,
 	setHelperTitle,
@@ -235,6 +241,15 @@ export class AcpHandler {
 		 * Without one, a helper's terminals use this client's manager.
 		 */
 		private createHelperTerminals: (() => TerminalManager) | null = null,
+		/**
+		 * b3 §6: the helper limit (`null` is Unlimited) and the pending-request
+		 * fact for the working count, from the client that owns the process
+		 * (its manager OR an open helper tab's). Without one there is no
+		 * limit and only this handler's manager counts.
+		 */
+		private helperLimit:
+			| (() => { limit: number | null; pendingFor: (sessionId: string) => boolean })
+			| null = null,
 	) {
 		// b3 §12: a held request opening or settling in this manager is a
 		// fact a helper's tray row reads.
@@ -788,7 +803,11 @@ export class AcpHandler {
 	 * helper's client adds its route in the same call, and the ID's queued
 	 * items move there; with no route they keep waiting in the pending queue.
 	 */
-	private link(helperId: string, parentSessionId: string): void {
+	private link(
+		helperId: string,
+		parentSessionId: string,
+		reserved: boolean,
+	): void {
 		if (isLinked(this.helperRegistry, helperId)) return;
 		this.setRegistry(
 			linkHelper(this.helperRegistry, helperId, parentSessionId, Date.now()),
@@ -816,6 +835,76 @@ export class AcpHandler {
 		for (const listener of this.helperListeners) listener(event);
 		// b3 §1: no tab took the helper (no route, no attach in progress).
 		if (this.isTabless(helperId)) this.drainToTabless(helperId);
+		// b3 §6 Assumption: a new helper that linked with no reservation
+		// (Kiro skipped the ask) still links and gets its tray row; the parent
+		// is told when that puts the count over the limit.
+		if (!reserved && !event.firstRowNamedParent) {
+			this.noteUnaskedSpawn(helperId, parentSessionId);
+		}
+	}
+
+	/**
+	 * The §6 count facts: working helpers and reserved spawns, or null when
+	 * there is no limit (Unlimited, or no limit port), so nothing is counted.
+	 */
+	private spawnCount(): {
+		limit: number;
+		working: number;
+		reserved: number;
+		pendingFor: (id: string) => boolean;
+	} | null {
+		const facts = this.helperLimit?.();
+		if (!facts || facts.limit === null) return null;
+		return {
+			limit: facts.limit,
+			working: countWorkingHelpers(this.helperRegistry, facts.pendingFor),
+			reserved: openSpawnCount(this.helperRegistry),
+			pendingFor: facts.pendingFor,
+		};
+	}
+
+	private noteUnaskedSpawn(helperId: string, parentSessionId: string): void {
+		const c = this.spawnCount();
+		if (!c) return;
+		const counted = isWorking(this.helperRegistry, helperId, c.pendingFor(helperId));
+		const count = c.working + c.reserved + (counted ? 0 : 1);
+		if (count <= c.limit) return;
+		this.logger.log("helperLinkedUnasked:", { helperId, parentSessionId, count });
+		this.emitSpawnNote(parentSessionId, "unasked", count);
+	}
+
+	/**
+	 * A §6 row for the tab that shows `sessionId`'s approvals: a routed
+	 * helper's own tab, else this tab (its own session, or a tab-less
+	 * helper's parent).
+	 */
+	private emitSpawnNote(
+		sessionId: string,
+		note: "limit_rejected" | "unasked",
+		count: number,
+	): void {
+		const current = this.getCurrentSessionId();
+		const route = sessionId !== current ? this.routes.get(sessionId) : undefined;
+		if (route) {
+			route.routedRow({ type: "helper_spawn_note", sessionId, note, count });
+			return;
+		}
+		if (current === null) return;
+		this.emitSessionUpdate({ type: "helper_spawn_note", sessionId: current, note, count });
+	}
+
+	/** A row the parent writes into this routed helper's tab, in order. */
+	routedRow(update: SessionUpdate): void {
+		if (this.adopt) {
+			this.adopt.items.push({ kind: "row", update });
+			return;
+		}
+		this.emitSessionUpdate(update);
+	}
+
+	/** Whether a request routed here is answered at once by Auto-allow. */
+	answersAutomatically(): boolean {
+		return this.permissionManager.getAutoAllow?.() === true;
 	}
 
 	/** Add an item to the pending queue, answering any approval the cap evicts. */
@@ -888,8 +977,13 @@ export class AcpHandler {
 		}
 		if (this.isOwned(sessionId)) {
 			const helperId = readSpawnLink(update);
-			if (helperId) this.link(helperId, sessionId);
 			const closed = readToolCallClose(update);
+			if (helperId) {
+				// b3 §6: the spawn's reservation is released in this same step.
+				const reserved =
+					closed !== null && isSpawnOpen(this.helperRegistry, closed.toolCallId);
+				this.link(helperId, sessionId, reserved);
+			}
 			if (closed) {
 				this.setRegistry(closeSpawn(this.helperRegistry, closed.toolCallId));
 				this.releaseHeld();
@@ -914,7 +1008,13 @@ export class AcpHandler {
 				for (const listener of [...listeners]) listener(after);
 			}
 			if (row.parentSessionId && this.isOwned(row.parentSessionId)) {
-				this.link(row.sessionId, row.parentSessionId);
+				// b3 §6: a roster row carries no tool call; a parent with an open
+				// spawn is taken to hold this helper's reservation.
+				this.link(
+					row.sessionId,
+					row.parentSessionId,
+					hasOpenSpawnIn(this.helperRegistry, row.parentSessionId),
+				);
 			}
 		}
 		return Promise.resolve();
@@ -1323,21 +1423,50 @@ export class AcpHandler {
 		const spawnToolCallId = this.isKiroV3()
 			? readSpawnPermission(params)
 			: null;
-		const answer = this.routePermission(params);
-		if (!spawnToolCallId) return answer;
-		// §8: a spawn is open from an allow answer (user or Auto-allow).
+		if (!spawnToolCallId) return this.routePermission(params);
 		const owner = params.sessionId;
+		// b3 §6: at the limit, reject before Auto-allow is considered.
+		const c = this.spawnCount();
+		const decision = c ? decideSpawnRequest(c) : { kind: "follow" as const };
+		if (decision.kind === "reject") {
+			this.logger.log("helperSpawnRejected:", { owner, count: decision.count, limit: c?.limit });
+			this.emitSpawnNote(owner, "limit_rejected", decision.count);
+			return Promise.resolve(rejectAnswer(params));
+		}
+		// §8 and §6: a spawn is open (reserved) from an allow answer. One that
+		// Auto-allow answers is reserved now, so a second request in the same
+		// step sees it; it is released if the answer turns out not to allow.
 		const generation = this.trackingGeneration;
-		return answer.then((res) => {
-			if (
-				generation === this.trackingGeneration &&
-				isAllowAnswer(params, res) &&
-				this.isOwned(owner)
-			) {
+		const reserveNow = this.answersAutomaticallyFor(owner) && this.isOwned(owner);
+		if (reserveNow) {
+			this.setRegistry(openSpawn(this.helperRegistry, owner, spawnToolCallId));
+		}
+		return this.routePermission(params).then((res) => {
+			if (generation !== this.trackingGeneration) return res;
+			const allowed = isAllowAnswer(params, res);
+			if (reserveNow && !allowed) {
+				this.setRegistry(closeSpawn(this.helperRegistry, spawnToolCallId));
+			} else if (!reserveNow && allowed && this.isOwned(owner)) {
 				this.setRegistry(openSpawn(this.helperRegistry, owner, spawnToolCallId));
 			}
 			return res;
 		});
+	}
+
+	/**
+	 * Whether `sessionId`'s request is answered at once by Auto-allow: a
+	 * routed helper's own manager, else this one. A linked helper whose
+	 * request waits in the pending queue is answered later.
+	 */
+	private answersAutomaticallyFor(sessionId: string): boolean {
+		if (!this.isKiroV3() || sessionId === this.getCurrentSessionId()) {
+			return this.permissionManager.getAutoAllow?.() === true;
+		}
+		const route = this.routes.get(sessionId);
+		if (route) return route.answersAutomatically();
+		if (this.isTabless(sessionId)) return this.permissionManager.getAutoAllow?.() === true;
+		if (isLinked(this.helperRegistry, sessionId)) return false;
+		return this.permissionManager.getAutoAllow?.() === true;
 	}
 
 	/**
@@ -1599,6 +1728,18 @@ export function carriesToolOutput(meta: unknown): boolean {
 }
 
 /** Whether a permission answer picked one of the request's allow options. */
+/** b3 §6: the request's reject option, or `cancelled` when it has none. */
+function rejectAnswer(
+	params: acp.RequestPermissionRequest,
+): acp.RequestPermissionResponse {
+	const option =
+		params.options.find((o) => o.kind === "reject_once") ??
+		params.options.find((o) => o.kind === "reject_always");
+	return option
+		? { outcome: { outcome: "selected", optionId: option.optionId } }
+		: { outcome: { outcome: "cancelled" } };
+}
+
 function isAllowAnswer(
 	params: acp.RequestPermissionRequest,
 	res: acp.RequestPermissionResponse,

@@ -2324,6 +2324,33 @@ button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by
 	margin-bottom: 12px;
 }
 
+/* b3 §6 Spawn approval row: the helper's task above the approval buttons. */
+.agent-client-tool-call-spawn-task {
+	margin: 4px 8px 8px;
+	padding: 6px 8px;
+	border-left: 2px solid var(--background-modifier-border);
+	font-size: var(--font-ui-small);
+}
+
+.agent-client-tool-call-spawn-task-label {
+	color: var(--text-muted);
+	margin-bottom: 2px;
+}
+
+.agent-client-tool-call-spawn-task-text {
+	color: var(--text-normal);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 12em;
+	overflow-y: auto;
+}
+
+.agent-client-tool-call-spawn-task-meta {
+	color: var(--text-muted);
+	font-size: 0.9em;
+	margin-top: 2px;
+}
+
 /* The Helpers tray (b3 §12): above the composer in the tab that owns a Kiro
  * process. 26 px rows (variant C): icon, title link, state word, time, then
  * Review and Stop. The state icon reuses the tab-strip shapes and classes. */

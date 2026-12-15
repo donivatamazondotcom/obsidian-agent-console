@@ -29,6 +29,7 @@ import type {
 	PermissionScopeOffer,
 	PromptContent,
 	ResourceLinkPromptContent,
+	SpawnTask,
 } from "../types/chat";
 import { escapeRegExp } from "../utils/injected-blocks";
 
@@ -526,6 +527,28 @@ export function kiroShellPattern(command: string): string | undefined {
 	if (first === "" || words.length < 2 || first === "*" || first.includes("=")) return undefined;
 	if (NO_PATTERN_PREFIXES.has(first)) return undefined;
 	return `${first} *`;
+}
+
+/**
+ * b3 §6 Spawn approval row: the task from a request's
+ * `_meta.kiro.createSession` (`prompt`, and `agent` or `model` when
+ * present), or null when there is no non-empty prompt. The probe traces
+ * (Kiro Session Messaging T09–T19) carry `location` and `prompt` only; the
+ * `agent` and `model` keys are read when present and not yet observed.
+ */
+export function readSpawnTask(requestMeta: unknown): SpawnTask | null {
+	if (typeof requestMeta !== "object" || requestMeta === null) return null;
+	const kiro = (requestMeta as { kiro?: unknown }).kiro;
+	if (typeof kiro !== "object" || kiro === null) return null;
+	const cs = (kiro as { createSession?: unknown }).createSession;
+	if (typeof cs !== "object" || cs === null) return null;
+	const { prompt, agent, model } = cs as Record<string, unknown>;
+	if (typeof prompt !== "string" || prompt.trim() === "") return null;
+	return {
+		prompt,
+		...(typeof agent === "string" && agent !== "" ? { agent } : {}),
+		...(typeof model === "string" && model !== "" ? { model } : {}),
+	};
 }
 
 /**

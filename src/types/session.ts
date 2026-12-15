@@ -401,6 +401,7 @@ import type {
 	ToolKind,
 	ToolCallStatus,
 	PermissionOption,
+	SpawnTask,
 } from "./chat";
 import type { ErrorInfo, ProcessError } from "./errors";
 
@@ -501,6 +502,8 @@ export interface ToolCall extends SessionUpdateBase {
 	 * a row is never one of the tab's own calls.
 	 */
 	askedBy?: string;
+	/** b3 §6: on a `create_session` request row, the helper's task. */
+	spawnTask?: SpawnTask;
 }
 
 /**
@@ -634,6 +637,19 @@ export interface SessionNotificationUpdate extends SessionUpdateBase {
 	notifyId: string | null;
 }
 
+/**
+ * b3 §6: a row about the helper limit, for the tab that shows the asking
+ * session's approvals. `limit_rejected`: a `create_session` request was
+ * answered `reject` at the limit. `unasked`: a helper linked with no
+ * reservation and put the count over the limit. `count` is the working
+ * helpers plus the reserved spawns (and, for `unasked`, the new helper).
+ */
+export interface HelperSpawnNoteUpdate extends SessionUpdateBase {
+	type: "helper_spawn_note";
+	note: "limit_rejected" | "unasked";
+	count: number;
+}
+
 /** Kiro V3 approval bracket: `pending_interaction` / `interaction_resolved`. */
 export interface EngineInteractionEvent {
 	type: "engine_interaction";
@@ -760,7 +776,8 @@ export type SessionUpdate =
 	| ProcessErrorUpdate
 	| ModelUpdate
 	| EngineTurnEffectUpdate
-	| SessionNotificationUpdate;
+	| SessionNotificationUpdate
+	| HelperSpawnNoteUpdate;
 
 /**
  * Session metadata from session/list response.

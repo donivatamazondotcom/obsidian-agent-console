@@ -330,6 +330,15 @@ export interface AgentClientPluginSettings {
 	confirmCloseWithMultipleTabs: boolean;
 
 	/**
+	 * Most helper sessions working at once per Kiro process (b3 §6), 1–20,
+	 * or `null` for Unlimited; default 8. A `create_session` request at the
+	 * limit is rejected before Auto-allow. The key keeps its b2 name; the
+	 * setting reads "Most helpers working at once". See
+	 * [[Agent-Spawned Sessions]] §6.
+	 */
+	helperTabLimit: number | null;
+
+	/**
 	 * Vault folder scanned for Quick Prompts (one markdown note per prompt).
 	 * Default `Quick Prompts`. See [[Agent Console Quick Prompts and Workflows]].
 	 */

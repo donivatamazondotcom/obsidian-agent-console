@@ -998,6 +998,17 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"helperSessions.helperAsks": "ヘルパー {title} が次の操作を求めています: {tool}",
 	"chat.helperSessions.waitingInParent": "{parent} で承認を待っています",
 	"chat.toolCall.openHelper": "ヘルパーを開く",
+	"chat.toolCall.spawnTask": "次のタスクでヘルパーセッションを開始します:",
+	"chat.toolCall.spawnAgent": "エージェント: {agent}",
+	"chat.toolCall.spawnModel": "モデル: {model}",
+	"chat.messages.helperLimitRejected_one":
+		"Kiro が別のヘルパーの開始を求めました。作業中または開始中のヘルパーが 1 件あり、設定の上限に達しています。",
+	"chat.messages.helperLimitRejected_other":
+		"Kiro が別のヘルパーの開始を求めました。作業中または開始中のヘルパーが {count} 件あり、設定の上限に達しています。",
+	"chat.messages.helperUnasked_one":
+		"Kiro が確認なしでヘルパーを開始しました。作業中または開始中のヘルパーは 1 件です。",
+	"chat.messages.helperUnasked_other":
+		"Kiro が確認なしでヘルパーを開始しました。作業中または開始中のヘルパーは {count} 件です。",
 	"chat.toolCall.runsInHelper": "ヘルパー {title} で実行",
 	"chat.toolCall.answer.allowed": "許可済み",
 	"chat.toolCall.answer.alwaysAllowed": "常に許可",

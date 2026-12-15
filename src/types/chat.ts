@@ -34,7 +34,18 @@ export type SystemNoteKind =
 	| "attach_failed"
 	| "now_runs_in"
 	| "helpers_stopped"
-	| "process_ended";
+	| "process_ended"
+	/** b3 §6: a `create_session` request rejected at the helper limit. */
+	| "helper_limit_rejected"
+	/** b3 §6: a helper linked with no reservation, over the limit. */
+	| "helper_unasked";
+
+/** The helper's task on a `create_session` approval (b3 §6). */
+export interface SpawnTask {
+	prompt: string;
+	agent?: string;
+	model?: string;
+}
 
 /**
  * Status of a tool call execution.
@@ -302,6 +313,8 @@ export type MessageContent = (
 			 * this chat's own calls.
 			 */
 			askedBy?: string;
+			/** b3 §6: on a `create_session` request row, the helper's task. */
+			spawnTask?: SpawnTask;
 	  }
 	| {
 			type: "plan";

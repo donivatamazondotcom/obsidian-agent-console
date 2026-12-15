@@ -181,6 +181,9 @@ export function mergeToolCallContent(
 				? update.permissionRequest
 				: existing.permissionRequest,
 	};
+	// b3 §6: the spawn request's task, set by the request row and kept by
+	// every later update of the call.
+	if (update.spawnTask !== undefined) merged.spawnTask = update.spawnTask;
 
 	// Permission times live on the call itself, because permissionRequest is
 	// replaced whole on every merge. An update without them keeps the old.
@@ -633,6 +636,9 @@ export function applySingleUpdate(
 					answeredAt: update.answeredAt,
 					...(update.type === "tool_call" && update.askedBy
 						? { askedBy: update.askedBy }
+						: {}),
+					...(update.type === "tool_call" && update.spawnTask
+						? { spawnTask: update.spawnTask }
 						: {}),
 				},
 				toolCallIndex,

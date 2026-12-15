@@ -1184,6 +1184,17 @@ export const en = {
 	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",
 	"helperSessions.helperAsks": "Helper {title} wants to: {tool}",
 	"chat.toolCall.openHelper": "Open helper",
+	"chat.toolCall.spawnTask": "Start a helper session with this task:",
+	"chat.toolCall.spawnAgent": "Agent: {agent}",
+	"chat.toolCall.spawnModel": "Model: {model}",
+	"chat.messages.helperLimitRejected_one":
+		"Kiro asked to start another helper. 1 helper is working or starting, the limit set in Settings.",
+	"chat.messages.helperLimitRejected_other":
+		"Kiro asked to start another helper. {count} helpers are working or starting, the limit set in Settings.",
+	"chat.messages.helperUnasked_one":
+		"Kiro started a helper without asking. 1 helper is working or starting.",
+	"chat.messages.helperUnasked_other":
+		"Kiro started a helper without asking. {count} helpers are working or starting.",
 	"chat.toolCall.runsInHelper": "Runs in helper {title}",
 	"chat.toolCall.answer.allowed": "Allowed",
 	"chat.toolCall.answer.alwaysAllowed": "Always allowed",

@@ -513,6 +513,32 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 				/>
 			)}
 
+			{/* b3 §6 Spawn approval row: the helper's task. */}
+			{permissionRequest && content.spawnTask && (
+				<div className="agent-client-tool-call-spawn-task">
+					<div className="agent-client-tool-call-spawn-task-label">
+						{t("chat.toolCall.spawnTask")}
+					</div>
+					<div className="agent-client-tool-call-spawn-task-text">
+						{content.spawnTask.prompt}
+					</div>
+					{(content.spawnTask.agent || content.spawnTask.model) && (
+						<div className="agent-client-tool-call-spawn-task-meta">
+							{[
+								content.spawnTask.agent
+									? t("chat.toolCall.spawnAgent", { agent: content.spawnTask.agent })
+									: null,
+								content.spawnTask.model
+									? t("chat.toolCall.spawnModel", { model: content.spawnTask.model })
+									: null,
+							]
+								.filter((s): s is string => s !== null)
+								.join(" · ")}
+						</div>
+					)}
+				</div>
+			)}
+
 			{/* Permission request section */}
 			{permissionRequest && (
 				<PermissionBanner

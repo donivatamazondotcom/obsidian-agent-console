@@ -950,6 +950,17 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.mcpAuth.linkExpiry":
 		"로그인 링크는 일정 시간이 지나면 만료됩니다 – 페이지에 오류가 표시되면 세션을 다시 시작해 새 링크를 받으세요.",
 	"chat.toolCall.openHelper": "도우미 열기",
+	"chat.toolCall.spawnTask": "다음 작업으로 도우미 세션을 시작합니다:",
+	"chat.toolCall.spawnAgent": "에이전트: {agent}",
+	"chat.toolCall.spawnModel": "모델: {model}",
+	"chat.messages.helperLimitRejected_one":
+		"Kiro가 도우미를 하나 더 시작하려고 했습니다. 작업 중이거나 시작 중인 도우미가 1개로, 설정의 한도입니다.",
+	"chat.messages.helperLimitRejected_other":
+		"Kiro가 도우미를 하나 더 시작하려고 했습니다. 작업 중이거나 시작 중인 도우미가 {count}개로, 설정의 한도입니다.",
+	"chat.messages.helperUnasked_one":
+		"Kiro가 묻지 않고 도우미를 시작했습니다. 작업 중이거나 시작 중인 도우미는 1개입니다.",
+	"chat.messages.helperUnasked_other":
+		"Kiro가 묻지 않고 도우미를 시작했습니다. 작업 중이거나 시작 중인 도우미는 {count}개입니다.",
 	"chat.toolCall.runsInHelper": "도우미 {title}에서 실행",
 	"chat.toolCall.answer.allowed": "허용됨",
 	"chat.toolCall.answer.alwaysAllowed": "항상 허용",

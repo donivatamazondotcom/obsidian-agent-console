@@ -352,6 +352,50 @@ export function hasOpenSpawn(reg: HelperRegistry): boolean {
 	return Object.values(reg.sessions).some((s) => s.openSpawns.length > 0);
 }
 
+/**
+ * b3 §6: the reserved spawns. A reservation is an open spawn: made when a
+ * `create_session` request is answered allow or auto-allowed, released when
+ * that tool call ends (completed with the link, or failed) and on the
+ * asking turn's `turn_end`. Counted over every session of the connection,
+ * so nested spawns count too.
+ */
+export function openSpawnCount(reg: HelperRegistry): number {
+	let n = 0;
+	for (const s of Object.values(reg.sessions)) n += s.openSpawns.length;
+	return n;
+}
+
+/** Whether the spawn with this `toolCallId` is open (reserved). */
+export function isSpawnOpen(reg: HelperRegistry, toolCallId: string): boolean {
+	return Object.values(reg.sessions).some((s) =>
+		s.openSpawns.some((sp) => sp.toolCallId === toolCallId),
+	);
+}
+
+/** Whether `ownerSessionId` has any open (reserved) spawn. */
+export function hasOpenSpawnIn(reg: HelperRegistry, ownerSessionId: string): boolean {
+	return (reg.sessions[ownerSessionId]?.openSpawns.length ?? 0) > 0;
+}
+
+export type SpawnRequestDecision =
+	| { kind: "follow" }
+	| { kind: "reject"; count: number };
+
+/**
+ * b3 §6: a `create_session` request at the limit is rejected before
+ * Auto-allow is considered; below it, the normal rules apply. `limit` null
+ * is Unlimited. The count is the working helpers plus the reserved spawns.
+ */
+export function decideSpawnRequest(input: {
+	limit: number | null;
+	working: number;
+	reserved: number;
+}): SpawnRequestDecision {
+	const count = input.working + input.reserved;
+	if (input.limit === null || count < input.limit) return { kind: "follow" };
+	return { kind: "reject", count };
+}
+
 export type UnownedTurnStartDecision =
 	/** The session is followed by a tab or is a linked helper: not §8. */
 	| { kind: "owned" }

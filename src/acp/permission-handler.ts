@@ -2,7 +2,7 @@ import * as acp from "@agentclientprotocol/sdk";
 import type { PermissionOption, PermissionScopeChoice } from "../types/chat";
 import type { SessionUpdate } from "../types/session";
 import { AcpTypeConverter } from "./type-converter";
-import { kiroConsentForChoice, kiroScopeOffer } from "./kiro-v3";
+import { kiroConsentForChoice, kiroScopeOffer, readSpawnTask } from "./kiro-v3";
 import { getLogger, Logger } from "../utils/logger";
 
 /**
@@ -506,6 +506,12 @@ function requestRow(
 	display: PermissionDisplay | undefined,
 ) {
 	const toolCallInfo = params.toolCall;
+	// b3 §6: a spawn request's row shows the helper's task.
+	const spawnTask =
+		(params._meta as { kiro?: { toolId?: unknown } } | undefined)?.kiro?.toolId ===
+		"create_session"
+			? readSpawnTask(params._meta)
+			: null;
 	return {
 		type: "tool_call" as const,
 		sessionId,
@@ -517,6 +523,7 @@ function requestRow(
 		// b3 §1: a row shown under another session names who asked, so the
 		// tab never treats it as one of its own calls.
 		...(sessionId !== params.sessionId && { askedBy: params.sessionId }),
+		...(spawnTask && { spawnTask }),
 	};
 }
 

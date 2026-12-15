@@ -332,6 +332,21 @@ export interface UseAgentMessagesReturn {
 	getLiveTurnClock: () => LiveTurnClock | null;
 }
 
+/** b3 §6: the text of a helper-limit row (plural by count). */
+export function helperSpawnNoteText(
+	note: "limit_rejected" | "unasked",
+	count: number,
+): string {
+	if (note === "limit_rejected") {
+		return count === 1
+			? t("chat.messages.helperLimitRejected_one")
+			: t("chat.messages.helperLimitRejected_other", { count });
+	}
+	return count === 1
+		? t("chat.messages.helperUnasked_one")
+		: t("chat.messages.helperUnasked_other", { count });
+}
+
 // ============================================================================
 // Hook Implementation
 // ============================================================================
@@ -769,6 +784,18 @@ export function useAgentMessages(
 			if (ignoreUpdatesRef.current) return;
 			if (update.type === "session_notification") {
 				appendNotify(update);
+				return;
+			}
+			// b3 §6: the helper-limit rows.
+			if (update.type === "helper_spawn_note") {
+				flushPendingUpdates();
+				const row = createSystemNote(
+					crypto.randomUUID(),
+					update.note === "limit_rejected" ? "helper_limit_rejected" : "helper_unasked",
+					helperSpawnNoteText(update.note, update.count),
+					update.arrivedAt ?? Date.now(),
+				);
+				setMessages((prev) => [...prev, row]);
 				return;
 			}
 			// I203: drop the cancelled turn's trailing content chunks.

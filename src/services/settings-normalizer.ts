@@ -390,6 +390,38 @@ function readMaxSavedSessions(raw: unknown): SavedSessionsCap {
 	return cap;
 }
 
+/** b3 §6: the helper limit's range and default. */
+export const HELPER_TAB_LIMIT_MIN = 1;
+export const HELPER_TAB_LIMIT_MAX = 20;
+export const DEFAULT_HELPER_TAB_LIMIT = 8;
+
+/**
+ * Most helpers working at once (b3 §6): `null` (Unlimited) or a whole
+ * number 1–20. A missing key is the default without a log. A finite number
+ * out of range or with a fraction is clamped and logged; anything else is
+ * logged and replaced by the default, never coerced silently.
+ */
+function readHelperTabLimit(raw: unknown, fallback: number | null): number | null {
+	if (raw === undefined) return fallback;
+	if (raw === null) return null;
+	if (typeof raw === "number" && Number.isFinite(raw)) {
+		const kept = Math.min(
+			HELPER_TAB_LIMIT_MAX,
+			Math.max(HELPER_TAB_LIMIT_MIN, Math.round(raw)),
+		);
+		if (kept !== raw) {
+			getLogger().warn(
+				`[Settings] helperTabLimit ${String(raw)} is outside 1–20 or not whole; using ${String(kept)}`,
+			);
+		}
+		return kept;
+	}
+	getLogger().warn(
+		`[Settings] Ignoring invalid helperTabLimit ${JSON.stringify(raw) ?? typeof raw}; using ${String(fallback)}`,
+	);
+	return fallback;
+}
+
 /**
  * Tab display ([[Agent Console Vertical Tab Rail]]). A missing key (every
  * install before the rail) is horizontal without a log; any other invalid
@@ -657,6 +689,7 @@ export const DEFAULT_SETTINGS: AgentClientPluginSettings = {
 	tabRailNamedWidth: RAIL_DEFAULT_NAMED_WIDTH,
 	tabListSort: DEFAULT_TAB_LIST_SORT,
 	confirmCloseWithMultipleTabs: true,
+	helperTabLimit: DEFAULT_HELPER_TAB_LIMIT,
 	quickPromptsFolder: "Quick Prompts",
 };
 
@@ -981,6 +1014,7 @@ export function normalizeRawSettings(
 			typeof raw.confirmCloseWithMultipleTabs === "boolean"
 				? raw.confirmCloseWithMultipleTabs
 				: D.confirmCloseWithMultipleTabs,
+		helperTabLimit: readHelperTabLimit(raw.helperTabLimit, D.helperTabLimit),
 		quickPromptsFolder: str(
 			raw.quickPromptsFolder,
 			D.quickPromptsFolder,
