@@ -24,6 +24,14 @@ The chat panel opens in the right sidebar.
   <img src="/images/sending-messages.webp" alt="Sending Messages" />
 </p>
 
+### The composer's right-click menu
+
+Right-click the message box for **Cut**, **Copy**, **Paste**, **Paste as plain text** and **Paste and send**. On macOS, a selection also gets **Look up**. On Windows and Linux, <kbd>Shift</kbd>+<kbd>F10</kbd> or the menu key also opens it while the message box has focus. The menu follows Obsidian's **Use native menus** setting.
+
+**Paste and send** pastes the text on your clipboard where your cursor is and sends it in one step – like "paste and go" in a browser. It follows the same rules as pressing `Enter`: while the agent is replying, the message is [queued](/usage/queue-and-steering); with no tabs open, it starts a new chat. It pastes text only (use **Paste** for images and files). On macOS, right-clicking a word selects it, but Paste and send still inserts where your cursor was before the click, so the word isn't replaced.
+
+Spelling suggestions don't appear in this menu. Misspelled words are still underlined.
+
 ## Sending Images and Files
 
 You can attach images and files to your messages three ways:

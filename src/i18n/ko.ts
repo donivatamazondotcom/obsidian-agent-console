@@ -588,6 +588,17 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.tabs.chatFallback": "채팅",
 	"chat.tabs.defaultAgentSuffix": "{name} (기본)",
 	// ---- Phase 3: composer + toolbar ----
+	"notices.pasteAndSend.noText": "[Agent Console] 클립보드에 보낼 텍스트가 없습니다.",
+	"notices.pasteAndSend.readFailed": "[Agent Console] 클립보드를 읽을 수 없습니다.",
+	"notices.pasteAndSend.locked": "[Agent Console] 이 채팅에는 이미 대기 중인 메시지가 있습니다. 먼저 편집하거나 삭제하세요.",
+	"notices.pasteAndSend.setup": "[Agent Console] 보내기 전에 에이전트를 설정하세요.",
+	"notices.pasteAndSend.notSent": "[Agent Console] 메시지 입력란에 붙여넣었지만 보내지 않았습니다. 이 채팅은 지금 보낼 수 없습니다.",
+	"chat.composer.menu.lookUp": "“{{selection}}” 찾아보기",
+	"chat.composer.menu.cut": "잘라내기",
+	"chat.composer.menu.copy": "복사",
+	"chat.composer.menu.paste": "붙여넣기",
+	"chat.composer.menu.pasteAsPlainText": "일반 텍스트로 붙여넣기",
+	"chat.composer.menu.pasteAndSend": "붙여넣고 보내기",
 	"chat.composer.queuedLocked":
 		"대기 중인 메시지(잠김) — 바꾸려면 '수정'을 사용하세요",
 	"chat.composer.sendNow": "지금 보내기",
