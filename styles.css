@@ -2452,7 +2452,7 @@ button.agent-client-helper-tray-title {
 	/* A native button styled as a link; the title shrinks before the rest.
 	 * Button-qualified so it out-ranks Obsidian's centred flex buttons. */
 	display: block;
-	text-align: left;
+	text-align: start;
 	min-width: 0;
 	flex: 0 1 auto;
 	overflow: hidden;
@@ -2471,6 +2471,8 @@ button.agent-client-helper-tray-title {
 
 button.agent-client-helper-tray-title:hover {
 	color: var(--link-color-hover);
+	background: transparent;
+	box-shadow: none;
 }
 
 .agent-client-helper-tray-state,
