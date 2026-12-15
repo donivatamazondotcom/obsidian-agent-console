@@ -30,7 +30,8 @@ export type TabState =
 /**
  * Unseen-result flag for a tab ([[Tab Attention States]] § Unseen flag).
  * Set when a turn ends while the user isn't looking; cleared on view or on
- * the next send. Runtime only — never persisted.
+ * the next send. Saved per tab as `PersistedTabInfo.unseen` so it survives a
+ * reload or restart (I406).
  */
 export type TabUnseen = null | { kind: "done" } | { kind: "stopped" };
 
@@ -155,6 +156,14 @@ export interface PersistedTabInfo {
 	 * before I269 (the restore resolves the record by `sessionId`).
 	 */
 	recordId?: ChatId;
+	/**
+	 * The tab's unread mark at save-time (I406): a turn ended while you
+	 * weren't looking. Written only when the tab has a mark. Read at the
+	 * restore edge through `readPersistedUnseen` (absent → no mark); not part
+	 * of the leaf validators, so a bad value never drops the tab set.
+	 * See [[Persist Unread Tab Mark Across Reload]].
+	 */
+	unseen?: "done" | "stopped";
 }
 
 /**

@@ -442,6 +442,14 @@ export interface ChatPanelProps {
 	/** The restored tab's own persisted mode, re-applied on its first load (I231). */
 	restoredModeId?: string;
 	/**
+	 * The mark this tab's unread state starts from (I406): its saved mark after
+	 * a reload or restart, or its live mark when the same tab remounts. Read
+	 * once, at mount.
+	 */
+	restoredUnseen?: import("../types/tab").TabUnseen;
+	/** Called when this tab's unread mark changes, so ChatView can save it (I406). */
+	onUnseenChange?: (unseen: import("../types/tab").TabUnseen) => void;
+	/**
 	 * Kiro engine the restored tab's session ran on, already validated (D2).
 	 * Fallback for the session record's engine when a restore decides whether
 	 * the running engine can open the session.
@@ -779,6 +787,8 @@ export function ChatPanel({
 	restoredModeId,
 	restoredKiroEngine,
 	restoredRecordId,
+	restoredUnseen,
+	onUnseenChange,
 }: ChatPanelProps) {
 	// ============================================================
 	// Platform Check
@@ -3083,6 +3093,9 @@ export function ChatPanel({
 		isUserSending: agent.promptSending,
 		isActive: isActive ?? false,
 		containerRef,
+		initialUnseen: restoredUnseen,
+		// I406: report the mark so ChatView saves it across a reload or restart.
+		onUnseenChange,
 	});
 	const tabState = deriveTabState({
 		lifecycle: lazySession.state,

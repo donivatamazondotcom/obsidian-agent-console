@@ -83,3 +83,76 @@ export function isBeingViewed(input: ViewedInput): boolean {
 		input.hasFocus
 	);
 }
+
+// ============================================================================
+// Persistence (I406, [[Persist Unread Tab Mark Across Reload]])
+// ============================================================================
+
+/** The saved form of a mark: the kind only, so `data.json` stays flat. */
+export type PersistedUnseen = "done" | "stopped";
+
+/** The write edge: only a mark is written (undefined means omit the key). */
+export function persistUnseen(unseen: TabUnseen): PersistedUnseen | undefined {
+	return unseen ? unseen.kind : undefined;
+}
+
+/**
+ * The restore edge. Absent (tabs saved before I406) is no mark, with no log;
+ * any other value that isn't a saved kind is reported through `onInvalid` and
+ * read as no mark. Never throws, so one bad tab can't drop the tab set.
+ */
+export function readPersistedUnseen(
+	raw: unknown,
+	onInvalid: (raw: unknown) => void,
+): TabUnseen {
+	if (raw === undefined) return null;
+	if (raw === "done" || raw === "stopped") return { kind: raw };
+	onInvalid(raw);
+	return null;
+}
+
+/**
+ * The save trigger's signature: the marked tabs only, as sorted
+ * `tabId:kind` pairs. A tab with no mark never changes it, so a new tab
+ * reporting `null` doesn't cause a save.
+ */
+export function unseenSignature(marks: ReadonlyMap<string, TabUnseen>): string {
+	return Array.from(marks.entries())
+		.filter((e): e is [string, NonNullable<TabUnseen>] => e[1] !== null)
+		.map(([id, u]) => `${id}:${u.kind}`)
+		.sort()
+		.join("|");
+}
+
+/**
+ * The mark a tab starts from when its panel mounts. The live mark wins once
+ * the tab has reported, so a remount of the same tab (TabErrorBoundary Retry)
+ * doesn't bring back a mark the user already cleared; before that, the
+ * startup snapshot.
+ */
+export function pickUnseenSeed(
+	live: ReadonlyMap<string, TabUnseen>,
+	restored: Readonly<Record<string, TabUnseen>>,
+	tabId: string,
+): TabUnseen {
+	if (live.has(tabId)) return live.get(tabId) ?? null;
+	return restored[tabId] ?? null;
+}
+
+/**
+ * The restore edge for a whole saved leaf: each tab's saved mark, keyed by
+ * tab id. Tabs without a mark, or with a bad value (reported through
+ * `onInvalid`), are left out.
+ */
+export function buildRestoredUnseenByTabId(
+	tabs: readonly { tabId: string }[],
+	onInvalid: (raw: unknown) => void,
+): Record<string, TabUnseen> {
+	const map: Record<string, TabUnseen> = {};
+	for (const t of tabs) {
+		const raw: unknown = (t as Record<string, unknown>).unseen;
+		const mark = readPersistedUnseen(raw, onInvalid);
+		if (mark) map[t.tabId] = mark;
+	}
+	return map;
+}

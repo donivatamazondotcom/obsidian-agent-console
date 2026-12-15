@@ -63,9 +63,11 @@ import type {
 	PerLeafTabState,
 	PersistedTabInfo,
 	TabInfo,
+	TabUnseen,
 } from "../types/tab";
 import type { ChatMessage } from "../types/chat";
 import { parseSessionEngine } from "../resolvers/session-engine";
+import { persistUnseen } from "../resolvers/tab-unseen";
 import { getLogger } from "../utils/logger";
 import type { ContextNote } from "../types/context";
 
@@ -151,6 +153,18 @@ export interface UseTabPersistenceProps {
 	 * don't track it.
 	 */
 	getRecordId?: (tabId: string) => string;
+	/**
+	 * Resolves a tab's unread mark (I406). Read at save-time via ref. Optional
+	 * for callers that don't track marks (nothing is written then).
+	 */
+	getUnseen?: (tabId: string) => TabUnseen;
+	/**
+	 * Opaque signature that changes (debounced) when any tab's unread mark
+	 * changes. Triggers a save so a mark set on a background tab, or cleared
+	 * by viewing it, reaches disk before a restart (I406). Caller computes it
+	 * with `useUnseenPersistence`.
+	 */
+	unseenSignature?: string;
 	/** Storage adapter (tab-state + session-messages) */
 	storage: TabPersistenceStorage;
 	/**
@@ -244,6 +258,7 @@ function buildPerLeafState(
 	getModeId: (tabId: string) => string = () => "",
 	getKiroEngine: (tabId: string) => string = () => "",
 	getRecordId: (tabId: string) => string = () => "",
+	getUnseen: (tabId: string) => TabUnseen = () => null,
 ): PerLeafTabState {
 	const persistedTabs: PersistedTabInfo[] = tabs.map((tab, index) => {
 		const cwd = getWorkingDirectory(tab.tabId);
@@ -260,6 +275,9 @@ function buildPerLeafState(
 		};
 		if (cwd) base.workingDirectory = cwd;
 		if (modeId) base.modeId = modeId;
+		// I406: written only when the tab has a mark.
+		const unseen = persistUnseen(getUnseen(tab.tabId));
+		if (unseen) base.unseen = unseen;
 		// Written only when true, so other tabs keep their saved shape.
 		if (tab.labelIsDefault === true) base.labelIsDefault = true;
 		// D2: only next to a saved session id; validated at the write edge
@@ -301,10 +319,12 @@ export function useTabPersistence(
 		getModeId,
 		getKiroEngine,
 		getRecordId,
+		getUnseen,
 		storage,
 		restoreEnabled,
 		sessionSignature,
 		draftSignature,
+		unseenSignature,
 		restoreSource,
 	} = props;
 
@@ -331,6 +351,7 @@ export function useTabPersistence(
 	const getModeIdRef = useRef(getModeId);
 	const getKiroEngineRef = useRef(getKiroEngine);
 	const getRecordIdRef = useRef(getRecordId);
+	const getUnseenRef = useRef(getUnseen);
 	const storageRef = useRef(storage);
 	const tabsRef = useRef(tabs);
 	const activeTabIdRef = useRef(activeTabId);
@@ -345,6 +366,7 @@ export function useTabPersistence(
 		getModeIdRef.current = getModeId;
 		getKiroEngineRef.current = getKiroEngine;
 		getRecordIdRef.current = getRecordId;
+		getUnseenRef.current = getUnseen;
 		storageRef.current = storage;
 		tabsRef.current = tabs;
 		activeTabIdRef.current = activeTabId;
@@ -484,12 +506,13 @@ export function useTabPersistence(
 			getModeIdRef.current,
 			getKiroEngineRef.current,
 			getRecordIdRef.current,
+			getUnseenRef.current,
 		);
 		void storageRef.current.saveTabStateForLeaf(leafId, state);
 		// Deps are leafId + persistenceSignature + sessionSignature +
 		// draftSignature + readiness flags. tabs / activeTabId / drafts are
 		// read via refs to ensure save sees the latest values.
-	}, [leafId, persistenceSignature, sessionSignature, draftSignature, restoreEnabled, restoreReady]);
+	}, [leafId, persistenceSignature, sessionSignature, draftSignature, unseenSignature, restoreEnabled, restoreReady]);
 
 	// === Manual flush (plugin unload — U30) ===
 	const flushSave = useCallback(async () => {
@@ -505,6 +528,7 @@ export function useTabPersistence(
 			getModeIdRef.current,
 			getKiroEngineRef.current,
 			getRecordIdRef.current,
+			getUnseenRef.current,
 		);
 		await storageRef.current.saveTabStateForLeaf(leafId, state);
 	}, [leafId]);
