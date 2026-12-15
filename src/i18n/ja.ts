@@ -547,7 +547,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"notices.pasteAndSend.setup": "[Agent Console] 送信する前にエージェントを設定してください。",
 	"notices.pasteAndSend.notSent": "[Agent Console] メッセージ欄に貼り付けましたが、送信していません。このチャットは現在送信できません。",
 	"notices.pasteAndSend.sent": "[Agent Console] 貼り付けてエージェントに送信しました。",
-	"notices.pasteAndSend.busy": "[Agent Console] 貼り付け処理中です。完了してから、もう一度「貼り付けて送信」を実行してください。",
+	"notices.pasteAndSend.busy": "[Agent Console] 「貼り付けて送信」が同時に2回実行されたため、最初の1回だけを貼り付けました。もう一方を送信するには、もう一度実行してください。",
 	"notices.pasteAndSend.queued": "[Agent Console] 貼り付けてチャットのキューに入れました。",
 	"notices.pasteAndSend.launched": "[Agent Console] 新しいタブに貼り付けました。",
 	"commands.exportChat": "チャットをエクスポート",

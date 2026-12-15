@@ -2,13 +2,13 @@
  * InputArea — LIVE wiring for Paste and send ([[Agent Console Paste and Go]]).
  *
  * Renders the REAL InputArea (real deriveSendAffordance and
- * decideComposerEnterAction, no mocks) and drives the `pasteAndSendRequest`
+ * decideComposerEnterAction, no mocks) and drives the `pasteAndSendRequests`
  * prop, asserting what reaches onSendMessage / onQueueMessage — the text the
  * agent would receive — plus the notices and the composer value.
  */
 
 import { describe, expect, it, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { render, cleanup, act } from "@testing-library/react";
+import { render, cleanup, act, fireEvent } from "@testing-library/react";
 import * as React from "react";
 import { Notice } from "obsidian";
 
@@ -461,5 +461,86 @@ describe("InputArea — Paste and send (live wiring)", () => {
 		await fire(rerender, el, 1, "hello");
 		expect(onQueueMessage).toHaveBeenCalledWith("hello", []);
 		expect(onSendMessage).not.toHaveBeenCalled();
+	});
+	it("T16: queue and none outcomes clear the slash hint overlay and keep the pasted text on ArrowUp", async () => {
+		for (const mode of ["queue", "none"] as const) {
+			const command = { name: "plan", description: "Plan", hint: "goal" };
+			const slashOpen = {
+				isOpen: true,
+				suggestions: [command],
+				selectedIndex: 0,
+				createRow: null,
+				updateSuggestions: vi.fn(),
+				close: vi.fn(),
+				selectSuggestion: () => ({ newText: "/plan ", newCursorPos: 6 }),
+			};
+			const closed = {
+				isOpen: false,
+				suggestions: [] as unknown[],
+				selectedIndex: 0,
+				createRow: null,
+				updateSuggestions: vi.fn(),
+				close: vi.fn(),
+				selectSuggestion: (v: string) => ({ newText: v, newCursorPos: v.length }),
+			};
+			const pickerOpen = {
+				mentions: closed,
+				commands: slashOpen,
+				quickPrompts: closed,
+				activePicker: {
+					kind: "slash",
+					isOpen: true,
+					items: [],
+					selectedIndex: 0,
+					navigate: () => undefined,
+					dismiss: () => undefined,
+					capabilities: {
+						dismissOnShiftEnter: false,
+						scopeOwnsModEnter: false,
+					},
+				},
+			} as unknown as UseSuggestionsReturn;
+			const pickerClosed = {
+				mentions: closed,
+				commands: closed,
+				quickPrompts: closed,
+				activePicker: null,
+			} as unknown as UseSuggestionsReturn;
+			const sink = { current: "" };
+			const modeProps =
+				mode === "queue"
+					? { isSending: true, isStreaming: true, onQueueMessage: vi.fn() }
+					: { isRestoringSession: true };
+			const history = [
+				{ id: "u1", role: "user", content: [{ type: "text", text: "older prompt" }], timestamp: new Date() },
+			] as unknown as InputAreaProps["messages"];
+			const el = (
+				sug: UseSuggestionsReturn,
+				req?: InputAreaProps["pasteAndSendRequests"],
+			) => (
+				<Harness
+					{...modeProps}
+					messages={history}
+					suggestions={sug}
+					valueSink={sink}
+					pasteAndSendRequests={req}
+				/>
+			);
+			const { rerender, container, unmount } = render(el(pickerOpen));
+			await act(async () => {
+				fireEvent.keyDown(textarea(container), { key: "Enter" });
+			});
+			expect(container.querySelector(".agent-client-hint-overlay")).not.toBeNull();
+			await act(async () => {
+				rerender(el(pickerClosed, [{ seq: 1, text: "ship it" }]));
+			});
+			expect(container.querySelector(".agent-client-hint-overlay")).toBeNull();
+			expect(sink.current).toBe("/plan ship it");
+			await act(async () => {
+				fireEvent.keyDown(textarea(container), { key: "ArrowUp" });
+			});
+			expect(sink.current).toBe("/plan ship it");
+			unmount();
+		}
 	});
 });

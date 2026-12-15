@@ -3527,7 +3527,7 @@ export function ChatPanel({
 	// Bumped by the "Quick prompts: Search" command (single search path) to
 	// focus the composer + insert ! via InputArea's handleSearchAll.
 	const [qpSearchSignal, setQpSearchSignal] = useState(0);
-	// Paste and send ([[Agent Console Paste and Go]]): each command run bumps seq.
+	// Paste and send ([[Agent Console Paste and Go]]): each command run appends a numbered request (capped list).
 	const [pasteAndSendRequests, setPasteAndSendRequests] = useState<
 		PasteAndSendRequest[] | undefined
 	>(undefined);
