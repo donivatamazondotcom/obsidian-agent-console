@@ -1263,7 +1263,7 @@ export class AcpClient {
 		this.cancelAllOperations();
 		parent.handler.removeRoute(helperId, this.handler);
 		// §8: a stopped session gets no working row; an idle one is forgotten.
-		if (working && connection) parent.handler.routeDropped(helperId);
+		if (working) parent.handler.routeDropped(helperId);
 		else parent.handler.routeReleased(helperId);
 		parent.attachedClients.delete(this);
 		parent.handler.setHelperTab(helperId, null);
