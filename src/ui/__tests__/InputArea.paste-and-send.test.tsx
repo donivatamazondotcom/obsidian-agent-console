@@ -507,10 +507,11 @@ describe("InputArea — Paste and send (live wiring)", () => {
 				activePicker: null,
 			} as unknown as UseSuggestionsReturn;
 			const sink = { current: "" };
+			const onQueueMessage = vi.fn();
 			const modeProps =
 				mode === "queue"
-					? { isSending: true, isStreaming: true, onQueueMessage: vi.fn() }
-					: { isRestoringSession: true };
+					? { isSending: true, isStreaming: true, onQueueMessage }
+					: { isRestoringSession: true, onQueueMessage };
 			const history = [
 				{ id: "u1", role: "user", content: [{ type: "text", text: "older prompt" }], timestamp: new Date() },
 			] as unknown as InputAreaProps["messages"];
@@ -536,6 +537,8 @@ describe("InputArea — Paste and send (live wiring)", () => {
 			});
 			expect(container.querySelector(".agent-client-hint-overlay")).toBeNull();
 			expect(sink.current).toBe("/plan ship it");
+			if (mode === "queue") expect(onQueueMessage).toHaveBeenCalledWith("/plan ship it", []);
+			else expect(onQueueMessage).not.toHaveBeenCalled();
 			await act(async () => {
 				fireEvent.keyDown(textarea(container), { key: "ArrowUp" });
 			});

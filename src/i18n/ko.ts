@@ -511,7 +511,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"notices.pasteAndSend.setup": "[Agent Console] 보내기 전에 에이전트를 설정하세요.",
 	"notices.pasteAndSend.notSent": "[Agent Console] 메시지 입력란에 붙여넣었지만 보내지 않았습니다. 이 채팅은 지금 보낼 수 없습니다.",
 	"notices.pasteAndSend.sent": "[Agent Console] 붙여넣고 에이전트에게 보냈습니다.",
-	"notices.pasteAndSend.busy": "[Agent Console] 붙여넣고 보내기가 동시에 두 번 실행되어 첫 번째만 붙여넣었습니다. 다른 하나를 보내려면 다시 실행하세요.",
+	"notices.pasteAndSend.busy": "[Agent Console] 붙여넣고 보내기가 동시에 여러 번 실행되어 첫 번째만 붙여넣었습니다. 아직 보내려는 항목마다 다시 실행하세요.",
 	"notices.pasteAndSend.queued": "[Agent Console] 붙여넣고 채팅 대기열에 추가했습니다.",
 	"notices.pasteAndSend.launched": "[Agent Console] 새 탭에 붙여넣었습니다.",
 	"commands.exportChat": "채팅 내보내기",

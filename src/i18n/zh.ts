@@ -499,7 +499,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"notices.pasteAndSend.setup": "[Agent Console] 发送前请先设置代理。",
 	"notices.pasteAndSend.notSent": "[Agent Console] 已粘贴到消息框，但未发送——此聊天当前无法发送。",
 	"notices.pasteAndSend.sent": "[Agent Console] 已粘贴并发送给代理。",
-	"notices.pasteAndSend.busy": "[Agent Console] 同时收到两次“粘贴并发送”——只粘贴了第一次。请再运行一次以发送另一条。",
+	"notices.pasteAndSend.busy": "[Agent Console] 同时收到多次“粘贴并发送”——只粘贴了第一次。还要发送的，请逐条再运行一次。",
 	"notices.pasteAndSend.queued": "[Agent Console] 已粘贴并加入聊天队列。",
 	"notices.pasteAndSend.launched": "[Agent Console] 已粘贴到新标签页。",
 	"commands.exportChat": "导出聊天",

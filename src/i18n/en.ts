@@ -445,7 +445,7 @@ export const en = {
 	"notices.pasteAndSend.notSent":
 		"[Agent Console] Pasted into the message box, but not sent – this chat can't send right now.",
 	"notices.pasteAndSend.sent": "[Agent Console] Pasted and sent to the agent.",
-	"notices.pasteAndSend.busy": "[Agent Console] Two Paste and send runs arrived at once – only the first was pasted. Run it again to send the other.",
+	"notices.pasteAndSend.busy": "[Agent Console] More than one Paste and send run arrived at once – only the first was pasted. Run it again for each one you still want to send.",
 	"notices.pasteAndSend.queued":
 		"[Agent Console] Pasted and queued in the chat.",
 	"notices.pasteAndSend.launched": "[Agent Console] Pasted into a new tab.",
