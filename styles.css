@@ -3071,7 +3071,7 @@ button.agent-client-helper-banner-parent:focus-visible {
 	gap: 8px;
 }
 
-/* Confirm close (multiple tabs) modal */
+/* Confirm modals: close (multiple tabs), bulk close, trash chats */
 .agent-client-confirm-close-message {
 	margin-bottom: 8px;
 	/* A tab label (up to 100 chars) can be one unbroken token, like a URL. */
