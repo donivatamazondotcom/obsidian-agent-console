@@ -218,6 +218,8 @@ export interface IChatViewContainer {
 	runQuickPrompt(prompt: QuickPrompt, gesture: QuickPromptGesture): void;
 	startQuickPromptSearch(): void;
 	saveComposerAsQuickPrompt(): void;
+	/** Paste and send into the active tab, or the zero-tab landing. */
+	pasteAndSend(text: string): void;
 
 	// ============================================================
 	// Container Access

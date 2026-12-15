@@ -90,6 +90,7 @@ src/
 │   ├── session-state.ts         # Session state updates (legacy mode/model, config restore)
 │   ├── message-state.ts         # Message array transforms (upsert, merge, streaming apply); replayed user text is stripped of injected blocks here (I222)
 │   ├── message-sender.ts        # Prompt preparation + sending (pure functions)
+│   ├── paste-and-send.ts        # Paste and send command: clipboard read → deliver to the focused view, or a factual notice (no text, read refused, no view loaded)
 │   ├── carried-over-preview.ts  # Cross-agent carry-over preview builder (pure)
 │   ├── carry-over-builder.ts    # Carry-over transcript + content blocks for an agent switch or a fallback to a new session (pure)
 │   ├── ai-title-service.ts      # F15 Rename with AI: local-transcript excerpt, title-only prompt, tolerant reply parse, requestAiTitle over the side-title port; I387: buildAiRenameDeps (ChatPanel's ref-read wiring) + runAiRename (decide → wake → decide → ask)
@@ -276,6 +277,7 @@ src/
 │   ├── resolveInitialAgentId.ts    # Pure: agent a fresh (non-restored) tab opens on — Default agent when restore-tabs is off (TP-I05)
 │   ├── queued-banner-actions.ts    # Pure resolver for the queued-banner buttons (deriveQueuedBannerActions → Send now / Edit / Delete / Cancel)
 │   ├── reply-start-target.ts       # deriveReplyStartTarget — where the latest turn's final response starts (last assistant message with text, walking back past trailing tool calls; else the turn's first assistant row; else none) + deriveJumpButtonVisible (idle, not acquiring, observed above the top edge for this target) + hasNonEmptyText (shared with MessageBubble's data-reply-text-start); read by the up chevron and the "Jump to start of latest reply" command
+│   ├── paste-and-send.ts           # Paste and send: decidePasteAndSend (setup › locked › insert), insertAtSelection, routePasteAndSend (tab | landing | setup), pasteOutcomeNoticeKey, isComposerFocusedForTyping
 │   ├── send-affordance.ts          # Pure send-enablement resolver (deriveSendAffordance → canSend/buttonDisabled/reason) + isSessionLive; single source for ChatPanel/InputArea/InputToolbar/MessageList/broadcast
 │   ├── session-engine.ts           # D2: parseSessionEngine (the one validator for a stored Kiro engine, on write/read/harness), resolveStoredSessionEngine (session record > tab > unknown), decideEngineRestore (V3 chat on V2 → start fresh without sending its id; else load). Read by reconnectExistingSession and soft reload
 │   ├── session-modes.ts            # readSessionModes (config option or legacy modes; shared by header + prompt targeting), lookupByIdOrName, resolveModeRequest (one-shot first-session mode)

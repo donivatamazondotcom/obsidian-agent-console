@@ -152,6 +152,7 @@ function viewStub(
 		runQuickPrompt: noop,
 		startQuickPromptSearch: noop,
 		saveComposerAsQuickPrompt: noop,
+		pasteAndSend: noop,
 		getContainerEl: () => document.createElement("div"),
 		findSessionHolder: (sid: string) => holders[sid] ?? null,
 	};

@@ -1,4 +1,5 @@
 import { deriveHelperParent } from "../resolvers/helper-tab";
+import { routePasteAndSend } from "../resolvers/paste-and-send";
 import {
 	FileSystemAdapter,
 	ItemView,
@@ -1815,6 +1816,16 @@ function ChatComponent({
 		},
 	});
 
+	// Paste and send at zero tabs ([[Agent Console Paste and Go]]). The view
+	// callbacks below are built once (`[view]` deps), so they read the live
+	// tab count and first-run card through refs, never `activeCallbacksRef`,
+	// which keeps the last closed tab's callbacks.
+	const landingCardRef = useRef(landingFirstRun.card);
+	landingCardRef.current = landingFirstRun.card;
+	const [landingPasteRequest, setLandingPasteRequest] = useState<
+		{ seq: number; text: string } | undefined
+	>(undefined);
+
 	// Landing "New chat with an agent" — resolver-gated (detected agents only,
 	// default-marked, shown only on a real choice). The decision lives in
 	// deriveAgentPickerOptions; this only renders its options as a menu.
@@ -1873,6 +1884,22 @@ function ChatComponent({
 				activeCallbacksRef.current?.startQuickPromptSearch(),
 			saveComposerAsQuickPrompt: () =>
 				activeCallbacksRef.current?.saveComposerAsQuickPrompt(),
+			pasteAndSend: (text) => {
+				const route = routePasteAndSend({
+					tabCount: tabsRef.current.length,
+					landingCardShown: landingCardRef.current != null,
+				});
+				if (route === "tab") {
+					activeCallbacksRef.current?.pasteAndSend(text);
+				} else if (route === "setup") {
+					new Notice(t("notices.pasteAndSend.setup"));
+				} else {
+					setLandingPasteRequest((prev) => ({
+						seq: (prev?.seq ?? 0) + 1,
+						text,
+					}));
+				}
+			},
 			getWorkingDirectory: () =>
 				activeCallbacksRef.current?.getWorkingDirectory() ?? "",
 			getModeId: () => activeCallbacksRef.current?.getModeId() ?? "",
@@ -2108,6 +2135,7 @@ function ChatComponent({
 						showAgentPicker={agentPicker.show}
 						onNewChatWithAgent={handleLandingAddTabWithAgent}
 						onOpenHistory={landingHistory.openLandingHistory}
+						pasteAndSendRequest={landingPasteRequest}
 					/>
 				)}
 			</div>
@@ -2707,6 +2735,10 @@ export class ChatView extends ItemView implements IChatViewContainer {
 
 	saveComposerAsQuickPrompt(): void {
 		this.callbacks?.saveComposerAsQuickPrompt();
+	}
+
+	pasteAndSend(text: string): void {
+		this.callbacks?.pasteAndSend(text);
 	}
 
 	// ============================================================

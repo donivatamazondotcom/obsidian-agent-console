@@ -432,6 +432,22 @@ export const en = {
 		"[Agent Console] The agent didn't start, so the image wasn't attached. Reload the chat, then try again.",
 	"notices.attachWhileQueued":
 		"[Agent Console] Wait for the queued message to send, then attach files.",
+	"notices.pasteAndSend.noText":
+		"[Agent Console] Clipboard has no text to send.",
+	"notices.pasteAndSend.readFailed":
+		"[Agent Console] Couldn't read the clipboard.",
+	"notices.pasteAndSend.noView":
+		"[Agent Console] No chat panel is loaded yet. Show the chat panel, then try again.",
+	"notices.pasteAndSend.locked":
+		"[Agent Console] This chat already has a queued message. Edit or delete it first.",
+	"notices.pasteAndSend.setup":
+		"[Agent Console] Set up an agent before sending.",
+	"notices.pasteAndSend.notSent":
+		"[Agent Console] Pasted into the message box, but not sent – this chat can't send right now.",
+	"notices.pasteAndSend.sent": "[Agent Console] Pasted and sent.",
+	"notices.pasteAndSend.queued":
+		"[Agent Console] Pasted and queued in the chat.",
+	"notices.pasteAndSend.launched": "[Agent Console] Pasted into a new tab.",
 	"notices.imagePasteUnsupported":
 		"[Agent Console] This agent does not support image paste. Try drag & drop instead.",
 	"notices.tabRestoreCorrupted":
@@ -613,6 +629,7 @@ export const en = {
 	"commands.toggleActiveNote": "Toggle active note in context",
 	"commands.newChat": "New chat",
 	"commands.cancelMessage": "Cancel current message",
+	"commands.pasteAndSend": "Paste and send",
 	"commands.exportChat": "Export chat",
 	"commands.jumpToReplyStart": "Jump to start of latest reply",
 	"commands.reloadSession": "Reload session",

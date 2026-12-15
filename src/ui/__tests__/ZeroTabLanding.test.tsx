@@ -124,6 +124,13 @@ describe("ZeroTabLanding — InputArea launcher wiring", () => {
 		expect(h.props!.showAttachButton).toBe(false);
 	});
 
+	it("Paste and send: threads the request to the landing composer (T10 chain)", () => {
+		const req = { seq: 3, text: "plan the week" };
+		render(<ZeroTabLanding {...makeProps({ pasteAndSendRequest: req })} />);
+		expect(h.props!.pasteAndSendRequest).toBe(req);
+		expect(h.props!.launches).toBe(true);
+	});
+
 	it("send launches with the content (empty context); whitespace is a no-op", async () => {
 		const props = makeProps();
 		render(<ZeroTabLanding {...props} />);

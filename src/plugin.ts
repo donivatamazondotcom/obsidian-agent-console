@@ -3,6 +3,11 @@ import type { TabListSort } from "./types/tab-search";
 import type { UnsentDiscardDecision } from "./resolvers/unsent-discard";
 import { retireClosedTabClient } from "./services/retire-live-session";
 import { initLocale, t } from "./i18n";
+import {
+	runPasteAndSend,
+	deliverToFocusedView,
+	type PasteAndSendNoticeKey,
+} from "./services/paste-and-send";
 import type { LanguageSetting } from "./i18n";
 import {
 	addIcon,
@@ -1872,6 +1877,34 @@ export default class AgentClientPlugin extends Plugin {
 			name: t("commands.newChat"),
 			callback: () => {
 				void this.startChat();
+			},
+		});
+
+		// Paste and send ([[Agent Console Paste and Go]]): paste the clipboard
+		// text into the focused chat's composer and send it like Enter. No
+		// default hotkey (Obsidian plugin guidelines). The read goes through
+		// activeWindow – readText() rejects from an unfocused document.
+		this.addCommand({
+			id: "paste-and-send",
+			name: t("commands.pasteAndSend"),
+			checkCallback: (checking: boolean) => {
+				if (!this.hasOpenChatView()) return false;
+				if (!checking) {
+					const notify = (key: PasteAndSendNoticeKey) =>
+						new Notice(t(key));
+					void runPasteAndSend({
+						readClipboard: () =>
+							activeWindow.navigator.clipboard.readText(),
+						deliver: (text) =>
+							deliverToFocusedView(
+								(action) => this.viewRegistry.toFocused(action),
+								text,
+								notify,
+							),
+						notify,
+					});
+				}
+				return true;
 			},
 		});
 

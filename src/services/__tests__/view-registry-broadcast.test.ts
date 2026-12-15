@@ -61,6 +61,7 @@ function makeView(
 		runQuickPrompt: noop,
 		startQuickPromptSearch: noop,
 		saveComposerAsQuickPrompt: noop,
+		pasteAndSend: noop,
 		getContainerEl: () => document.createElement("div"),
 	};
 }

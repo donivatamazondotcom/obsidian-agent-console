@@ -252,6 +252,8 @@ export interface ChatPanelCallbacks {
 	startQuickPromptSearch: () => void;
 	/** Save the current composer draft as a new quick-prompt note. */
 	saveComposerAsQuickPrompt: () => void;
+	/** Paste and send: paste `text` at the caret, then the plain Enter action. */
+	pasteAndSend: (text: string) => void;
 	/** Current resolved working directory for this tab (persisted for restore). */
 	getWorkingDirectory: () => string;
 	/** The tab's current session mode id ("" when unknown) — persisted per tab (I231). */
@@ -3521,6 +3523,10 @@ export function ChatPanel({
 	// Bumped by the "Quick prompts: Search" command (single search path) to
 	// focus the composer + insert ! via InputArea's handleSearchAll.
 	const [qpSearchSignal, setQpSearchSignal] = useState(0);
+	// Paste and send ([[Agent Console Paste and Go]]): each command run bumps seq.
+	const [pasteAndSendRequest, setPasteAndSendRequest] = useState<
+		{ seq: number; text: string } | undefined
+	>(undefined);
 
 	// Consume a one-shot newTab seed: this tab was just spawned by a `newTab`
 	// quick prompt fired from another tab. `send` dispatches through the same
@@ -3713,6 +3719,11 @@ export function ChatPanel({
 			runQuickPrompt: (prompt, opts) =>
 				runQuickPromptRef.current(prompt, opts),
 			startQuickPromptSearch: () => setQpSearchSignal((n) => n + 1),
+			pasteAndSend: (text) =>
+				setPasteAndSendRequest((prev) => ({
+					seq: (prev?.seq ?? 0) + 1,
+					text,
+				})),
 			saveComposerAsQuickPrompt: () => {
 				const text = inputValueRef.current;
 				void plugin.createQuickPromptNote({
@@ -4049,6 +4060,7 @@ export function ChatPanel({
 			messages={messages}
 			isActive={isActive}
 			quickPromptSearchSignal={qpSearchSignal}
+			pasteAndSendRequest={pasteAndSendRequest}
 			hasQuickPrompts={quickPrompts.prompts.length > 0}
 			onRunQuickPrompt={(prompt, gesture, composerAfterStrip) => {
 				// QP-I13: a ! picker fire still has the `!query` token in the

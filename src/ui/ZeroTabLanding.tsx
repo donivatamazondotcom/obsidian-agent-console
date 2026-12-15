@@ -74,6 +74,8 @@ export interface ZeroTabLandingProps {
 	onNewChatWithAgent: (e: React.MouseEvent) => void;
 	/** Whether to show the picker at all (deriveAgentPickerOptions.show — >1 choice). */
 	showAgentPicker: boolean;
+	/** Paste and send request for the landing composer (each new seq fires once). */
+	pasteAndSendRequest?: { seq: number; text: string };
 }
 
 export function ZeroTabLanding({
@@ -87,6 +89,7 @@ export function ZeroTabLanding({
 	onOpenHistory,
 	onNewChatWithAgent,
 	showAgentPicker,
+	pasteAndSendRequest,
 }: ZeroTabLandingProps) {
 	const [inputValue, setInputValue] = useState("");
 	const composerElRef = useRef<HTMLTextAreaElement | null>(null);
@@ -216,6 +219,7 @@ export function ZeroTabLanding({
 				isSessionReady={false}
 				lazyState="idle"
 				launches={composerAffordances.sendMode === "launch"}
+				pasteAndSendRequest={pasteAndSendRequest}
 				isRestoringSession={false}
 				agentLabel={agentLabel}
 				availableCommands={NO_COMMANDS}

@@ -50,7 +50,13 @@ import {
 import { getLogger } from "../utils/logger";
 import { pushScopeWhileFocused } from "../utils/focus-scoped-push";
 import { deriveQueuedBannerActions } from "../resolvers/queued-banner-actions";
-import { decideComposerEnterAction, buildComposerPlaceholder, buildQueuedBanner, isQueuedSendBlocked, isSteerGesture } from "../services/message-queue-logic";
+import { decideComposerEnterAction, buildComposerPlaceholder, buildQueuedBanner, isQueuedSendBlocked, isSteerGesture, type ComposerEnterAction } from "../services/message-queue-logic";
+import {
+	decidePasteAndSend,
+	insertAtSelection,
+	isComposerFocusedForTyping,
+	pasteOutcomeNoticeKey,
+} from "../resolvers/paste-and-send";
 import { MOD_KEY, SHIFT_KEY, ENTER_KEY, modCombo } from "../utils/platform";
 import type { ErrorInfo } from "../types/errors";
 import type { AgentUpdateNotification } from "../services/update-checker";
@@ -346,6 +352,12 @@ export interface InputAreaProps {
 	/** Bumps when the "Quick prompts: Search" command fires — focuses + inserts !. */
 	quickPromptSearchSignal?: number;
 	/**
+	 * Paste and send ([[Agent Console Paste and Go]]): each new `seq` pastes
+	 * `text` at the caret and runs the plain Enter action on the result. The
+	 * seq present at mount is treated as already handled.
+	 */
+	pasteAndSendRequest?: { seq: number; text: string };
+	/**
 	 * The composer is a LAUNCHER (zero-tab landing): Enter dispatches a NEW-tab
 	 * launch, not a send into this (non-existent) session. Threaded from
 	 * `deriveComposerAffordances({surface:"landing"}).sendMode === "launch"` by
@@ -439,6 +451,7 @@ export function InputArea({
 	onRunQuickPrompt,
 	onCreateQuickPrompt,
 	quickPromptSearchSignal,
+	pasteAndSendRequest,
 	launches = false,
 	showAttachButton = false,
 	onAttachIntent,
@@ -1206,7 +1219,8 @@ export function InputArea({
 	/**
 	 * Handle sending or stopping based on current state.
 	 */
-	const handleSendOrStop = useCallback(async () => {
+	const handleSendOrStop = useCallback(async (overrideText?: string) => {
+		const draft = overrideText ?? inputValue;
 		if (isSending) {
 			await onStopGeneration();
 			return;
@@ -1219,10 +1233,10 @@ export function InputArea({
 		if (isQueuedSendBlocked({ isQueued, isSending })) return;
 
 		// Allow sending if there's text OR attachments
-		if (!inputValue.trim() && attachedFiles.length === 0) return;
+		if (!draft.trim() && attachedFiles.length === 0) return;
 
 		// Save input value and files before clearing
-		const messageToSend = inputValue.trim();
+		const messageToSend = draft.trim();
 		const currentFiles = attachedFilesRef.current;
 		const filesToSend =
 			currentFiles.length > 0 ? [...currentFiles] : undefined;
@@ -1397,40 +1411,143 @@ export function InputArea({
 	 * directly cleared the composer first and lost the message (I233).
 	 * While sending the button is Stop, so that path is unchanged.
 	 */
+	/**
+	 * The send key's action, shared by Enter, the send button and Paste and
+	 * send so the three can't drift. `overrideText` (Paste and send) is the
+	 * draft to act on instead of `inputValue`: the decision's content and
+	 * button-disabled inputs are derived from it, because the composer state
+	 * hasn't re-rendered with the pasted text yet. Returns the action run.
+	 */
+	const runSubmitAction = useCallback(
+		(steerRequested: boolean, overrideText?: string): ComposerEnterAction => {
+			const draft = overrideText ?? inputValue;
+			const hasContent = draft.trim() !== "" || attachedFiles.length > 0;
+			const buttonDisabled =
+				overrideText === undefined
+					? isButtonDisabled
+					: deriveSendAffordance({
+							lazyState,
+							isSending,
+							isQueued,
+							hasContent,
+							isRestoringSession,
+							setupNeeded,
+						}).buttonDisabled;
+			const action = decideComposerEnterAction({
+				isStreaming,
+				isSessionReady,
+				isButtonDisabled: buttonDisabled,
+				isQueued,
+				hasContent,
+				steerRequested,
+				launches,
+				queuedIsAction: isQueuedAction,
+			});
+			if (action === "sendQueuedNow") {
+				// Steer gesture on the locked composer = the banner's
+				// Send now (keyboard-first parity).
+				onSendQueuedNow?.();
+			} else if (action === "send") {
+				void handleSendOrStop(overrideText);
+			} else if (action === "queue") {
+				// Queue Next Message (#82): while the agent is streaming (or
+				// the session isn't ready), the send key queues the next
+				// message. The composer text stays in place (it becomes the
+				// locked queued message). The toolbar button remains Stop so
+				// cancelling the live turn stays reachable.
+				isQueuedRef.current = true;
+				onQueueMessage?.(draft.trim(), attachedFilesRef.current);
+			} else if (action === "steer") {
+				// Mid-Stream Steering (#81): the steer gesture while a turn
+				// is streaming interrupts it and sends the composer text as
+				// the next prompt. The composer text stays in place (locked,
+				// showing the steering banner) until the cancel settles and
+				// the redirect flushes.
+				isQueuedRef.current = true;
+				onSteerMessage?.(draft.trim(), attachedFilesRef.current);
+			}
+			return action;
+		},
+		[
+			inputValue,
+			attachedFiles,
+			isButtonDisabled,
+			lazyState,
+			isSending,
+			isQueued,
+			isRestoringSession,
+			setupNeeded,
+			isStreaming,
+			isSessionReady,
+			launches,
+			isQueuedAction,
+			onSendQueuedNow,
+			handleSendOrStop,
+			onQueueMessage,
+			onSteerMessage,
+		],
+	);
+
 	const handleSendButton = useCallback(() => {
 		if (isSending) {
 			void handleSendOrStop();
 			return;
 		}
-		const action = decideComposerEnterAction({
-			isStreaming,
-			isSessionReady,
-			isButtonDisabled,
-			isQueued,
-			hasContent: inputValue.trim() !== "" || attachedFiles.length > 0,
-			steerRequested: false,
-			launches,
-			queuedIsAction: isQueuedAction,
-		});
-		if (action === "send") {
-			void handleSendOrStop();
-		} else if (action === "queue") {
-			isQueuedRef.current = true;
-			onQueueMessage?.(inputValue.trim(), attachedFilesRef.current);
+		runSubmitAction(false);
+	}, [isSending, handleSendOrStop, runSubmitAction]);
+
+	/**
+	 * Paste and send ([[Agent Console Paste and Go]]): paste the text at the
+	 * caret, then run the plain Enter action on the combined draft. Keyed on
+	 * the request prop only (no per-keystroke work); the seen-ref starts at the
+	 * prop present at mount, so a remount never replays a handled request.
+	 */
+	const runPasteAndSend = (text: string) => {
+		const decision = decidePasteAndSend({ isQueued, setupNeeded });
+		if (decision.kind === "setup") {
+			new Notice(t("notices.pasteAndSend.setup"));
+			return;
 		}
-	}, [
-		isSending,
-		handleSendOrStop,
-		isStreaming,
-		isSessionReady,
-		isButtonDisabled,
-		isQueued,
-		inputValue,
-		attachedFiles,
-		launches,
-		isQueuedAction,
-		onQueueMessage,
-	]);
+		if (decision.kind === "locked") {
+			new Notice(t("notices.pasteAndSend.locked"));
+			return;
+		}
+		const textarea = textareaRef.current;
+		const combined = insertAtSelection(
+			inputValue,
+			textarea ? textarea.selectionStart : null,
+			textarea ? textarea.selectionEnd : null,
+			text,
+		);
+		// Measured before the submit: a send refocuses the composer.
+		const userIsTyping = isComposerFocusedForTyping(textarea);
+		// The command submits; it never picks a picker row.
+		mentions.close();
+		slashCommands.close();
+		quickPrompts.close();
+		const action = runSubmitAction(false, combined);
+		if (action === "queue" || action === "none") {
+			// The composer shows what was pasted (locked when queued), with
+			// the same hint/history reset a typed change gets.
+			onInputChange(combined);
+			setHintText(null);
+			setCommandText("");
+			resetHistory();
+		}
+		const key = pasteOutcomeNoticeKey(action, launches);
+		if (key && (action === "none" || !userIsTyping)) {
+			new Notice(t(key));
+		}
+	};
+	const runPasteAndSendRef = useRef(runPasteAndSend);
+	runPasteAndSendRef.current = runPasteAndSend;
+	const pasteAndSendSeenRef = useRef(pasteAndSendRequest?.seq);
+	useEffect(() => {
+		if (!pasteAndSendRequest) return;
+		if (pasteAndSendRequest.seq === pasteAndSendSeenRef.current) return;
+		pasteAndSendSeenRef.current = pasteAndSendRequest.seq;
+		runPasteAndSendRef.current(pasteAndSendRequest.text);
+	}, [pasteAndSendRequest]);
 
 	/**
 	 * I358: true while the Enter key that is down was first pressed during the
@@ -1498,48 +1615,7 @@ export function InputArea({
 						shiftKey: e.shiftKey,
 						sendShortcut: settings.sendMessageShortcut,
 					});
-					const action = decideComposerEnterAction({
-						isStreaming,
-						isSessionReady,
-						isButtonDisabled,
-						isQueued,
-						hasContent:
-							inputValue.trim() !== "" ||
-							attachedFiles.length > 0,
-						steerRequested,
-						launches,
-						queuedIsAction: isQueuedAction,
-					});
-					if (action === "sendQueuedNow") {
-						// Steer gesture on the locked composer = the banner's
-						// Send now (keyboard-first parity).
-						onSendQueuedNow?.();
-					} else if (action === "send") {
-						void handleSendOrStop();
-					} else if (action === "queue") {
-						// Queue Next Message (#82): while the agent is
-						// streaming, the send key queues the next message
-						// instead of being a no-op. The composer text stays in
-						// place (it becomes the locked queued message). The
-						// toolbar button remains Stop so cancelling the live
-						// turn stays reachable.
-						isQueuedRef.current = true;
-						onQueueMessage?.(
-							inputValue.trim(),
-							attachedFilesRef.current,
-						);
-					} else if (action === "steer") {
-						// Mid-Stream Steering (#81): the steer gesture while a
-						// turn is streaming interrupts it and sends the composer
-						// text as the next prompt. The composer text stays in
-						// place (locked, showing the steering banner) until the
-						// cancel settles and the redirect flushes.
-						isQueuedRef.current = true;
-						onSteerMessage?.(
-							inputValue.trim(),
-							attachedFilesRef.current,
-						);
-					}
+					runSubmitAction(steerRequested);
 				}
 				// If not shouldSend, allow default behavior (newline)
 			}
@@ -1547,20 +1623,8 @@ export function InputArea({
 		[
 			handleDropdownKeyPress,
 			handleHistoryKeyDown,
-			isSending,
-			isButtonDisabled,
-			handleSendOrStop,
 			settings.sendMessageShortcut,
-			isStreaming,
-			isSessionReady,
-			launches,
-			isQueued,
-			onQueueMessage,
-			onSteerMessage,
-			onSendQueuedNow,
-			isQueuedAction,
-			inputValue,
-			attachedFiles,
+			runSubmitAction,
 		],
 	);
 
