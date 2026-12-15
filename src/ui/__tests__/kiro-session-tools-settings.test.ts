@@ -399,3 +399,85 @@ describe("Find other sessions toggle (T3)", () => {
 		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(false);
 	});
 });
+
+// b3 commit 14 (§ Slice (a) UI, T3 for all three toggles; §6 the limit row).
+const LOCAL = t("settings.kiroSessionTools.local.name");
+const MESSAGING = t("settings.kiroSessionTools.messaging.name");
+const LIMIT = t("settings.helperTabLimit.name");
+
+describe("Start helper sessions and Message other sessions toggles (T3)", () => {
+	it("built-in Kiro: both rows follow the engine live", async () => {
+		const { settings } = renderPane({}, { live: true });
+		const local = all(settings, LOCAL)[0];
+		const messaging = all(settings, MESSAGING)[0];
+		expect(local).toBeDefined();
+		expect(messaging).toBeDefined();
+		expect(local.comps.toggle.disabled).toBe(false);
+		const engine = all(settings, ENGINE)[0];
+		await engine.comps.dropdown.onChangeCb?.("v2");
+		expect(local.comps.toggle.disabled).toBe(true);
+		expect(messaging.comps.toggle.disabled).toBe(true);
+		expect(local.desc.startsWith(t("settings.kiroSessionTools.needsV3"))).toBe(true);
+		await engine.comps.dropdown.onChangeCb?.("v3");
+		expect(messaging.comps.toggle.disabled).toBe(false);
+	});
+
+	it("built-in Kiro: each toggle writes only its own key; the field goes when all are off", async () => {
+		const ctx = renderPane({}, { live: true });
+		const tools = () => (ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools;
+		await all(ctx.settings, AWARE)[0].comps.toggle.onChangeCb?.(true);
+		await all(ctx.settings, LOCAL)[0].comps.toggle.onChangeCb?.(true);
+		await all(ctx.settings, MESSAGING)[0].comps.toggle.onChangeCb?.(true);
+		expect(tools()).toEqual({ awareness: true, local: true, messaging: true });
+		await all(ctx.settings, AWARE)[0].comps.toggle.onChangeCb?.(false);
+		expect(tools()).toEqual({ local: true, messaging: true });
+		await all(ctx.settings, LOCAL)[0].comps.toggle.onChangeCb?.(false);
+		await all(ctx.settings, MESSAGING)[0].comps.toggle.onChangeCb?.(false);
+		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
+	});
+
+	it("the helper toggle's help text says where helpers show and that Always allow applies to them", () => {
+		const { settings } = renderPane({}, { live: true });
+		const desc = all(settings, LOCAL)[0].desc;
+		expect(desc).toContain("Helpers list above the chat");
+		expect(desc).toContain("'Always allow'");
+	});
+
+	it("custom agent: both rows write the agent's own keys and hide off kiro-cli", async () => {
+		const ctx = renderPane(
+			{
+				customAgents: [
+					{ id: "my-kiro", displayName: "My Kiro", command: "kiro-cli", args: [], env: [], kiroSessionTools: { awareness: true } },
+				],
+			},
+			{ live: true },
+		);
+		const local = all(ctx.settings, LOCAL).at(-1)!;
+		const messaging = all(ctx.settings, MESSAGING).at(-1)!;
+		expect(all(ctx.settings, LOCAL)).toHaveLength(2);
+		await local.comps.toggle.onChangeCb?.(true);
+		await messaging.comps.toggle.onChangeCb?.(true);
+		const agents = ctx.plugin.settings.customAgents as Array<Record<string, unknown>>;
+		expect(agents[0].kiroSessionTools).toEqual({ awareness: true, local: true, messaging: true });
+		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
+		const pathIdx = ctx.settings.findLastIndex(
+			(x) => x.name === t("settings.path.name6") && x.comps.text?.getValue() === "kiro-cli",
+		);
+		await ctx.settings[pathIdx].comps.text.onChangeCb?.("claude");
+		expect(local.settingEl.classList.contains("agent-client-setting-hidden")).toBe(true);
+		expect(messaging.settingEl.classList.contains("agent-client-setting-hidden")).toBe(true);
+	});
+});
+
+describe("Most helpers working at once (§6)", () => {
+	it("shows the saved limit and writes a number or null for Unlimited", async () => {
+		const ctx = renderPane({}, { live: true });
+		const row = all(ctx.settings, LIMIT)[0];
+		expect(row).toBeDefined();
+		expect(row.comps.dropdown.getValue()).toBe("8");
+		await row.comps.dropdown.onChangeCb?.("unlimited");
+		expect(ctx.plugin.settings.helperTabLimit).toBeNull();
+		await row.comps.dropdown.onChangeCb?.("12");
+		expect(ctx.plugin.settings.helperTabLimit).toBe(12);
+	});
+});

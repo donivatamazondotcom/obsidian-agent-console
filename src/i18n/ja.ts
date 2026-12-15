@@ -528,6 +528,16 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.helperStop.closeChatsLine_other": "{count} 件のヘルパーセッションがまだ作業中です。これらのチャットを閉じると停止します。",
 	"chat.messages.sessionWorkingHere": "セッション {name} がこのタブの Kiro プロセスで作業中です。",
 	"chat.messages.nowRunsIn": "このチャットは {parent} の Kiro プロセスで実行されるようになりました。",
+	"settings.kiroSessionTools.local.name": "ヘルパーセッションを開始",
+	"settings.kiroSessionTools.local.desc":
+		"エージェントがヘルパーセッションを開始できるようにします。各ヘルパーはチャット上部のヘルパー一覧に表示され、作業内容の確認、停止、タブで開くことができます。承認リクエストはこのチャットに表示されます。自動許可がオフの場合、Kiro は開始ごとに確認します。ヘルパーは同じフォルダで作業し、同じファイルを編集できます。このチャットで選んだ「常に許可」はヘルパーにも適用されます。変更は新しいチャットに適用されます。",
+	"settings.kiroSessionTools.messaging.name": "他のセッションにメッセージ",
+	"settings.kiroSessionTools.messaging.desc":
+		"このセッションが開始していないセッションにメッセージを送れるようにします。同じ Kiro プロセス内のセッション間（現在はタブとそのヘルパー）でのみ機能します。変更は新しいチャットに適用されます。",
+	"settings.helperTabLimit.name": "同時に作業できるヘルパーの最大数",
+	"settings.helperTabLimit.desc":
+		"1 つの Kiro プロセスで同時に作業中または開始中にできるヘルパーセッションの数。上限に達すると、Agent Console は追加の開始リクエストを拒否し、チャットにその旨を表示します。",
+	"settings.helperTabLimit.unlimited": "無制限",
 	"chat.messages.helpersStoppedHere_one": "1 件のヘルパーセッションを停止しました。",
 	"chat.messages.helpersStoppedHere_other": "{count} 件のヘルパーセッションを停止しました。",
 	"modals.deleteSession.title": "セッションを削除しますか？",

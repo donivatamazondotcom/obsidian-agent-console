@@ -493,6 +493,16 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.helperStop.closeChatsLine_other": "도우미 세션 {count}개가 아직 작업 중입니다. 이 채팅들을 닫으면 중지됩니다.",
 	"chat.messages.sessionWorkingHere": "세션 {name}이(가) 이 탭의 Kiro 프로세스에서 작업 중입니다.",
 	"chat.messages.nowRunsIn": "이제 이 채팅은 {parent}의 Kiro 프로세스에서 실행됩니다.",
+	"settings.kiroSessionTools.local.name": "도우미 세션 시작",
+	"settings.kiroSessionTools.local.desc":
+		"에이전트가 도우미 세션을 시작할 수 있게 합니다. 각 도우미는 채팅 위의 도우미 목록에 표시되며, 작업 내용을 보고 중지하거나 탭으로 열 수 있습니다. 승인 요청은 이 채팅에 표시됩니다. 자동 허용이 꺼져 있으면 Kiro가 시작할 때마다 묻습니다. 도우미는 같은 폴더에서 작업하고 같은 파일을 편집할 수 있으며, 이 채팅에서 선택한 '항상 허용'은 도우미에도 적용됩니다. 변경 사항은 새 채팅에 적용됩니다.",
+	"settings.kiroSessionTools.messaging.name": "다른 세션에 메시지 보내기",
+	"settings.kiroSessionTools.messaging.desc":
+		"이 세션이 시작하지 않은 세션에 메시지를 보낼 수 있게 합니다. 같은 Kiro 프로세스의 세션 사이에서만 작동하며, 현재는 탭과 그 도우미를 뜻합니다. 변경 사항은 새 채팅에 적용됩니다.",
+	"settings.helperTabLimit.name": "동시에 작업하는 도우미 최대 수",
+	"settings.helperTabLimit.desc":
+		"하나의 Kiro 프로세스에서 동시에 작업 중이거나 시작 중일 수 있는 도우미 세션 수입니다. 한도에 도달하면 Agent Console이 Kiro의 추가 시작 요청을 거절하고 채팅에 알립니다.",
+	"settings.helperTabLimit.unlimited": "무제한",
 	"chat.messages.helpersStoppedHere_one": "도우미 세션 1개를 중지했습니다.",
 	"chat.messages.helpersStoppedHere_other": "도우미 세션 {count}개를 중지했습니다.",
 	"modals.deleteSession.title": "세션을 삭제할까요?",

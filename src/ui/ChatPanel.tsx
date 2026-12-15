@@ -2048,11 +2048,7 @@ export function ChatPanel({
 				agentId,
 				cwd,
 				// §4 Message cap, from the same tools a new session states.
-				resolveAgentSessionTools(
-					plugin.settings,
-					agentId,
-					plugin.settingsService.getDevSessionToolsOverride(),
-				),
+				resolveAgentSessionTools(plugin.settings, agentId),
 			);
 			await acpClient.initialize(agentConfig);
 			// I54: propagate the just-fetched capabilities into session

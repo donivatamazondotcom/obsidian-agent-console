@@ -52,18 +52,21 @@ export interface KiroV3SessionMeta {
 	effortLevel?: string;
 	/** Session tools the client turns on (`sessionTools.<name>.enabled`). */
 	settings?: {
-		sessionTools: { awareness?: { enabled: true }; local?: { enabled: true } };
+		sessionTools: {
+			awareness?: { enabled: true };
+			local?: { enabled: true };
+			messaging?: { enabled: true };
+		};
 	};
 }
 
 /** Session tools to state on `session/new` (only `true` values). */
 export interface InitialSessionTools {
 	awareness?: boolean;
-	/**
-	 * "Start helper sessions" (`sessionTools.local`). b2 sets it only through
-	 * the dev override ([[Agent-Spawned Sessions]] Delivery plan).
-	 */
+	/** "Start helper sessions" (`sessionTools.local`). */
 	local?: boolean;
+	/** "Message other sessions" (`sessionTools.messaging`). */
+	messaging?: boolean;
 }
 
 export interface KiroV3Launch {
@@ -335,6 +338,7 @@ export function kiroV3SessionMeta(
 	const tools: NonNullable<KiroV3SessionMeta["settings"]>["sessionTools"] = {};
 	if (sessionTools.awareness === true) tools.awareness = { enabled: true };
 	if (sessionTools.local === true) tools.local = { enabled: true };
+	if (sessionTools.messaging === true) tools.messaging = { enabled: true };
 	if (Object.keys(tools).length > 0) sessionMeta.settings = { sessionTools: tools };
 	return Object.keys(sessionMeta).length > 0
 		? { _meta: { kiro: sessionMeta } }

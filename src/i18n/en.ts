@@ -244,6 +244,16 @@ export const en = {
 	"settings.kiroSessionTools.awareness.name": "Find other sessions",
 	"settings.kiroSessionTools.awareness.desc":
 		"Lets the agent list and search your other Kiro sessions, read their saved summaries, and keep this chat's own title, summary, status and decisions up to date so your other sessions can find it. It can't change or run other sessions. Changes apply to new chats.",
+	"settings.kiroSessionTools.local.name": "Start helper sessions",
+	"settings.kiroSessionTools.local.desc":
+		"Lets the agent start helper sessions. Each one shows in a Helpers list above the chat, where you can see what it's doing, stop it or open it as a tab. Its approval requests appear in this chat. Kiro asks before each one unless Auto-allow is on. Helpers work in the same folder and can edit the same files, and 'Always allow' choices you make in this chat also apply to them. Changes apply to new chats.",
+	"settings.kiroSessionTools.messaging.name": "Message other sessions",
+	"settings.kiroSessionTools.messaging.desc":
+		"Lets this session message sessions it didn't start. Works only between sessions in the same Kiro process, which today means a tab and its helpers. Changes apply to new chats.",
+	"settings.helperTabLimit.name": "Most helpers working at once",
+	"settings.helperTabLimit.desc":
+		"How many helper sessions can be working or starting at once in one Kiro process. At the limit, Agent Console declines Kiro's request to start another and says so in the chat.",
+	"settings.helperTabLimit.unlimited": "Unlimited",
 	"settings.kiroSessionTools.needsV3": "Needs the V3 engine.",
 	"settings.arguments.desc2":
 		'Enter arguments separated by spaces or new lines. Quote an argument that contains spaces. Kiro CLI requires the "acp" subcommand.',
