@@ -377,6 +377,12 @@ export interface ChatPanelProps {
 	 */
 	restoredAgentTitle?: string;
 	/**
+	 * b3 §2 "Opening a helper that isn't live": the tab mounted empty to
+	 * load a stale helper record from the engine, with the record's messages
+	 * held as the fallback. Read once, by the first acquisition.
+	 */
+	restoredHelperLoad?: { held: ChatMessage[] };
+	/**
 	 * A helper tab's parent ([[Agent-Spawned Sessions]] §2 Marking): the
 	 * banner and the engine title read it. Absent on an ordinary tab.
 	 */
@@ -845,6 +851,7 @@ export function ChatPanel({
 	restoredForkSessionId,
 	restoredForkTitle,
 	restoredAgentTitle,
+	restoredHelperLoad,
 	spawnedBy = null,
 	tabLabelIsCustom = false,
 	helperParent = null,
@@ -1371,6 +1378,8 @@ export function ChatPanel({
 	onHelperDepartedRef.current = onHelperDeparted;
 	const onOpenNewChatRef = useRef(onOpenNewChat);
 	onOpenNewChatRef.current = onOpenNewChat;
+	// b3 §2: consumed by the first load, so a later reconnect is ordinary.
+	const helperRecordLoadRef = useRef(restoredHelperLoad ?? null);
 	// b3 D6: the facts the dispatchers read at entry, at click time.
 	const helperTabEntryPorts = useCallback(
 		(openNewChat: () => void): HelperTabEntryPorts => ({
@@ -2027,6 +2036,8 @@ export function ChatPanel({
 			isActive: isActive ?? false,
 			origin: tabOrigin,
 			hasForkSource: !!restoredForkSessionId,
+			// b3 §2: a not-live helper open acquires at once.
+			helperLoad: !!restoredHelperLoad,
 			liveSession: false,
 			idleMs: 0,
 			busy: [],
@@ -2101,7 +2112,9 @@ export function ChatPanel({
 		// Deliberately fresh tabs and forks acquire as soon as initialize has
 		// supplied capabilities. Restored/read-only tabs stay lazy.
 		eagerAcquire:
-			(tabOrigin === "fresh" || !!restoredForkSessionId) &&
+			(tabOrigin === "fresh" ||
+				!!restoredForkSessionId ||
+				!!restoredHelperLoad) &&
 			!!session.capabilities &&
 			// [[Agent-Spawned Sessions]] §2 Opening: an attached tab adopts.
 			!acpClient.isAttached(),
@@ -2194,6 +2207,10 @@ export function ChatPanel({
 					),
 					tabEngine: restoredKiroEngine,
 				});
+				// b3 §2: the first load of a not-live helper open renders the
+				// replay and holds the record as the fallback.
+				const helperLoad = helperRecordLoadRef.current;
+				helperRecordLoadRef.current = null;
 				// I209: one seam for every kept-id reconnect (restored tab or
 				// released tab): initialize a disconnected client first, prefer
 				// resume where advertised, then load.
@@ -2244,6 +2261,17 @@ export function ChatPanel({
 						),
 					setIgnoreUpdates: agent.setIgnoreUpdates,
 					storedEngine,
+					helperRecordLoad: helperLoad
+						? {
+								held: helperLoad.held,
+								onReplayStart: () =>
+									sessionHistory.noteReplayStale(
+										sessionId,
+										record?.helperStale ?? 0,
+									),
+								showRecord: (held) => agent.setMessagesFromLocal(held),
+							}
+						: undefined,
 				});
 				if (!result.ok) {
 					logger.log(
@@ -2263,7 +2291,9 @@ export function ChatPanel({
 				restoredKiroEngine,
 				agent.updateSessionFromLoad,
 				agent.setIgnoreUpdates,
+				agent.setMessagesFromLocal,
 				sessionHistory.getRecordId,
+				sessionHistory.noteReplayStale,
 				logger,
 			],
 		),

@@ -153,7 +153,9 @@ function dropInvalidHelperFields(
  * b3: a helper's record is stale while a link or a release happened that no
  * save has caught up with (`helperStale > helperSynced`, absent means 0).
  */
-export function isHelperRecordStale(record: SavedSessionInfo): boolean {
+export function isHelperRecordStale(
+	record: Pick<SavedSessionInfo, "helperStale" | "helperSynced">,
+): boolean {
 	return (record.helperStale ?? 0) > (record.helperSynced ?? 0);
 }
 

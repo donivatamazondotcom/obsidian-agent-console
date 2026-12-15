@@ -251,3 +251,17 @@ export function deriveAgentMenuSection(input: {
 		directoryNoteKey: null,
 	};
 }
+
+/**
+ * b3 §2 "Opening a helper that isn't live": a record with `helperOf` that
+ * is stale (`helperStale > helperSynced`) opens into a tab that loads it
+ * from the engine with the replay shown, the record held as the fallback.
+ * Any other record is an ordinary restore with the record on screen.
+ */
+export function decideNotLiveHelperOpen(input: {
+	helperOf: string | undefined;
+	stale: boolean;
+}): { kind: "load-from-engine" } | { kind: "ordinary" } {
+	if (input.helperOf !== undefined && input.stale) return { kind: "load-from-engine" };
+	return { kind: "ordinary" };
+}

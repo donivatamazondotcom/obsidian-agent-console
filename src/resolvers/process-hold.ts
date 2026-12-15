@@ -54,6 +54,12 @@ export interface ProcessHoldInput {
 	origin: TabOrigin;
 	/** The tab is a fork-in-new-tab that must branch from a source session. */
 	hasForkSource: boolean;
+	/**
+	 * b3 §2: the tab was opened to load a helper that isn't live from the
+	 * engine (`restoredHelperLoad`), so it acquires at once like a fork.
+	 * Missing means no.
+	 */
+	helperLoad?: boolean;
 	/** The agent process is up AND a session is bound to this tab. */
 	liveSession: boolean;
 	/**
@@ -76,7 +82,7 @@ export interface ProcessHoldInput {
 }
 
 export type ProcessHoldDecision =
-	| { kind: "hold"; reason: "active" | "fresh" | "fork" | "attached" }
+	| { kind: "hold"; reason: "active" | "fresh" | "fork" | "helper-load" | "attached" }
 	| { kind: "hold"; reason: "busy"; signal: BusySignal }
 	| { kind: "hold"; reason: "warm"; remainingMs: number }
 	| { kind: "defer"; reason: "background-restored" | "setup-needed" }
@@ -100,6 +106,7 @@ export function decideProcessHold(input: ProcessHoldInput): ProcessHoldDecision 
 		};
 	}
 	if (input.hasForkSource) return { kind: "hold", reason: "fork" };
+	if (input.helperLoad === true) return { kind: "hold", reason: "helper-load" };
 	if (input.origin === "fresh") return { kind: "hold", reason: "fresh" };
 	return { kind: "defer", reason: "background-restored" };
 }

@@ -1,3 +1,4 @@
+import type { ChatMessage } from "../types/chat";
 import {
 	NO_AGENT_CAPABILITIES,
 	type AgentCapabilities,
@@ -50,6 +51,12 @@ export interface LoadExistingSessionFlowArgs {
 	 * Default true (unchanged I264 behavior).
 	 */
 	hasLocalRecord?: boolean;
+	/**
+	 * b3 §2: a load that must replay a conversation even with nothing on
+	 * screen (a helper record with messages held as the fallback), so an
+	 * empty replay is the I264 `empty` failure. Default false.
+	 */
+	expectsConversation?: boolean;
 	loadSession: (sessionId: string, cwd: string) => Promise<SessionResult>;
 	onLoaded: (result: SessionResult) => void;
 	setIgnoreUpdates: (ignore: boolean) => void;
@@ -77,7 +84,8 @@ export async function loadExistingSessionFlow(
 		// chat: fail, so the owner starts a new session with the transcript.
 		const replay = decideLoadReplay({
 			replayedConversationUpdates: result.replayedConversationUpdates,
-			expectsConversation: haveLocalHistory || !hasLocalRecord,
+			expectsConversation:
+				haveLocalHistory || !hasLocalRecord || args.expectsConversation === true,
 		});
 		if (replay.kind === "empty") {
 			return {
@@ -166,6 +174,22 @@ export interface ReconnectExistingSessionArgs {
 	 * Undefined → unknown (old data), which loads as before.
 	 */
 	storedEngine?: SessionEngine;
+	/**
+	 * b3 §2 "Opening a helper that isn't live": the tab mounted empty with
+	 * the record's messages held. The load renders the replay; a failure
+	 * puts the held transcript on screen before the owner's fallback.
+	 */
+	helperRecordLoad?: HelperRecordLoad;
+}
+
+/** b3 §2: a not-live helper's record, loaded from the engine. */
+export interface HelperRecordLoad {
+	/** The record's transcript, held as the fallback. */
+	held: ChatMessage[];
+	/** Note the record's `helperStale` for this tab's saves, before the load. */
+	onReplayStart: () => void;
+	/** Put the held transcript on screen (any failure). */
+	showRecord: (held: ChatMessage[]) => void;
 }
 
 /**
@@ -188,6 +212,22 @@ export interface ReconnectExistingSessionArgs {
  */
 export async function reconnectExistingSession(
 	args: ReconnectExistingSessionArgs,
+): Promise<SessionAcquisitionResult> {
+	const helper = args.client.isAttached?.() ? undefined : args.helperRecordLoad;
+	if (!helper) return reconnectInner(args);
+	helper.onReplayStart();
+	const result = await reconnectInner({
+		...args,
+		// The tab mounted empty: the replay is the transcript.
+		haveLocalHistory: () => false,
+		expectsConversation: helper.held.length > 0,
+	});
+	if (!result.ok && helper.held.length > 0) helper.showRecord(helper.held);
+	return result;
+}
+
+async function reconnectInner(
+	args: ReconnectExistingSessionArgs & { expectsConversation?: boolean },
 ): Promise<SessionAcquisitionResult> {
 	const { sessionId, cwd, client } = args;
 	args.onAttemptStart?.();
@@ -258,6 +298,7 @@ export async function reconnectExistingSession(
 		cwd,
 		haveLocalHistory,
 		hasLocalRecord: args.hasLocalRecord?.() ?? true,
+		expectsConversation: args.expectsConversation,
 		loadSession: (id, c) => client.loadSession(id, c),
 		onLoaded: args.onLoaded,
 		setIgnoreUpdates: args.setIgnoreUpdates,

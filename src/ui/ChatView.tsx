@@ -1,6 +1,7 @@
 import {
 	collectHelperTitleWrites,
 	decideHelperOpen,
+	decideNotLiveHelperOpen,
 	deriveHelperParent,
 } from "../resolvers/helper-tab";
 import {
@@ -101,7 +102,7 @@ import { useOpenChatBridge } from "../hooks/useOpenChatBridge";
 import { planHistoryOpen } from "../resolvers/chat-target";
 import { runChatLinkCopy } from "../services/chat-link-copy";
 import type { OpenChatBridge, OpenRecordResult } from "../types/chat-link";
-import type { ChatId } from "../types/session";
+import type { ChatId, SavedSessionInfo } from "../types/session";
 import { FirstRunCardView, useFirstRunCard, useFirstRunFacts } from "./FirstRunCard";
 import { useWhatsNewHold } from "../hooks/useWhatsNewHold";
 import { deriveAgentPickerOptions } from "../resolvers/agent-picker-options";
@@ -136,7 +137,7 @@ import {
 	type NoteMatchContext,
 } from "../services/quick-prompts-logic";
 import type { AcpClient, HelperEvent } from "../acp/acp-client";
-import { findSessionRecord } from "../services/session-record";
+import { findSessionRecord, isHelperRecordStale } from "../services/session-record";
 import { VIEW_TYPE_CHAT } from "./chat-view-type";
 import { useTabListPanel } from "./useTabListPanel";
 import {
@@ -421,6 +422,42 @@ export function runLiveHelperOpen(
 }
 
 /**
+ * b3 §2 "Opening a helper that isn't live": the restore payload for a
+ * record. A stale helper record mounts with an empty transcript and its
+ * messages held as the fallback (`helperLoad`), so the tab acquires at once
+ * and renders the engine's replay; any other record restores on screen.
+ */
+export function planRestorePayload(input: {
+	sessionId: string;
+	messages: ChatMessage[];
+	contextNotes: ContextNote[];
+	record: Pick<SavedSessionInfo, "helperOf" | "helperStale" | "helperSynced">;
+}): {
+	sessionId: string;
+	messages: ChatMessage[];
+	contextNotes: ContextNote[];
+	helperLoad?: { held: ChatMessage[] };
+} {
+	const decision = decideNotLiveHelperOpen({
+		helperOf: input.record.helperOf,
+		stale: isHelperRecordStale(input.record),
+	});
+	if (decision.kind === "load-from-engine") {
+		return {
+			sessionId: input.sessionId,
+			messages: [],
+			contextNotes: input.contextNotes,
+			helperLoad: { held: input.messages },
+		};
+	}
+	return {
+		sessionId: input.sessionId,
+		messages: input.messages,
+		contextNotes: input.contextNotes,
+	};
+}
+
+/**
  * Build the quick-prompt match context from the workspace's active note, for
  * the zero-tab landing's quick-prompt chips. No active note → empty context
  * (only `always show` prompts surface). Read once at render — the landing is
@@ -620,6 +657,8 @@ function ChatComponent({
 				contextNotes: ContextNote[];
 				/** Agent's title for a restore with no local record (I223). */
 				agentTitle?: string;
+				/** b3 §2: load a not-live helper from the engine, record held. */
+				helperLoad?: { held: ChatMessage[] };
 			}
 		>
 	>({});
@@ -1266,12 +1305,19 @@ function ChatComponent({
 			// (idle-seed on arrival, I43/I61; reconnect on first keystroke).
 			setReopenPayload((prev) => {
 				const next = { ...prev };
+				// b3 §2: a stale helper record loads from the engine.
+				const saved = plugin.settingsService.getSavedSessions();
 				newIds.forEach((id, i) => {
-					next[id] = {
+					next[id] = planRestorePayload({
 						sessionId: records[i].sessionId,
 						messages: loaded[i].messages ?? [],
 						contextNotes: loaded[i].contextNotes ?? [],
-					};
+						record:
+							findSessionRecord(saved, {
+								by: "sessionId",
+								id: records[i].sessionId,
+							}) ?? {},
+					});
 				});
 				return next;
 			});
@@ -1979,9 +2025,13 @@ function ChatComponent({
 				setReopenPayload((prev) => ({
 					...prev,
 					[newTabId]: {
-						sessionId: plan.sessionId,
-						messages: messages ?? [],
-						contextNotes: contextNotes ?? [],
+						// b3 §2: a stale helper record loads from the engine.
+						...planRestorePayload({
+							sessionId: plan.sessionId,
+							messages: messages ?? [],
+							contextNotes: contextNotes ?? [],
+							record: saved ?? {},
+						}),
 						// I223: only a session with no local record needs the
 						// agent's title; a local record already has its own.
 						agentTitle: saved ? undefined : opts.agentTitle,
@@ -2558,6 +2608,9 @@ function ChatComponent({
 								}
 								restoredAgentTitle={
 									reopenPayload[tab.tabId]?.agentTitle
+								}
+								restoredHelperLoad={
+									reopenPayload[tab.tabId]?.helperLoad
 								}
 								restoredMessages={resolveSeededMessages({
 									restore: reopenPayload[tab.tabId],
