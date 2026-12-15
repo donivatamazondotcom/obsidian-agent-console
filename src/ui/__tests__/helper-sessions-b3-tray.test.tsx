@@ -294,3 +294,22 @@ describe("styles.css (every tray class has a rule)", () => {
 		expect(block).toMatch(/height:\s*26px/);
 	});
 });
+
+// Smoke F1: at a narrow panel the title button was centred and clipped on
+// both sides, because Obsidian's `button` rules (display: flex, centred)
+// out-ranked a class-only selector. The rule must be button-qualified and
+// start-aligned so the ellipsis shows.
+describe("tray title CSS (smoke F1)", () => {
+	it("styles.css gives button.agent-client-helper-tray-title a start-aligned block with an ellipsis", async () => {
+		const { readFileSync } = await import("node:fs");
+		const { resolve } = await import("node:path");
+		const css = readFileSync(resolve(__dirname, "../../../styles.css"), "utf-8");
+		const m = css.match(/button\.agent-client-helper-tray-title\s*\{([^}]*)\}/);
+		expect(m, "button-qualified rule").not.toBeNull();
+		const body = m![1];
+		expect(body).toMatch(/display:\s*block/);
+		expect(body).toMatch(/text-align:\s*(left|start)/);
+		expect(body).toMatch(/text-overflow:\s*ellipsis/);
+		expect(body).toMatch(/background:\s*transparent/);
+	});
+});

@@ -2448,8 +2448,11 @@ button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by
 	min-width: 0;
 }
 
-.agent-client-helper-tray-title {
-	/* A native button styled as a link; the title shrinks before the rest. */
+button.agent-client-helper-tray-title {
+	/* A native button styled as a link; the title shrinks before the rest.
+	 * Button-qualified so it out-ranks Obsidian's centred flex buttons. */
+	display: block;
+	text-align: left;
 	min-width: 0;
 	flex: 0 1 auto;
 	overflow: hidden;
@@ -2466,7 +2469,7 @@ button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by
 	cursor: pointer;
 }
 
-.agent-client-helper-tray-title:hover {
+button.agent-client-helper-tray-title:hover {
 	color: var(--link-color-hover);
 }
 
