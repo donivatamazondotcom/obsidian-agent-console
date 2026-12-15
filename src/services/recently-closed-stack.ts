@@ -43,6 +43,12 @@ export interface ClosedTabRecord {
 	agentId: string;
 	/** Tab-bar index at close time (best-effort reinsertion on reopen). */
 	position: number;
+	/**
+	 * Bulk closes only: the nearest preceding tab that stayed open (null =
+	 * none). Reopen inserts after it, falling back to `position` when it is
+	 * gone. Absent for a single close, which reopens at `position`.
+	 */
+	afterTabId?: string | null;
 }
 
 /** Default stack depth. Browser keeps ~25; 10 is plenty for accidental closes. */
@@ -170,6 +176,7 @@ export function buildClosedTabRecord(args: {
 	sessionId: string | null;
 	recordId?: string;
 	position: number;
+	afterTabId?: string | null;
 }): ClosedTabRecord | null {
 	if (args.sessionId === null) return null;
 	return {
@@ -180,6 +187,7 @@ export function buildClosedTabRecord(args: {
 		...(args.tab.labelIsDefault === true ? { labelIsDefault: true } : {}),
 		agentId: args.tab.agentId,
 		position: args.position,
+		...(args.afterTabId !== undefined ? { afterTabId: args.afterTabId } : {}),
 	};
 }
 

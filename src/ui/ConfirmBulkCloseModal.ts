@@ -1,6 +1,9 @@
 import { App, Modal } from "obsidian";
 import { t } from "../i18n";
-import type { BulkCloseKind } from "../resolvers/bulk-close-targets";
+import {
+	type BulkCloseKind,
+	deriveBulkCloseCopy,
+} from "../resolvers/bulk-close-targets";
 
 /** What the bulk-close confirmation shows, computed at click time. */
 export interface BulkCloseSummary {
@@ -26,19 +29,12 @@ export interface BulkCloseSummary {
  * See [[Confirm Bulk Tab Close and Group Reopen]] §1.
  */
 export class ConfirmBulkCloseModal extends Modal {
-	private gone = false;
-
 	constructor(
 		app: App,
 		private readonly summary: BulkCloseSummary,
 		private readonly onConfirm: () => void,
 	) {
 		super(app);
-	}
-
-	/** True once the modal has closed (by any path). */
-	isGone(): boolean {
-		return this.gone;
 	}
 
 	onOpen() {
@@ -50,22 +46,18 @@ export class ConfirmBulkCloseModal extends Modal {
 			text: t("modals.confirmBulkClose.title", { count }),
 		});
 
-		const bodyKey =
-			kind === "others"
-				? "modals.confirmBulkClose.bodyOthers"
-				: orientation === "vertical"
-					? "modals.confirmBulkClose.bodyBelow"
-					: "modals.confirmBulkClose.bodyRight";
+		const { bodyKey, hintKey } = deriveBulkCloseCopy({
+			kind,
+			orientation,
+			reopenable,
+		});
 		contentEl.createEl("p", {
 			text: t(bodyKey, { count, label }),
 			cls: "agent-client-confirm-close-message",
 		});
 
 		contentEl.createEl("p", {
-			text:
-				reopenable > 0
-					? t("modals.confirmBulkClose.hintReopenable", { reopenable })
-					: t("modals.confirmBulkClose.hintHistoryOnly"),
+			text: t(hintKey, { reopenable }),
 			cls: "agent-client-confirm-close-warning",
 		});
 
@@ -94,7 +86,6 @@ export class ConfirmBulkCloseModal extends Modal {
 	}
 
 	onClose() {
-		this.gone = true;
 		this.contentEl.empty();
 	}
 }

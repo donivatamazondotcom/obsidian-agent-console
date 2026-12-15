@@ -95,6 +95,33 @@ describe("insertRestoredTabs (T5)", () => {
 		expect(labelsOf(h)).toEqual(["A", "B", "C", "K", "NEW"]);
 	});
 
+	it("anchored: a never-used tab that didn't come back doesn't move the group across the kept tab (M1)", () => {
+		// Bar was [U, B, K, C]; U never used, so only B (no kept tab before it)
+		// and C (after K) were captured. Close others on K left [K].
+		const h = setup(["K"]);
+		const k = idOf(h, "K");
+		act(() => {
+			h.result.current.insertRestoredTabs([
+				{ ...spec("B", 1), afterTabId: null },
+				{ ...spec("C", 3), afterTabId: k },
+			]);
+		});
+		expect(labelsOf(h)).toEqual(["B", "K", "C"]);
+	});
+
+	it("anchored: a run after the same kept tab keeps its order; a gone anchor falls back to position", () => {
+		const h = setup(["A", "K"]);
+		const k = idOf(h, "K");
+		act(() => {
+			h.result.current.insertRestoredTabs([
+				{ ...spec("X", 2), afterTabId: k },
+				{ ...spec("Y", 3), afterTabId: k },
+				{ ...spec("Z", 1), afterTabId: "gone" },
+			]);
+		});
+		expect(labelsOf(h)).toEqual(["A", "Z", "K", "X", "Y"]);
+	});
+
 	it("a group of one activates its tab", () => {
 		const h = setup(["K"]);
 		let ids: string[] = [];

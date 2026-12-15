@@ -151,7 +151,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.restoreTabsOnStartup.desc":
 		"Obsidian을 종료할 때 열린 탭을 저장하고 다음 실행 시 복원합니다. 각 화면은 자신의 탭을 독립적으로 복원합니다.",
 	"settings.confirmBeforeClosingMultiple.desc":
-		"채팅 2개 이상을 한 번에 닫기 전에 확인합니다(패널에서 Cmd+W, 다른 탭 닫기, 오른쪽 닫기).",
+		"채팅 2개 이상을 한 번에 닫기 전에 확인합니다(패널에서 Cmd+W, 다른 탭 닫기, 오른쪽 탭 닫기).",
 	"settings.autoAllowPermissions.desc":
 		"에이전트의 모든 권한 요청을 자동으로 허용합니다. ⚠️ 주의해서 사용하세요. 에이전트에게 시스템 전체 접근 권한을 부여합니다.",
 	"settings.filename.desc":

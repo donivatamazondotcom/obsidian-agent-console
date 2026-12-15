@@ -79,6 +79,11 @@ export interface RestoredTabSpec {
 	labelIsDefault?: boolean;
 	/** Tab-bar index at close time. */
 	position: number;
+	/**
+	 * Insert after this tab (null = at the start). Absent = insert at
+	 * `position`. A gone anchor falls back to `position`.
+	 */
+	afterTabId?: string | null;
 }
 
 /** Where a new tab goes and what it carries ([[Agent-Spawned Sessions]] §2). */
@@ -321,6 +326,7 @@ export function useTabManager(
 				);
 				return {
 					position: spec.position,
+					afterTabId: spec.afterTabId,
 					tab: spec.labelIsCustom
 						? { ...tab, labelIsCustom: true, labelIsDefault: false }
 						: tab,
@@ -330,8 +336,30 @@ export function useTabManager(
 			if (built.length === 0) return restoredIds;
 			setTabs((prev) => {
 				const next = [...prev];
-				for (const { position, tab } of built) {
-					next.splice(Math.min(Math.max(position, 0), next.length), 0, tab);
+				const clamp = (p: number) => Math.min(Math.max(p, 0), next.length);
+				// Last tab inserted per anchor, so a run of restored tabs that
+				// shared an anchor comes back in order after it.
+				const lastAfter = new Map<string | null, string>();
+				for (const { position, afterTabId, tab } of built) {
+					let at: number;
+					if (afterTabId === undefined) {
+						at = clamp(position);
+					} else {
+						const prevInserted = lastAfter.get(afterTabId);
+						const anchorIdx =
+							afterTabId === null
+								? -1
+								: next.findIndex((t) => t.tabId === afterTabId);
+						if (prevInserted !== undefined) {
+							at = next.findIndex((t) => t.tabId === prevInserted) + 1;
+						} else if (afterTabId === null) {
+							at = 0;
+						} else {
+							at = anchorIdx === -1 ? clamp(position) : anchorIdx + 1;
+						}
+						lastAfter.set(afterTabId, tab.tabId);
+					}
+					next.splice(at, 0, tab);
 				}
 				const openIds = next.map((t) => t.tabId);
 				setActiveTabId((cur) =>

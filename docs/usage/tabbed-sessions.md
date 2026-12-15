@@ -173,7 +173,7 @@ If your default agent can't be found, the landing shows a card with the one step
 
 Nothing connects on its own — the landing just waits for you. Restart Obsidian while you're on the landing and it comes back to the landing, not a surprise new session.
 
-Changed your mind about closing? The **Reopen closed session tab** command (see [Commands](/usage/commands)) brings back the chat you just closed — including the last one — with its full conversation. After **Close others** or **Close to the right**, one Reopen brings back the whole batch, in its original order, and leaves you on the tab you were using. Up to 10 close actions (50 chats in total) can be reopened this way until the panel closes or Obsidian reloads; older chats are always in session history. Chats that never started a session have nothing to bring back, and a chat that's already open in another tab isn't opened twice.
+Changed your mind about closing? The **Reopen closed session tab** command (see [Commands](/usage/commands)) brings back the chat you just closed — including the last one — with its full conversation. After **Close others** or **Close to the right**, one Reopen brings back the whole batch, in its original order; when 2 or more come back, you stay on the tab you were using. Up to 10 close actions (50 chats in total) can be reopened this way until the panel closes or Obsidian reloads; older chats are always in session history. Chats that never started a session have nothing to bring back, and a chat that's already open in another tab isn't opened twice.
 
 <p align="center">
   <img src="/images/zero-tab-landing.webp" alt="Agent Console zero-tab landing: a launcher composer, quick-prompt chips, and New chat / with an agent / Open session history actions" />
@@ -198,7 +198,7 @@ The prompt appears only when the panel has **2 or more** open chats. With a sing
 Turn it off under **Settings → Tabs → "Confirm before closing multiple chats"** (on by default). The same setting covers **Close others** and **Close to the right**.
 
 ::: tip Scope
-This guards the keyboard close (`Cmd/Ctrl + W`) — the path that most often fires by accident. Closing the panel from the pane menu still closes immediately; reopen recently closed chats from [Session history](/usage/session-history).
+This guards the keyboard close (`Cmd/Ctrl + W`), the path that most often fires by accident, and the bulk closes above. Closing the panel from the pane menu still closes immediately; reopen recently closed chats from [Session history](/usage/session-history).
 :::
 
 ## Per-tab state

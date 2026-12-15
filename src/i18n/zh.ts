@@ -143,7 +143,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.restoreTabsOnStartup.desc":
 		"退出 Obsidian 时保存打开的标签页，下次启动时恢复。每个视图独立恢复自己的标签页。",
 	"settings.confirmBeforeClosingMultiple.desc":
-		"一次关闭 2 个以上聊天前先确认（在面板上按 Cmd+W、关闭其他标签页或关闭右侧）。",
+		"一次关闭 2 个以上聊天前先确认（在面板上按 Cmd+W、关闭其他标签页或关闭右侧标签页）。",
 	"settings.autoAllowPermissions.desc":
 		"自动允许代理的所有权限请求。⚠️ 请谨慎使用——这会让代理获得对你系统的完全访问权限。",
 	"settings.filename.desc":

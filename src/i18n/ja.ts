@@ -154,7 +154,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.restoreTabsOnStartup.desc":
 		"Obsidian の終了時に開いているタブを保存し、次回起動時に復元します。各ビューは自分のタブを独立して復元します。",
 	"settings.confirmBeforeClosingMultiple.desc":
-		"2 つ以上のチャットを一度に閉じる前に確認します（パネルでの Cmd+W、他のタブを閉じる、右側を閉じる）。",
+		"2 つ以上のチャットを一度に閉じる前に確認します（パネルでの Cmd+W、他のタブを閉じる、右側のタブを閉じる）。",
 	"settings.autoAllowPermissions.desc":
 		"エージェントからのすべての権限リクエストを自動的に許可します。⚠️ 取り扱い注意——エージェントにシステムへのフルアクセスを与えます。",
 	"settings.filename.desc":

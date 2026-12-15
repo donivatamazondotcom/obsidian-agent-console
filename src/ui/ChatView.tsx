@@ -13,13 +13,17 @@ import type { UnsentDiscardDecision } from "../resolvers/unsent-discard";
 import {
 	type ClosedTabRecord,
 	closedTabSessionId,
-	planGroupReopen,
 	reopenableCount,
 } from "../services/recently-closed-stack";
 import {
 	type BulkCloseKind,
+	deriveBulkClosePlan,
 	deriveBulkCloseTargets,
 } from "../resolvers/bulk-close-targets";
+import {
+	type GroupReopenDeps,
+	createGroupReopener,
+} from "../services/group-reopen";
 import { registerOpenMenu, showMenuAtEvent } from "../utils/menu-registry";
 import {
 	focusActiveTabComposer,
@@ -988,13 +992,14 @@ function ChatComponent({
 	 */
 	const closeTabsById = useCallback(
 		(ids: readonly string[], keptTabId: string) => {
-			const current = tabsRef.current;
-			const want = new Set(ids);
-			const closing: string[] = [];
+			const { closing, anchor } = deriveBulkClosePlan(
+				tabsRef.current,
+				ids,
+				keptTabId,
+			);
+			if (closing.length === 0) return;
 			const records: ClosedTabRecord[] = [];
-			current.forEach((tab, idx) => {
-				if (!want.has(tab.tabId)) return;
-				closing.push(tab.tabId);
+			for (const { tab, position, afterTabId } of closing) {
 				// I259: decide before the tab (and its handle) goes away.
 				const unsentDiscard = snapshotUnsentDiscard(tab.tabId);
 				const record = buildClosedTabRecord({
@@ -1004,18 +1009,17 @@ function ChatComponent({
 						getSessionIdForTab(tab.tabId),
 					),
 					recordId: getRecordIdForTab(tab.tabId),
-					position: idx,
+					position,
+					afterTabId,
 				});
 				if (record) records.push(record);
 				void removeClient(tab.tabId, unsentDiscard);
-			});
-			if (closing.length === 0) return;
-			const anchor = Math.max(
-				0,
-				current.findIndex((t) => t.tabId === keptTabId),
-			);
+			}
 			recentlyClosed.captureGroup(records, anchor);
-			tabManager.removeTabs(closing, keptTabId);
+			tabManager.removeTabs(
+				closing.map((c) => c.tab.tabId),
+				keptTabId,
+			);
 		},
 		[
 			removeClient,
@@ -1087,101 +1091,80 @@ function ChatComponent({
 	);
 
 	// Reopen the most-recently-closed group and restore its conversations
-	// (F13; groups per [[Confirm Bulk Tab Close and Group Reopen]] §2).
-	// Single-flight: further presses are ignored while a group loads.
-	const reopenInFlightRef = useRef(false);
-	const reopenClosed = useCallback(async () => {
-		if (reopenInFlightRef.current) return;
-		reopenInFlightRef.current = true;
-		try {
-			const group = recentlyClosed.reopenLast();
-			if (!group) {
-				new Notice(t("notices.noRecentlyClosedSession"));
-				return;
-			}
-			const ordered = planGroupReopen(group);
-
-			// 1. Skip chats already open in some panel (no duplicate holder).
-			const fresh = ordered.filter(
-				(r) => !plugin.viewRegistry.findSessionHolder(r.sessionId),
-			);
-			if (fresh.length === 0) {
-				plugin.viewRegistry.findSessionHolder(ordered[0].sessionId)?.reveal();
-				return;
-			}
-
-			// 2. Load transcripts + context notes 4 records at a time — the same
-			// storage calls the mount-time restore path uses (U37/I61).
-			const loaded: Array<{
-				record: ClosedTabRecord;
-				messages: Awaited<
-					ReturnType<typeof persistenceStorage.loadSessionMessages>
-				>;
-				contextNotes: Awaited<
-					ReturnType<typeof persistenceStorage.loadSessionContextNotes>
-				>;
-			}> = [];
-			for (let i = 0; i < fresh.length; i += 4) {
-				const batch = await Promise.all(
-					fresh.slice(i, i + 4).map(async (record) => {
-						const [messages, contextNotes] = await Promise.all([
-							persistenceStorage.loadSessionMessages(
-								record.sessionId,
-								record.recordId,
-							),
-							persistenceStorage.loadSessionContextNotes(
-								record.sessionId,
-								record.recordId,
-							),
-						]);
-						return { record, messages, contextNotes };
-					}),
-				);
-				loaded.push(...batch);
-			}
-
-			// 3–4. Insert the whole group at its original positions in one
-			// update; the tab manager sets the active tab in the same update.
+	// (F13; groups per [[Confirm Bulk Tab Close and Group Reopen]] §2). The
+	// flow lives in services/group-reopen.ts; deps are read through a ref so
+	// the reopener (and its single-flight flag) is created once per leaf.
+	type ReopenLoaded = {
+		messages: Awaited<ReturnType<typeof persistenceStorage.loadSessionMessages>>;
+		contextNotes: Awaited<
+			ReturnType<typeof persistenceStorage.loadSessionContextNotes>
+		>;
+	};
+	const makeReopenDeps = (): GroupReopenDeps<ReopenLoaded> => ({
+		pop: () => recentlyClosed.reopenLast(),
+		pushBack: (group) =>
+			recentlyClosed.captureGroup(group, group[0]?.position ?? 0),
+		isHeld: (sessionId) =>
+			plugin.viewRegistry.findSessionHolder(sessionId) !== null,
+		reveal: (sessionId) =>
+			plugin.viewRegistry.findSessionHolder(sessionId)?.reveal(),
+		load: async (record) => {
+			const [messages, contextNotes] = await Promise.all([
+				persistenceStorage.loadSessionMessages(
+					record.sessionId,
+					record.recordId,
+				),
+				persistenceStorage.loadSessionContextNotes(
+					record.sessionId,
+					record.recordId,
+				),
+			]);
+			return { messages, contextNotes };
+		},
+		isAlive: () => view.hasTabManager(),
+		insert: (records, loaded) => {
+			// One update inserts the group and sets the active tab.
 			const newIds = tabManager.insertRestoredTabs(
-				loaded.map(({ record }) => ({
-					agentId: record.agentId,
-					label: record.label,
-					labelIsCustom: record.labelIsCustom,
-					labelIsDefault: record.labelIsDefault,
-					position: record.position,
+				records.map((r) => ({
+					agentId: r.agentId,
+					label: r.label,
+					labelIsCustom: r.labelIsCustom,
+					labelIsDefault: r.labelIsDefault,
+					position: r.position,
+					afterTabId: r.afterTabId,
 				})),
 			);
-
-			// Seed each new tab's restore payload so its ChatPanel rehydrates via
-			// restoredSessionId / restoredMessages / restoredContextNotes —
-			// idle-seed on arrival (I43/I61), reconnect on first keystroke.
+			// Seed each new tab's restore payload so its ChatPanel rehydrates
+			// (idle-seed on arrival, I43/I61; reconnect on first keystroke).
 			setReopenPayload((prev) => {
 				const next = { ...prev };
 				newIds.forEach((id, i) => {
-					const { record, messages, contextNotes } = loaded[i];
 					next[id] = {
-						sessionId: record.sessionId,
-						messages: messages ?? [],
-						contextNotes: contextNotes ?? [],
+						sessionId: records[i].sessionId,
+						messages: loaded[i].messages ?? [],
+						contextNotes: loaded[i].contextNotes ?? [],
 					};
 				});
 				return next;
 			});
-
-			// Persist the session (and record) ids synchronously so the
-			// insert-driven save effect captures them (getSessionIdForTab
-			// falls back to this ref).
+			// Persist the ids synchronously so the insert-driven save effect
+			// captures them (getSessionIdForTab falls back to this ref).
 			newIds.forEach((id, i) => {
-				const { record } = loaded[i];
-				persistedSessionIdsRef.current.set(id, record.sessionId);
-				if (record.recordId) {
-					persistedRecordIdsRef.current.set(id, record.recordId);
-				}
+				persistedSessionIdsRef.current.set(id, records[i].sessionId);
+				const recordId = records[i].recordId;
+				if (recordId) persistedRecordIdsRef.current.set(id, recordId);
 			});
-		} finally {
-			reopenInFlightRef.current = false;
-		}
-	}, [recentlyClosed, persistenceStorage, tabManager, plugin]);
+		},
+		notifyEmpty: () => {
+			new Notice(t("notices.noRecentlyClosedSession"));
+		},
+	});
+	const reopenDepsRef = useRef(makeReopenDeps);
+	reopenDepsRef.current = makeReopenDeps;
+	const reopenClosed = useMemo(
+		() => createGroupReopener<ReopenLoaded>(() => reopenDepsRef.current()),
+		[],
+	);
 
 	/**
 	 * Apply a user-requested tab rename (manual or F15 AI) to the tab and to
@@ -2630,6 +2613,11 @@ export class ChatView extends ItemView implements IChatViewContainer {
 	 * owns the modal so onClose can close it, and `run` does nothing once
 	 * the tab manager is gone (panel unmounted while the modal was open).
 	 */
+	/** False once the React tree (and its tab manager) has unmounted. */
+	hasTabManager(): boolean {
+		return this.tabManagerRef !== null;
+	}
+
 	confirmBulkClose(summary: BulkCloseSummary, run: () => void): void {
 		this.bulkCloseModal?.close();
 		const modal = new ConfirmBulkCloseModal(this.plugin.app, summary, () => {

@@ -26,3 +26,41 @@ describe("deriveBulkCloseTargets", () => {
 		expect(deriveBulkCloseTargets(bar, "zz", "right")).toEqual([]);
 	});
 });
+
+import { deriveBulkClosePlan, deriveBulkCloseCopy } from "../bulk-close-targets";
+
+describe("deriveBulkClosePlan (T7)", () => {
+	it("plans only frozen ids still open, with confirm-time positions and kept anchors", () => {
+		// Click-time targets for Close others on K: U, B, C.
+		const frozen = ["U", "B", "C"];
+		// A helper H opened after K while the modal was up.
+		const now = ["U", "B", "K", "H", "C"].map((tabId) => ({ tabId }));
+		const { closing, anchor } = deriveBulkClosePlan(now, frozen, "K");
+		expect(closing.map((c) => [c.tab.tabId, c.position, c.afterTabId])).toEqual([
+			["U", 0, null],
+			["B", 1, null],
+			["C", 4, "H"],
+		]);
+		expect(anchor).toBe(2);
+	});
+
+	it("skips frozen ids that closed meanwhile; anchor is 0 when the kept tab is gone", () => {
+		const now = ["A", "C"].map((tabId) => ({ tabId }));
+		const { closing, anchor } = deriveBulkClosePlan(now, ["A", "B"], "K");
+		expect(closing.map((c) => c.tab.tabId)).toEqual(["A"]);
+		expect(anchor).toBe(0);
+	});
+});
+
+describe("deriveBulkCloseCopy (T8 hint, T6 wording)", () => {
+	it("picks the body by kind and orientation", () => {
+		expect(deriveBulkCloseCopy({ kind: "others", orientation: "vertical", reopenable: 1 }).bodyKey).toBe("modals.confirmBulkClose.bodyOthers");
+		expect(deriveBulkCloseCopy({ kind: "right", orientation: "horizontal", reopenable: 1 }).bodyKey).toBe("modals.confirmBulkClose.bodyRight");
+		expect(deriveBulkCloseCopy({ kind: "right", orientation: "vertical", reopenable: 1 }).bodyKey).toBe("modals.confirmBulkClose.bodyBelow");
+	});
+
+	it("shows the reopenable hint only when something can come back", () => {
+		expect(deriveBulkCloseCopy({ kind: "others", orientation: "horizontal", reopenable: 0 }).hintKey).toBe("modals.confirmBulkClose.hintHistoryOnly");
+		expect(deriveBulkCloseCopy({ kind: "others", orientation: "horizontal", reopenable: 3 }).hintKey).toBe("modals.confirmBulkClose.hintReopenable");
+	});
+});
