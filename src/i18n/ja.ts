@@ -626,10 +626,10 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	// ---- Phase 3: composer + toolbar ----
 	"notices.pasteAndSend.noText": "[Agent Console] クリップボードに送信できるテキストがありません。",
 	"notices.pasteAndSend.readFailed": "[Agent Console] クリップボードを読み取れませんでした。",
-	"notices.pasteAndSend.locked": "[Agent Console] このチャットにはすでにキュー内のメッセージがあります。先に編集または削除してください。",
+	"notices.pasteAndSend.locked": "[Agent Console] 貼り付けていません。このチャットは保留中のメッセージがあります。先に完了するか、取り消してください。",
 	"notices.pasteAndSend.setup": "[Agent Console] 送信する前にエージェントを設定してください。",
 	"notices.pasteAndSend.notSent": "[Agent Console] メッセージ欄に貼り付けましたが、送信していません。このチャットは現在送信できません。",
-	"chat.composer.menu.lookUp": "「{{selection}}」を調べる",
+	"chat.composer.menu.lookUp": "「{selection}」を調べる",
 	"chat.composer.menu.cut": "切り取り",
 	"chat.composer.menu.copy": "コピー",
 	"chat.composer.menu.paste": "貼り付け",

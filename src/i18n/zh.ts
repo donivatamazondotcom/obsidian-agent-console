@@ -577,10 +577,10 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	// ---- Phase 3: composer + toolbar ----
 	"notices.pasteAndSend.noText": "[Agent Console] 剪贴板中没有可发送的文本。",
 	"notices.pasteAndSend.readFailed": "[Agent Console] 无法读取剪贴板。",
-	"notices.pasteAndSend.locked": "[Agent Console] 此聊天已有排队中的消息。请先编辑或删除它。",
+	"notices.pasteAndSend.locked": "[Agent Console] 未粘贴——此聊天有一条保留中的消息。请先完成或清除它。",
 	"notices.pasteAndSend.setup": "[Agent Console] 发送前请先设置代理。",
 	"notices.pasteAndSend.notSent": "[Agent Console] 已粘贴到消息框，但未发送——此聊天当前无法发送。",
-	"chat.composer.menu.lookUp": "查询“{{selection}}”",
+	"chat.composer.menu.lookUp": "查询“{selection}”",
 	"chat.composer.menu.cut": "剪切",
 	"chat.composer.menu.copy": "复制",
 	"chat.composer.menu.paste": "粘贴",

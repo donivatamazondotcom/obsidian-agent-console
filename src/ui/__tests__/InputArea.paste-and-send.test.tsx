@@ -245,7 +245,8 @@ describe("InputArea — composer right-click menu", () => {
 		ta.setSelectionRange(7, 13);
 		const { menu } = await openMenu(ta);
 		const first = menu.items[0] as StubItem;
-		expect(first.title).toBe(t("chat.composer.menu.lookUp", { selection: "review" }));
+		// Literal, not t(): a placeholder the catalog fails to fill must show here.
+		expect(first.title).toBe("Look up “review”");
 		expect(first.section).toBe("title");
 	});
 
@@ -383,6 +384,22 @@ describe("InputArea — Paste and send", () => {
 		expect(noticeTexts()).toEqual([]);
 	});
 
+	it("T12: after a queue or a not-sent paste, the composer has focus", async () => {
+		for (const props of [
+			{ isSending: true, isStreaming: true },
+			{ isRestoringSession: true },
+		]) {
+			clip.text = "later";
+			const { container, unmount } = await mount(<Harness {...props} onQueueMessage={vi.fn()} />);
+			const ta = textarea(container);
+			const { menu } = await openMenu(ta);
+			ta.blur();
+			await click(item(menu, "chat.composer.menu.pasteAndSend"));
+			expect(ta.ownerDocument.activeElement).toBe(ta);
+			unmount();
+		}
+	});
+
 	it("T6: not-ready tab (idle) → queue", async () => {
 		clip.text = "hello";
 		const onQueueMessage = vi.fn();
@@ -452,6 +469,30 @@ describe("InputArea — Paste and send", () => {
 		const { menu } = await openMenu(textarea(container));
 		await act(async () => rerender(el(true)));
 		await click(item(menu, "chat.composer.menu.pasteAndSend"));
+		expect(noticeTexts()).toEqual([t("notices.pasteAndSend.locked")]);
+		expect(sink.current).toBe("held");
+		expect(onSendMessage).not.toHaveBeenCalled();
+	});
+
+	it("T8c: a lock that arrives while the clipboard read is pending → locked notice", async () => {
+		let release: (v: string) => void = () => undefined;
+		Object.defineProperty(window.navigator, "clipboard", {
+			configurable: true,
+			value: { readText: () => new Promise<string>((r) => (release = r)), writeText: async () => undefined },
+		});
+		const onSendMessage = vi.fn(async () => undefined);
+		const sink = { current: "" };
+		const el = (isQueued: boolean) => (
+			<Harness initial="held" isQueued={isQueued} onSendMessage={onSendMessage} valueSink={sink} />
+		);
+		const { container, rerender } = await mount(el(false));
+		const { menu } = await openMenu(textarea(container));
+		await click(item(menu, "chat.composer.menu.pasteAndSend"));
+		await act(async () => rerender(el(true)));
+		await act(async () => {
+			release("go");
+			await new Promise((r) => setTimeout(r, 0));
+		});
 		expect(noticeTexts()).toEqual([t("notices.pasteAndSend.locked")]);
 		expect(sink.current).toBe("held");
 		expect(onSendMessage).not.toHaveBeenCalled();

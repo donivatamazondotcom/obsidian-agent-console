@@ -1646,6 +1646,9 @@ export function InputArea({
 				paste: withRole("paste", pasteText),
 				pasteAsPlainText: withRole("pasteAndMatchStyle", pasteText),
 				pasteAndSend: () => {
+					// The action belongs to this composer: keep focus here,
+					// as a send does (a send refocuses through ChatPanel).
+					ta.focus();
 					void runPasteAndSend({
 						readClipboard: createClipboardReader({
 							readSystem: () => readSystemClipboardText(),
