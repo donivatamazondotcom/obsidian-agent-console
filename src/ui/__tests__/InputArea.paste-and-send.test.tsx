@@ -474,7 +474,7 @@ describe("InputArea — Paste and send", () => {
 		expect(onSendMessage).not.toHaveBeenCalled();
 	});
 
-	it("T8c: a lock that arrives while the clipboard read is pending → locked notice", async () => {
+	it("T8: a lock that arrives while the clipboard read is pending → locked notice", async () => {
 		let release: (v: string) => void = () => undefined;
 		Object.defineProperty(window.navigator, "clipboard", {
 			configurable: true,
