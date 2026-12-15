@@ -17,7 +17,7 @@ export const REOPEN_LOAD_BATCH = 4;
 export interface GroupReopenDeps<L> {
 	/** Pop the newest group, or null when the stack is empty. */
 	pop: () => ClosedTabGroup | null;
-	/** Put a popped group back (the panel closed while it loaded). */
+	/** Put a popped group back when the panel closed while it loaded. Today the stack is per-leaf and discarded on unmount, so this only matters if the stack ever outlives the panel; the real effect of the check is that nothing is inserted. */
 	pushBack: (group: ClosedTabGroup) => void;
 	/** True when some open tab in any panel already holds this session. */
 	isHeld: (sessionId: string) => boolean;

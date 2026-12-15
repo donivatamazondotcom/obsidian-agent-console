@@ -104,7 +104,7 @@ describe("createGroupReopener", () => {
 		expect(d.insert).toHaveBeenCalledWith([rec("ok", 0)], ["ok"]);
 	});
 
-	it("puts the group back when the panel closed during the load", async () => {
+	it("inserts nothing (and offers the group back) when the panel closed during the load", async () => {
 		const g = [rec("a", 1)];
 		const stack: ClosedTabGroup[] = [g];
 		const d = deps(stack, { isAlive: () => false });

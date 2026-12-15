@@ -2608,16 +2608,16 @@ export class ChatView extends ItemView implements IChatViewContainer {
 		this.tabListAnchorFn = fn;
 	}
 
-	/**
-	 * Confirm a bulk close (Close others / Close to the right). The view
-	 * owns the modal so onClose can close it, and `run` does nothing once
-	 * the tab manager is gone (panel unmounted while the modal was open).
-	 */
 	/** False once the React tree (and its tab manager) has unmounted. */
 	hasTabManager(): boolean {
 		return this.tabManagerRef !== null;
 	}
 
+	/**
+	 * Confirm a bulk close (Close others / Close to the right). The view
+	 * owns the modal so onClose can close it, and `run` does nothing once
+	 * the tab manager is gone (panel unmounted while the modal was open).
+	 */
 	confirmBulkClose(summary: BulkCloseSummary, run: () => void): void {
 		this.bulkCloseModal?.close();
 		const modal = new ConfirmBulkCloseModal(this.plugin.app, summary, () => {
