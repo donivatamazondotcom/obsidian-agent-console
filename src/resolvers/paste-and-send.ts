@@ -60,6 +60,55 @@ export function insertAtSelection(
 	return value.slice(0, lo) + text + value.slice(hi);
 }
 
+/** One command run, numbered so each is handled exactly once. */
+export interface PasteAndSendRequest {
+	seq: number;
+	text: string;
+}
+
+/** Most runs a request list keeps (older ones are long handled). */
+export const PASTE_AND_SEND_REQUEST_CAP = 8;
+
+/**
+ * Append a run to a request list. Runs that resolve in the same React batch
+ * all reach the composer this way, instead of the later one overwriting the
+ * earlier one.
+ */
+export function appendPasteAndSendRequest(
+	prev: readonly PasteAndSendRequest[] | undefined,
+	text: string,
+): PasteAndSendRequest[] {
+	const list = prev ?? [];
+	const seq = (list.length > 0 ? list[list.length - 1].seq : 0) + 1;
+	return [...list, { seq, text }].slice(-PASTE_AND_SEND_REQUEST_CAP);
+}
+
+/**
+ * The runs the composer hasn't handled yet, oldest first. Only the first one
+ * is pasted in a render, because the composer state the rest would be
+ * decided against is stale until it re-renders; the others get the "busy"
+ * notice instead of vanishing.
+ */
+export function unseenPasteAndSendRequests(
+	list: readonly PasteAndSendRequest[] | undefined,
+	seenSeq: number,
+): { first: PasteAndSendRequest | null; dropped: number; maxSeq: number } {
+	const unseen = (list ?? []).filter((r) => r.seq > seenSeq);
+	if (unseen.length === 0) return { first: null, dropped: 0, maxSeq: seenSeq };
+	return {
+		first: unseen[0],
+		dropped: unseen.length - 1,
+		maxSeq: unseen[unseen.length - 1].seq,
+	};
+}
+
+/** The highest seq in a list (0 when empty) — the "already handled" mark at mount. */
+export function lastPasteAndSendSeq(
+	list: readonly PasteAndSendRequest[] | undefined,
+): number {
+	return list && list.length > 0 ? list[list.length - 1].seq : 0;
+}
+
 export type PasteAndSendRoute = "tab" | "landing" | "setup";
 
 /**

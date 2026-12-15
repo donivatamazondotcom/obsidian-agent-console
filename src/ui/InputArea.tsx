@@ -56,6 +56,9 @@ import {
 	insertAtSelection,
 	isComposerFocusedForTyping,
 	pasteOutcomeNoticeKey,
+	unseenPasteAndSendRequests,
+	lastPasteAndSendSeq,
+	type PasteAndSendRequest,
 } from "../resolvers/paste-and-send";
 import { MOD_KEY, SHIFT_KEY, ENTER_KEY, modCombo } from "../utils/platform";
 import type { ErrorInfo } from "../types/errors";
@@ -354,9 +357,9 @@ export interface InputAreaProps {
 	/**
 	 * Paste and send ([[Agent Console Paste and Go]]): each new `seq` pastes
 	 * `text` at the caret and runs the plain Enter action on the result. The
-	 * seq present at mount is treated as already handled.
+	 * seqs present at mount are treated as already handled.
 	 */
-	pasteAndSendRequest?: { seq: number; text: string };
+	pasteAndSendRequests?: readonly PasteAndSendRequest[];
 	/**
 	 * The composer is a LAUNCHER (zero-tab landing): Enter dispatches a NEW-tab
 	 * launch, not a send into this (non-existent) session. Threaded from
@@ -451,7 +454,7 @@ export function InputArea({
 	onRunQuickPrompt,
 	onCreateQuickPrompt,
 	quickPromptSearchSignal,
-	pasteAndSendRequest,
+	pasteAndSendRequests,
 	launches = false,
 	showAttachButton = false,
 	onAttachIntent,
@@ -1404,14 +1407,6 @@ export function InputArea({
 	});
 
 	/**
-	 * Send-button click. Makes the SAME decision as the send key
-	 * (decideComposerEnterAction, without the steer gesture): with no live
-	 * session it queues and keeps the composer text locked in place, so an
-	 * Edit after a failed start gives the text back. Calling handleSendOrStop
-	 * directly cleared the composer first and lost the message (I233).
-	 * While sending the button is Stop, so that path is unchanged.
-	 */
-	/**
 	 * The send key's action, shared by Enter, the send button and Paste and
 	 * send so the three can't drift. `overrideText` (Paste and send) is the
 	 * draft to act on instead of `inputValue`: the decision's content and
@@ -1488,6 +1483,14 @@ export function InputArea({
 		],
 	);
 
+	/**
+	 * Send-button click. Makes the SAME decision as the send key
+	 * (decideComposerEnterAction, without the steer gesture): with no live
+	 * session it queues and keeps the composer text locked in place, so an
+	 * Edit after a failed start gives the text back. Calling handleSendOrStop
+	 * directly cleared the composer first and lost the message (I233).
+	 * While sending the button is Stop, so that path is unchanged.
+	 */
 	const handleSendButton = useCallback(() => {
 		if (isSending) {
 			void handleSendOrStop();
@@ -1502,7 +1505,7 @@ export function InputArea({
 	 * the request prop only (no per-keystroke work); the seen-ref starts at the
 	 * prop present at mount, so a remount never replays a handled request.
 	 */
-	const runPasteAndSend = (text: string) => {
+	const pasteIntoComposerAndSubmit = (text: string) => {
 		const decision = decidePasteAndSend({ isQueued, setupNeeded });
 		if (decision.kind === "setup") {
 			new Notice(t("notices.pasteAndSend.setup"));
@@ -1539,15 +1542,19 @@ export function InputArea({
 			new Notice(t(key));
 		}
 	};
-	const runPasteAndSendRef = useRef(runPasteAndSend);
-	runPasteAndSendRef.current = runPasteAndSend;
-	const pasteAndSendSeenRef = useRef(pasteAndSendRequest?.seq);
+	const pasteIntoComposerAndSubmitRef = useRef(pasteIntoComposerAndSubmit);
+	pasteIntoComposerAndSubmitRef.current = pasteIntoComposerAndSubmit;
+	const pasteAndSendSeenRef = useRef(lastPasteAndSendSeq(pasteAndSendRequests));
 	useEffect(() => {
-		if (!pasteAndSendRequest) return;
-		if (pasteAndSendRequest.seq === pasteAndSendSeenRef.current) return;
-		pasteAndSendSeenRef.current = pasteAndSendRequest.seq;
-		runPasteAndSendRef.current(pasteAndSendRequest.text);
-	}, [pasteAndSendRequest]);
+		const { first, dropped, maxSeq } = unseenPasteAndSendRequests(
+			pasteAndSendRequests,
+			pasteAndSendSeenRef.current,
+		);
+		if (!first) return;
+		pasteAndSendSeenRef.current = maxSeq;
+		pasteIntoComposerAndSubmitRef.current(first.text);
+		if (dropped > 0) new Notice(t("notices.pasteAndSend.busy"));
+	}, [pasteAndSendRequests]);
 
 	/**
 	 * I358: true while the Enter key that is down was first pressed during the

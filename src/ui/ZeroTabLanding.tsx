@@ -26,6 +26,7 @@
  * images off.
  */
 
+import type { PasteAndSendRequest } from "../resolvers/paste-and-send";
 import * as React from "react";
 const { useState, useCallback, useRef } = React;
 import { InputArea } from "./InputArea";
@@ -75,7 +76,7 @@ export interface ZeroTabLandingProps {
 	/** Whether to show the picker at all (deriveAgentPickerOptions.show — >1 choice). */
 	showAgentPicker: boolean;
 	/** Paste and send request for the landing composer (each new seq fires once). */
-	pasteAndSendRequest?: { seq: number; text: string };
+	pasteAndSendRequests?: readonly PasteAndSendRequest[];
 }
 
 export function ZeroTabLanding({
@@ -89,7 +90,7 @@ export function ZeroTabLanding({
 	onOpenHistory,
 	onNewChatWithAgent,
 	showAgentPicker,
-	pasteAndSendRequest,
+	pasteAndSendRequests,
 }: ZeroTabLandingProps) {
 	const [inputValue, setInputValue] = useState("");
 	const composerElRef = useRef<HTMLTextAreaElement | null>(null);
@@ -219,7 +220,7 @@ export function ZeroTabLanding({
 				isSessionReady={false}
 				lazyState="idle"
 				launches={composerAffordances.sendMode === "launch"}
-				pasteAndSendRequest={pasteAndSendRequest}
+				pasteAndSendRequests={pasteAndSendRequests}
 				isRestoringSession={false}
 				agentLabel={agentLabel}
 				availableCommands={NO_COMMANDS}

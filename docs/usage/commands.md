@@ -36,7 +36,7 @@ These appear only when a chat view is open.
 | **Restart session (fresh)** | Restart the agent and start a brand-new session (clears the transcript) |
 | **Re-authenticate MCP servers** | List MCP servers waiting for sign-in — open the sign-in page or copy its link. When none are waiting, offers a session restart to trigger fresh sign-in prompts (see [MCP Tools](/usage/mcp-tools#remote-servers-and-sign-in)) |
 | **Cancel current message** | Stop the agent's current response |
-| **Paste and send** | Paste the clipboard text into the message box at the cursor and send it in one step – like "paste and go" in a browser. It follows the same rules as pressing Enter: while the agent is replying, the message is queued; with no tabs open, it starts a new chat. Text only. No default hotkey – assign one under **Settings → Hotkeys** |
+| **Paste and send** | Paste the clipboard text into the message box at the cursor and send it in one step – like "paste and go" in a browser. It follows the same rules as pressing Enter: while the agent is replying, the message is queued; with no tabs open, it starts a new chat. After a send, the cursor moves to the chat's message box. Text only. No default hotkey – assign one under **Settings → Hotkeys** |
 | **Export chat** | Export the current conversation to a note |
 | **Quick prompts: Search** | Focus the composer and start a `!` search of your [quick prompts](/usage/quick-prompts) — type to filter, Enter to fire (⌘↵ new tab, ⌘⇧↵ switch, ⌥↵ insert — Ctrl/Alt/Shift on Windows/Linux). Also reachable by typing `!` directly in the message box. |
 | **Quick prompts: Save composer as a prompt** | Save the current message-box draft as a new quick prompt note and open it — your draft stays in the box |

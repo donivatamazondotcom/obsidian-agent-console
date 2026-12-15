@@ -6,6 +6,8 @@
  * (insert at the caret, then the Enter action) lives in InputArea.
  */
 
+import { routePasteAndSend } from "../resolvers/paste-and-send";
+
 export type PasteAndSendNoticeKey =
 	| "notices.pasteAndSend.noText"
 	| "notices.pasteAndSend.readFailed"
@@ -47,4 +49,29 @@ export function deliverToFocusedView(
 		return true;
 	});
 	if (delivered === null) notify("notices.pasteAndSend.noView");
+}
+
+/**
+ * The chat view's Paste and send entry point. The view's callbacks are built
+ * once, so every input is read through a getter at call time: the live tab
+ * count, whether the landing shows the first-run card, and the active tab.
+ * The zero-tab case never goes through the active-tab getter, because the
+ * view keeps the last closed tab's callbacks there.
+ */
+export function createPasteAndSendRouter(deps: {
+	getTabCount: () => number;
+	isLandingCardShown: () => boolean;
+	getActiveTab: () => { pasteAndSend(text: string): void } | null | undefined;
+	requestLanding: (text: string) => void;
+	notifySetup: () => void;
+}): (text: string) => void {
+	return (text) => {
+		const route = routePasteAndSend({
+			tabCount: deps.getTabCount(),
+			landingCardShown: deps.isLandingCardShown(),
+		});
+		if (route === "tab") deps.getActiveTab()?.pasteAndSend(text);
+		else if (route === "setup") deps.notifySetup();
+		else deps.requestLanding(text);
+	};
 }

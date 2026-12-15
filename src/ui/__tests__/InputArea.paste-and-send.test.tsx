@@ -142,12 +142,12 @@ function textarea(container: HTMLElement): HTMLTextAreaElement {
 
 async function fire(
 	rerender: (ui: React.ReactElement) => void,
-	el: (req: InputAreaProps["pasteAndSendRequest"]) => React.ReactElement,
+	el: (req: InputAreaProps["pasteAndSendRequests"]) => React.ReactElement,
 	seq: number,
 	text: string,
 ) {
 	await act(async () => {
-		rerender(el({ seq, text }));
+		rerender(el([{ seq, text }]));
 	});
 }
 
@@ -155,8 +155,8 @@ describe("InputArea — Paste and send (live wiring)", () => {
 	it("T1: empty composer, ready tab → sends the clipboard text, composer clears", async () => {
 		const onSendMessage = vi.fn(async () => undefined);
 		const sink = { current: "" };
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
-			<Harness onSendMessage={onSendMessage} valueSink={sink} pasteAndSendRequest={req} />
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
+			<Harness onSendMessage={onSendMessage} valueSink={sink} pasteAndSendRequests={req} />
 		);
 		const { rerender } = render(el(undefined));
 		await fire(rerender, el, 1, "explain this repo");
@@ -167,8 +167,8 @@ describe("InputArea — Paste and send (live wiring)", () => {
 
 	it("T2: inserts at the caret of an existing draft", async () => {
 		const onSendMessage = vi.fn(async () => undefined);
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
-			<Harness initial="abc" onSendMessage={onSendMessage} pasteAndSendRequest={req} />
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
+			<Harness initial="abc" onSendMessage={onSendMessage} pasteAndSendRequests={req} />
 		);
 		const { rerender, container } = render(el(undefined));
 		textarea(container).setSelectionRange(1, 1);
@@ -178,8 +178,8 @@ describe("InputArea — Paste and send (live wiring)", () => {
 
 	it("T2b: replaces a selection", async () => {
 		const onSendMessage = vi.fn(async () => undefined);
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
-			<Harness initial="abc" onSendMessage={onSendMessage} pasteAndSendRequest={req} />
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
+			<Harness initial="abc" onSendMessage={onSendMessage} pasteAndSendRequests={req} />
 		);
 		const { rerender, container } = render(el(undefined));
 		textarea(container).setSelectionRange(1, 2);
@@ -191,14 +191,14 @@ describe("InputArea — Paste and send (live wiring)", () => {
 		const onSendMessage = vi.fn(async () => undefined);
 		const onQueueMessage = vi.fn();
 		const sink = { current: "" };
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
 			<Harness
 				isSending
 				isStreaming
 				onSendMessage={onSendMessage}
 				onQueueMessage={onQueueMessage}
 				valueSink={sink}
-				pasteAndSendRequest={req}
+				pasteAndSendRequests={req}
 			/>
 		);
 		const { rerender } = render(el(undefined));
@@ -213,13 +213,13 @@ describe("InputArea — Paste and send (live wiring)", () => {
 		for (const lazyState of ["idle", "error"] as const) {
 			const onQueueMessage = vi.fn();
 			const onSendMessage = vi.fn(async () => undefined);
-			const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
+			const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
 				<Harness
 					isSessionReady={false}
 					lazyState={lazyState}
 					onSendMessage={onSendMessage}
 					onQueueMessage={onQueueMessage}
-					pasteAndSendRequest={req}
+					pasteAndSendRequests={req}
 				/>
 			);
 			const { rerender, unmount } = render(el(undefined));
@@ -232,13 +232,13 @@ describe("InputArea — Paste and send (live wiring)", () => {
 
 	it("T5/T20: landing, empty composer → launch with the text + new-tab notice", async () => {
 		const onSendMessage = vi.fn(async () => undefined);
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
 			<Harness
 				isSessionReady={false}
 				lazyState="idle"
 				launches
 				onSendMessage={onSendMessage}
-				pasteAndSendRequest={req}
+				pasteAndSendRequests={req}
 			/>
 		);
 		const { rerender } = render(el(undefined));
@@ -251,14 +251,14 @@ describe("InputArea — Paste and send (live wiring)", () => {
 		const onSendMessage = vi.fn(async () => undefined);
 		const onQueueMessage = vi.fn();
 		const sink = { current: "" };
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
 			<Harness
 				initial="held"
 				isQueued
 				onSendMessage={onSendMessage}
 				onQueueMessage={onQueueMessage}
 				valueSink={sink}
-				pasteAndSendRequest={req}
+				pasteAndSendRequests={req}
 			/>
 		);
 		const { rerender } = render(el(undefined));
@@ -274,11 +274,11 @@ describe("InputArea — Paste and send (live wiring)", () => {
 		const files = [
 			{ id: "f1", name: "a.png", mimeType: "image/png", type: "image" },
 		] as unknown as AttachedFile[];
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
 			<Harness
 				attachedFiles={files}
 				onSendMessage={onSendMessage}
-				pasteAndSendRequest={req}
+				pasteAndSendRequests={req}
 			/>
 		);
 		const { rerender } = render(el(undefined));
@@ -288,15 +288,15 @@ describe("InputArea — Paste and send (live wiring)", () => {
 
 	it("T9: the same seq never fires twice across re-renders or a remount", async () => {
 		const onSendMessage = vi.fn(async () => undefined);
-		const req = { seq: 4, text: "once" };
-		const el = (r?: InputAreaProps["pasteAndSendRequest"]) => (
-			<Harness onSendMessage={onSendMessage} pasteAndSendRequest={r} />
+		const req = [{ seq: 4, text: "once" }];
+		const el = (r?: InputAreaProps["pasteAndSendRequests"]) => (
+			<Harness onSendMessage={onSendMessage} pasteAndSendRequests={r} />
 		);
 		// Mounting with an existing request must not fire it.
 		const { rerender, unmount } = render(el(req));
 		await act(async () => {
 			rerender(el(req));
-			rerender(el({ ...req }));
+			rerender(el([...req]));
 		});
 		expect(onSendMessage).not.toHaveBeenCalled();
 		unmount();
@@ -308,13 +308,13 @@ describe("InputArea — Paste and send (live wiring)", () => {
 		const onSendMessage = vi.fn(async () => undefined);
 		const onQueueMessage = vi.fn();
 		const sink = { current: "" };
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
 			<Harness
 				isRestoringSession
 				onSendMessage={onSendMessage}
 				onQueueMessage={onQueueMessage}
 				valueSink={sink}
-				pasteAndSendRequest={req}
+				pasteAndSendRequests={req}
 			/>
 		);
 		const { rerender } = render(el(undefined));
@@ -328,12 +328,12 @@ describe("InputArea — Paste and send (live wiring)", () => {
 	it("T13: an open picker is closed and the combined text is sent", async () => {
 		const onSendMessage = vi.fn(async () => undefined);
 		const suggestions = makeSuggestions(true);
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
 			<Harness
 				initial="@no"
 				suggestions={suggestions}
 				onSendMessage={onSendMessage}
-				pasteAndSendRequest={req}
+				pasteAndSendRequests={req}
 			/>
 		);
 		const { rerender, container } = render(el(undefined));
@@ -349,7 +349,7 @@ describe("InputArea — Paste and send (live wiring)", () => {
 		const onQueueMessage = vi.fn();
 		const onSendMessage = vi.fn(async () => undefined);
 		const sink = { current: "" };
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
 			<Harness
 				initial="draft"
 				setupNeeded
@@ -358,7 +358,7 @@ describe("InputArea — Paste and send (live wiring)", () => {
 				onQueueMessage={onQueueMessage}
 				onSendMessage={onSendMessage}
 				valueSink={sink}
-				pasteAndSendRequest={req}
+				pasteAndSendRequests={req}
 			/>
 		);
 		const { rerender } = render(el(undefined));
@@ -371,8 +371,8 @@ describe("InputArea — Paste and send (live wiring)", () => {
 
 	it("T18: send from an unfocused composer → sent notice; focused → none", async () => {
 		const onSendMessage = vi.fn(async () => undefined);
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
-			<Harness onSendMessage={onSendMessage} pasteAndSendRequest={req} />
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
+			<Harness onSendMessage={onSendMessage} pasteAndSendRequests={req} />
 		);
 		const { rerender, container } = render(el(undefined));
 		await fire(rerender, el, 1, "one");
@@ -392,8 +392,8 @@ describe("InputArea — Paste and send (live wiring)", () => {
 
 	it("T22: composer active in a window without focus → notice still shows", async () => {
 		const onSendMessage = vi.fn(async () => undefined);
-		const el = (req?: InputAreaProps["pasteAndSendRequest"]) => (
-			<Harness onSendMessage={onSendMessage} pasteAndSendRequest={req} />
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
+			<Harness onSendMessage={onSendMessage} pasteAndSendRequests={req} />
 		);
 		const { rerender, container } = render(el(undefined));
 		const ta = textarea(container);
@@ -404,5 +404,62 @@ describe("InputArea — Paste and send (live wiring)", () => {
 		await fire(rerender, el, 1, "x");
 		expect(noticeTexts()).toContain(t("notices.pasteAndSend.sent"));
 		hasFocus.mockRestore();
+	});
+	it("L2: two runs in one render → the first is pasted, the second gets the busy notice", async () => {
+		const onSendMessage = vi.fn(async () => undefined);
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
+			<Harness onSendMessage={onSendMessage} pasteAndSendRequests={req} />
+		);
+		const { rerender } = render(el(undefined));
+		await act(async () => {
+			rerender(
+				el([
+					{ seq: 1, text: "first" },
+					{ seq: 2, text: "second" },
+				]),
+			);
+		});
+		expect(onSendMessage).toHaveBeenCalledTimes(1);
+		expect(onSendMessage).toHaveBeenCalledWith("first", undefined);
+		expect(noticeTexts()).toContain(t("notices.pasteAndSend.busy"));
+	});
+
+	it("T6b: locked after a failed start (connect failed) → locked notice", async () => {
+		const onQueueMessage = vi.fn();
+		const sink = { current: "" };
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
+			<Harness
+				initial="held"
+				isQueued
+				isSessionReady={false}
+				lazyState="error"
+				onQueueMessage={onQueueMessage}
+				valueSink={sink}
+				pasteAndSendRequests={req}
+			/>
+		);
+		const { rerender } = render(el(undefined));
+		await fire(rerender, el, 1, "X");
+		expect(onQueueMessage).not.toHaveBeenCalled();
+		expect(sink.current).toBe("held");
+		expect(noticeTexts()).toContain(t("notices.pasteAndSend.locked"));
+	});
+
+	it("T4b: connecting tab → queue path", async () => {
+		const onQueueMessage = vi.fn();
+		const onSendMessage = vi.fn(async () => undefined);
+		const el = (req?: InputAreaProps["pasteAndSendRequests"]) => (
+			<Harness
+				isSessionReady={false}
+				lazyState="connecting"
+				onSendMessage={onSendMessage}
+				onQueueMessage={onQueueMessage}
+				pasteAndSendRequests={req}
+			/>
+		);
+		const { rerender } = render(el(undefined));
+		await fire(rerender, el, 1, "hello");
+		expect(onQueueMessage).toHaveBeenCalledWith("hello", []);
+		expect(onSendMessage).not.toHaveBeenCalled();
 	});
 });

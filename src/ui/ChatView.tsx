@@ -1,5 +1,9 @@
 import { deriveHelperParent } from "../resolvers/helper-tab";
-import { routePasteAndSend } from "../resolvers/paste-and-send";
+import {
+	appendPasteAndSendRequest,
+	type PasteAndSendRequest,
+} from "../resolvers/paste-and-send";
+import { createPasteAndSendRouter } from "../services/paste-and-send";
 import {
 	FileSystemAdapter,
 	ItemView,
@@ -1822,8 +1826,8 @@ function ChatComponent({
 	// which keeps the last closed tab's callbacks.
 	const landingCardRef = useRef(landingFirstRun.card);
 	landingCardRef.current = landingFirstRun.card;
-	const [landingPasteRequest, setLandingPasteRequest] = useState<
-		{ seq: number; text: string } | undefined
+	const [landingPasteRequests, setLandingPasteRequests] = useState<
+		PasteAndSendRequest[] | undefined
 	>(undefined);
 
 	// Landing "New chat with an agent" — resolver-gated (detected agents only,
@@ -1884,22 +1888,16 @@ function ChatComponent({
 				activeCallbacksRef.current?.startQuickPromptSearch(),
 			saveComposerAsQuickPrompt: () =>
 				activeCallbacksRef.current?.saveComposerAsQuickPrompt(),
-			pasteAndSend: (text) => {
-				const route = routePasteAndSend({
-					tabCount: tabsRef.current.length,
-					landingCardShown: landingCardRef.current != null,
-				});
-				if (route === "tab") {
-					activeCallbacksRef.current?.pasteAndSend(text);
-				} else if (route === "setup") {
-					new Notice(t("notices.pasteAndSend.setup"));
-				} else {
-					setLandingPasteRequest((prev) => ({
-						seq: (prev?.seq ?? 0) + 1,
-						text,
-					}));
-				}
-			},
+			pasteAndSend: createPasteAndSendRouter({
+				getTabCount: () => tabsRef.current.length,
+				isLandingCardShown: () => landingCardRef.current != null,
+				getActiveTab: () => activeCallbacksRef.current,
+				requestLanding: (text) =>
+					setLandingPasteRequests((prev) =>
+						appendPasteAndSendRequest(prev, text),
+					),
+				notifySetup: () => new Notice(t("notices.pasteAndSend.setup")),
+			}),
 			getWorkingDirectory: () =>
 				activeCallbacksRef.current?.getWorkingDirectory() ?? "",
 			getModeId: () => activeCallbacksRef.current?.getModeId() ?? "",
@@ -2135,7 +2133,7 @@ function ChatComponent({
 						showAgentPicker={agentPicker.show}
 						onNewChatWithAgent={handleLandingAddTabWithAgent}
 						onOpenHistory={landingHistory.openLandingHistory}
-						pasteAndSendRequest={landingPasteRequest}
+						pasteAndSendRequests={landingPasteRequests}
 					/>
 				)}
 			</div>

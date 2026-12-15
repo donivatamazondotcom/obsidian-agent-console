@@ -125,9 +125,9 @@ describe("ZeroTabLanding — InputArea launcher wiring", () => {
 	});
 
 	it("Paste and send: threads the request to the landing composer (T10 chain)", () => {
-		const req = { seq: 3, text: "plan the week" };
-		render(<ZeroTabLanding {...makeProps({ pasteAndSendRequest: req })} />);
-		expect(h.props!.pasteAndSendRequest).toBe(req);
+		const req = [{ seq: 3, text: "plan the week" }];
+		render(<ZeroTabLanding {...makeProps({ pasteAndSendRequests: req })} />);
+		expect(h.props!.pasteAndSendRequests).toBe(req);
 		expect(h.props!.launches).toBe(true);
 	});
 

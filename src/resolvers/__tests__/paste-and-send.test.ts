@@ -118,3 +118,42 @@ describe("isComposerFocusedForTyping", () => {
 		).toBe(false);
 	});
 });
+
+import {
+	appendPasteAndSendRequest,
+	unseenPasteAndSendRequests,
+	lastPasteAndSendSeq,
+	PASTE_AND_SEND_REQUEST_CAP,
+} from "../paste-and-send";
+
+describe("paste-and-send request list", () => {
+	it("appends with increasing seqs and caps the list", () => {
+		let list = appendPasteAndSendRequest(undefined, "a");
+		list = appendPasteAndSendRequest(list, "b");
+		expect(list).toEqual([
+			{ seq: 1, text: "a" },
+			{ seq: 2, text: "b" },
+		]);
+		for (let i = 0; i < 20; i++) list = appendPasteAndSendRequest(list, "x");
+		expect(list).toHaveLength(PASTE_AND_SEND_REQUEST_CAP);
+		expect(lastPasteAndSendSeq(list)).toBe(22);
+	});
+	it("unseen: first unhandled, count of the rest, new mark", () => {
+		const list = [
+			{ seq: 1, text: "a" },
+			{ seq: 2, text: "b" },
+			{ seq: 3, text: "c" },
+		];
+		expect(unseenPasteAndSendRequests(list, 1)).toEqual({
+			first: { seq: 2, text: "b" },
+			dropped: 1,
+			maxSeq: 3,
+		});
+		expect(unseenPasteAndSendRequests(list, 3)).toEqual({
+			first: null,
+			dropped: 0,
+			maxSeq: 3,
+		});
+		expect(lastPasteAndSendSeq(undefined)).toBe(0);
+	});
+});

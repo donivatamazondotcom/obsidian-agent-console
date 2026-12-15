@@ -1,3 +1,7 @@
+import {
+	appendPasteAndSendRequest,
+	type PasteAndSendRequest,
+} from "../resolvers/paste-and-send";
 import { findSessionRecord } from "../utils/session-record-key";
 import type { SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
@@ -3524,8 +3528,8 @@ export function ChatPanel({
 	// focus the composer + insert ! via InputArea's handleSearchAll.
 	const [qpSearchSignal, setQpSearchSignal] = useState(0);
 	// Paste and send ([[Agent Console Paste and Go]]): each command run bumps seq.
-	const [pasteAndSendRequest, setPasteAndSendRequest] = useState<
-		{ seq: number; text: string } | undefined
+	const [pasteAndSendRequests, setPasteAndSendRequests] = useState<
+		PasteAndSendRequest[] | undefined
 	>(undefined);
 
 	// Consume a one-shot newTab seed: this tab was just spawned by a `newTab`
@@ -3720,10 +3724,9 @@ export function ChatPanel({
 				runQuickPromptRef.current(prompt, opts),
 			startQuickPromptSearch: () => setQpSearchSignal((n) => n + 1),
 			pasteAndSend: (text) =>
-				setPasteAndSendRequest((prev) => ({
-					seq: (prev?.seq ?? 0) + 1,
-					text,
-				})),
+				setPasteAndSendRequests((prev) =>
+					appendPasteAndSendRequest(prev, text),
+				),
 			saveComposerAsQuickPrompt: () => {
 				const text = inputValueRef.current;
 				void plugin.createQuickPromptNote({
@@ -4060,7 +4063,7 @@ export function ChatPanel({
 			messages={messages}
 			isActive={isActive}
 			quickPromptSearchSignal={qpSearchSignal}
-			pasteAndSendRequest={pasteAndSendRequest}
+			pasteAndSendRequests={pasteAndSendRequests}
 			hasQuickPrompts={quickPrompts.prompts.length > 0}
 			onRunQuickPrompt={(prompt, gesture, composerAfterStrip) => {
 				// QP-I13: a ! picker fire still has the `!query` token in the
