@@ -222,8 +222,13 @@ const strip = ({ id: _id, ...rest }: AttachedFile) => rest;
  * Track every image read the composer starts from here on (I418). jsdom's
  * FileReader delivers `load` a few event-loop hops later, so a fixed sleep
  * races it under CPU load. `settled()` waits until each read has ended, then
- * one macrotask so the composer's await chain after the read finishes too.
+ * a 20 ms tail so a result the composer appends after further async steps
+ * still lands before the assertion.
  * The spy is removed by `vi.restoreAllMocks()` in afterEach.
+ * It spies on FileReader.readAsDataURL, which is how InputArea's fileToBase64
+ * reads images. If that read path changes, update this helper; `count() === 0`
+ * in the absence tests means the spy no longer sees the read, not that the
+ * composer broke.
  */
 function trackImageReads() {
 	const reads: Promise<void>[] = [];
@@ -244,7 +249,9 @@ function trackImageReads() {
 		async settled() {
 			await act(async () => {
 				await Promise.all(reads);
-				await new Promise((r) => window.setTimeout(r, 0));
+				// A fixed tail after the gate (not instead of it): long enough that
+				// a stale result appended a few hops after the read still shows up.
+				await new Promise((r) => window.setTimeout(r, 20));
 			});
 		},
 	};
