@@ -9,7 +9,7 @@
  * for a pick AND for a drop of the same file.
  */
 import { describe, expect, it, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { render, cleanup, act, fireEvent } from "@testing-library/react";
+import { render, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { Notice } from "obsidian";
 
@@ -218,6 +218,45 @@ async function pasteFiles(c: HTMLElement, files: File[]) {
 
 const strip = ({ id: _id, ...rest }: AttachedFile) => rest;
 
+/**
+ * Track every image read the composer starts from here on (I418). jsdom's
+ * FileReader delivers `load` a few event-loop hops later, so a fixed sleep
+ * races it under CPU load. `settled()` waits until each read has ended, then
+ * a 20 ms tail so a result the composer appends after further async steps
+ * still lands before the assertion.
+ * The spy is removed by `vi.restoreAllMocks()` in afterEach.
+ * It spies on FileReader.readAsDataURL, which is how InputArea's fileToBase64
+ * reads images. If that read path changes, update this helper; `count() === 0`
+ * in the absence tests means the spy no longer sees the read, not that the
+ * composer broke.
+ */
+function trackImageReads() {
+	const reads: Promise<void>[] = [];
+	const original = FileReader.prototype.readAsDataURL;
+	vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (
+		this: FileReader,
+		blob: Blob,
+	) {
+		reads.push(
+			new Promise<void>((resolve) => {
+				this.addEventListener("loadend", () => resolve(), { once: true });
+			}),
+		);
+		original.call(this, blob);
+	});
+	return {
+		count: () => reads.length,
+		async settled() {
+			await act(async () => {
+				await Promise.all(reads);
+				// A fixed tail after the gate (not instead of it): long enough that
+				// a stale result appended a few hops after the read still shows up.
+				await new Promise((r) => window.setTimeout(r, 20));
+			});
+		},
+	};
+}
+
 /** Let mount effects (including the composer's activation focus) run. */
 async function settle() {
 	await act(async () => {
@@ -261,12 +300,12 @@ describe("attach button — picking attaches exactly what a drop attaches", () =
 		it(`pick: ${tc.name}`, async () => {
 			const h = renderHarness(tc.props);
 			await pick(h.container, [tc.file()]);
-			expect(h.last().map(strip)).toEqual([tc.expected]);
+			await waitFor(() => expect(h.last().map(strip)).toEqual([tc.expected]));
 		});
 		it(`drop: ${tc.name}`, async () => {
 			const h = renderHarness(tc.props);
 			await drop(h.container, [tc.file()]);
-			expect(h.last().map(strip)).toEqual([tc.expected]);
+			await waitFor(() => expect(h.last().map(strip)).toEqual([tc.expected]));
 		});
 	}
 
@@ -366,11 +405,8 @@ describe("queued message: nothing gets in or out (I319)", () => {
 		h.rerender(
 			<Harness onList={(l) => h.lists.push(l)} supportsImages={true} isQueued={true} />,
 		);
-		await act(async () => {
-			await new Promise((r) => window.setTimeout(r, 10));
-		});
+		await waitFor(() => expect(noticeTexts()).toEqual([QUEUED_NOTICE]));
 		expect(h.last()).toEqual([]);
-		expect(noticeTexts()).toEqual([QUEUED_NOTICE]);
 	});
 
 	it("dragging over while queued doesn't light up the drop target", async () => {
@@ -393,9 +429,7 @@ describe("overlapping attaches keep every result", () => {
 			});
 		});
 		await pick(h.container, [textFile()]);
-		await act(async () => {
-			await new Promise((r) => window.setTimeout(r, 10));
-		});
+		await waitFor(() => expect(h.last()).toHaveLength(2));
 		expect(h.last().map(strip)).toEqual(
 			expect.arrayContaining([TEXT_EXPECTED, PNG_INLINE_EXPECTED]),
 		);
@@ -404,6 +438,7 @@ describe("overlapping attaches keep every result", () => {
 
 	it("an image still converting across an agent switch is dropped", async () => {
 		const h = renderHarness({ supportsImages: true });
+		const reads = trackImageReads();
 		await act(async () => {
 			fireEvent.drop(inputBox(h.container), {
 				dataTransfer: { files: [pngFile()], types: ["Files"] },
@@ -412,9 +447,8 @@ describe("overlapping attaches keep every result", () => {
 		h.rerender(
 			<Harness onList={(l) => h.lists.push(l)} supportsImages={true} agentId="codex-acp" />,
 		);
-		await act(async () => {
-			await new Promise((r) => window.setTimeout(r, 10));
-		});
+		await reads.settled();
+		expect(reads.count()).toBe(1);
 		expect(h.last()).toEqual([]);
 	});
 });
@@ -663,15 +697,15 @@ describe("queueing in the same tick as an attach (I319, review L2)", () => {
 			initialFiles: [{ id: "a", ...TEXT_EXPECTED } as AttachedFile],
 		});
 		await settle();
+		const reads = trackImageReads();
 		await act(async () => {
 			fireEvent.drop(inputBox(h.container), {
 				dataTransfer: { files: [pngFile()], types: ["Files"] },
 			});
 			fireEvent.keyDown(textarea(h.container), { key: "Enter" });
 		});
-		await act(async () => {
-			await new Promise((r) => window.setTimeout(r, 20));
-		});
+		await reads.settled();
+		expect(reads.count()).toBe(1);
 		expect(onQueueMessage).toHaveBeenCalledTimes(1);
 		const [content, files] = onQueueMessage.mock.calls[0] as [string, AttachedFile[]];
 		expect(content).toBe("look");
