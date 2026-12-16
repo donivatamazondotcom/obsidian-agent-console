@@ -25,6 +25,7 @@ const APPROVED =
 	"Each helper costs about as much as a separate chat, so use them when the parallel depth is worth it. " +
 	"Stay in this chat for small, quick or step-by-step work, and for anything that depends on the conversation so far. " +
 	"A helper starts as a new session from the prompt you give it, so make that prompt self-contained: the goal, the context it needs, the files it may change, and what to send back. " +
+	"Start each helper's prompt with a short plain first line naming its part of the work, such as Review Docs/Sessions, because that line becomes the helper's name. " +
 	"If a helper request is declined, it may be the helper limit or the user's choice: don't retry it, do that part here or ask the user. " +
 	"Helpers share this folder with you, so give each one its own files, or tasks that only read, and don't edit those files yourself while they work. " +
 	"A result that arrives after your turn ends starts a new turn; one that arrives while you're working comes into that turn, so include it in your reply. " +
