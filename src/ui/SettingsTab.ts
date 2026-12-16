@@ -77,6 +77,7 @@ import {
 	resolveUniqueAgentId,
 	resolveAgentKiroEngine,
 	setKiroSessionTool,
+	resolveAgentSessionTools,
 } from "../services/session-helpers";
 import {
 	type BuiltInAgentKey,
@@ -241,7 +242,20 @@ export class AgentClientSettingTab extends PluginSettingTab {
 				obsidianSystemPrompt: { ...this.plugin.settings.obsidianSystemPrompt, ...patch },
 			});
 		};
-		const hcbComposed = (appendOverride?: string): string => {
+		// The preview shows the helper block when some agent would state "Start
+		// helper sessions" on a new chat; the full-prompt seed never holds it,
+		// because a full prompt goes to every chat
+		// ([[Obsidian System Prompt – helper sessions block]] § 3).
+		const anyAgentStartsHelpers = (): boolean => {
+			const s = this.plugin.settings;
+			return [s.kiro.id, ...s.customAgents.map((a) => a.id)].some(
+				(id) => resolveAgentSessionTools(s, id).local === true,
+			);
+		};
+		const hcbComposed = (
+			appendOverride?: string,
+			forSeed = false,
+		): string => {
 			const cur = hcb();
 			const base =
 				composeObsidianSystemPrompt(
@@ -250,6 +264,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						cwd: hcbVaultRoot,
 						vaultRoot: hcbVaultRoot,
 						replyLanguageName: getReplyLanguage()?.englishName ?? null,
+						helperSessions: !forSeed && anyAgentStartsHelpers(),
 					},
 				) ?? "";
 			const add = (appendOverride ?? cur.appendText ?? "").trim();
@@ -335,6 +350,11 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						"interactiveButtons",
 					);
 					blockToggle(
+						t("settings.obsidianPrompt.helperSessions.name"),
+						t("settings.obsidianPrompt.helperSessions.desc"),
+						"helperSessions",
+					);
+					blockToggle(
 						t("settings.obsidianPrompt.respondInLanguage.name"),
 						t("settings.obsidianPrompt.respondInLanguage.desc"),
 						"respondInLanguage",
@@ -359,7 +379,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						.setDesc(t("settings.editTheFullPrompt.desc"))
 						.addButton((btn) =>
 							btn.setButtonText(t("settings.editTheFullPrompt.button")).onClick(async () => {
-								const seeded = hcbComposed(appendTa?.inputEl?.value);
+								const seeded = hcbComposed(appendTa?.inputEl?.value, true);
 								this.pendingFocusObsidianFullPrompt = true;
 								await setHcb({ mode: "full", customText: seeded });
 								this.rerender();

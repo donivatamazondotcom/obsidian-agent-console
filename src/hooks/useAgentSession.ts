@@ -33,6 +33,7 @@ import {
 	buildAgentConfigWithApiKey,
 	createInitialSession,
 	resolveAgentSessionTools,
+	statedSessionTools,
 } from "../services/session-helpers";
 import {
 	applyLegacyValue,
@@ -350,6 +351,7 @@ export function useAgentSession(
 				sessionId: null,
 				state: "initializing",
 				unmetModeRequest: undefined,
+				helperSessionsOn: false,
 				agentId: agentId,
 				agentDisplayName: currentAgent.displayName,
 				authMethods: [],
@@ -435,14 +437,15 @@ export function useAgentSession(
 					modelId: savedPicks.model,
 					effortLevel: savedPicks.thoughtLevel,
 				};
+				// The tools that actually go on session/new; the helper block is
+				// gated on these, not on the setting (statedSessionTools).
+				const stated = statedSessionTools(picksAsInputs, sessionTools);
 				const sessionResult = picksAsInputs
-					? sessionTools.awareness === true ||
-						sessionTools.local === true ||
-						sessionTools.messaging === true
+					? Object.keys(stated).length > 0
 						? await agentClient.newSession(
 								effectiveCwd,
 								initialPicks,
-								sessionTools,
+								stated,
 							)
 						: await agentClient.newSession(effectiveCwd, initialPicks)
 					: await agentClient.newSession(effectiveCwd);
@@ -544,6 +547,7 @@ export function useAgentSession(
 					...prev,
 					sessionId: sessionResult.sessionId,
 					state: "ready",
+					helperSessionsOn: stated.local === true,
 					// A start that finishes after an agent switch reports nothing for
 					// the new agent: the switch already said why the prompt came back.
 					unmetModeRequest:
@@ -760,6 +764,7 @@ export function useAgentSession(
 				agentDisplayName: nextAgent.displayName,
 				sessionId: null,
 				state: "disconnected",
+				helperSessionsOn: false,
 				authMethods: [],
 				availableCommands: undefined,
 				modes: undefined,
@@ -869,6 +874,9 @@ export function useAgentSession(
 				// A reconnect has no unmet request: otherwise the first send after
 				// an idle release or a reload bounces back to the composer (I322).
 				unmetModeRequest: undefined,
+				// Agent Console didn't create this session, so it has no fact
+				// about its tools (helper-sessions block § 2).
+				helperSessionsOn: false,
 				modes: finalModes ?? prev.modes,
 				models: finalModels ?? prev.models,
 				configOptions: finalConfigOptions ?? prev.configOptions,

@@ -150,6 +150,13 @@ export interface PreparePromptInput {
 	 */
 	replyLanguageName?: string | null;
 
+	/**
+	 * The receiving session was created with "Start helper sessions" stated on
+	 * its session/new (`ChatSession.helperSessionsOn`). Turns on the
+	 * helper-sessions block ([[Obsidian System Prompt – helper sessions block]]).
+	 */
+	helperSessionsOn?: boolean;
+
 	// --- Context Note Lifecycle (new system) ---
 	// When contextNotes is provided, buildContextBlocks is used instead of autoMention.
 
@@ -414,6 +421,7 @@ export function buildObsidianSystemPrompt(
 			cwd: input.workingDirectory ?? input.vaultBasePath,
 			vaultRoot: input.vaultRootPath ?? input.vaultBasePath,
 			replyLanguageName: input.replyLanguageName ?? null,
+			helperSessions: input.helperSessionsOn === true,
 		},
 	);
 }

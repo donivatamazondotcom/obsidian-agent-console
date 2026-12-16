@@ -156,7 +156,7 @@ export const en = {
 	"settings.yourVaultContext.desc":
 		"Your own notes for the agent — where things live, naming and linking conventions, the tone you prefer. Added to the end of the prompt, and the same for every chat in this vault.",
 	"settings.editTheFullPrompt.desc":
-		"Advanced: take over the whole prompt by hand. Opens pre-filled with the text shown below.",
+		"Advanced: take over the whole prompt by hand. Opens pre-filled with the text shown below. The helper sessions guidance isn't included; a full prompt can't tell which chats have helpers.",
 	"settings.fullPrompt.desc":
 		"You're editing the entire prompt by hand. Your switches are baked into this text and no longer apply; the preview below shows exactly what gets sent.",
 	"settings.backToOptions.desc":
@@ -246,7 +246,7 @@ export const en = {
 		"Lets the agent list and search your other Kiro sessions, read their saved summaries, and keep this chat's own title, summary, status and decisions up to date so your other sessions can find it. It can't change or run other sessions. Changes apply to new chats.",
 	"settings.kiroSessionTools.local.name": "Start helper sessions",
 	"settings.kiroSessionTools.local.desc":
-		"Lets the agent start helper sessions. Each one shows in a Helpers list above the chat, where you can see what it's doing, stop it or open it as a tab. Its approval requests appear in this chat. Kiro asks before each one unless Auto-allow is on. Helpers work in the same folder and can edit the same files, and 'Always allow' choices you make in this chat also apply to them. Changes apply to new chats.",
+		"Lets the agent start helper sessions. Each one shows in a Helpers list above the chat, where you can see what it's doing, stop it or open it as a tab. Its approval requests appear in this chat until you open its tab. Kiro asks before each one unless Auto-allow is on. Helpers work in the same folder and can edit the same files, and 'Always allow' choices you make in this chat also apply to them. Changes apply to new chats.",
 	"settings.kiroSessionTools.messaging.name": "Message other sessions",
 	"settings.kiroSessionTools.messaging.desc":
 		"Lets this session message sessions it didn't start. Works only between sessions in the same Kiro process, which today means a tab and its helpers. Changes apply to new chats.",
@@ -330,6 +330,9 @@ export const en = {
 		"Offer clickable choices",
 	"settings.obsidianPrompt.interactiveButtons.desc":
 		"Steers the agent towards unambiguous clickable choices, but increases per-message token use by roughly 3-6%.",
+	"settings.obsidianPrompt.helperSessions.name": "Guide helper sessions",
+	"settings.obsidianPrompt.helperSessions.desc":
+		"Tells the agent when helper sessions are worth starting and how to brief them. Sent only to chats started with Start helper sessions on (Kiro CLI, V3 engine).",
 	"settings.obsidianPrompt.respondInLanguage.name": "Reply in my language",
 	"settings.obsidianPrompt.respondInLanguage.desc":
 		"When Agent Console is not in English, ask the agent to reply — and name new tabs — in your language. It still follows along if you write in another language or ask it to switch.",

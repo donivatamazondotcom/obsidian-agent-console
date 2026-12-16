@@ -2,12 +2,13 @@
 
 When you start a chat, Agent Console gives the agent a short note about where it's running — so it acts like a natural part of Obsidian from the very first message, without you having to explain your setup.
 
-By default the agent is told five things:
+By default the agent is told six things:
 
 - **It's running in Obsidian** — so it knows the app it's working inside.
 - **How your replies are shown** — your messages render as Obsidian-flavored Markdown, so the agent uses clickable `[[links]]`, math, callouts, and Mermaid diagrams. It's also told the conventions to use when it writes notes: callouts, task lists, tags, and frontmatter.
 - **Its working folder** — the folder this chat is working in.
 - **It can offer clickable choices** — when the agent has a small set of options for you, it can show them as buttons in its reply. See [Clickable choices](/usage/interactive-buttons).
+- **When to use helper sessions** — the agent is told when helpers are worth starting, how to brief them and how to handle their results. This one is only sent when the chat was started with **Start helper sessions** on (Kiro CLI, V3 engine). See [Helper sessions](/usage/helper-sessions).
 - **It can work with your notes** — the agent is told it can read and edit your notes to build things with you. This one is only sent when the chat is running inside your vault, so the agent is never told it can touch notes it can't actually reach.
 
 This happens once, on the first message of each chat. Later messages don't repeat it.
@@ -32,7 +33,7 @@ The **What gets sent** box is a read-only preview of the exact text the agent re
 
 ## Write the whole prompt yourself
 
-Want full control? **Edit full prompt…** opens an editable box pre-filled with the exact text the switches would send. From there you edit the prompt by hand — the switches are baked into the text and no longer apply. The **What gets sent** preview keeps mirroring your edits live. **Back to options** returns to the switches, and your hand-edited text is kept in case you come back.
+Want full control? **Edit full prompt…** opens an editable box pre-filled with the exact text the switches would send, except the helper sessions guidance: a full prompt goes to every chat, so it can't tell which chats have helpers. From there you edit the prompt by hand — the switches are baked into the text and no longer apply. The **What gets sent** preview keeps mirroring your edits live. **Back to options** returns to the switches, and your hand-edited text is kept in case you come back.
 
 ## Start over
 

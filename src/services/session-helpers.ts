@@ -316,6 +316,22 @@ export function resolveAgentSessionTools(
 }
 
 /**
+ * The session tools that actually go on `session/new`
+ * ([[Obsidian System Prompt – helper sessions block]] § 2): none unless the
+ * agent takes picks as inputs (Kiro V3) and at least one tool is on. The
+ * helper-sessions system prompt block is gated on this result.
+ */
+export function statedSessionTools(
+	picksAsInputs: boolean,
+	tools: InitialSessionTools,
+): InitialSessionTools {
+	if (!picksAsInputs) return {};
+	const any =
+		tools.awareness === true || tools.local === true || tools.messaging === true;
+	return any ? tools : {};
+}
+
+/**
  * One session-tools toggle's write (§ Slice (a) UI): set or clear `key`
  * only, keeping the others; undefined once every key is off, so the field
  * is removed then.

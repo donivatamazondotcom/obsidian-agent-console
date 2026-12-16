@@ -8,6 +8,8 @@ Let a Kiro CLI chat hand parts of a job to helper sessions that work at the same
 2. Turn on **Start helper sessions**.
 3. Start a new chat. The setting applies to chats you start after changing it.
 
+New chats with helper sessions on also tell the agent when a helper is worth starting and how to brief one (see [Obsidian system prompt](./obsidian-context.md)).
+
 Helper sessions need the V3 engine (see [Choose the engine](../agent-setup/kiro-cli.md#choose-the-engine)). On **V2 (legacy)** the toggle is greyed out with "Needs the V3 engine".
 
 ## Starting a helper
@@ -22,7 +24,7 @@ Helpers can also edit the same files at the same time, and nothing keeps their e
 
 While a chat has helpers, a **Helpers** list sits above the message box. Its header shows how many are working and how many need your approval, and you can collapse it. Each helper has one row:
 
-- its title (click it to open the helper as a tab). If you rename the helper, the new name shows here, on **Open helper** and in the helper's later requests;
+- its title (click it to open the helper as a tab). A helper is named from the first line of the prompt that started it. If you rename the helper, the new name shows here, on **Open helper** and in the helper's later requests;
 - what it's doing: **Working**, **Needs approval**, **Done**, **Stopped**, **Error** or **No turn yet**;
 - how long it has been in that state;
 - **Stop**, while it works or waits;
@@ -30,7 +32,7 @@ While a chat has helpers, a **Helpers** list sits above the message box. Its hea
 
 Hover a row to see the helper's latest activity.
 
-A helper's approval requests appear in the chat that started it, as **Helper ‹title› wants to: ‹action›**. Answer them there. **Review** scrolls to the request.
+While a helper has no tab open, its approval requests appear in the chat that started it, as **Helper ‹title› wants to: ‹action›**. Answer them there. **Review** scrolls to the request. Once you open its tab, new requests appear there.
 
 ## Opening a helper as a tab
 
@@ -48,6 +50,8 @@ Helpers are saved like other chats, so you can also open one from Session Histor
 ## When the chat that started them closes
 
 Helpers run in the Kiro process of the chat that started them. If you close that chat, start a new chat in it, switch its agent or reload it while helpers are working, Agent Console asks first, then stops them and adds a row: "Stopped ‹N› helper sessions." Closing the whole panel from its tab menu, or with Obsidian's **Close all**, can't ask first: it stops them too.
+
+Quitting Obsidian, or reloading, updating or turning off Agent Console, ends their work too, with no row in the chat. Their results won't arrive, so tell the agent to go on without them.
 
 ## Messages between sessions
 

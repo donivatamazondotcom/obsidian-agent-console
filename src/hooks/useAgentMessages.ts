@@ -1324,6 +1324,8 @@ export function useAgentMessages(
 							: undefined,
 					titleStrategy: settingsAccess.getSnapshot().titleStrategy,
 					replyLanguageName: getReplyLanguage()?.englishName ?? null,
+					// The session's own fact, not the current setting.
+					helperSessionsOn: session.helperSessionsOn === true,
 					obsidianSystemPrompt:
 						settingsAccess.getSnapshot().obsidianSystemPrompt,
 					workingDirectory: options.workingDirectory,
@@ -1521,6 +1523,7 @@ export function useAgentMessages(
 			session.sessionId,
 			session.authMethods,
 			session.promptCapabilities,
+			session.helperSessionsOn,
 			shouldConvertToWsl,
 			addMessage,
 			setErrorInfo,
