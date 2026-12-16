@@ -32,7 +32,7 @@ Kiro can start a turn in a chat on its own, for example when another session sen
 The same section has two more toggles:
 
 - **Start helper sessions**, on by default, lets the agent start helper sessions that work beside this chat. See [Helper Sessions](./helper-sessions.md).
-- **Message other sessions**, off by default, lets this chat message sessions it didn't start. It works only between sessions in the same Kiro process, which today means a chat and its helpers.
+- **Message other sessions**, off by default, lets this chat message sessions it didn't start. It reaches sessions in the same Kiro process, which today means a chat and its helpers, and sessions that aren't running, such as a closed chat or one [asleep to save memory](./tabbed-sessions.md#sleeping-tabs). It can't reach another chat that's awake. A session that wasn't running wakes and runs a turn in this chat's Kiro process. That turn uses credits, but no tab shows it, even after you reopen the session.
 
 ## Example
 
