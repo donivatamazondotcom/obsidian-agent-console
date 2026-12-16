@@ -38,6 +38,7 @@ import {
 	findSessionRecord,
 	newRecordId,
 	withoutHelperFields,
+	withPriorSessionId,
 } from "./session-record";
 
 /**
@@ -181,8 +182,13 @@ export class SessionStore {
 			}
 			await this.port.saveSession({
 				// b3: a fallback to a new session is no longer that helper.
+				// b3 delta-3: the old ID stays a root for its earlier helpers.
 				...(existing.sessionId !== params.sessionId
-					? withoutHelperFields(existing)
+					? withPriorSessionId(
+							withoutHelperFields(existing),
+							existing.sessionId,
+							params.sessionId,
+						)
 					: existing),
 				sessionId: params.sessionId,
 				...(params.kiroEngine ? { kiroEngine: params.kiroEngine } : {}),
@@ -347,6 +353,7 @@ export class SessionStore {
 					...existing,
 					helperOf: existing.helperOf ?? params.parentSessionId,
 					helperStale: (existing.helperStale ?? 0) + 1,
+					helperLinks: (existing.helperLinks ?? 0) + 1,
 				});
 				return existing.recordId;
 			}
@@ -362,8 +369,60 @@ export class SessionStore {
 				updatedAt: now,
 				helperOf: params.parentSessionId,
 				helperStale: 1,
+				helperLinks: 1,
 			});
 			return recordId;
+		});
+	}
+
+	/**
+	 * b3 delta-3: a link that attached a tab in place (no `recordHelperLink`
+	 * write): raise `helperLinks` and set `helperOf` when it is missing.
+	 * Keeps recency. Writes nothing when no record holds the session.
+	 */
+	noteHelperLinked(sessionId: string, parentSessionId: string): Promise<void> {
+		return this.enqueue(async () => {
+			const existing = this.find({ sessionId });
+			if (!existing) return;
+			await this.port.saveSession({
+				...existing,
+				helperOf: existing.helperOf ?? (parentSessionId || undefined),
+				helperLinks: (existing.helperLinks ?? 0) + 1,
+			});
+		});
+	}
+
+	/**
+	 * b3 delta-3, Clear on an earlier helper's tray row: hide it until the
+	 * next link (`helperTrayHiddenAt` = the current `helperLinks ?? 0`).
+	 * Keeps recency; skips an ID with no record.
+	 */
+	hideHelperRow(sessionId: string): Promise<void> {
+		return this.enqueue(async () => {
+			const existing = this.find({ sessionId });
+			if (!existing) return;
+			await this.port.saveSession({
+				...existing,
+				helperTrayHiddenAt: existing.helperLinks ?? 0,
+			});
+		});
+	}
+
+	/**
+	 * b3 delta-3 §14: the parent's agent was told these helpers aren't
+	 * running. `helperEndNoted` rises to each given link count, never falls.
+	 */
+	markHelperEndsNoted(
+		entries: readonly { sessionId: string; links: number }[],
+	): Promise<void> {
+		return this.enqueue(async () => {
+			for (const entry of entries) {
+				const existing = this.find({ sessionId: entry.sessionId });
+				if (!existing) continue;
+				const next = Math.max(existing.helperEndNoted ?? 0, entry.links);
+				if (existing.helperEndNoted === next) continue;
+				await this.port.saveSession({ ...existing, helperEndNoted: next });
+			}
 		});
 	}
 

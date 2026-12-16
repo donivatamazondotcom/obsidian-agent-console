@@ -118,6 +118,9 @@ function TrayAsChatPanelFeedsIt({ plugin, rows }: { plugin: AgentClientPlugin; r
 			onOpenHelper={() => {}}
 			onReview={() => {}}
 			onStop={() => {}}
+			chatSessionId={null}
+			chatRecordId={null}
+			onClear={() => {}}
 			now={() => 0}
 		/>
 	);

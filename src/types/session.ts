@@ -977,6 +977,27 @@ export interface SavedSessionInfo {
 	 * 0). Only rises. The record is stale while `helperStale > helperSynced`.
 	 */
 	helperSynced?: number;
+	/**
+	 * b3 delta-3: links the view saw for this helper (both branches of the
+	 * `linked` handler). Only rises. Tab releases don't touch it.
+	 */
+	helperLinks?: number;
+	/**
+	 * b3 delta-3: the `helperLinks` value at the user's Clear. The tray row
+	 * stays hidden while `helperLinks ?? 0` still equals it.
+	 */
+	helperTrayHiddenAt?: number;
+	/**
+	 * b3 delta-3: the highest `helperLinks` value the parent's agent was told
+	 * this helper isn't running (§14). Only rises.
+	 */
+	helperEndNoted?: number;
+	/**
+	 * b3 delta-3: session IDs this chat's record moved away from (fallbacks
+	 * and turn-save moves), oldest first, at most 20, never the record's own
+	 * `sessionId`. Roots for the chat's earlier helpers.
+	 */
+	priorSessionIds?: string[];
 }
 /**
  * Domain Models for Agent Initialization Results

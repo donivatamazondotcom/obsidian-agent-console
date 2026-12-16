@@ -2493,10 +2493,17 @@ button.agent-client-helper-tray-title:hover {
 }
 
 .agent-client-helper-tray-review,
-.agent-client-helper-tray-stop {
+.agent-client-helper-tray-stop,
+.agent-client-helper-tray-clear {
 	height: 20px;
 	padding: 0 var(--size-4-2);
 	font-size: var(--font-ui-smaller);
+}
+
+/* b3 delta-3 §12: an earlier helper's icon, muted (its shape, not color,
+ * tells it apart). */
+.agent-client-helper-tray-not-running {
+	color: var(--text-faint);
 }
 
 /* Review (§12): the request row it went to, briefly. An outline in the

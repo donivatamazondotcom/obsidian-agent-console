@@ -38,6 +38,12 @@ While a chat has helpers, a **Helpers** list sits above the message box. Its hea
 
 Hover a row to see the helper's latest activity.
 
+### After a restart
+
+The list also shows the chat's helpers that its current Kiro process doesn't run, for example after you quit Obsidian or reload Agent Console. They come first, as **Not running here**, with no time and no **Stop**. Click a title to open that helper and read what it did. **Clear** removes a row; the helper stays in Session History, and its row comes back if the chat messages it again. The header counts only the helpers that are running.
+
+On your next message, Agent Console tells the agent which helpers it started aren't running in its process, so it doesn't wait for results that won't come. A message that starts with `/` doesn't carry it; the next one does.
+
 While a helper has no tab open, its approval requests appear in the chat that started it, as **Helper ‹title› wants to: ‹action›**. Answer them there. **Review** scrolls to the request. Once you open its tab, new requests appear there.
 
 ## Opening a helper as a tab
@@ -57,7 +63,7 @@ Helpers are saved like other chats, so you can also open one from Session Histor
 
 Helpers run in the Kiro process of the chat that started them. If you close that chat, start a new chat in it, switch its agent or reload it while helpers are working, Agent Console asks first, then stops them and adds a row: "Stopped ‹N› helper sessions." Closing the whole panel from its tab menu, or with Obsidian's **Close all**, can't ask first: it stops them too.
 
-Quitting Obsidian, or reloading, updating or turning off Agent Console, ends their work too, with no row in the chat. Their results won't arrive, so tell the agent to go on without them.
+Quitting Obsidian, or reloading, updating or turning off Agent Console, ends their work too, with no row in the chat. Their results won't arrive. When the chat comes back, its Helpers list shows them as **Not running here**, and the agent is told on your next message (see [After a restart](#after-a-restart)).
 
 ## Messages between sessions
 

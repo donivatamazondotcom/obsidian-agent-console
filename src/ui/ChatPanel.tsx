@@ -2,6 +2,10 @@ import { findSessionRecord } from "../utils/session-record-key";
 import type { SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
 import { HelperTray } from "./HelperTray";
+import {
+	createHelperStatusPort,
+	type HelperStatusPort,
+} from "../services/helper-status-port";
 import { createHelperLinkPorts, createHelperTitleRule } from "./helper-link-ports";
 import { HelperLinkContext, type HelperLinkPorts } from "./ToolCallBlock";
 import { WorkingHereContext, type WorkingHerePorts } from "./MessageBubble";
@@ -1271,6 +1275,8 @@ export function ChatPanel({
 	// [[Agent-Spawned Sessions]] §2: the helper facts and steps the actions
 	// read, assigned each render once the lazy owner exists.
 	const helperTabRef = useRef<HelperTabActionPorts | null>(null);
+	// b3 delta-3 §14: set after the session hooks below; read at send time.
+	const helperStatusRef = useRef<HelperStatusPort | null>(null);
 	// The helper this tab runs or ran, from the attach signal until the tab
 	// leaves it (§2 The helper branch). Kept across a detach.
 	const helperIdRef = useRef<string | null>(null);
@@ -1307,6 +1313,7 @@ export function ChatPanel({
 		retirementRef,
 		helperTabRef,
 		parentHelpersRef,
+		helperStatusRef,
 	);
 
 	const {
@@ -4330,14 +4337,41 @@ export function ChatPanel({
 	);
 
 	// b3 §12: the tray, in the tab that owns a Kiro process (never attached).
+	// b3 delta-3: it also lists this chat's saved helpers that the process
+	// doesn't run, from the bound, kept or restored session ID.
+	const trayChatSessionId =
+		session.sessionId ?? lazySession.keptSessionId ?? restoredSessionId ?? null;
+	const trayChatSessionIdRef = useRef(trayChatSessionId);
+	trayChatSessionIdRef.current = trayChatSessionId;
+	const getRecordIdForStatus = sessionHistory.getRecordId;
+	helperStatusRef.current ??= createHelperStatusPort({
+		getSavedSessions: () => plugin.settingsService.getSavedSessions(),
+		getChatSessionId: () => trayChatSessionIdRef.current,
+		getChatRecordId: () => getRecordIdForStatus(),
+		getLiveIds: () => acpClient.getProcessHelperIds(),
+		isHeldByTab: (id) => plugin.viewRegistry.findSessionHolder(id) !== null,
+		markHelperEndsNoted: (entries) =>
+			plugin.settingsService.sessionStore.markHelperEndsNoted(entries),
+		onError: (err) =>
+			getLogger().warn("[ChatPanel] Noting helper ends failed:", err),
+	});
 	const helperTrayElement = acpClient.isAttached() ? null : (
 		<HelperTray
 			source={acpClient}
 			savedSessions={settings.savedSessions}
+			chatSessionId={trayChatSessionId}
+			chatRecordId={sessionHistory.getRecordId()}
 			isActive={isActive ?? false}
 			onOpenHelper={(id) => helperLinkPorts.openHelper(id)}
 			onReview={(id) => reviewHelperRequestRef.current(id)}
 			onStop={(id) => void acpClient.cancelHelper(id)}
+			onClear={(id) => {
+				void plugin.settingsService.sessionStore
+					.hideHelperRow(id)
+					.catch((err: unknown) =>
+						getLogger().warn("[ChatPanel] Hiding a helper row failed:", err),
+					);
+			}}
 		/>
 	);
 
