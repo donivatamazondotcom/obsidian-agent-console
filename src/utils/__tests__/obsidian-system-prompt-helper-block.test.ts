@@ -49,7 +49,7 @@ describe("helper sessions block (T1)", () => {
 		expect(HELPER_SESSIONS_BLOCK).toContain(
 			"to send its result with `send_message` to the `sessionId` on its task notification",
 		);
-		const mentions = [...HELPER_SESSIONS_BLOCK.matchAll(/'parent'/g)];
+		const mentions = [...HELPER_SESSIONS_BLOCK.matchAll(/['"`]parent['"`]/g)];
 		expect(mentions.length).toBeGreaterThan(0);
 		for (const m of mentions) {
 			expect(HELPER_SESSIONS_BLOCK.slice(Math.max(0, m.index - 7), m.index)).toBe("not to ");
