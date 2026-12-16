@@ -431,8 +431,8 @@ export function useAgentSession(
 				const picksAsInputs =
 					typeof agentClient.acceptsInitialConfigPicks === "function" &&
 					agentClient.acceptsInitialConfigPicks();
-				// Passed only when a toggle is on, so a default config's call is
-				// unchanged.
+				// Tools are passed only when one resolves on (Start helper
+				// sessions does by default on V3, I419).
 				const initialPicks = {
 					modelId: savedPicks.model,
 					effortLevel: savedPicks.thoughtLevel,

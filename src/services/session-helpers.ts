@@ -289,6 +289,32 @@ export function resolveAgentKiroEngine(
 }
 
 /**
+ * Defaults for the Kiro V3 session tools when a key is not stored (I419):
+ * "Start helper sessions" is on; "Find other sessions" and "Message other
+ * sessions" are off.
+ */
+export const KIRO_SESSION_TOOL_DEFAULTS: Required<KiroSessionToolsSettings> = {
+	awareness: false,
+	local: true,
+	messaging: false,
+};
+
+/**
+ * Each session tool's effective value: the stored value when there is one,
+ * else its default. The one decision both the `session/new` resolver and the
+ * Settings toggles read (I419).
+ */
+export function effectiveKiroSessionTools(
+	tools: KiroSessionToolsSettings | undefined,
+): Required<KiroSessionToolsSettings> {
+	return {
+		awareness: tools?.awareness ?? KIRO_SESSION_TOOL_DEFAULTS.awareness,
+		local: tools?.local ?? KIRO_SESSION_TOOL_DEFAULTS.local,
+		messaging: tools?.messaging ?? KIRO_SESSION_TOOL_DEFAULTS.messaging,
+	};
+}
+
+/**
  * Kiro V3 session tools to state on a NEW session for an agent, read from
  * live settings at call time ([[Agent-Spawned Sessions]] § Slice (a)).
  * Empty unless the agent resolves to V3 and, for a custom agent, its command
@@ -308,10 +334,11 @@ export function resolveAgentSessionTools(
 		if (!custom || !isKiroCliCommand(custom.command)) return {};
 		tools = custom.kiroSessionTools;
 	}
+	const on = effectiveKiroSessionTools(tools);
 	return {
-		...(tools?.awareness === true ? { awareness: true } : {}),
-		...(tools?.local === true ? { local: true } : {}),
-		...(tools?.messaging === true ? { messaging: true } : {}),
+		...(on.awareness ? { awareness: true } : {}),
+		...(on.local ? { local: true } : {}),
+		...(on.messaging ? { messaging: true } : {}),
 	};
 }
 
@@ -332,19 +359,16 @@ export function statedSessionTools(
 }
 
 /**
- * One session-tools toggle's write (§ Slice (a) UI): set or clear `key`
- * only, keeping the others; undefined once every key is off, so the field
- * is removed then.
+ * One session-tools toggle's write (§ Slice (a) UI): set `key` to `on`,
+ * keeping the others. Off is stored as `false` so it wins over a default
+ * of on (I419).
  */
 export function setKiroSessionTool(
 	tools: KiroSessionToolsSettings | undefined,
 	key: keyof KiroSessionToolsSettings,
 	on: boolean,
-): KiroSessionToolsSettings | undefined {
-	const next: KiroSessionToolsSettings = { ...tools };
-	if (on) next[key] = true;
-	else delete next[key];
-	return Object.keys(next).length > 0 ? next : undefined;
+): KiroSessionToolsSettings {
+	return { ...tools, [key]: on };
 }
 
 /**

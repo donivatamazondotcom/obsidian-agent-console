@@ -56,7 +56,9 @@ function makeSettings(saved: { model?: string; effort?: string }) {
 		kiro: { id: "kiro", displayName: "Kiro" },
 		opencode: { id: "opencode-acp", displayName: "OpenCode" },
 		antigravity: { id: "antigravity-acp", displayName: "Antigravity CLI", command: "agy", args: ["acp"], env: [], apiKeySecretId: "" },
-		customAgents: [{ id: AGENT, displayName: "Test Agent", command: "kiro-cli", args: ["acp"], env: [], engine: "v3" }],
+		// Session tools off (I419 made Start helper sessions default-on), so
+		// these picks tests see `newSession(cwd, picks)` with no tools argument.
+		customAgents: [{ id: AGENT, displayName: "Test Agent", command: "kiro-cli", args: ["acp"], env: [], engine: "v3", kiroSessionTools: { local: false } }],
 		lastUsedModels: saved.model ? { [AGENT]: saved.model } : {},
 		lastUsedModes: {},
 		lastUsedThoughtLevels: saved.effort ? { [AGENT]: saved.effort } : {},

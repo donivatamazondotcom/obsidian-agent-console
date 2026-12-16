@@ -15,7 +15,7 @@ import type { ISettingsAccess } from "../../services/settings-service";
 
 const AGENT = "kiro-v3-custom";
 
-function makeSettings(local: boolean) {
+function makeSettings(local: boolean | undefined) {
 	let settings: Record<string, unknown> = {
 		defaultAgentId: AGENT,
 		claude: { id: "claude", displayName: "Claude" },
@@ -27,7 +27,8 @@ function makeSettings(local: boolean) {
 		customAgents: [
 			{
 				id: AGENT, displayName: "Kiro V3", command: "kiro-cli", args: ["acp"], env: [], engine: "v3",
-				...(local ? { kiroSessionTools: { local: true } } : {}),
+				// undefined: nothing stored, the I419 default (on).
+				...(local === undefined ? {} : { kiroSessionTools: { local } }),
 			},
 		],
 		lastUsedModels: {}, lastUsedModes: {}, lastUsedThoughtLevels: {},
@@ -55,7 +56,7 @@ function makeClient(picksAsInputs: boolean) {
 	return { client, newSession };
 }
 
-function mount(local: boolean, picksAsInputs = true) {
+function mount(local: boolean | undefined, picksAsInputs = true) {
 	const { client, newSession } = makeClient(picksAsInputs);
 	const hook = renderHook(() =>
 		useAgentSession(client, makeSettings(local), "/cwd", () => {}, AGENT),
@@ -71,6 +72,15 @@ describe("helperSessionsOn session fact (T3)", () => {
 		});
 		expect(newSession).toHaveBeenCalledWith("/cwd", expect.anything(), { local: true });
 		expect(hook.result.current.session.sessionId).toBe("s1");
+		expect(hook.result.current.session.helperSessionsOn).toBe(true);
+	});
+
+	it("I419 T7: is true with no session tools stored (the default), so the first prompt carries the block", async () => {
+		const { hook, newSession } = mount(undefined);
+		await act(async () => {
+			await hook.result.current.createSession();
+		});
+		expect(newSession).toHaveBeenCalledWith("/cwd", expect.anything(), { local: true });
 		expect(hook.result.current.session.helperSessionsOn).toBe(true);
 	});
 

@@ -40,7 +40,7 @@ features:
     details: Start research in one tab, a draft in another, and a script fix in a third, then carry on while they run. Each tab keeps its own session, model, and mode, and its icon shows what the agent is up to – busy, waiting on you, finished while you were away, stopped early, or your last message failed.
   - icon: 🐝
     title: Your Chat's Helpers at a Glance
-    details: Turn on "Start helper sessions" and ask a new Kiro chat to compare three libraries. It can start a helper for each. A Helpers list shows what each one is doing, for how long, and which needs your approval. Stop one, or open it as a tab. Kiro asks before each helper starts, unless Auto-allow is on.
+    details: Ask a new Kiro chat to compare three libraries. It can start a helper for each. A Helpers list shows what each one is doing, for how long, and which needs your approval. Stop one, or open it as a tab. Kiro asks before each helper starts, unless Auto-allow is on.
   - icon: 🔦
     title: Find Any Open Chat in a Few Keystrokes
     details: Forty tabs open and you want last week's OAuth chat? Click the ˅ beside your tabs and type "oauth" – it finds the tab named "Auth refactor" by its saved title. Rows show when each chat was last used. Sort by that and close old chats right from the list. Bind the "Show tab list" command to a hotkey.

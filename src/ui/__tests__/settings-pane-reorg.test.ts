@@ -928,9 +928,19 @@ describe("Obsidian system prompt — helper sessions block (T6)", () => {
 	});
 
 	it("the preview hides it when no agent has Start helper sessions on", () => {
-		const { settings } = renderPane();
+		// I419: on by default, so "no agent has it on" means stored off.
+		const kiro = structuredClone(
+			(DEFAULT_SETTINGS as unknown as { kiro: Record<string, unknown> }).kiro,
+		);
+		const { settings } = renderPane({ kiro: { ...kiro, kiroSessionTools: { local: false } } });
 		const preview = find(settings, "What gets sent")!.comps.textarea;
 		expect(preview.getValue()).not.toContain(HELPER_LINE);
+	});
+
+	it("I419: the preview shows it for default settings (helpers on by default)", () => {
+		const { settings } = renderPane();
+		const preview = find(settings, "What gets sent")!.comps.textarea;
+		expect(preview.getValue()).toContain(HELPER_LINE);
 	});
 
 	it("the preview hides it when the toggle is off", () => {

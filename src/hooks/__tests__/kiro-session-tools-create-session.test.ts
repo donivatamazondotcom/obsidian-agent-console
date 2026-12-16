@@ -75,7 +75,8 @@ function makeClient() {
 describe("createSession states Kiro session tools from live settings", () => {
 	it("off: newSession gets no tools argument (call unchanged)", async () => {
 		const c = makeClient();
-		const s = makeSettings({});
+		// I419: off is an explicit false; nothing stored means helpers on.
+		const s = makeSettings({ kiroSessionTools: { local: false } });
 		const { result } = renderHook(() =>
 			useAgentSession(c.client, s.access, "/cwd", () => {}, KIRO),
 		);
@@ -96,7 +97,20 @@ describe("createSession states Kiro session tools from live settings", () => {
 		await act(async () => {
 			await result.current.createSession(KIRO);
 		});
-		expect((c.newSession.mock.calls[0] as unknown[])[2]).toEqual({ awareness: true });
+		// Start helper sessions is on by default (I419), so it joins awareness.
+		expect((c.newSession.mock.calls[0] as unknown[])[2]).toEqual({ awareness: true, local: true });
+	});
+
+	it("I419: with nothing stored, local is passed", async () => {
+		const c = makeClient();
+		const s = makeSettings({});
+		const { result } = renderHook(() =>
+			useAgentSession(c.client, s.access, "/cwd", () => {}, KIRO),
+		);
+		await act(async () => {
+			await result.current.createSession(KIRO);
+		});
+		expect((c.newSession.mock.calls[0] as unknown[])[2]).toEqual({ local: true });
 	});
 
 	// b3 commit 14: all three saved switches now reach newSession.

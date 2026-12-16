@@ -54,11 +54,12 @@ describe("readKiroSessionTools (T2)", () => {
 		});
 	});
 
-	it("drops non-true values and unknown keys, and is undefined when nothing is on", () => {
+	it("drops non-boolean values and unknown keys, and is undefined when no key is a boolean (I419)", () => {
 		expect(readKiroSessionTools({ local: true, messaging: "yes", other: true })).toEqual({
 			local: true,
 		});
-		expect(readKiroSessionTools({ awareness: false, local: 1 })).toBeUndefined();
+		expect(readKiroSessionTools({ awareness: false, local: 1 })).toEqual({ awareness: false });
+		expect(readKiroSessionTools({ local: 1 })).toBeUndefined();
 		expect(readKiroSessionTools(["local"])).toBeUndefined();
 	});
 
@@ -111,10 +112,10 @@ describe("resolveAgentSessionTools from saved settings", () => {
 });
 
 describe("setKiroSessionTool (T3)", () => {
-	it("turning Find other sessions off keeps local and messaging", () => {
+	it("turning Find other sessions off stores false and keeps local and messaging (I419)", () => {
 		expect(
 			setKiroSessionTool({ awareness: true, local: true, messaging: true }, "awareness", false),
-		).toEqual({ local: true, messaging: true });
+		).toEqual({ awareness: false, local: true, messaging: true });
 	});
 
 	it("turning one on adds only that key", () => {
@@ -125,8 +126,8 @@ describe("setKiroSessionTool (T3)", () => {
 		expect(setKiroSessionTool(undefined, "local", true)).toEqual({ local: true });
 	});
 
-	it("is undefined once every key is off", () => {
-		expect(setKiroSessionTool({ local: true }, "local", false)).toBeUndefined();
+	it("stores false once a key is turned off, never undefined (I419)", () => {
+		expect(setKiroSessionTool({ local: true }, "local", false)).toEqual({ local: false });
 	});
 });
 
@@ -196,11 +197,15 @@ describe("b2's dev override is removed", () => {
 });
 
 describe("useAgentSession launches with the saved tools (live wiring)", () => {
-	async function launch(tools: Record<string, true>) {
+	async function launch(tools?: Record<string, boolean>) {
 		const { renderHook, act } = await import("@testing-library/react");
 		const { vi } = await import("vitest");
 		const { useAgentSession } = await import("../../hooks/useAgentSession");
-		const s = v3Settings({ kiro: { engine: "v3", kiroSessionTools: tools } });
+		// No tools given: DEFAULT_SETTINGS as a new user has them (built-in Kiro
+		// on the Default engine, nothing stored; I419 T6).
+		const s = tools
+			? v3Settings({ kiro: { engine: "v3", kiroSessionTools: tools } })
+			: normalizeRawSettings({ kiroEngineDefaultMigrated: true }, DEFAULT_SETTINGS, idKey);
 		const initialize = vi.fn(async () => ({}));
 		const newSession = vi.fn(async () => ({ sessionId: "S1" }));
 		const agentClient = {
@@ -228,8 +233,22 @@ describe("useAgentSession launches with the saved tools (live wiring)", () => {
 		expect(newSession).toHaveBeenCalledWith("/vault", expect.anything(), { local: true });
 	});
 
-	it("messaging alone is passed to session/new, with no cap", async () => {
-		const { initialize, newSession } = await launch({ messaging: true });
+	it("I419 T6: with nothing stored, the Default-engine Kiro states local and gets the cap", async () => {
+		const { initialize, newSession } = await launch();
+		expect(initialize).toHaveBeenCalledWith(expect.objectContaining({ kiroDeliveryLimit: 200 }));
+		expect(newSession).toHaveBeenCalledWith("/vault", expect.anything(), { local: true });
+	});
+
+	it("I419: with local stored off, nothing is stated and there is no cap", async () => {
+		const { initialize, newSession } = await launch({ local: false });
+		expect(initialize).toHaveBeenCalledWith(
+			expect.not.objectContaining({ kiroDeliveryLimit: expect.anything() }),
+		);
+		expect((newSession.mock.calls[0] as unknown[]).length).toBe(2);
+	});
+
+	it("messaging alone (local off) is passed to session/new, with no cap", async () => {
+		const { initialize, newSession } = await launch({ local: false, messaging: true });
 		expect(initialize).toHaveBeenCalledWith(
 			expect.not.objectContaining({ kiroDeliveryLimit: expect.anything() }),
 		);

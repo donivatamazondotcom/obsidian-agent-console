@@ -111,23 +111,24 @@ export interface CustomAgentSettings extends BaseAgentSettings {
 	engine?: "v2" | "v3";
 	/**
 	 * Kiro V3 session tools this agent states on `session/new` (only when its
-	 * command is kiro-cli and it runs V3). Present only when a toggle is on.
+	 * command is kiro-cli and it runs V3). Absent means every toggle uses its
+	 * default (`KIRO_SESSION_TOOL_DEFAULTS`).
 	 * See [[Agent-Spawned Sessions]] § Slice (a).
 	 */
 	kiroSessionTools?: KiroSessionToolsSettings;
 }
 
 /**
- * Kiro V3 session tools a user turned on. Only `true` values are kept; the
- * slice (a) cut carries `awareness` alone.
+ * Kiro V3 session tools as the user set them. `true` and `false` are kept;
+ * an absent key uses `KIRO_SESSION_TOOL_DEFAULTS` (I419).
  */
 export interface KiroSessionToolsSettings {
 	/** "Find other sessions": list, search and read saved session summaries. */
-	awareness?: true;
+	awareness?: boolean;
 	/** "Start helper sessions" (`sessionTools.local`). */
-	local?: true;
+	local?: boolean;
 	/** "Message other sessions" (`sessionTools.messaging`). */
-	messaging?: true;
+	messaging?: boolean;
 }
 
 /**
@@ -144,7 +145,7 @@ export interface KiroAgentSettings extends BaseAgentSettings {
 	 * user, never inferred: both servers negotiate the same ACP protocol version.
 	 */
 	engine: "default" | "v2" | "v3";
-	/** Kiro V3 session tools stated on `session/new`. Present only when on. */
+	/** Kiro V3 session tools stated on `session/new`. Absent means the defaults. */
 	kiroSessionTools?: KiroSessionToolsSettings;
 }
 

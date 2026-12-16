@@ -142,7 +142,8 @@ describe("T3: settings normalizer and resolver", () => {
 			DEFAULT_SETTINGS,
 			idKey,
 		);
-		expect(resolveAgentSessionTools(s, s.kiro.id)).toEqual({ awareness: true });
+		// I419: Start helper sessions is on by default, so it joins the stored awareness.
+		expect(resolveAgentSessionTools(s, s.kiro.id)).toEqual({ awareness: true, local: true });
 	});
 
 	it("resolves nothing when the engine is V2", () => {
