@@ -260,7 +260,7 @@ vi.mock("../../utils/folder-picker", () => ({ pickFolder: vi.fn() }));
 import { App, FileSystemAdapter } from "obsidian";
 import { AgentClientSettingTab } from "../SettingsTab";
 import { t } from "../../i18n";
-import { DEFAULT_SETTINGS } from "../../services/settings-normalizer";
+import { DEFAULT_SETTINGS, normalizeRawSettings } from "../../services/settings-normalizer";
 
 function makePlugin(
 	over: Record<string, unknown> = {},
@@ -357,7 +357,7 @@ describe("Find other sessions toggle (T3)", () => {
 		).toEqual({ awareness: false });
 	});
 
-	it("custom agent: shown only on a kiro-cli command, follows command and engine live, writes and removes the value", async () => {
+	it("custom agent: shown only on a kiro-cli command, follows command and engine live, writes the value and stores false on off (I419)", async () => {
 		const ctx = renderPane(
 			{
 				customAgents: [
@@ -457,6 +457,33 @@ describe("Start helper sessions and Message other sessions toggles (T3)", () => 
 			{ live: true },
 		);
 		expect(all(again.settings, LOCAL)[0].comps.toggle.getValue()).toBe(false);
+	});
+
+	it("I419 L6: a custom kiro-cli agent with nothing stored renders on/off/off, and its stored off survives a reload", async () => {
+		const ctx = renderPane(
+			{
+				customAgents: [
+					{ id: "my-kiro", displayName: "My Kiro", command: "kiro-cli", args: [], env: [] },
+				],
+			},
+			{ live: true },
+		);
+		// Index 1 is the custom agent's row; the built-in Kiro rows come first.
+		const local = all(ctx.settings, LOCAL)[1];
+		expect(local.comps.toggle.getValue()).toBe(true);
+		expect(all(ctx.settings, MESSAGING)[1].comps.toggle.getValue()).toBe(false);
+		expect(all(ctx.settings, AWARE)[1].comps.toggle.getValue()).toBe(false);
+		await local.comps.toggle.onChangeCb?.(false);
+		const agents = ctx.plugin.settings.customAgents as Array<Record<string, unknown>>;
+		expect(agents[0].kiroSessionTools).toEqual({ local: false });
+		const reloaded = normalizeRawSettings(
+			{ kiroEngineDefaultMigrated: true, customAgents: structuredClone(agents) },
+			DEFAULT_SETTINGS,
+			(_d: string, _f: string, current: string) => current,
+		);
+		expect(reloaded.customAgents[0].kiroSessionTools).toEqual({ local: false });
+		const again = renderPane({ customAgents: reloaded.customAgents }, { live: true });
+		expect(all(again.settings, LOCAL)[1].comps.toggle.getValue()).toBe(false);
 	});
 
 	it("the helper toggle's help text says where helpers show and that Always allow applies to them", () => {
