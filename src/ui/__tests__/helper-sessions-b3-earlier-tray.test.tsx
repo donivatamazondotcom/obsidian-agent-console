@@ -24,6 +24,7 @@ vi.mock("../../resolvers/helper-tray", async (importOriginal) => {
 });
 
 import { HelperTray, type HelperRowsSource } from "../HelperTray";
+import { resolveHelperChatSessionId } from "../../resolvers/helper-tray";
 
 function facts(over: Partial<HelperRowFacts>): HelperRowFacts {
 	return {
@@ -200,5 +201,42 @@ describe("the walk is memoized (T37b)", () => {
 		expect(walk.calls).toBe(after);
 		t.rerenderWith([...SAVED]);
 		expect(walk.calls).toBe(after + 1);
+	});
+});
+
+describe("the chat the tray starts from (review r1 H1, T42)", () => {
+	it("resolveHelperChatSessionId: bound, else kept; a reset (both null) gives none", () => {
+		expect(resolveHelperChatSessionId("B", "K")).toBe("B");
+		expect(resolveHelperChatSessionId(null, "K")).toBe("K");
+		expect(resolveHelperChatSessionId(null, null)).toBeNull();
+		expect(resolveHelperChatSessionId(undefined, "")).toBeNull();
+	});
+
+	it("a New chat (no session ID) shows none of the old chat's helpers", () => {
+		const s = source([]);
+		const props = { onOpenHelper: vi.fn(), onReview: vi.fn(), onStop: vi.fn(), onClear: vi.fn() };
+		const view = render(
+			<HelperTray source={s.src} savedSessions={SAVED} chatSessionId="P" chatRecordId="chat" isActive {...props} />,
+		);
+		expect(view.container.querySelectorAll(".agent-client-helper-tray-row")).toHaveLength(3);
+		view.rerender(
+			<HelperTray
+				source={s.src}
+				savedSessions={SAVED}
+				chatSessionId={resolveHelperChatSessionId(null, null)}
+				chatRecordId={null}
+				isActive
+				{...props}
+			/>,
+		);
+		expect(view.container.querySelector(".agent-client-helper-tray")).toBeNull();
+	});
+
+	it("unmount and remount from the saved records (a reload) shows the rows again", () => {
+		const first = renderTray([facts({ sessionId: "a", title: "Research A" })]);
+		expect(rowTexts(first.container).some((r) => r.startsWith("Research A·Working"))).toBe(true);
+		first.unmount();
+		const again = renderTray([]);
+		expect(rowTexts(again.container)[0]).toBe("Research A·Not running hereClear");
 	});
 });

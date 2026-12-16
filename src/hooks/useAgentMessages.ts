@@ -1466,7 +1466,11 @@ export function useAgentMessages(
 					// b3 delta-3 §14: the block reached the agent and its turn
 					// ended (a user stop counts). Before the discard below, so
 					// a newer send doesn't repeat it.
-					if (result.success && helperStatusList.length > 0) {
+					if (
+						result.success &&
+						helperStatusList.length > 0 &&
+						!chatWasReset()
+					) {
 						options.helperStatus?.markNoted(helperStatusList);
 					}
 

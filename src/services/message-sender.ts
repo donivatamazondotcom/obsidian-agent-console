@@ -469,7 +469,8 @@ function isLeadingSystemOrCarryOver(block: PromptContent): boolean {
 		);
 	}
 	return (
-		block.text.startsWith("<obsidian_system_instruction>") ||
+		(block.text.startsWith("<obsidian_system_instruction>") &&
+			block.text.trimEnd().endsWith("</obsidian_system_instruction>")) ||
 		takeLeadingCarryOverBlock(block.text) !== null
 	);
 }

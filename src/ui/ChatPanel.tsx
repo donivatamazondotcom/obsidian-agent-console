@@ -2,6 +2,7 @@ import { findSessionRecord } from "../utils/session-record-key";
 import type { SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
 import { HelperTray } from "./HelperTray";
+import { resolveHelperChatSessionId } from "../resolvers/helper-tray";
 import {
 	createHelperStatusPort,
 	type HelperStatusPort,
@@ -4339,8 +4340,10 @@ export function ChatPanel({
 	// b3 §12: the tray, in the tab that owns a Kiro process (never attached).
 	// b3 delta-3: it also lists this chat's saved helpers that the process
 	// doesn't run, from the bound, kept or restored session ID.
-	const trayChatSessionId =
-		session.sessionId ?? lazySession.keptSessionId ?? restoredSessionId ?? null;
+	const trayChatSessionId = resolveHelperChatSessionId(
+		session.sessionId,
+		lazySession.keptSessionId,
+	);
 	const trayChatSessionIdRef = useRef(trayChatSessionId);
 	trayChatSessionIdRef.current = trayChatSessionId;
 	const getRecordIdForStatus = sessionHistory.getRecordId;

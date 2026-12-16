@@ -96,6 +96,8 @@ function mount(opts: Opts) {
 		await act(async () => {
 			await hook.result.current.sendMessage(text, {
 				vaultBasePath: "/vault",
+				// The live send path (ChatPanel always passes context notes).
+				contextNotes: [],
 				helperStatus,
 				...extra,
 			});
@@ -229,5 +231,54 @@ describe("fallback (T41b) and nested (T41c)", () => {
 		const m = mount({ records: [CHAT, asChat, C], chatSessionId: "a", liveIds: ["a"] });
 		await m.send("are your helpers working?");
 		expect(statusText(m.sent[0])).toContain("Nested C (c)");
+	});
+});
+
+describe("the mark follows the send's outcome (T41, review r1 M1)", () => {
+	function deferredPrompt() {
+		let resolve!: (v?: unknown) => void;
+		const pending: Promise<unknown>[] = [];
+		const sendPrompt = () => {
+			const p = new Promise((r) => (resolve = r));
+			pending.push(p);
+			return p;
+		};
+		return { sendPrompt, finish: (v?: unknown) => resolve(v) };
+	}
+	it("a reset during the turn marks nothing", async () => {
+		const d = deferredPrompt();
+		const m = mount({ records: [CHAT, A], sendPrompt: d.sendPrompt });
+		const done = act(async () => {
+			await m.send("x");
+		});
+		await act(async () => {
+			await new Promise((r) => setTimeout(r, 0));
+		});
+		expect(statusText(m.sent[0])).not.toBeNull();
+		act(() => m.hook.result.current.clearMessages());
+		d.finish({ stopKind: "cancelled" });
+		await done;
+		await act(async () => {
+			await new Promise((r) => setTimeout(r, 0));
+		});
+		expect(m.mem.records.find((r) => r.sessionId === "a")?.helperEndNoted).toBeUndefined();
+	});
+
+	it("a send whose result a newer one superseded still marks (before the discard)", async () => {
+		const d = deferredPrompt();
+		const m = mount({ records: [CHAT, A], sendPrompt: d.sendPrompt });
+		const done = act(async () => {
+			await m.send("x");
+		});
+		await act(async () => {
+			await new Promise((r) => setTimeout(r, 0));
+		});
+		act(() => m.hook.result.current.discardPendingTurn(0));
+		d.finish();
+		await done;
+		await act(async () => {
+			await new Promise((r) => setTimeout(r, 0));
+		});
+		expect(m.mem.records.find((r) => r.sessionId === "a")?.helperEndNoted).toBe(1);
 	});
 });

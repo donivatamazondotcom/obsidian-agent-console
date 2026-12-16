@@ -38,7 +38,9 @@ export type HelperRowState =
 	| "done"
 	| "stopped"
 	| "error"
-	| "no_turn";
+	| "no_turn"
+	/** b3 delta-3: a saved helper of this chat that no process for it runs. */
+	| "not_running";
 
 export interface HelperRowView {
 	sessionId: string;
@@ -57,6 +59,8 @@ export interface HelperRowView {
 	canStop: boolean;
 	/** Review shows while a request from the helper is held in a manager. */
 	canReview: boolean;
+	/** b3 delta-3: Clear shows on a "Not running here" row only. */
+	canClear?: boolean;
 	/** Latest activity, reported status, nested parent; one per line. */
 	tooltip: string | null;
 }
@@ -294,4 +298,42 @@ export function selectHelperStatusList(
 				Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
 				(a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0),
 		);
+}
+
+/**
+ * b3 delta-3 §12: the session ID this tab's tray and status block start
+ * from: the bound session, else the kept one (which a restored tab starts
+ * with, and a reset clears). Never the mount-time restored ID, which a New
+ * chat or hard reload doesn't clear (I318).
+ */
+export function resolveHelperChatSessionId(
+	boundSessionId: string | null | undefined,
+	keptSessionId: string | null | undefined,
+): string | null {
+	return boundSessionId || keptSessionId || null;
+}
+
+/**
+ * b3 delta-3 §12: an earlier helper as a tray row: the live row's view with
+ * the `not_running` state, no time, no Stop or Review, and Clear.
+ */
+export function earlierHelperRowView(
+	helper: EarlierHelper,
+	notRunningText: string,
+	startedByText: (parent: string) => string,
+): HelperRowView {
+	return {
+		sessionId: helper.sessionId,
+		title: helper.title,
+		state: "not_running",
+		since: null,
+		elapsedMs: 0,
+		canStop: false,
+		canReview: false,
+		canClear: true,
+		tooltip: [
+			notRunningText,
+			...(helper.startedByTitle ? [startedByText(helper.startedByTitle)] : []),
+		].join("\n"),
+	};
 }

@@ -23,6 +23,30 @@ export type HelperLinkRecordWrite =
 			title: string;
 	  };
 
+/**
+ * The write for the link plan ChatView chose: an attach in place counts the
+ * link; any other plan (no tab holds the helper) records it.
+ */
+export function helperLinkRecordWrite(
+	planKind: string,
+	link: {
+		helperId: string;
+		parentSessionId: string;
+		agentId: string;
+		cwd: string;
+		title: string;
+	},
+): HelperLinkRecordWrite {
+	if (planKind === "attach-in-place") {
+		return {
+			kind: "attach-in-place",
+			helperId: link.helperId,
+			parentSessionId: link.parentSessionId,
+		};
+	}
+	return { kind: "no-holder", ...link };
+}
+
 export function writeHelperLinkRecord(
 	store: Pick<SessionStore, "recordHelperLink" | "noteHelperLinked">,
 	write: HelperLinkRecordWrite,

@@ -7,7 +7,8 @@
 import { describe, expect, it } from "vitest";
 
 import { SessionStore, type SessionStorePort } from "../session-store";
-import { writeHelperLinkRecord } from "../helper-link-record";
+import { helperLinkRecordWrite, writeHelperLinkRecord } from "../helper-link-record";
+import { AcpClient } from "../../acp/acp-client";
 import { isHelperRowHidden } from "../session-record";
 import { deriveEarlierHelpers, selectHelperStatusList } from "../../resolvers/helper-tray";
 import type { SavedSessionInfo } from "../../types/session";
@@ -83,5 +84,30 @@ describe("writeHelperLinkRecord (T39b)", () => {
 		expect(h().helperLinks).toBe(2);
 		expect(isHelperRowHidden(h())).toBe(false);
 		expect(statusIds(mem.records)).toEqual(["h"]);
+	});
+});
+
+describe("helperLinkRecordWrite maps ChatView's link plan (review r1 M1)", () => {
+	const link = { helperId: "h", parentSessionId: "P", agentId: "kiro", cwd: "/v", title: "T" };
+	it("an attach in place counts the link", () => {
+		expect(helperLinkRecordWrite("attach-in-place", link)).toEqual({
+			kind: "attach-in-place",
+			helperId: "h",
+			parentSessionId: "P",
+		});
+	});
+	it("any other plan records the helper", () => {
+		expect(helperLinkRecordWrite("record", link)).toEqual({ kind: "no-holder", ...link });
+	});
+});
+
+describe("getProcessHelperIds reads the process that runs the tab (T41c attached)", () => {
+	it("an attached client reads its parent's registry; an owner reads its own", () => {
+		const parent = { getHelperRows: () => [{ sessionId: "a" }, { sessionId: "b" }] };
+		const attached = { attachedTo: parent, getHelperRows: () => [] as { sessionId: string }[] };
+		const owner = { attachedTo: null, getHelperRows: () => [{ sessionId: "z" }] };
+		const fn = AcpClient.prototype.getProcessHelperIds;
+		expect(fn.call(attached as unknown as AcpClient)).toEqual(["a", "b"]);
+		expect(fn.call(owner as unknown as AcpClient)).toEqual(["z"]);
 	});
 });

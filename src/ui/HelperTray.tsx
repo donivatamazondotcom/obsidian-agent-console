@@ -14,6 +14,7 @@ import type { HelperRowFacts, SavedSessionInfo } from "../types/session";
 import { findSessionRecord } from "../utils/session-record-key";
 import {
 	deriveEarlierHelpers,
+	earlierHelperRowView,
 	deriveHelperRow,
 	deriveTrayHeader,
 	visibleTrayRows,
@@ -64,7 +65,7 @@ export interface HelperTrayProps {
 }
 
 /** The tab-strip state each row state borrows its icon and class from. */
-const ICON_STATE: Record<HelperRowState, TabState> = {
+const ICON_STATE: Record<Exclude<HelperRowState, "not_running">, TabState> = {
 	approval: "permission",
 	working: "busy",
 	done: "doneUnseen",
@@ -87,6 +88,8 @@ function stateWord(state: HelperRowState): string {
 			return t("chat.helperTray.state.error");
 		case "no_turn":
 			return t("chat.helperTray.state.no_turn");
+		case "not_running":
+			return t("chat.helperTray.state.not_running");
 	}
 }
 
@@ -145,7 +148,13 @@ export function HelperTray({
 				chatRecordId,
 				savedSessions,
 				liveIds: liveKey ? liveKey.split("\n") : [],
-			}).filter((h) => !h.hidden),
+			})
+				.filter((h) => !h.hidden)
+				.map((h) =>
+					earlierHelperRowView(h, t("chat.helperTray.notRunningTooltip"), (parent) =>
+						t("chat.helperSessions.startedBy", { parent }),
+					),
+				),
 		[chatSessionId, chatRecordId, savedSessions, liveKey],
 	);
 	const trayRef = useRef<HTMLDivElement>(null);
@@ -237,17 +246,7 @@ export function HelperTray({
 			</span>
 			{(shown.length > 0 || shownEarlier.length > 0) && (
 				<div className="agent-client-helper-tray-rows">
-					{shownEarlier.map((h) => (
-						<EarlierHelperRow
-							key={h.sessionId}
-							sessionId={h.sessionId}
-							helperTitle={h.title}
-							startedByTitle={h.startedByTitle}
-							onOpenHelper={onOpenHelper}
-							onClear={clearRow}
-						/>
-					))}
-					{shown.map((row) => (
+					{[...shownEarlier, ...shown].map((row) => (
 						<HelperTrayRow
 							key={row.sessionId}
 							row={row}
@@ -258,6 +257,7 @@ export function HelperTray({
 							onOpenHelper={onOpenHelper}
 							onReview={onReview}
 							onStop={onStop}
+							onClear={clearRow}
 						/>
 					))}
 				</div>
@@ -272,12 +272,14 @@ function HelperTrayRow({
 	onOpenHelper,
 	onReview,
 	onStop,
+	onClear,
 }: {
 	row: HelperRowView;
 	timeRef: (el: HTMLSpanElement | null) => void;
 	onOpenHelper: (id: string) => void;
 	onReview: (id: string) => void;
 	onStop: (id: string) => void;
+	onClear: (id: string) => void;
 }) {
 	const rowRef = useRef<HTMLDivElement>(null);
 	useEffect(() => {
@@ -286,12 +288,18 @@ function HelperTrayRow({
 		if (row.tooltip) setTooltip(el, row.tooltip);
 		else el.removeAttribute("aria-label");
 	}, [row.tooltip]);
-	const iconState = ICON_STATE[row.state];
+	// b3 delta-3: a "Not running here" row has its own muted icon and no time.
+	const notRunning = row.state === "not_running";
+	const iconState = notRunning ? null : ICON_STATE[row.state as Exclude<HelperRowState, "not_running">];
 	return (
 		<div ref={rowRef} className="agent-client-helper-tray-row">
 			<LucideIcon
-				name={stateIcon(iconState)}
-				className={stateIconClass(iconState)}
+				name={iconState ? stateIcon(iconState) : "circle-off"}
+				className={
+					iconState
+						? stateIconClass(iconState)
+						: "agent-client-tab-state-icon agent-client-helper-tray-not-running"
+				}
 				decorative
 			/>
 			<button
@@ -308,11 +316,15 @@ function HelperTrayRow({
 			<span className="agent-client-helper-tray-state">
 				{stateWord(row.state)}
 			</span>
-			<span className="agent-client-helper-tray-sep" aria-hidden="true">
-				·
-			</span>
-			<span ref={timeRef} className="agent-client-helper-tray-time" />
-			{(row.canReview || row.canStop) && (
+			{!notRunning && (
+				<>
+					<span className="agent-client-helper-tray-sep" aria-hidden="true">
+						·
+					</span>
+					<span ref={timeRef} className="agent-client-helper-tray-time" />
+				</>
+			)}
+			{(row.canReview || row.canStop || row.canClear === true) && (
 				<span className="agent-client-helper-tray-actions">
 					{row.canReview && (
 						<button
@@ -334,69 +346,18 @@ function HelperTrayRow({
 							{t("chat.helperTray.stop")}
 						</button>
 					)}
+					{row.canClear === true && (
+						<button
+							type="button"
+							className="agent-client-helper-tray-clear"
+							aria-label={t("chat.helperTray.clearNamed", { title: row.title })}
+							onClick={() => onClear(row.sessionId)}
+						>
+							{t("chat.helperTray.clear")}
+						</button>
+					)}
 				</span>
 			)}
-		</div>
-	);
-}
-
-/**
- * b3 delta-3 §12: a saved helper of this chat that no process for the chat
- * runs. The live row's layout, with the measured fact "Not running here",
- * no time, and Clear in the actions slot.
- */
-function EarlierHelperRow({
-	sessionId,
-	helperTitle: title,
-	startedByTitle,
-	onOpenHelper,
-	onClear,
-}: {
-	sessionId: string;
-	helperTitle: string;
-	startedByTitle: string | null;
-	onOpenHelper: (id: string) => void;
-	onClear: (id: string) => void;
-}) {
-	const rowRef = useRef<HTMLDivElement>(null);
-	const tooltip = [
-		t("chat.helperTray.notRunningTooltip"),
-		...(startedByTitle ? [t("chat.helperSessions.startedBy", { parent: startedByTitle })] : []),
-	].join("\n");
-	useEffect(() => {
-		if (rowRef.current) setTooltip(rowRef.current, tooltip);
-	}, [tooltip]);
-	return (
-		<div ref={rowRef} className="agent-client-helper-tray-row">
-			<LucideIcon
-				name="circle-off"
-				className="agent-client-tab-state-icon agent-client-helper-tray-not-running"
-				decorative
-			/>
-			<button
-				type="button"
-				className="agent-client-helper-tray-title"
-				data-helper-id={sessionId}
-				onClick={() => onOpenHelper(sessionId)}
-			>
-				{title}
-			</button>
-			<span className="agent-client-helper-tray-sep" aria-hidden="true">
-				·
-			</span>
-			<span className="agent-client-helper-tray-state">
-				{t("chat.helperTray.state.not_running")}
-			</span>
-			<span className="agent-client-helper-tray-actions">
-				<button
-					type="button"
-					className="agent-client-helper-tray-clear"
-					aria-label={t("chat.helperTray.clearNamed", { title })}
-					onClick={() => onClear(sessionId)}
-				>
-					{t("chat.helperTray.clear")}
-				</button>
-			</span>
 		</div>
 	);
 }
