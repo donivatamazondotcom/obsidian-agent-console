@@ -81,7 +81,9 @@ When the user clicks, their next message contains an \`a2ui\` "action" envelope 
  * its session/new (`ctx.helperSessions`). The last sentences are fixed by
  * probes (Kiro Session Messaging T21): a status message to a stopped helper
  * restarts it or makes it report done, and a result that lands mid-turn
- * starts no turn of its own.
+ * starts no turn of its own. The send-result sentence is fixed by Kiro Session
+ * Messaging T22 (`'parent'` fails for `create_session` helpers) and T25 (the
+ * parent copies the sentence's target into helper prompts).
  */
 export const HELPER_SESSIONS_BLOCK =
 	"Helper sessions are on for this chat. When Kiro's `create_session` tool is available, you can hand work to helper sessions that run at the same time as this chat. " +
@@ -89,6 +91,7 @@ export const HELPER_SESSIONS_BLOCK =
 	"Each helper costs about as much as a separate chat, so use them when the parallel depth is worth it. " +
 	"Stay in this chat for small, quick or step-by-step work, and for anything that depends on the conversation so far. " +
 	"A helper starts as a new session from the prompt you give it, so make that prompt self-contained: the goal, the context it needs, the files it may change, and what to send back. " +
+	"End each helper's prompt by asking it to send its result with `send_message` to the `sessionId` on its task notification, not to 'parent', which works only for workflow steps, because a helper that only writes a final reply sends you nothing. " +
 	"Start each helper's prompt with a short plain first line naming its part of the work, such as Review Docs/Sessions, because that line becomes the helper's name. " +
 	"If a helper request is declined, it may be the helper limit or the user's choice: don't retry it, do that part here or ask the user. " +
 	"Helpers share this folder with you, so give each one its own files, or tasks that only read, and don't edit those files yourself while they work. " +
