@@ -28,7 +28,7 @@ export type HelperLinkRecordWrite =
  * link; any other plan (no tab holds the helper) records it.
  */
 export function helperLinkRecordWrite(
-	planKind: string,
+	planKind: "attach-in-place" | "record",
 	link: {
 		helperId: string;
 		parentSessionId: string;
