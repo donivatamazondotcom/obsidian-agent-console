@@ -76,6 +76,7 @@ import {
 	collectAgentIdsExcept,
 	resolveUniqueAgentId,
 	resolveAgentKiroEngine,
+	effectiveKiroSessionTools,
 	setKiroSessionTool,
 	resolveAgentSessionTools,
 } from "../services/session-helpers";
@@ -2291,12 +2292,12 @@ export class AgentClientSettingTab extends PluginSettingTab {
 			render: (setting) => {
 				setting.addToggle((toggle) => {
 					toggle
-						.setValue(this.plugin.settings.kiro.kiroSessionTools?.[key] === true)
+						.setValue(
+							effectiveKiroSessionTools(this.plugin.settings.kiro.kiroSessionTools)[key],
+						)
 						.onChange(async (value) => {
 							const kiro = { ...this.plugin.settings.kiro };
-							const tools = setKiroSessionTool(kiro.kiroSessionTools, key, value);
-							if (tools) kiro.kiroSessionTools = tools;
-							else delete kiro.kiroSessionTools;
+							kiro.kiroSessionTools = setKiroSessionTool(kiro.kiroSessionTools, key, value);
 							await this.plugin.settingsService.updateSettings({ kiro });
 						});
 					refreshers.push(() => {
@@ -3095,12 +3096,10 @@ export class AgentClientSettingTab extends PluginSettingTab {
 				.setDesc(t(SESSION_TOOL_KEYS[key].desc))
 				.addToggle((toggle) => {
 					toggle
-						.setValue(agent.kiroSessionTools?.[key] === true)
+						.setValue(effectiveKiroSessionTools(agent.kiroSessionTools)[key])
 						.onChange(async (value) => {
 							const entry = this.plugin.settings.customAgents[index];
-							const tools = setKiroSessionTool(entry.kiroSessionTools, key, value);
-							if (tools) entry.kiroSessionTools = tools;
-							else delete entry.kiroSessionTools;
+							entry.kiroSessionTools = setKiroSessionTool(entry.kiroSessionTools, key, value);
 							await this.flushSettings();
 						});
 					refreshers.push(() => {

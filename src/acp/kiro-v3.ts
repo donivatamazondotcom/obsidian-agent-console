@@ -333,8 +333,8 @@ export function kiroV3SessionMeta(
 	if (picks.modelId) sessionMeta.modelId = picks.modelId;
 	if (picks.effortLevel) sessionMeta.effortLevel = picks.effortLevel;
 	// The engine has no user-level default for these switches; stating them
-	// here is the only way to turn one on. Off toggles send nothing, so a
-	// default config keeps today's params ([[Agent-Spawned Sessions]] T1).
+	// here is the only way to turn one on. Off toggles send nothing (the
+	// engine treats an unstated switch as off; [[Agent-Spawned Sessions]] T1).
 	const tools: NonNullable<KiroV3SessionMeta["settings"]>["sessionTools"] = {};
 	if (sessionTools.awareness === true) tools.awareness = { enabled: true };
 	if (sessionTools.local === true) tools.local = { enabled: true };

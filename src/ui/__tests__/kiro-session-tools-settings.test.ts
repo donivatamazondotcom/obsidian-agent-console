@@ -344,7 +344,7 @@ describe("Find other sessions toggle (T3)", () => {
 		expect(updateSettings).toHaveBeenCalled();
 	});
 
-	it("built-in Kiro: turning it on stores awareness and off removes the field", async () => {
+	it("built-in Kiro: turning it on stores awareness and off stores false (I419)", async () => {
 		const ctx = renderPane({}, { live: true });
 		const row = all(ctx.settings, AWARE)[0];
 		await row.comps.toggle.onChangeCb?.(true);
@@ -352,7 +352,9 @@ describe("Find other sessions toggle (T3)", () => {
 			(ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools,
 		).toEqual({ awareness: true });
 		await row.comps.toggle.onChangeCb?.(false);
-		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
+		expect(
+			(ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools,
+		).toEqual({ awareness: false });
 	});
 
 	it("custom agent: shown only on a kiro-cli command, follows command and engine live, writes and removes the value", async () => {
@@ -391,7 +393,7 @@ describe("Find other sessions toggle (T3)", () => {
 		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
 		expect(agents[0].kiroSessionTools).toEqual({ awareness: true });
 		await row.comps.toggle.onChangeCb?.(false);
-		expect(agents[0]).not.toHaveProperty("kiroSessionTools");
+		expect(agents[0].kiroSessionTools).toEqual({ awareness: false });
 		// The custom agent's own path field is the one holding its command.
 		await ctx.settings[pathIdx].comps.text.onChangeCb?.("claude");
 		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(true);
@@ -422,7 +424,7 @@ describe("Start helper sessions and Message other sessions toggles (T3)", () => 
 		expect(messaging.comps.toggle.disabled).toBe(false);
 	});
 
-	it("built-in Kiro: each toggle writes only its own key; the field goes when all are off", async () => {
+	it("built-in Kiro: each toggle writes only its own key; off is stored as false (I419)", async () => {
 		const ctx = renderPane({}, { live: true });
 		const tools = () => (ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools;
 		await all(ctx.settings, AWARE)[0].comps.toggle.onChangeCb?.(true);
@@ -430,10 +432,31 @@ describe("Start helper sessions and Message other sessions toggles (T3)", () => 
 		await all(ctx.settings, MESSAGING)[0].comps.toggle.onChangeCb?.(true);
 		expect(tools()).toEqual({ awareness: true, local: true, messaging: true });
 		await all(ctx.settings, AWARE)[0].comps.toggle.onChangeCb?.(false);
-		expect(tools()).toEqual({ local: true, messaging: true });
+		expect(tools()).toEqual({ awareness: false, local: true, messaging: true });
 		await all(ctx.settings, LOCAL)[0].comps.toggle.onChangeCb?.(false);
 		await all(ctx.settings, MESSAGING)[0].comps.toggle.onChangeCb?.(false);
+		expect(tools()).toEqual({ awareness: false, local: false, messaging: false });
+	});
+
+	it("I419 T5: with nothing stored, Start helper sessions renders on and the other two off", () => {
+		const ctx = renderPane({}, { live: true });
+		expect(all(ctx.settings, LOCAL)[0].comps.toggle.getValue()).toBe(true);
+		expect(all(ctx.settings, MESSAGING)[0].comps.toggle.getValue()).toBe(false);
+		expect(all(ctx.settings, AWARE)[0].comps.toggle.getValue()).toBe(false);
 		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
+	});
+
+	it("I419 T5: turning Start helper sessions off writes only local: false and renders off after", async () => {
+		const ctx = renderPane({}, { live: true });
+		await all(ctx.settings, LOCAL)[0].comps.toggle.onChangeCb?.(false);
+		expect(
+			(ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools,
+		).toEqual({ local: false });
+		const again = renderPane(
+			{ kiro: { ...(ctx.plugin.settings.kiro as object), kiroSessionTools: { local: false } } },
+			{ live: true },
+		);
+		expect(all(again.settings, LOCAL)[0].comps.toggle.getValue()).toBe(false);
 	});
 
 	it("the helper toggle's help text says where helpers show and that Always allow applies to them", () => {

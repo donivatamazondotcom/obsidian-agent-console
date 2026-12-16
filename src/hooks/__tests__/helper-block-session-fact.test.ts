@@ -27,7 +27,7 @@ function makeSettings(local: boolean) {
 		customAgents: [
 			{
 				id: AGENT, displayName: "Kiro V3", command: "kiro-cli", args: ["acp"], env: [], engine: "v3",
-				...(local ? { kiroSessionTools: { local: true } } : {}),
+				kiroSessionTools: { local },
 			},
 		],
 		lastUsedModels: {}, lastUsedModes: {}, lastUsedThoughtLevels: {},

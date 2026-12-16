@@ -2,11 +2,17 @@
 
 Let a Kiro CLI chat hand parts of a job to helper sessions that work at the same time, and keep an eye on all of them from the chat that started them.
 
-## Turn it on
+## Turn it on or off
+
+**Start helper sessions** is on by default for Kiro CLI on the V3 engine, so a new Kiro chat can start helpers without any setup. Kiro still asks before each helper starts, unless **Auto-allow** is on.
+
+To turn it off:
 
 1. Open **Settings → Agent Console**, then the **Kiro CLI** section (or the custom agent that runs `kiro-cli`).
-2. Turn on **Start helper sessions**.
+2. Turn off **Start helper sessions**.
 3. Start a new chat. The setting applies to chats you start after changing it.
+
+If you had turned it on and then off in an earlier version, it is on again after the update, because earlier versions stored an off toggle as no setting at all. Turn it off once more and it stays off.
 
 New chats with helper sessions on also tell the agent when a helper is worth starting and how to brief one (see [Obsidian system prompt](./obsidian-context.md)).
 

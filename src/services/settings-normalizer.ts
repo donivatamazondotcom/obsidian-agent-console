@@ -188,10 +188,10 @@ export const normalizeEnvVars = (value: unknown): AgentEnvVar[] => {
 
 // Rebuild a custom agent entry with defaults and cleaned values
 /**
- * Total reader for an agent's saved Kiro session tools. Keeps only boolean
- * `true` values for `awareness`, `local` and `messaging`; anything else is
- * dropped. Undefined when nothing is on, so the field is persisted only
- * when a toggle is on.
+ * Total reader for an agent's saved Kiro session tools. Keeps `true` and
+ * `false` per key for `awareness`, `local` and `messaging`; drops anything
+ * else. Undefined only when no key is a boolean, so an absent key keeps
+ * meaning "use the default" (I419).
  */
 export function readKiroSessionTools(
 	raw: unknown,
@@ -199,9 +199,9 @@ export function readKiroSessionTools(
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
 	const rec = raw as Record<string, unknown>;
 	const tools: KiroSessionToolsSettings = {};
-	if (rec.awareness === true) tools.awareness = true;
-	if (rec.local === true) tools.local = true;
-	if (rec.messaging === true) tools.messaging = true;
+	if (typeof rec.awareness === "boolean") tools.awareness = rec.awareness;
+	if (typeof rec.local === "boolean") tools.local = rec.local;
+	if (typeof rec.messaging === "boolean") tools.messaging = rec.messaging;
 	return Object.keys(tools).length > 0 ? tools : undefined;
 }
 

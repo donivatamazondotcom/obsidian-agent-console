@@ -29,10 +29,10 @@ Kiro can start a turn in a chat on its own, for example when another session sen
 
 ## The other session tools
 
-The same section has two more toggles, both off by default:
+The same section has two more toggles:
 
-- **Start helper sessions** lets the agent start helper sessions that work beside this chat. See [Helper Sessions](./helper-sessions.md).
-- **Message other sessions** lets this chat message sessions it didn't start. It works only between sessions in the same Kiro process, which today means a chat and its helpers.
+- **Start helper sessions**, on by default, lets the agent start helper sessions that work beside this chat. See [Helper Sessions](./helper-sessions.md).
+- **Message other sessions**, off by default, lets this chat message sessions it didn't start. It works only between sessions in the same Kiro process, which today means a chat and its helpers.
 
 ## Example
 
