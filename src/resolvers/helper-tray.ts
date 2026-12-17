@@ -38,7 +38,9 @@ export type HelperRowState =
 	| "done"
 	| "stopped"
 	| "error"
-	| "no_turn";
+	| "no_turn"
+	/** b3 delta-3: a saved helper of this chat that no process for it runs. */
+	| "not_running";
 
 export interface HelperRowView {
 	sessionId: string;
@@ -57,6 +59,8 @@ export interface HelperRowView {
 	canStop: boolean;
 	/** Review shows while a request from the helper is held in a manager. */
 	canReview: boolean;
+	/** b3 delta-3: Clear shows on a "Not running here" row only. */
+	canClear?: boolean;
 	/** Latest activity, reported status, nested parent; one per line. */
 	tooltip: string | null;
 }
@@ -167,4 +171,169 @@ export function decideHelperReview(location: HelperRequestLocation): HelperRevie
 		case "none":
 			return { kind: "none" };
 	}
+}
+
+/**
+ * [[Agent-Spawned Sessions – b3 delta-3, earlier helpers after a restart]]
+ * §12: a saved helper record that belongs to this chat and that the chat's
+ * current process doesn't run.
+ */
+export interface EarlierHelper {
+	sessionId: string;
+	/** deriveHelperTitle with no engine title. */
+	title: string;
+	/** Its `helperOf` is one of the chat's roots (this chat started it). */
+	direct: boolean;
+	/** Clear hid it and no link happened since; the tray skips it, §14 doesn't. */
+	hidden: boolean;
+	/** For a helper started by a helper: the requesting helper's title. */
+	startedByTitle: string | null;
+	createdAt: string;
+	/** `helperLinks ?? 0`. */
+	links: number;
+	/** `helperEndNoted`, or null when the agent was never told. */
+	endNoted: number | null;
+}
+
+function createdMs(record: SavedSessionInfo): number {
+	const ms = Date.parse(record.createdAt);
+	return Number.isNaN(ms) ? 0 : ms;
+}
+
+/**
+ * §12 "Which helpers are earlier". Roots: the tab's session ID, and from the
+ * chat record (found by record ID, so a fallback whose rebind write hasn't
+ * landed still finds it) its own `sessionId` and its `priorSessionIds`.
+ * Walks `helperOf` outward over a map built in one pass; a visited set stops
+ * cycles; the chat's own record never counts. Live IDs are left out, their
+ * children still walked. Ordered by `createdAt`, then session ID. Pure and
+ * total.
+ */
+export function deriveEarlierHelpers(input: {
+	chatSessionId: string | null | undefined;
+	chatRecordId: string | null | undefined;
+	savedSessions: readonly SavedSessionInfo[];
+	liveIds: readonly string[];
+}): EarlierHelper[] {
+	const chatId = input.chatSessionId;
+	if (!chatId) return [];
+	const chatRecord = input.chatRecordId
+		? input.savedSessions.find((r) => r.recordId === input.chatRecordId)
+		: undefined;
+	const roots = new Set<string>([chatId]);
+	if (chatRecord) {
+		roots.add(chatRecord.sessionId);
+		for (const id of chatRecord.priorSessionIds ?? []) roots.add(id);
+	}
+	const children = new Map<string, SavedSessionInfo[]>();
+	const bySession = new Map<string, SavedSessionInfo>();
+	for (const r of input.savedSessions) {
+		bySession.set(r.sessionId, r);
+		if (!r.helperOf) continue;
+		const list = children.get(r.helperOf);
+		if (list) list.push(r);
+		else children.set(r.helperOf, [r]);
+	}
+	const live = new Set(input.liveIds);
+	const visited = new Set<string>(roots);
+	const found: EarlierHelper[] = [];
+	const queue = [...roots];
+	while (queue.length > 0) {
+		const parentId = queue.shift() as string;
+		for (const r of children.get(parentId) ?? []) {
+			if (visited.has(r.sessionId)) continue;
+			visited.add(r.sessionId);
+			queue.push(r.sessionId);
+			if (chatRecord && r.recordId === chatRecord.recordId) continue;
+			if (live.has(r.sessionId)) continue;
+			const direct = roots.has(parentId);
+			const requester = direct ? undefined : bySession.get(parentId);
+			found.push({
+				sessionId: r.sessionId,
+				title: deriveHelperTitle({ sessionId: r.sessionId, engineTitle: null, record: r }),
+				direct,
+				hidden:
+					r.helperTrayHiddenAt !== undefined &&
+					r.helperTrayHiddenAt === (r.helperLinks ?? 0),
+				startedByTitle: direct
+					? null
+					: deriveHelperTitle({
+							sessionId: parentId,
+							engineTitle: null,
+							record: requester ?? null,
+						}),
+				createdAt: r.createdAt,
+				links: r.helperLinks ?? 0,
+				endNoted: r.helperEndNoted ?? null,
+			});
+		}
+	}
+	const ms = new Map(found.map((h) => [h.sessionId, createdMs(bySession.get(h.sessionId)!)]));
+	return found.sort(
+		(a, b) =>
+			(ms.get(a.sessionId) ?? 0) - (ms.get(b.sessionId) ?? 0) ||
+			(a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0),
+	);
+}
+
+/**
+ * §14 When: the earlier helpers the next prompt's status block names. Only
+ * direct ones (a nested helper is told to its requesting helper), none a
+ * tab holds (it may be working there), none already noted for its current
+ * link count. Hidden ones stay. Newest `createdAt` first. Pure.
+ */
+export function selectHelperStatusList(
+	earlier: readonly EarlierHelper[],
+	isHeldByTab: (sessionId: string) => boolean,
+): EarlierHelper[] {
+	return earlier
+		.filter(
+			(h) =>
+				h.direct &&
+				!(h.endNoted !== null && h.endNoted >= h.links) &&
+				!isHeldByTab(h.sessionId),
+		)
+		.sort(
+			(a, b) =>
+				Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+				(a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0),
+		);
+}
+
+/**
+ * b3 delta-3 §12: the session ID this tab's tray and status block start
+ * from: the bound session, else the kept one (which a restored tab starts
+ * with, and a reset clears). Never the mount-time restored ID, which a New
+ * chat or hard reload doesn't clear (I318).
+ */
+export function resolveHelperChatSessionId(
+	boundSessionId: string | null | undefined,
+	keptSessionId: string | null | undefined,
+): string | null {
+	return boundSessionId || keptSessionId || null;
+}
+
+/**
+ * b3 delta-3 §12: an earlier helper as a tray row: the live row's view with
+ * the `not_running` state, no time, no Stop or Review, and Clear.
+ */
+export function earlierHelperRowView(
+	helper: EarlierHelper,
+	notRunningText: string,
+	startedByText: (parent: string) => string,
+): HelperRowView {
+	return {
+		sessionId: helper.sessionId,
+		title: helper.title,
+		state: "not_running",
+		since: null,
+		elapsedMs: 0,
+		canStop: false,
+		canReview: false,
+		canClear: true,
+		tooltip: [
+			notRunningText,
+			...(helper.startedByTitle ? [startedByText(helper.startedByTitle)] : []),
+		].join("\n"),
+	};
 }

@@ -139,7 +139,13 @@ function dropInvalidHelperFields(
 		warn("[SessionRecord] Dropped an invalid helperOf", raw);
 		delete record.helperOf;
 	}
-	for (const key of ["helperStale", "helperSynced"] as const) {
+	for (const key of [
+		"helperStale",
+		"helperSynced",
+		"helperLinks",
+		"helperTrayHiddenAt",
+		"helperEndNoted",
+	] as const) {
 		const v = raw[key];
 		if (v === undefined) continue;
 		if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
@@ -147,6 +153,70 @@ function dropInvalidHelperFields(
 			delete record[key];
 		}
 	}
+	const prior = raw.priorSessionIds;
+	if (prior !== undefined) {
+		if (!Array.isArray(prior)) {
+			warn("[SessionRecord] Dropped an invalid priorSessionIds", raw);
+			delete record.priorSessionIds;
+		} else {
+			const own = typeof raw.sessionId === "string" ? raw.sessionId : "";
+			const clean = cleanPriorSessionIds(prior, own);
+			if (clean.length !== prior.length) {
+				for (let i = 0; i < prior.length - clean.length; i++) {
+					warn("[SessionRecord] Dropped an invalid prior session ID", raw);
+				}
+			}
+			if (clean.length === 0) delete record.priorSessionIds;
+			else record.priorSessionIds = clean;
+		}
+	}
+}
+
+/** b3 delta-3: at most this many prior session IDs are kept per record. */
+export const MAX_PRIOR_SESSION_IDS = 20;
+
+/**
+ * b3 delta-3: a record's prior session IDs, valid entries only (non-empty
+ * strings, no duplicates, never its own `sessionId`), the newest
+ * `MAX_PRIOR_SESSION_IDS` kept.
+ */
+function cleanPriorSessionIds(ids: readonly unknown[], own: string): string[] {
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const id of ids) {
+		if (!isNonEmptyString(id) || id === own || seen.has(id)) continue;
+		seen.add(id);
+		out.push(id);
+	}
+	return out.slice(-MAX_PRIOR_SESSION_IDS);
+}
+
+/**
+ * b3 delta-3: the record moved from `oldSessionId` to `nextSessionId`; the
+ * old ID joins `priorSessionIds` (deduped, newest last, capped).
+ */
+export function withPriorSessionId(
+	record: SavedSessionInfo,
+	oldSessionId: string,
+	nextSessionId: string,
+): SavedSessionInfo {
+	const prior = cleanPriorSessionIds(
+		[...(record.priorSessionIds ?? []).filter((id) => id !== oldSessionId), oldSessionId],
+		nextSessionId,
+	);
+	return { ...record, priorSessionIds: prior };
+}
+
+/**
+ * b3 delta-3: Clear hid this helper's tray row, and no link happened since.
+ */
+export function isHelperRowHidden(
+	record: Pick<SavedSessionInfo, "helperLinks" | "helperTrayHiddenAt">,
+): boolean {
+	return (
+		record.helperTrayHiddenAt !== undefined &&
+		record.helperTrayHiddenAt === (record.helperLinks ?? 0)
+	);
 }
 
 /**
@@ -165,5 +235,8 @@ export function withoutHelperFields(record: SavedSessionInfo): SavedSessionInfo 
 	delete next.helperOf;
 	delete next.helperStale;
 	delete next.helperSynced;
+	delete next.helperLinks;
+	delete next.helperTrayHiddenAt;
+	delete next.helperEndNoted;
 	return next;
 }

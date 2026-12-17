@@ -75,7 +75,16 @@ function renderTray(rows: HelperRowFacts[], isActive = true) {
 		onStop: vi.fn(),
 	};
 	const view = render(
-		<HelperTray source={s.src} savedSessions={[]} isActive={isActive} now={() => now} {...props} />,
+		<HelperTray
+			source={s.src}
+			savedSessions={[]}
+			chatSessionId={null}
+			chatRecordId={null}
+			onClear={vi.fn()}
+			isActive={isActive}
+			now={() => now}
+			{...props}
+		/>,
 	);
 	return { ...s, ...props, ...view };
 }

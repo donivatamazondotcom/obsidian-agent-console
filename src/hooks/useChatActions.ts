@@ -44,6 +44,7 @@ import type {
 } from "../types/chat";
 import type { AgentClientPluginSettings } from "../plugin";
 import type { AgentUpdateNotification } from "../services/update-checker";
+import type { HelperStatusPort } from "../services/helper-status-port";
 import { ChatExporter } from "../services/chat-exporter";
 import { usableChatId } from "../resolvers/chat-target";
 import { hasConversation } from "../resolvers/turn-prompt";
@@ -233,6 +234,8 @@ export function useChatActions(
 	helperTabRef?: { current: HelperTabActionPorts | null },
 	/** §7: the process-owning tab's helper facts, read at call time. */
 	parentHelpersRef?: { current: ParentHelperPorts | null },
+	/** b3 delta-3 §14: the helper status block's ports, read at call time. */
+	helperStatusRef?: { current: HelperStatusPort | null },
 ): UseChatActionsReturn {
 	const logger = getLogger();
 
@@ -520,6 +523,7 @@ export function useChatActions(
 					isFirstMessage,
 					sendsSystemInstruction,
 					carryOverBlocks: carryOverForThisSend,
+					helperStatus: helperStatusRef?.current ?? undefined,
 				});
 
 				// Save session metadata locally on first message

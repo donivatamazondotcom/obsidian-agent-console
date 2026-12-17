@@ -1008,6 +1008,15 @@ export class AcpClient {
 	}
 
 	/**
+	 * b3 delta-3 §14: the helper IDs the process that runs this tab holds:
+	 * the parent's registry for an attached client, else this client's own.
+	 */
+	getProcessHelperIds(): string[] {
+		const owner = this.attachedTo ?? this;
+		return owner.getHelperRows().map((r) => r.sessionId);
+	}
+
+	/**
 	 * b3 D6: attached as a helper, meaning the parent's registry lists the
 	 * attached ID as a linked helper. True from the moment `isAttached()`
 	 * turns true for a helper (every helper attach acts on a link), before

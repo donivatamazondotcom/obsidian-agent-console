@@ -6,7 +6,7 @@
  */
 
 import type { ChatMessage } from "../types/chat";
-import { withoutHelperFields } from "./session-record";
+import { withoutHelperFields, withPriorSessionId } from "./session-record";
 import type { SavedSessionInfo } from "../types/session";
 import { parseSessionEngine } from "../resolvers/session-engine";
 import { getLogger } from "../utils/logger";
@@ -155,7 +155,12 @@ export function resolveSessionMetadataWrite(
 		// is no longer that helper.
 		const base =
 			existing.sessionId !== params.sessionId
-				? withoutHelperFields(existing)
+				? // b3 delta-3: the old ID stays a root for its earlier helpers.
+					withPriorSessionId(
+						withoutHelperFields(existing),
+						existing.sessionId,
+						params.sessionId,
+					)
 				: params.helperSyncedTo !== undefined
 					? {
 							...existing,

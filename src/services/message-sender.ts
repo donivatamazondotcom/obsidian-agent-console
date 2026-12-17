@@ -431,12 +431,81 @@ function wrapSystemInstruction(text: string): string {
 }
 
 // ============================================================================
+// Helper status (b3 delta-3 §14)
+// ============================================================================
+
+/** At most this many helpers are named in the status block. */
+export const HELPER_STATUS_MAX_NAMED = 10;
+
+/**
+ * [[Agent-Spawned Sessions – b3 delta-3, earlier helpers after a restart]]
+ * §14: the one block that tells a chat's agent which helpers it started are
+ * not running in its current Kiro process. States no cause (Decision 23).
+ * Titles lose `<` and `>` so one can't close the block. Null for none.
+ */
+export function buildHelperStatusBlock(
+	helpers: readonly { sessionId: string; title: string }[],
+): string | null {
+	if (helpers.length === 0) return null;
+	const named = helpers
+		.slice(0, HELPER_STATUS_MAX_NAMED)
+		.map((h) => `${h.title.replace(/[<>]/g, "")} (${h.sessionId})`);
+	const rest = helpers.length - named.length;
+	const list = rest > 0 ? `${named.join(", ")}, and ${rest} more` : named.join(", ");
+	const text =
+		`These helper sessions you started earlier in this chat are not running in your current Kiro process: ${list}. ` +
+		"A result they hadn't sent you won't arrive. Don't wait for them. " +
+		"Before you message one, ask the user, because a message restarts it.";
+	return `<obsidian_helper_status>\n${text}\n</obsidian_helper_status>`;
+}
+
+function isLeadingSystemOrCarryOver(block: PromptContent): boolean {
+	if (block.type !== "text") {
+		// A carry-over sent as an embedded resource (agent switch).
+		return (
+			block.type === "resource" &&
+			typeof block.resource?.text === "string" &&
+			takeLeadingCarryOverBlock(block.resource.text) !== null
+		);
+	}
+	return (
+		(block.text.startsWith("<obsidian_system_instruction>") &&
+			block.text.trimEnd().endsWith("</obsidian_system_instruction>")) ||
+		takeLeadingCarryOverBlock(block.text) !== null
+	);
+}
+
+/**
+ * §14 What: the prepared prompt with the status block placed right after
+ * the leading system-instruction and carry-over items, before context,
+ * mentions and the user's words. A null block returns the prompt unchanged.
+ */
+export function withHelperStatus(
+	prepared: PreparePromptResult,
+	block: string | null,
+): PreparePromptResult {
+	if (!block) return prepared;
+	const content = prepared.agentContent;
+	let at = 0;
+	while (at < content.length && isLeadingSystemOrCarryOver(content[at])) at++;
+	return {
+		...prepared,
+		agentContent: [
+			...content.slice(0, at),
+			{ type: "text" as const, text: block },
+			...content.slice(at),
+		],
+	};
+}
+
+// ============================================================================
 // Replay stripping (I222 / I228) — inverse of the builders in this file
 // ============================================================================
 
 /** Wrapper tags this file emits (system instruction, mentions, opened note). */
 const SENDER_BLOCK_TAGS = [
 	"obsidian_system_instruction",
+	"obsidian_helper_status",
 	"obsidian_mentioned_note",
 	"obsidian_opened_note",
 ] as const;

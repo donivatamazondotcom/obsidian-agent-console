@@ -41,10 +41,13 @@ import type { ISettingsAccess } from "../services/settings-service";
 import type { ErrorInfo } from "../types/errors";
 import type { IMentionService } from "../utils/mention-parser";
 import {
+	buildHelperStatusBlock,
 	preparePrompt,
 	sendPreparedPrompt,
+	withHelperStatus,
 	DEFAULT_MAX_SELECTION_LENGTH,
 } from "../services/message-sender";
+import type { HelperStatusPort } from "../services/helper-status-port";
 import { extractErrorMessage } from "../utils/error-utils";
 import { Platform } from "obsidian";
 import {
@@ -233,6 +236,12 @@ export interface SendMessageOptions {
 	 * the caller puts it back in the composer ([[Agent-Spawned Sessions]] §3).
 	 */
 	onDraftReturned?: (content: string) => void;
+	/**
+	 * [[Agent-Spawned Sessions – b3 delta-3, earlier helpers after a restart]]
+	 * §14: the chat's earlier helpers to name in the status block (read after
+	 * any engine-turn wait) and where to record that the block was sent.
+	 */
+	helperStatus?: HelperStatusPort;
 }
 
 export interface UseAgentMessagesReturn {
@@ -1389,6 +1398,19 @@ export function useAgentMessages(
 				generation = ++generationRef.current;
 			}
 
+			// b3 delta-3 §14: tell the agent which earlier helpers aren't
+			// running in its process. Read after the waits, so a helper that
+			// relinked meanwhile isn't named; a slash command gets no block,
+			// so the command stays the first text the agent reads.
+			const helperStatusList =
+				options.helperStatus && !content.startsWith("/")
+					? options.helperStatus.list()
+					: [];
+			const toSend =
+				helperStatusList.length > 0
+					? withHelperStatus(prepared, buildHelperStatusBlock(helperStatusList))
+					: prepared;
+
 			// Chat Timestamps: stamped when it is actually sent, so a prompt
 			// queued while the agent connected gets its real send time.
 			const sentAt = Date.now();
@@ -1434,12 +1456,23 @@ export function useAgentMessages(
 					const result = await sendPreparedPrompt(
 						{
 							sessionId: currentSessionId,
-							agentContent: prepared.agentContent,
-							displayContent: prepared.displayContent,
+							agentContent: toSend.agentContent,
+							displayContent: toSend.displayContent,
 							authMethods: session.authMethods,
 						},
 						agentClient,
 					);
+
+					// b3 delta-3 §14: the block reached the agent and its turn
+					// ended (a user stop counts). Before the discard below, so
+					// a newer send doesn't repeat it.
+					if (
+						result.success &&
+						helperStatusList.length > 0 &&
+						!chatWasReset()
+					) {
+						options.helperStatus?.markNoted(helperStatusList);
+					}
 
 					// Discard results if a newer send has started
 					if (generationRef.current !== generation) return;

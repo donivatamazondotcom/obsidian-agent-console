@@ -144,6 +144,10 @@ import {
 } from "../services/quick-prompts-logic";
 import type { AcpClient, HelperEvent, UnownedWorkingEvent } from "../acp/acp-client";
 import { findSessionRecord, isHelperRecordStale } from "../services/session-record";
+import {
+	helperLinkRecordWrite,
+	writeHelperLinkRecord,
+} from "../services/helper-link-record";
 import { VIEW_TYPE_CHAT } from "./chat-view-type";
 import { useTabListPanel } from "./useTabListPanel";
 import {
@@ -1797,21 +1801,22 @@ function ChatComponent({
 					parentGeneration,
 					renamedTitle: plan.renamedTitle,
 				});
-				return;
 			}
-			// b3 §1: no tab opens. The record lets "Open helper" and Session
+			// b3 §1: with no tab, the record lets "Open helper" and Session
 			// History open the helper later; every link marks it stale.
-			void plugin.settingsService.sessionStore
-				.recordHelperLink({
-					sessionId: event.helperId,
+			// b3 delta-3: an attach in place counts the link too.
+			void writeHelperLinkRecord(
+				plugin.settingsService.sessionStore,
+				helperLinkRecordWrite(plan.kind, {
+					helperId: event.helperId,
 					parentSessionId: event.parentSessionId,
 					agentId: parentTab.agentId,
 					cwd: getWorkingDirectoryForTab(parentTabId) ?? "",
-					title: plan.title,
-				})
-				.catch((err: unknown) =>
-					getLogger().warn("[ChatView] Helper record failed:", err),
-				);
+					title: plan.kind === "attach-in-place" ? "" : plan.title,
+				}),
+			).catch((err: unknown) =>
+				getLogger().warn("[ChatView] Helper record failed:", err),
+			);
 		},
 		[plugin, findHolderTabId, getWorkingDirectoryForTab],
 	);

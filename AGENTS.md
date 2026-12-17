@@ -76,6 +76,8 @@ src/
 │   ├── chat-link-copy.ts        # runChatLinkCopy — Copy link to chat: copy the link or the send-first notice, report a failed write, refocus through copy-chat-link (Chat ID D16)
 │   ├── server-session-cache.ts  # The only reader/writer of serverSessionCache (last session/list per launch, keyed by agentLaunchKey, never agent id) + its settings-edge validation (I270)
 │   ├── session-store.ts         # Single serialized writer of record for savedSessions metadata/title (I114), keyed by recordId (I269)
+│   ├── helper-link-record.ts    # Agent-Spawned Sessions b3 delta-3: writeHelperLinkRecord, the one record write per `linked` event on either branch (recordHelperLink, or noteHelperLinked for an attach in place)
+│   ├── helper-status-port.ts    # Agent-Spawned Sessions b3 delta-3 §14: createHelperStatusPort, the list/markNoted ports sendMessage uses for the helper status block
 │   ├── paste-and-send.ts        # Paste and send's clipboard step: runPasteAndSend (read → deliver or a no-text / couldn't-read notice) + createClipboardReader (Electron system clipboard, navigator fallback)
 │   ├── helper-connection-store.ts # Agent-Spawned Sessions §7: per-parent-session store of attached tabs' active, draft and queued state, read by the parent's `helpers` hold
 │   ├── turn-activity-store.ts   # Chat Timestamps PR 3: per-panel store for the live line and running-row texts (no React); ChatPanel's ticker is its only publisher; reset() keeps the header total; the line's title (an open tool call's name) is its own string
@@ -259,7 +261,7 @@ src/
 │   ├── rail-renaming-mark.ts       # deriveRailRenamingMark — I387: where a rail key shows a running Rename with AI (beside the name, or a corner badge on the icons-only rail; the state icon always stays)
 │   ├── ai-rename-start.ts          # decideAiRenameStart — I387: a Rename with AI click asks now, wakes the tab first (through useLazySession.wakeNow), or reports no-content / unsupported; no lifecycle input
 │   ├── helper-tab.ts               # Agent-Spawned Sessions: engine titles, the helper parent and sender labels, the attachment-epoch guard (decideEpochStop, makeEpochGuard), rowForkBlocked, hasSentUserMessage
-│   ├── helper-tray.ts              # Agent-Spawned Sessions b3 §12: deriveHelperTitle (one title rule: a user rename, engine title, record title, short ID), deriveHelperRow, deriveTrayHeader, visibleTrayRows, decideHelperReview — pure tray decisions from registry facts
+│   ├── helper-tray.ts              # Agent-Spawned Sessions b3 §12: deriveHelperTitle (one title rule: a user rename, engine title, record title, short ID), deriveHelperRow, deriveTrayHeader, visibleTrayRows, decideHelperReview — pure tray decisions from registry facts; b3 delta-3: deriveEarlierHelpers (the chat's saved helpers the process doesn't run) and selectHelperStatusList (§14)
 │   ├── intent-confirm.ts           # decideIntentConfirm — Agent-Spawned Sessions §7: merge the helper line into New chat, agent switch and hard reload confirms, or a "stop-helpers" confirm of its own (soft reload, New chat in directory)
 │   ├── turn-prompt.ts              # isTurnPrompt, hasConversation, findTurnStampCarriers — the engine-started turn's anchor row counts as a turn prompt (§11)
 │   ├── bulk-close-targets.ts       # deriveBulkCloseTargets (tab ids frozen at click), deriveBulkClosePlan (confirm-time positions + kept-neighbor anchors), deriveBulkCloseCopy (modal body/hint keys)
