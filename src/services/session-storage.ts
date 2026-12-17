@@ -187,15 +187,28 @@ export class SessionStorage {
 	 * operation can't silently skip every later save (I202 review).
 	 */
 	private runLocked<T>(fn: () => Promise<T>): Promise<T> {
-		const run = this.sessionLock.then(fn);
-		this.sessionLock = run.then(
-			() => undefined,
-			(error: unknown) => {
-				getLogger().warn(
-					`[SessionStorage] Locked session operation failed: ${String(error)}`,
-				);
-			},
+		const { run, tail } = enqueueRecovering(
+			this.sessionLock,
+			fn,
+			"Locked session operation",
 		);
+		this.sessionLock = tail;
+		return run;
+	}
+
+	/**
+	 * Tab-state twin of `runLocked`: serializes every `perLeafTabStates`
+	 * write on `tabStateLock`. The caller still sees `fn`'s error, and the
+	 * chain recovers, so one failed write can't stop every later tab-state
+	 * save for the rest of the session.
+	 */
+	private runTabStateLocked(fn: () => Promise<void>): Promise<void> {
+		const { run, tail } = enqueueRecovering(
+			this.tabStateLock,
+			fn,
+			"Locked tab-state write",
+		);
+		this.tabStateLock = tail;
 		return run;
 	}
 
@@ -876,12 +889,11 @@ export class SessionStorage {
 	 * @param perLeafStates - Per-leaf states; may be empty array
 	 */
 	async saveTabState(perLeafStates: PerLeafTabState[]): Promise<void> {
-		this.tabStateLock = this.tabStateLock.then(async () => {
+		await this.runTabStateLocked(async () => {
 			await this.settingsAccess.updateSettings({
 				perLeafTabStates: perLeafStates,
 			});
 		});
-		await this.tabStateLock;
 	}
 
 	/**
@@ -936,12 +948,11 @@ export class SessionStorage {
 	 * tab state" — matching the U42 first-launch semantics.
 	 */
 	async discardTabState(): Promise<void> {
-		this.tabStateLock = this.tabStateLock.then(async () => {
+		await this.runTabStateLocked(async () => {
 			await this.settingsAccess.updateSettings({
 				perLeafTabStates: undefined,
 			});
 		});
-		await this.tabStateLock;
 	}
 
 	/**
@@ -963,7 +974,7 @@ export class SessionStorage {
 		leafId: string,
 		leafState: PerLeafTabState,
 	): Promise<void> {
-		this.tabStateLock = this.tabStateLock.then(async () => {
+		await this.runTabStateLocked(async () => {
 			const all =
 				this.settingsAccess.getSnapshot().perLeafTabStates ?? [];
 			const filtered = all.filter((s) => s.leafId !== leafId);
@@ -972,7 +983,6 @@ export class SessionStorage {
 				perLeafTabStates: next,
 			});
 		});
-		await this.tabStateLock;
 	}
 
 	/**
@@ -1005,7 +1015,7 @@ export class SessionStorage {
 	 * @param leafId - Leaf identifier whose slice to remove
 	 */
 	async removeTabStateForLeaf(leafId: string): Promise<void> {
-		this.tabStateLock = this.tabStateLock.then(async () => {
+		await this.runTabStateLocked(async () => {
 			const all =
 				this.settingsAccess.getSnapshot().perLeafTabStates;
 			if (!Array.isArray(all)) return;
@@ -1015,8 +1025,32 @@ export class SessionStorage {
 				perLeafTabStates: next,
 			});
 		});
-		await this.tabStateLock;
 	}
+}
+
+// ============================================================================
+// Lock helper
+// ============================================================================
+
+/**
+ * Chain `fn` after `prev`. Returns `run`, which settles with `fn`'s result or
+ * error for the caller, and `tail`, the next lock value, which always
+ * resolves. A failed `fn` is logged and the chain keeps going, so a single
+ * rejection can't skip every later queued operation.
+ */
+function enqueueRecovering<T>(
+	prev: Promise<void>,
+	fn: () => Promise<T>,
+	label: string,
+): { run: Promise<T>; tail: Promise<void> } {
+	const run = prev.then(fn);
+	const tail = run.then(
+		() => undefined,
+		(error: unknown) => {
+			getLogger().warn(`[SessionStorage] ${label} failed: ${String(error)}`);
+		},
+	);
+	return { run, tail };
 }
 
 // ============================================================================
