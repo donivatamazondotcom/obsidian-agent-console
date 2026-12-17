@@ -51,27 +51,46 @@ describe("deriveHelperRow (T26)", () => {
 		["an open turn", facts({ currentTurnId: "t", turnStartedAt: 700 }), "working", 700],
 		[
 			"last turn_end end_turn",
-			facts({ lastTurnEnd: { reason: "end_turn", at: 800 } }),
+			facts({ lastTurnEnd: { stopKind: "endTurn", at: 800 } }),
 			"done",
 			800,
 		],
 		[
 			"last turn_end cancelled",
-			facts({ lastTurnEnd: { reason: "cancelled", at: 810 } }),
+			facts({ lastTurnEnd: { stopKind: "cancelled", at: 810 } }),
 			"stopped",
 			810,
 		],
 		[
 			"last turn_end error",
-			facts({ lastTurnEnd: { reason: "error", at: 820 } }),
+			facts({ lastTurnEnd: { stopKind: "error", at: 820 } }),
 			"error",
 			820,
 		],
+		// I434: each other stop kind names its own end state, never "error".
+		[
+			"last turn_end max_tokens",
+			facts({ lastTurnEnd: { stopKind: "maxTokens", at: 830 } }),
+			"output_limit",
+			830,
+		],
+		[
+			"last turn_end max_turn_requests",
+			facts({ lastTurnEnd: { stopKind: "maxRequests", at: 840 } }),
+			"step_limit",
+			840,
+		],
+		[
+			"last turn_end refusal",
+			facts({ lastTurnEnd: { stopKind: "refusal", at: 850 } }),
+			"refused",
+			850,
+		],
 		[
 			"an unknown stop reason",
-			facts({ lastTurnEnd: { reason: "max_tokens", at: 830 } }),
-			"error",
-			830,
+			facts({ lastTurnEnd: { stopKind: "unknown", at: 860 } }),
+			"ended",
+			860,
 		],
 		["no turn seen since the link", facts(), "no_turn", 100],
 	])("%s → %s, time from %d", (_name, input, state, since) => {
@@ -86,7 +105,7 @@ describe("deriveHelperRow (T26)", () => {
 			facts({
 				currentTurnId: "t2",
 				turnStartedAt: 900,
-				lastTurnEnd: { reason: "end_turn", at: 850 },
+				lastTurnEnd: { stopKind: "endTurn", at: 850 },
 			}),
 			NOW,
 		);
@@ -110,7 +129,10 @@ describe("deriveHelperRow (T26)", () => {
 		expect(pick(facts({ pending: true, currentTurnId: "t" }))).toEqual([true, true]);
 		expect(pick(facts({ openInteractions: 1, currentTurnId: "t" }))).toEqual([true, false]);
 		expect(pick(facts({ currentTurnId: "t" }))).toEqual([true, false]);
-		expect(pick(facts({ lastTurnEnd: { reason: "end_turn", at: 1 } }))).toEqual([false, false]);
+		expect(pick(facts({ lastTurnEnd: { stopKind: "endTurn", at: 1 } }))).toEqual([false, false]);
+		for (const stopKind of ["maxTokens", "maxRequests", "refusal", "unknown", "error"] as const) {
+			expect(pick(facts({ lastTurnEnd: { stopKind, at: 1 } }))).toEqual([false, false]);
+		}
 		expect(pick(facts())).toEqual([false, false]);
 	});
 
@@ -144,7 +166,7 @@ describe("header and collapsed rule (T30)", () => {
 		deriveHelperRow(facts({ sessionId: "a", currentTurnId: "t" }), NOW),
 		deriveHelperRow(facts({ sessionId: "b", pending: true, currentTurnId: "t" }), NOW),
 		deriveHelperRow(facts({ sessionId: "c", currentTurnId: "t" }), NOW),
-		deriveHelperRow(facts({ sessionId: "d", lastTurnEnd: { reason: "end_turn", at: 1 } }), NOW),
+		deriveHelperRow(facts({ sessionId: "d", lastTurnEnd: { stopKind: "endTurn", at: 1 } }), NOW),
 	];
 
 	it("counts working and needing approval separately", () => {

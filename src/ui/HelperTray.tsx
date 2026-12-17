@@ -71,6 +71,12 @@ const ICON_STATE: Record<Exclude<HelperRowState, "not_running">, TabState> = {
 	done: "doneUnseen",
 	stopped: "stoppedUnseen",
 	error: "failed",
+	// I434: the tab strip's "stopped early" icon for the limits and a refusal,
+	// and its normal-end icon for a reason the plugin doesn't name.
+	output_limit: "stoppedUnseen",
+	step_limit: "stoppedUnseen",
+	refused: "stoppedUnseen",
+	ended: "doneUnseen",
 	no_turn: "connecting",
 };
 
@@ -86,6 +92,14 @@ function stateWord(state: HelperRowState): string {
 			return t("chat.helperTray.state.stopped");
 		case "error":
 			return t("chat.helperTray.state.error");
+		case "output_limit":
+			return t("chat.helperTray.state.output_limit");
+		case "step_limit":
+			return t("chat.helperTray.state.step_limit");
+		case "refused":
+			return t("chat.helperTray.state.refused");
+		case "ended":
+			return t("chat.helperTray.state.ended");
 		case "no_turn":
 			return t("chat.helperTray.state.no_turn");
 		case "not_running":

@@ -4,7 +4,12 @@
  * the header and Review show out. Roster status never sets a state
  * (Decision 9); it only reaches the tooltip.
  */
-import type { HelperRequestLocation, HelperRowFacts, SavedSessionInfo } from "../types/session";
+import type {
+	EngineStopKind,
+	HelperRequestLocation,
+	HelperRowFacts,
+	SavedSessionInfo,
+} from "../types/session";
 
 export type { HelperRequestLocation };
 import { t } from "../i18n";
@@ -38,6 +43,14 @@ export type HelperRowState =
 	| "done"
 	| "stopped"
 	| "error"
+	/** I434: the turn ended on the output limit (`max_tokens`). */
+	| "output_limit"
+	/** I434: the turn ended on the step limit (`max_turn_requests`). */
+	| "step_limit"
+	/** I434: the agent refused (`refusal`). */
+	| "refused"
+	/** I434: a stop reason Agent Console doesn't name. */
+	| "ended"
 	| "no_turn"
 	/** b3 delta-3: a saved helper of this chat that no process for it runs. */
 	| "not_running";
@@ -81,10 +94,8 @@ export function deriveHelperRow(
 	let state: HelperRowState;
 	if (waiting) state = "approval";
 	else if (turnOpen) state = "working";
-	else if (record.lastTurnEnd) {
-		const reason = record.lastTurnEnd.reason;
-		state = reason === "end_turn" ? "done" : reason === "cancelled" ? "stopped" : "error";
-	} else state = "no_turn";
+	else if (record.lastTurnEnd) state = endState(record.lastTurnEnd.stopKind);
+	else state = "no_turn";
 
 	let since: number | null;
 	if (state === "approval" || state === "working") {
@@ -123,6 +134,30 @@ export function deriveHelperRow(
 		canReview: record.pending,
 		tooltip: lines.length > 0 ? lines.join("\n") : null,
 	};
+}
+
+/**
+ * I434: the row state a finished turn shows. Names what Kiro reported, so
+ * "Error" means a reported `error` only (Signals tenet). Exhaustive over
+ * {@link EngineStopKind}: a new kind fails the build here.
+ */
+function endState(kind: EngineStopKind): HelperRowState {
+	switch (kind) {
+		case "endTurn":
+			return "done";
+		case "cancelled":
+			return "stopped";
+		case "error":
+			return "error";
+		case "maxTokens":
+			return "output_limit";
+		case "maxRequests":
+			return "step_limit";
+		case "refusal":
+			return "refused";
+		case "unknown":
+			return "ended";
+	}
 }
 
 export interface TrayHeader {
