@@ -81,8 +81,10 @@ export class ChooseQuickPromptFolderModal extends Modal {
 		this.inputEl.value = this.defaultFolder;
 		new FolderInputSuggest(this.app, this.inputEl);
 
+		// Enter submits, except while an IME is composing: there Enter confirms
+		// the conversion (I455, as InputArea and Agent Client c733eba do).
 		this.inputEl.addEventListener("keydown", (e) => {
-			if (e.key === "Enter") {
+			if (e.key === "Enter" && !e.isComposing) {
 				e.preventDefault();
 				this.submit();
 			}

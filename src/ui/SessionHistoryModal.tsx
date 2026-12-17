@@ -148,9 +148,10 @@ export class EditTitleModal extends Modal {
 			inputEl.select();
 		}, 10);
 
-		// Enter key to save
+		// Enter submits, except while an IME is composing: there Enter confirms
+		// the conversion (I455, as InputArea and Agent Client c733eba do).
 		inputEl.addEventListener("keydown", (e) => {
-			if (e.key === "Enter") {
+			if (e.key === "Enter" && !e.isComposing) {
 				e.preventDefault();
 				this.saveAndClose(inputEl.value);
 			}
