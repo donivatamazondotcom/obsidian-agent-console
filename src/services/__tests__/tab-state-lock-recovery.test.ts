@@ -15,6 +15,7 @@
 
 import { describe, it, expect } from "vitest";
 import { SessionStorage } from "../session-storage";
+import { SettingsService } from "../settings-service";
 import type { AgentClientPluginSettings } from "../../plugin";
 import type AgentClientPlugin from "../../plugin";
 import type { PerLeafTabState } from "../../types/tab";
@@ -128,6 +129,50 @@ describe("SessionStorage tab-state lock recovers after a failed write", () => {
 			});
 		}
 	}
+
+	it("with the real SettingsService, a failed data.json write doesn't stop later saves", async () => {
+		// Production order: updateSettings merges into memory first, then the
+		// disk write (plugin.saveSettings) rejects. Drive that path for real.
+		let disk: PerLeafTabState[] | undefined;
+		let failNextSave = true;
+		const plugin = {
+			settings: {} as AgentClientPluginSettings,
+			async saveSettings() {
+				if (failNextSave) {
+					failNextSave = false;
+					throw new Error("EIO write data.json");
+				}
+				disk = plugin.settings.perLeafTabStates;
+			},
+		};
+		const initial = {
+			savedSessions: [],
+			defaultAgentId: "claude-code-acp",
+			perLeafTabStates: [leaf("leaf-a")],
+		} as unknown as AgentClientPluginSettings;
+		plugin.settings = initial;
+		const settings = new SettingsService(
+			initial,
+			plugin as unknown as AgentClientPlugin,
+		);
+		const storage = new SessionStorage(
+			plugin as unknown as AgentClientPlugin,
+			settings,
+		);
+
+		await expect(
+			storage.saveTabStateForLeaf("leaf-x", leaf("leaf-x")),
+		).rejects.toThrow("EIO write data.json");
+
+		await storage.saveTabStateForLeaf("leaf-new", leaf("leaf-new"));
+
+		// The next good write also saves the slice whose write failed.
+		expect(disk?.map((s) => s.leafId)).toEqual([
+			"leaf-a",
+			"leaf-x",
+			"leaf-new",
+		]);
+	});
 
 	it("a write queued behind a failing write still runs, and only the failing caller sees the error", async () => {
 		const settings = makeSettings([leaf("leaf-a")]);
