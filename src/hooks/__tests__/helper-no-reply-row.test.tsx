@@ -89,7 +89,8 @@ describe("helper_no_reply row (§2)", () => {
 		expect(helperNoReplyText("max_tokens", "H")).toBe("H hit its output limit without messaging you.");
 		expect(helperNoReplyText("max_turn_requests", "H")).toBe("H hit its step limit without messaging you.");
 		expect(helperNoReplyText("refusal", "H")).toBe("H refused and ended its turn without messaging you.");
-		expect(helperNoReplyText("weird", "H")).toBe("H ended its turn (error) without messaging you.");
+		expect(helperNoReplyText("error", "H")).toBe("H ended its turn (error) without messaging you.");
+		expect(helperNoReplyText("weird", "H")).toBe("H ended its turn without messaging you.");
 	});
 
 	it("T12: is written while a load's replay suppression is on", async () => {
