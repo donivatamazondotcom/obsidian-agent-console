@@ -77,7 +77,7 @@ src/
 │   ├── server-session-cache.ts  # The only reader/writer of serverSessionCache (last session/list per launch, keyed by agentLaunchKey, never agent id) + its settings-edge validation (I270)
 │   ├── session-store.ts         # Single serialized writer of record for savedSessions metadata/title (I114), keyed by recordId (I269)
 │   ├── helper-link-record.ts    # Agent-Spawned Sessions b3 delta-3: writeHelperLinkRecord, the one record write per `linked` event on either branch (recordHelperLink, or noteHelperLinked for an attach in place)
-│   ├── helper-status-port.ts    # Agent-Spawned Sessions b3 delta-3 §14: createHelperStatusPort, the list/markNoted ports sendMessage uses for the helper status block
+│   ├── helper-status-port.ts    # Agent-Spawned Sessions b3 delta-3 §14: createHelperStatusPort, the list/markNoted ports sendMessage uses for the helper status block, plus noReplies/markNoRepliesNoted (I415 a §3)
 │   ├── paste-and-send.ts        # Paste and send's clipboard step: runPasteAndSend (read → deliver or a no-text / couldn't-read notice) + createClipboardReader (Electron system clipboard, navigator fallback)
 │   ├── helper-connection-store.ts # Agent-Spawned Sessions §7: per-parent-session store of attached tabs' active, draft and queued state, read by the parent's `helpers` hold
 │   ├── turn-activity-store.ts   # Chat Timestamps PR 3: per-panel store for the live line and running-row texts (no React); ChatPanel's ticker is its only publisher; reset() keeps the header total; the line's title (an open tool call's name) is its own string
