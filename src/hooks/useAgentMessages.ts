@@ -348,7 +348,6 @@ export interface UseAgentMessagesReturn {
 	getLiveTurnClock: () => LiveTurnClock | null;
 }
 
-/** b3 §6: the text of a helper-limit row (plural by count). */
 /** I415 fix (a): the row text for a helper's turn end with no message back. */
 export function helperNoReplyText(stopReason: string, title: string): string {
 	switch (stopReason) {
@@ -367,6 +366,7 @@ export function helperNoReplyText(stopReason: string, title: string): string {
 	}
 }
 
+/** b3 §6: the text of a helper-limit row (plural by count). */
 export function helperSpawnNoteText(
 	note: "limit_rejected" | "unasked",
 	count: number,
@@ -823,9 +823,6 @@ export function useAgentMessages(
 				handleEngineTurnEffect(update);
 				return;
 			}
-			// b3 §8: the working row, under the edge's row ID (its Stop's key).
-			// Written even during a load's replay suppression: it is live state
-			// the engine never replays (code review M1).
 			// I415 fix (a): live state the engine never replays, so it is
 			// written even during a load's replay suppression.
 			if (update.type === "helper_no_reply") {
@@ -851,6 +848,9 @@ export function useAgentMessages(
 				setMessages((prev) => [...prev, row]);
 				return;
 			}
+			// b3 §8: the working row, under the edge's row ID (its Stop's key).
+			// Written even during a load's replay suppression: it is live state
+			// the engine never replays (code review M1).
 			if (update.type === "session_working_here") {
 				flushPendingUpdates();
 				const row = createSystemNote(
