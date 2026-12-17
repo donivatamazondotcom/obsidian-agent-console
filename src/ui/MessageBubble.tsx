@@ -661,7 +661,7 @@ function NotifyGoButton({
  * I422 §1: a message from another session, folded like the Thinking row.
  * A toggle (chevron, sender, one-line excerpt) opens the muted body under a
  * left rule; a one-paragraph message shows in full as a plain row. The time
- * of a turn the message started folds in at the right (§2), and a go button
+ * of a turn that starts right after the message folds in at the right (§2), and a go button
  * reveals the sender's tab. Starts folded; nothing is saved.
  */
 function NotifyRow({
