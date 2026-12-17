@@ -21,6 +21,10 @@ Or via npm: `npm run invariants -- --vault ST-<worktree>`.
 
 The target vault must already be open in Obsidian. The runner verifies the `vault=` scope actually landed (name round-trip) before probing.
 
+**Isolated studios** (`smoke-test-spawn.sh <worktree> --isolated`) work with the same command. Your `obsidian` CLI can't reach their background instance, so the runner detects one and drives it over `st`'s CDP connection; the report header says which driver ran (`isolated instance, port N` or `obsidian CLI`). The instance must be up (`npx tsx tools/smoke-test/st.ts up <worktree>`). When `ST-<worktree>` can't be reached, the runner exits 2 with the fix for that case (`st up`, or the spawn command when the studio doesn't exist) and never opens Obsidian's vault picker; CLI calls are bounded at 15 s.
+
+Don't run `st reload`/`restart` or a redeploy while the suite runs. A reload mid-run can show as skips with exit 0, and a restart as probe failures (tracked in I426).
+
 ## Safety
 
 Some probes mutate disposable UI state (INV-1 opens a new chat tab). The runner **refuses any vault that is not `studio` or `ST-*`**. `--allow-vault` overrides — never use it against a working vault; live agent sessions must not be disturbed.

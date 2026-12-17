@@ -118,6 +118,8 @@ npx tsx tools/smoke-test/st.ts <command> <worktree-name> …
 | `status [<wt>]` | List instances as `up`, `dead` (state left, process gone) or `orphan` (process without state), with the CLI-socket check. |
 | `down <wt>` | Stop the instance and remove its instance files. Keeps the studio and its sessions. |
 
+The invariant suite needs no `st` command: `npm run invariants -- --vault ST-<name>` detects the isolated instance and drives it over the same CDP connection.
+
 Instance files live in `tools/smoke-test/studios/.instances/ST-<name>/`
 (user data, fake home, `state.json`, locks). `smoke-test-teardown.sh` runs
 `st down` first and keeps the studio if that fails. In both modes it then
