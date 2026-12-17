@@ -127,4 +127,3 @@ export function revealSessionTab(plugin: SessionHolderLookup, sessionId: string)
 	if (holder) holder.reveal();
 	else new Notice(t("notices.chatNotOpenInTab"));
 }
-
