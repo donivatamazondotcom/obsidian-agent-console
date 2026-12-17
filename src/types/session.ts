@@ -1281,7 +1281,11 @@ export interface HelperRowFacts {
 	currentTurnId: string | null;
 	openInteractions: number;
 	turnStartedAt: number | null;
-	lastTurnEnd: { reason: string; at: number } | null;
+	/**
+	 * The helper's last `turn_end`, its stop reason normalized at the `acp/`
+	 * edge by `toEngineStopKind` (I434), so the tray never reads raw strings.
+	 */
+	lastTurnEnd: { stopKind: EngineStopKind; at: number } | null;
 	lastActivity: string | null;
 	linkedAt: number | null;
 	/** A request from the helper waits in a manager (the parent's or its tab's). */

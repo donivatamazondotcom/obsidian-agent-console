@@ -13,6 +13,8 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as React from "react";
 import type { HelperRowFacts } from "../../types/session";
 import { HelperTray, applyReviewTarget, type HelperRowsSource } from "../HelperTray";
+import { ko } from "../../i18n/ko";
+import { ja } from "../../i18n/ja";
 
 function facts(over: Partial<HelperRowFacts>): HelperRowFacts {
 	return {
@@ -91,7 +93,7 @@ function renderTray(rows: HelperRowFacts[], isActive = true) {
 
 const working = facts({ sessionId: "w", title: "Run the tests", currentTurnId: "t", turnStartedAt: T0 - 120_000 });
 const waiting = facts({ sessionId: "a", title: "Update the docs", pending: true, currentTurnId: "t", turnStartedAt: T0 - 300_000 });
-const done = facts({ sessionId: "d", title: "Check lint", lastTurnEnd: { reason: "end_turn", at: T0 - 60_000 } });
+const done = facts({ sessionId: "d", title: "Check lint", lastTurnEnd: { stopKind: "endTurn", at: T0 - 60_000 } });
 
 describe("Helpers tray (T30)", () => {
 	// b3 UX rules check: decorative icons and separators stay out of the
@@ -164,6 +166,47 @@ describe("Helpers tray (T30)", () => {
 		]);
 	});
 
+	// I434: every end state names what Kiro reported; Error only for a reported error.
+	it("names each end state in words, with the tab strip's icon for that kind", () => {
+		const ended = (sessionId: string, stopKind: NonNullable<HelperRowFacts["lastTurnEnd"]>["stopKind"]) =>
+			facts({ sessionId, title: sessionId, lastTurnEnd: { stopKind, at: T0 - 1_000 } });
+		const { container } = renderTray([
+			ended("a", "endTurn"),
+			ended("b", "cancelled"),
+			ended("c", "error"),
+			ended("d", "maxTokens"),
+			ended("e", "maxRequests"),
+			ended("f", "refusal"),
+			ended("g", "unknown"),
+		]);
+		const rows = Array.from(container.querySelectorAll(".agent-client-helper-tray-row"));
+		expect(rows.map((r) => r.querySelector(".agent-client-helper-tray-state")?.textContent)).toEqual([
+			"Done",
+			"Stopped",
+			"Error",
+			"Hit output limit",
+			"Hit step limit",
+			"Refused",
+			"Ended",
+		]);
+		expect(rows.map((r) => r.querySelector(".agent-client-tab-state-icon")?.className)).toEqual([
+			"agent-client-tab-state-icon agent-client-tab-state-doneUnseen",
+			"agent-client-tab-state-icon agent-client-tab-state-stoppedUnseen",
+			"agent-client-tab-state-icon agent-client-tab-state-failed",
+			"agent-client-tab-state-icon agent-client-tab-state-stoppedUnseen",
+			"agent-client-tab-state-icon agent-client-tab-state-stoppedUnseen",
+			"agent-client-tab-state-icon agent-client-tab-state-stoppedUnseen",
+			"agent-client-tab-state-icon agent-client-tab-state-doneUnseen",
+		]);
+	});
+
+	it("Korean and Japanese translate the new end-state labels", () => {
+		for (const key of ["output_limit", "step_limit", "refused", "ended"]) {
+			expect(Object.keys(ko())).toContain(`chat.helperTray.state.${key}`);
+			expect(Object.keys(ja())).toContain(`chat.helperTray.state.${key}`);
+		}
+	});
+
 	it("collapsed: the header plus only the rows that need approval; Review still works", () => {
 		const { container, onReview } = renderTray([working, waiting, done]);
 		const header = container.querySelector("button.agent-client-helper-tray-header") as HTMLButtonElement;
@@ -228,7 +271,7 @@ describe("Helpers tray (T30)", () => {
 
 	it("a state change rewrites the time from the new starting point", () => {
 		const { container, set } = renderTray([working]);
-		set([{ ...working, currentTurnId: null, lastTurnEnd: { reason: "cancelled", at: T0 - 3_000 } }]);
+		set([{ ...working, currentTurnId: null, lastTurnEnd: { stopKind: "cancelled", at: T0 - 3_000 } }]);
 		expect(container.querySelector(".agent-client-helper-tray-state")?.textContent).toBe("Stopped");
 		expect(container.querySelector(".agent-client-helper-tray-time")?.textContent).toBe("3s");
 	});

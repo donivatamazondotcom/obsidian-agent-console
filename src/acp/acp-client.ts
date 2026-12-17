@@ -73,7 +73,7 @@ import {
 } from "./kiro-startup-failure";
 import type { McpAuthEvent } from "../types/mcp-auth";
 import { getLogger, Logger } from "../utils/logger";
-import { toTurnStopKind } from "./stop-kind";
+import { toEngineStopKind, toTurnStopKind } from "./stop-kind";
 import type { TeardownCause, TurnStopKind } from "../types/session";
 import type AgentClientPlugin from "../plugin";
 import {
@@ -1465,7 +1465,9 @@ export class AcpClient {
 					currentTurnId: s.currentTurnId,
 					openInteractions: s.openInteractions.length,
 					turnStartedAt: s.turnStartedAt ?? null,
-					lastTurnEnd: s.lastTurnEnd ?? null,
+					lastTurnEnd: s.lastTurnEnd
+						? { stopKind: toEngineStopKind(s.lastTurnEnd.reason), at: s.lastTurnEnd.at }
+						: null,
 					lastActivity: s.lastActivity ?? null,
 					linkedAt: s.linkedAt ?? null,
 					pending: this.helperPending(id),

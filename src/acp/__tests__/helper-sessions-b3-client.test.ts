@@ -369,6 +369,27 @@ describe("rows and pending passthrough (§12 data path)", () => {
 	});
 });
 
+describe("I434: getHelperRows normalizes the last turn end's stop reason", () => {
+	it.each([
+		["max_tokens", "maxTokens"],
+		["max_turn_requests", "maxRequests"],
+		["refusal", "refusal"],
+		["error", "error"],
+		["cancelled", "cancelled"],
+		["end_turn", "endTurn"],
+		["weird", "unknown"],
+	])("a helper turn_end with stopReason %s reads as stopKind %s", async (stopReason, stopKind) => {
+		const { parent } = await tablessPair();
+		await parent.c.handler.sessionUpdate(upd("H", tstart("t1")));
+		await parent.c.handler.sessionUpdate(
+			upd("H", marker({ kind: "turn_end", turnId: "t1", turnEnd: { stopReason } })),
+		);
+		const row = parent.client.getHelperRows()[0];
+		expect(row.lastTurnEnd?.stopKind).toBe(stopKind);
+		expect(row.lastTurnEnd).not.toHaveProperty("reason");
+	});
+});
+
 describe("round-6 Low: an attached helper tab's wait fact", () => {
 	it("counts a request for the helper waiting in its own manager or in the parent's area, and stops after release", async () => {
 		const { parent, helper } = await tablessPair();
