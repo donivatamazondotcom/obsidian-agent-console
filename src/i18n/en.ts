@@ -249,7 +249,7 @@ export const en = {
 		"Lets the agent start helper sessions. Each one shows in a Helpers list above the chat, where you can see what it's doing, stop it or open it as a tab. Its approval requests appear in this chat until you open its tab. Kiro asks before each one unless Auto-allow is on. Helpers work in the same folder and can edit the same files, and 'Always allow' choices you make in this chat also apply to them. Changes apply to new chats.",
 	"settings.kiroSessionTools.messaging.name": "Message other sessions",
 	"settings.kiroSessionTools.messaging.desc":
-		"Lets this session message sessions it didn't start. Works only between sessions in the same Kiro process, which today means a tab and its helpers. Changes apply to new chats.",
+		"Lets this session message sessions it didn't start, and lets other sessions message it. Both sessions need this setting on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a tab and its helpers. It also reaches sessions that aren't running, such as a closed tab or one asleep to save memory. It can't reach another tab that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process. That turn uses credits, but Agent Console doesn't show it, even after you reopen the session. Changes apply to new chats.",
 	"settings.helperTabLimit.name": "Most helpers working at once",
 	"settings.helperTabLimit.desc":
 		"How many helper sessions can be working or starting at once in one Kiro process. At the limit, Agent Console declines Kiro's request to start another and says so in the chat.",

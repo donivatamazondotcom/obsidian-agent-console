@@ -25,14 +25,14 @@ It can't change other sessions, run them, or send them messages. Reading saved s
 
 ## When another session messages this chat
 
-Kiro can start a turn in a chat on its own, for example when another session sends it a message. The chat then shows a **Kiro started a turn** row, with the agent's reply below it, the same way a reply to your own message appears. The message itself shows as **Message from ‹sender›**, naming the tab that sent it, or that session's title, or the start of its ID.
+Kiro can start a turn in a chat on its own, for example when another session sends it a message. The chat then shows a **Kiro started a turn** row, with the agent's reply below it, the same way a reply to your own message appears. The message itself shows as **Message from ‹sender›**, naming the tab that sent it, or that session's title, or the start of its ID. This applies to a chat whose agent is running. A chat that was asleep or closed when the message arrived runs its turn elsewhere, and this chat doesn't show it (see **Message other sessions** under [The other session tools](#the-other-session-tools)).
 
 ## The other session tools
 
 The same section has two more toggles:
 
 - **Start helper sessions**, on by default, lets the agent start helper sessions that work beside this chat. See [Helper Sessions](./helper-sessions.md).
-- **Message other sessions**, off by default, lets this chat message sessions it didn't start. It works only between sessions in the same Kiro process, which today means a chat and its helpers.
+- **Message other sessions**, off by default, lets this chat message sessions it didn't start, and lets other sessions message it. Both sessions need this setting on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a chat and its helpers. It also reaches sessions that aren't running, such as a closed chat or one [asleep to save memory](./tabbed-sessions.md#sleeping-tabs). It can't reach another chat that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process. That turn uses credits, but Agent Console doesn't show it, even after you reopen the session.
 
 ## Example
 
