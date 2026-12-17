@@ -148,12 +148,12 @@ afterEach(() => {
 });
 
 describe("I429: a notify mid-stream keeps the agent's text in one block", () => {
-	it("T28 repro: a peer's reply between two chunks of one sentence", async () => {
+	it("T28 without output IDs: a peer's reply between two chunks of one sentence joins above the row", async () => {
 		const { result, prompts } = setup();
 		await send(result);
 		await feed(result, chunk("Sent prob"));
 		await feed(result, notify("42"));
-		// T28 as recorded: the reaction arrives with no leading space (see review M1).
+		// T28's recorded text with no output IDs: the approved rule joins it raw above the row. With Kiro V3 IDs the reaction goes below the row (Amendment 1 tests).
 		await feed(result, chunk("e T02b to session B."), chunk("The probe session replied: 42."));
 		expect(shape(result.current.messages)).toEqual([
 			"user",
@@ -426,7 +426,7 @@ describe("I429 Amendment 1: a new model output after a row starts below it (Kiro
 		expect(s).toEqual(["user", "thought:Let me think.", "notify:42", "notify:43", "thought:New idea."]);
 	});
 
-	it("title buffer: its released chunk (no ID) after a row merges above the row", async () => {
+	it("text: the same ID across a row merges above it", async () => {
 		const { result, prompts } = setup();
 		await send(result);
 		await feed(result, chunk("Answer", "A-say"), notify("42"), chunk(" continues", "A-say"));
