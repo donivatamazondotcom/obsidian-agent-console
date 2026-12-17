@@ -9,7 +9,9 @@
  * rest of the session and tabs opened afterwards were not restored.
  *
  * Enters through the public SessionStorage methods and fakes only the
- * settings port (`getSnapshot` / `updateSettings`). Asserts the persisted
+ * settings port (`getSnapshot` / `updateSettings`), except one case that
+ * runs the real SettingsService over a plugin.saveSettings that rejects
+ * once (the production failure order). Asserts the persisted
  * `perLeafTabStates` after the follow-up write.
  */
 
