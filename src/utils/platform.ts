@@ -316,10 +316,18 @@ export function isSameDirectory(pathA: string, pathB: string): boolean {
 	return Platform.isWin ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
+// Source ~/.profile only when it is a readable regular file. The wrapper runs
+// under `sh -c` (dash on Ubuntu), where a failed `.` is a special-builtin
+// error that exits the shell, so a missing profile would stop the agent
+// command from running (I453, upstream Agent Client #462 / f7a1c01).
+const WSL_SOURCE_PROFILE =
+	"if [ -f ~/.profile ] && [ -r ~/.profile ]; then " +
+	". ~/.profile 2>/dev/null; fi; ";
+
 /**
- * Build a WSL shell wrapper that sources ~/.profile, detects the user's
- * $SHELL, and falls back to /bin/sh for non-POSIX shells (fish, elvish,
- * nushell, xonsh).
+ * Build a WSL shell wrapper that sources ~/.profile when it is readable,
+ * detects the user's $SHELL, and falls back to /bin/sh for non-POSIX shells
+ * (fish, elvish, nushell, xonsh).
  *
  * IMPORTANT: wsl.exe pre-expands $VAR references using WSL environment
  * variables before passing them to the Linux shell. Intermediate variables
@@ -332,7 +340,7 @@ export function isSameDirectory(pathA: string, pathB: string): boolean {
 export function buildWslShellWrapper(innerCommand: string): string {
 	const innerEscaped = innerCommand.replace(/'/g, "'\\''");
 	return (
-		`. ~/.profile 2>/dev/null; ` +
+		WSL_SOURCE_PROFILE +
 		`case \${SHELL:-/bin/sh} in ` +
 		`*/fish|*/elvish|*/nushell|*/xonsh) exec /bin/sh -l -c '${innerEscaped}';; ` +
 		`*) exec \${SHELL:-/bin/sh} -l -c '${innerEscaped}';; ` +
