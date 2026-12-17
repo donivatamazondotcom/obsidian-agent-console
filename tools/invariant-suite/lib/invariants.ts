@@ -177,6 +177,136 @@ const keymapScopeBalance: Invariant = {
 	},
 };
 
+/** A saved record as INV-3 reads it; the page script returns records as stored. */
+export interface IndexRecord {
+	recordId?: unknown;
+	sessionId?: unknown;
+	agentId?: unknown;
+	helperOf?: unknown;
+	helperSynced?: unknown;
+	lastTurnAt?: unknown;
+}
+
+/** A per-leaf tab slice as INV-3 reads it. */
+export interface IndexTabSlice {
+	sessionId?: unknown;
+	recordId?: unknown;
+}
+
+export interface SessionIndexReport {
+	invalidEntries: number;
+	duplicateRecordIds: string[];
+	duplicateSessionIds: string[];
+	missingFiles: string[];
+	/** Tab-less helper records with no transcript file: valid by design (b3 §1 step 1, I428). */
+	tablessHelpers: string[];
+	orphanSlices: string[];
+	sessions: number;
+}
+
+/** The store's file-name escaping (`sessionFileStem`, resolvers/session-retention.ts). */
+const fileStem = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/**
+ * I428: a record `recordHelperLink` created for a helper no tab ever saved.
+ * It has `helperOf` and neither `helperSynced` (raised by a save from a tab
+ * that rendered the helper's replay) nor `lastTurnAt` (stamped by a turn-end
+ * save). Both are written only after the transcript file lands (I295; the
+ * adopt copy is the one exception, so INV-3 assumes no save is in flight).
+ * So a helper record with either field and no file has lost its transcript.
+ */
+export function isTablessHelperRecord(r: IndexRecord): boolean {
+	const synced = typeof r.helperSynced === "number" ? r.helperSynced : 0;
+	return str(r.helperOf) !== "" && synced === 0 && r.lastTurnAt === undefined;
+}
+
+/**
+ * INV-3's checks over the saved-session index, the file names in the
+ * plugin's `sessions/` folder, and the per-leaf tab slices.
+ */
+export function checkSessionIndex(input: {
+	sessions: readonly IndexRecord[];
+	files: readonly string[];
+	tabs: readonly IndexTabSlice[];
+}): SessionIndexReport {
+	const { sessions, tabs } = input;
+	const files = new Set(input.files);
+	const hasFile = (id: string) => files.has(fileStem(id) + ".json");
+	const invalidEntries = sessions.filter(
+		(x) => !str(x.recordId) || !str(x.sessionId) || !str(x.agentId),
+	).length;
+	const missingFiles: string[] = [];
+	const tablessHelpers: string[] = [];
+	for (const x of sessions) {
+		const id = str(x.recordId) || str(x.sessionId);
+		if (hasFile(id)) continue;
+		if (isTablessHelperRecord(x)) tablessHelpers.push(id);
+		else missingFiles.push(id);
+	}
+	const dupes = (key: "recordId" | "sessionId") => {
+		const seen = new Set<string>();
+		const out: string[] = [];
+		for (const x of sessions) {
+			const v = str(x[key]);
+			if (!v) continue;
+			if (seen.has(v)) out.push(v);
+			seen.add(v);
+		}
+		return out;
+	};
+	const knownSessions = new Set(sessions.map((x) => str(x.sessionId)));
+	const knownRecords = new Set(sessions.map((x) => str(x.recordId)));
+	const orphanSlices: string[] = [];
+	for (const t of tabs) {
+		const sessionId = str(t.sessionId);
+		if (!sessionId) continue;
+		const recordId = str(t.recordId);
+		const ok = recordId
+			? knownRecords.has(recordId) || hasFile(recordId)
+			: knownSessions.has(sessionId);
+		if (!ok) orphanSlices.push(recordId || sessionId);
+	}
+	return {
+		invalidEntries,
+		duplicateRecordIds: dupes("recordId"),
+		duplicateSessionIds: dupes("sessionId"),
+		missingFiles,
+		tablessHelpers,
+		orphanSlices,
+		sessions: sessions.length,
+	};
+}
+
+/** Turn a session-index report into INV-3's result. */
+export function sessionIndexResult(report: SessionIndexReport): {
+	status: InvariantStatus;
+	detail: string;
+} {
+	const problems: string[] = [];
+	if (report.invalidEntries > 0)
+		problems.push(`${report.invalidEntries} index entries missing recordId/sessionId/agentId`);
+	if (report.duplicateRecordIds.length > 0)
+		problems.push(`duplicate recordIds: ${report.duplicateRecordIds.join(", ")}`);
+	if (report.duplicateSessionIds.length > 0)
+		problems.push(`two records for one agent session (I269): ${report.duplicateSessionIds.join(", ")}`);
+	if (report.missingFiles.length > 0)
+		problems.push(`index entries without disk file: ${report.missingFiles.join(", ")}`);
+	if (report.orphanSlices.length > 0)
+		problems.push(`tab slices referencing unknown sessions: ${report.orphanSlices.join(", ")}`);
+	if (problems.length > 0) return { status: "fail", detail: problems.join("; ") };
+	const helpers = report.tablessHelpers.length;
+	const exempt =
+		helpers > 0
+			? ` (${helpers} tab-less helper record${helpers === 1 ? "" : "s"} without a transcript, by design)`
+			: "";
+	return {
+		status: "pass",
+		detail: `${report.sessions} index entries all have disk artifacts${exempt}; all tab slices resolve`,
+	};
+}
+
 /**
  * INV-3 — Persisted-state integrity: saved-session index ⇔ disk artifacts,
  * and per-leaf tab slices reference known sessions. Guards the restore
@@ -186,6 +316,9 @@ const keymapScopeBalance: Invariant = {
  * have `recordId === sessionId`), and one chat has one record, so `recordId`
  * and `sessionId` are each unique. A tab slice resolves through its
  * `recordId` when it has one, else its `sessionId`.
+ *
+ * I428: the page script only collects the inputs (records as stored, so a
+ * field it forgot can't read as absent); `checkSessionIndex` decides.
  */
 const persistedStateIntegrity: Invariant = {
 	id: "INV-3",
@@ -204,57 +337,20 @@ const persistedStateIntegrity: Invariant = {
 				} catch (e) {
 					files = [];
 				}
-				const invalidEntries = sessions.filter((x) => !x.recordId || !x.sessionId || !x.agentId).length;
-				const missingFiles = sessions
-					.filter((x) => !files.includes((x.recordId || x.sessionId) + ".json"))
-					.map((x) => x.recordId || x.sessionId);
-				const dupes = (key) => {
-					const seen = new Set(), out = [];
-					for (const x of sessions) { if (seen.has(x[key])) out.push(x[key]); seen.add(x[key]); }
-					return out;
-				};
-				const duplicateRecordIds = dupes("recordId");
-				const duplicateSessionIds = dupes("sessionId");
-				const knownSessions = new Set(sessions.map((x) => x.sessionId));
-				const knownRecords = new Set(sessions.map((x) => x.recordId));
-				const orphanSlices = [];
+				const tabs = [];
 				for (const leaf of s.perLeafTabStates || []) {
-					for (const t of leaf.tabs || []) {
-						if (!t.sessionId) continue;
-						const ok = t.recordId
-							? knownRecords.has(t.recordId) || files.includes(t.recordId + ".json")
-							: knownSessions.has(t.sessionId);
-						if (!ok) orphanSlices.push(t.recordId || t.sessionId);
-					}
+					for (const t of leaf.tabs || []) tabs.push({ sessionId: t.sessionId, recordId: t.recordId });
 				}
-				return JSON.stringify({ missingFiles, orphanSlices, invalidEntries, duplicateRecordIds, duplicateSessionIds, sessions: sessions.length });
+				return JSON.stringify({ sessions, files, tabs });
 			})()`,
 			{ awaitPromise: true },
 		);
 		const parsed = JSON.parse(awaited) as {
-			missingFiles: string[];
-			orphanSlices: string[];
-			invalidEntries: number;
-			duplicateRecordIds: string[];
-			duplicateSessionIds: string[];
-			sessions: number;
+			sessions: IndexRecord[];
+			files: string[];
+			tabs: IndexTabSlice[];
 		};
-		const problems: string[] = [];
-		if (parsed.invalidEntries > 0)
-			problems.push(`${parsed.invalidEntries} index entries missing recordId/sessionId/agentId`);
-		if (parsed.duplicateRecordIds.length > 0)
-			problems.push(`duplicate recordIds: ${parsed.duplicateRecordIds.join(", ")}`);
-		if (parsed.duplicateSessionIds.length > 0)
-			problems.push(`two records for one agent session (I269): ${parsed.duplicateSessionIds.join(", ")}`);
-		if (parsed.missingFiles.length > 0)
-			problems.push(`index entries without disk file: ${parsed.missingFiles.join(", ")}`);
-		if (parsed.orphanSlices.length > 0)
-			problems.push(`tab slices referencing unknown sessions: ${parsed.orphanSlices.join(", ")}`);
-		if (problems.length > 0) return { status: "fail", detail: problems.join("; ") };
-		return {
-			status: "pass",
-			detail: `${parsed.sessions} index entries all have disk artifacts; all tab slices resolve`,
-		};
+		return sessionIndexResult(checkSessionIndex(parsed));
 	},
 };
 
