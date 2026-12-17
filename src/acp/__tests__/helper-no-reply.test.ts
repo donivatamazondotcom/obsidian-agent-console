@@ -193,6 +193,24 @@ describe("helper_no_reply from the handler (T2–T6, T9–T11, T13–T14)", () =
 		}
 	});
 
+	it("Delta 1: an unknown stop reason keeps its raw value on the row and is logged; a known one isn't", async () => {
+		const tagged = () =>
+			vi.mocked(logger.log).mock.calls.filter((c) => c[0] === "helperNoReplyUnknownReason:");
+		vi.mocked(logger.log).mockClear();
+		const h = makeHandler("P");
+		await spawned(h.handler);
+		await h.handler.sessionUpdate(upd("H", tend("t1", "weird")));
+		expect(noReplies(h.received)).toEqual([{ sessionId: "P", helper: "H", reason: "weird" }]);
+		expect(tagged()).toEqual([["helperNoReplyUnknownReason:", { helperId: "H", reason: "weird" }]]);
+
+		vi.mocked(logger.log).mockClear();
+		const k = makeHandler("P");
+		await spawned(k.handler);
+		await k.handler.sessionUpdate(upd("H", tend("t1", "max_tokens")));
+		expect(noReplies(k.received)).toEqual([{ sessionId: "P", helper: "H", reason: "max_tokens" }]);
+		expect(tagged()).toEqual([]);
+	});
+
 	it("T5b: a teardown before any turn end writes nothing", async () => {
 		const h = makeHandler("P");
 		await spawned(h.handler);

@@ -361,8 +361,11 @@ export function helperNoReplyText(stopReason: string, title: string): string {
 			return t("chat.messages.helperNoReply.maxTurnRequests", { title });
 		case "refusal":
 			return t("chat.messages.helperNoReply.refusal", { title });
-		default:
+		case "error":
 			return t("chat.messages.helperNoReply.error", { title });
+		default:
+			// Delta 1: a reason the plugin doesn't name states only the fact.
+			return t("chat.messages.helperNoReply.endTurn", { title });
 	}
 }
 
