@@ -1462,13 +1462,20 @@ export function useAgentMessages(
 			// running in its process. Read after the waits, so a helper that
 			// relinked meanwhile isn't named; a slash command gets no block,
 			// so the command stays the first text the agent reads.
-			const helperStatusList =
+			// I415 fix (a) §3: and which helpers ended a turn it started
+			// without messaging it, read at the same point.
+			const statusPort =
 				options.helperStatus && !content.startsWith("/")
-					? options.helperStatus.list()
-					: [];
+					? options.helperStatus
+					: null;
+			const helperStatusList = statusPort ? statusPort.list() : [];
+			const noReplyList = statusPort ? statusPort.noReplies() : [];
 			const toSend =
-				helperStatusList.length > 0
-					? withHelperStatus(prepared, buildHelperStatusBlock(helperStatusList))
+				helperStatusList.length > 0 || noReplyList.length > 0
+					? withHelperStatus(
+							prepared,
+							buildHelperStatusBlock(helperStatusList, noReplyList),
+						)
 					: prepared;
 
 			// Chat Timestamps: stamped when it is actually sent, so a prompt
@@ -1526,12 +1533,13 @@ export function useAgentMessages(
 					// b3 delta-3 §14: the block reached the agent and its turn
 					// ended (a user stop counts). Before the discard below, so
 					// a newer send doesn't repeat it.
-					if (
-						result.success &&
-						helperStatusList.length > 0 &&
-						!chatWasReset()
-					) {
-						options.helperStatus?.markNoted(helperStatusList);
+					if (result.success && !chatWasReset()) {
+						if (helperStatusList.length > 0) {
+							options.helperStatus?.markNoted(helperStatusList);
+						}
+						if (noReplyList.length > 0) {
+							options.helperStatus?.markNoRepliesNoted(noReplyList);
+						}
 					}
 
 					// Discard results if a newer send has started

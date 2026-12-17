@@ -83,6 +83,7 @@ import {
 	linkedHelperIds,
 	type HelperRequestLocation,
 	type HelperRowFacts,
+	type NoReplyEntry,
 } from "./helper-sessions";
 import {
 	convertWindowsPathToWsl,
@@ -1014,6 +1015,20 @@ export class AcpClient {
 	getProcessHelperIds(): string[] {
 		const owner = this.attachedTo ?? this;
 		return owner.getHelperRows().map((r) => r.sessionId);
+	}
+
+	/**
+	 * I415 fix (a) §3: the chat's helpers that ended a turn it started
+	 * without messaging it, read on the process that runs this tab (the
+	 * parent's for an attached client), as `getProcessHelperIds` does.
+	 */
+	helperNoReplies(chatSessionId: string): NoReplyEntry[] {
+		return (this.attachedTo ?? this).handler.helperNoReplies(chatSessionId);
+	}
+
+	/** I415 fix (a) §3: the agent was told about these entries. */
+	markNoRepliesNoted(entries: readonly NoReplyEntry[]): void {
+		(this.attachedTo ?? this).handler.markNoRepliesNoted(entries);
 	}
 
 	/**

@@ -45,6 +45,9 @@ import {
 	openSpawn,
 	openSpawnCount,
 	recordHelperNotify,
+	listNoReplies,
+	markNoRepliesNoted,
+	type NoReplyEntry,
 	recordMarker,
 	recordRosterRow,
 	setHelperTitle,
@@ -313,6 +316,29 @@ export class AcpHandler {
 		return this.helperRegistry;
 	}
 
+	/** A helper's name: the panel's title rule, else the engine title, else the short ID. */
+	private helperTitle(id: string): string {
+		const engineTitle = this.helperRegistry.sessions[id]?.title?.trim() || null;
+		return (
+			this.helperTitleResolver?.(id, engineTitle)?.trim() ||
+			engineTitle ||
+			shortSessionId(id)
+		);
+	}
+
+	/**
+	 * I415 fix (a) §3: `chatSessionId`'s helpers that ended a turn it started
+	 * without messaging it, not yet told to its agent.
+	 */
+	helperNoReplies(chatSessionId: string): NoReplyEntry[] {
+		return listNoReplies(this.helperRegistry, chatSessionId, (id) => this.helperTitle(id));
+	}
+
+	/** I415 fix (a) §3: a prompt naming these entries reached the agent. */
+	markNoRepliesNoted(entries: readonly NoReplyEntry[]): void {
+		this.setRegistry(markNoRepliesNoted(this.helperRegistry, entries));
+	}
+
 	getPendingQueue(): PendingQueue<QueuedPayload> {
 		return this.pendingQueue;
 	}
@@ -555,12 +581,7 @@ export class AcpHandler {
 	): { sessionId: string; title: string } | undefined {
 		const current = this.getCurrentSessionId();
 		if (current === null) return undefined;
-		const id = params.sessionId;
-		const engineTitle = this.helperRegistry.sessions[id]?.title?.trim() || null;
-		const title =
-			this.helperTitleResolver?.(id, engineTitle)?.trim() ||
-			engineTitle ||
-			shortSessionId(id);
+		const title = this.helperTitle(params.sessionId);
 		return {
 			sessionId: current,
 			title: t("helperSessions.helperAsks", {
