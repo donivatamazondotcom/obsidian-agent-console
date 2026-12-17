@@ -98,7 +98,7 @@ export const HELPER_SESSIONS_BLOCK =
 	"A result that arrives after your turn ends starts a new turn; one that arrives while you're working comes into that turn, so include it in your reply. " +
 	"Before you end the turn, tell the user what you started. While others are still running, say briefly what came in and end the turn. " +
 	"When the last one arrives, check and combine them, then report. " +
-	"If the user stops a helper, no result comes and you aren't told. " +
+	"If the user stops a helper, no result comes; a later prompt may list it as ending a turn without messaging you. " +
 	"Before you message a helper whose result seems overdue, ask the user whether to restart it: a message restarts a helper that was stopped or whose work ended when Obsidian closed, or makes it report done without finishing. " +
 	"If a helper says its work was interrupted, don't tell it to rerun; ask the user first. " +
 	"A working helper may answer only when it finishes, so don't wait for the answer.";

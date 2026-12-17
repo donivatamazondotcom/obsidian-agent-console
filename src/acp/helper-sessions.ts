@@ -73,6 +73,17 @@ export interface TrackedSession {
 	 * messaging it".
 	 */
 	owedTo?: readonly string[];
+	/**
+	 * I415 fix (a) §3: owing turn ends the parent's agent hasn't been told
+	 * about. Raised by each owing end, zeroed by a message to the parent.
+	 * Runtime only.
+	 */
+	unnotedNoReply?: number;
+	/**
+	 * I415 fix (a) §3: raised by each message to the parent, so a mark built
+	 * before one doesn't subtract an end that came after it.
+	 */
+	noReplyEpoch?: number;
 }
 
 export type { HelperRequestLocation, HelperRowFacts } from "../types/session";
@@ -191,7 +202,10 @@ export function recordMarker(
 	}
 	const parent = s.parentSessionId;
 	const owing = parent !== undefined && (s.owedTo ?? []).includes(parent);
-	if (owing) closed.owedTo = (s.owedTo ?? []).filter((x) => x !== parent);
+	if (owing) {
+		closed.owedTo = (s.owedTo ?? []).filter((x) => x !== parent);
+		closed.unnotedNoReply = (s.unnotedNoReply ?? 0) + 1;
+	}
 	return {
 		registry: put(reg, sessionId, closed),
 		settleApprovals: true,
@@ -223,6 +237,68 @@ export function recordHelperNotify(
 			...caller,
 			owedTo: (caller.owedTo ?? []).filter((x) => x !== targetId),
 		});
+	}
+	// §3: a message to the parent replaces the fact for its agent.
+	const sender = get(next, callerId);
+	if (sender.parentSessionId !== undefined && sender.parentSessionId === targetId) {
+		next = put(next, callerId, {
+			...sender,
+			unnotedNoReply: 0,
+			noReplyEpoch: (sender.noReplyEpoch ?? 0) + 1,
+		});
+	}
+	return next;
+}
+
+/** I415 fix (a) §3: one helper the next prompt names as ending without messaging. */
+export interface NoReplyEntry {
+	sessionId: string;
+	title: string;
+	/** Owing ends not yet told, as read when the prompt was built. */
+	count: number;
+	/** `noReplyEpoch` when read; a mark applies only while it is unchanged. */
+	epoch: number;
+}
+
+/**
+ * I415 fix (a) §3: the direct helpers of `chatSessionId` with owing turn
+ * ends its agent hasn't been told about, newest link first. Pure.
+ */
+export function listNoReplies(
+	reg: HelperRegistry,
+	chatSessionId: string,
+	title: (sessionId: string) => string,
+): NoReplyEntry[] {
+	return Object.entries(reg.sessions)
+		.filter(([, s]) => s.parentSessionId === chatSessionId && (s.unnotedNoReply ?? 0) > 0)
+		.sort(
+			([a, sa], [b, sb]) =>
+				(sb.linkedAt ?? 0) - (sa.linkedAt ?? 0) || (a < b ? -1 : a > b ? 1 : 0),
+		)
+		.map(([id, s]) => ({
+			sessionId: id,
+			title: title(id),
+			count: s.unnotedNoReply ?? 0,
+			epoch: s.noReplyEpoch ?? 0,
+		}));
+}
+
+/**
+ * I415 fix (a) §3: the agent was told about these entries. Subtracts each
+ * entry's count while the helper's epoch is unchanged; otherwise leaves the
+ * helper as it is. Pure.
+ */
+export function markNoRepliesNoted(
+	reg: HelperRegistry,
+	entries: readonly Pick<NoReplyEntry, "sessionId" | "count" | "epoch">[],
+): HelperRegistry {
+	let next = reg;
+	for (const e of entries) {
+		const s = next.sessions[e.sessionId];
+		if (!s || (s.noReplyEpoch ?? 0) !== e.epoch) continue;
+		const left = Math.max(0, (s.unnotedNoReply ?? 0) - e.count);
+		if (left === (s.unnotedNoReply ?? 0)) continue;
+		next = put(next, e.sessionId, { ...s, unnotedNoReply: left });
 	}
 	return next;
 }

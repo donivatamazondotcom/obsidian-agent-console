@@ -88,6 +88,8 @@ function mount(opts: Opts) {
 		getLiveIds: () => live.ids,
 		isHeldByTab: (id) => (opts.held ?? []).includes(id),
 		markHelperEndsNoted: (e) => store.markHelperEndsNoted(e),
+		getNoReplies: () => [],
+		markNoRepliesNoted: () => {},
 	});
 	const hook = renderHook(() =>
 		useAgentMessages(agentClient, settingsAccess, vaultAccess, session, vi.fn()),

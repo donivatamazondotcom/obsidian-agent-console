@@ -437,26 +437,42 @@ function wrapSystemInstruction(text: string): string {
 /** At most this many helpers are named in the status block. */
 export const HELPER_STATUS_MAX_NAMED = 10;
 
-/**
- * [[Agent-Spawned Sessions – b3 delta-3, earlier helpers after a restart]]
- * §14: the one block that tells a chat's agent which helpers it started are
- * not running in its current Kiro process. States no cause (Decision 23).
- * Titles lose `<` and `>` so one can't close the block. Null for none.
- */
-export function buildHelperStatusBlock(
-	helpers: readonly { sessionId: string; title: string }[],
-): string | null {
-	if (helpers.length === 0) return null;
+/** Names at most HELPER_STATUS_MAX_NAMED, without `<` or `>`, then "and ‹n› more". */
+function helperStatusList(helpers: readonly { sessionId: string; title: string }[]): string {
 	const named = helpers
 		.slice(0, HELPER_STATUS_MAX_NAMED)
 		.map((h) => `${h.title.replace(/[<>]/g, "")} (${h.sessionId})`);
 	const rest = helpers.length - named.length;
-	const list = rest > 0 ? `${named.join(", ")}, and ${rest} more` : named.join(", ");
-	const text =
-		`These helper sessions you started earlier in this chat are not running in your current Kiro process: ${list}. ` +
-		"A result they hadn't sent you won't arrive. Don't wait for them. " +
-		"Before you message one, ask the user, because a message restarts it.";
-	return `<obsidian_helper_status>\n${text}\n</obsidian_helper_status>`;
+	return rest > 0 ? `${named.join(", ")}, and ${rest} more` : named.join(", ");
+}
+
+/**
+ * [[Agent-Spawned Sessions – b3 delta-3, earlier helpers after a restart]]
+ * §14: the one block that tells a chat's agent which helpers it started are
+ * not running in its current Kiro process. States no cause (Decision 23).
+ * I415 fix (a) §3: and which helpers ended a turn it started without
+ * messaging it, with no prediction. Titles lose `<` and `>` so one can't
+ * close the block. Null when both lists are empty.
+ */
+export function buildHelperStatusBlock(
+	notRunning: readonly { sessionId: string; title: string }[],
+	noReplies: readonly { sessionId: string; title: string }[] = [],
+): string | null {
+	const parts: string[] = [];
+	if (notRunning.length > 0) {
+		parts.push(
+			`These helper sessions you started earlier in this chat are not running in your current Kiro process: ${helperStatusList(notRunning)}. ` +
+				"A result they hadn't sent you won't arrive. Don't wait for them. " +
+				"Before you message one, ask the user, because a message restarts it.",
+		);
+	}
+	if (noReplies.length > 0) {
+		parts.push(
+			`These helper sessions ended a turn you started without messaging you: ${helperStatusList(noReplies)}.`,
+		);
+	}
+	if (parts.length === 0) return null;
+	return `<obsidian_helper_status>\n${parts.join(" ")}\n</obsidian_helper_status>`;
 }
 
 function isLeadingSystemOrCarryOver(block: PromptContent): boolean {

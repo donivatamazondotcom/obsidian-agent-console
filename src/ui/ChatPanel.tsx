@@ -4392,6 +4392,8 @@ export function ChatPanel({
 		isHeldByTab: (id) => plugin.viewRegistry.findSessionHolder(id) !== null,
 		markHelperEndsNoted: (entries) =>
 			plugin.settingsService.sessionStore.markHelperEndsNoted(entries),
+		getNoReplies: (chatSessionId) => acpClient.helperNoReplies(chatSessionId),
+		markNoRepliesNoted: (entries) => acpClient.markNoRepliesNoted(entries),
 		onError: (err) =>
 			getLogger().warn("[ChatPanel] Noting helper ends failed:", err),
 	});
