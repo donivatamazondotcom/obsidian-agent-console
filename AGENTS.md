@@ -92,7 +92,7 @@ src/
 │   ├── agent-packages.ts        # Built-in agent install metadata (npm package, docs setup slug, install-command form) — single source of truth
 │   ├── builtin-agents.ts        # The one list of built-in agents (settings keys in presentation order) + ids and the per-agent detection input key (`detectionInputKey`) derived from it (I313); type-only imports, so the normalizer can use it
 │   ├── session-state.ts         # Session state updates (legacy mode/model, config restore)
-│   ├── message-state.ts         # Message array transforms (upsert, merge, streaming apply); replayed user text is stripped of injected blocks here (I222)
+│   ├── message-state.ts         # Message array transforms (upsert, merge, streaming apply); replayed user text is stripped of injected blocks here (I222); an open text or thought block continues past rows from other sessions (findOpenBlockBehindRows, I429)
 │   ├── message-sender.ts        # Prompt preparation + sending (pure functions)
 │   ├── carried-over-preview.ts  # Cross-agent carry-over preview builder (pure)
 │   ├── carry-over-builder.ts    # Carry-over transcript + content blocks for an agent switch or a fallback to a new session (pure)
@@ -287,7 +287,7 @@ src/
 │   ├── composer-menu.ts            # deriveComposerMenuState — the composer right-click menu's enabled states (Cut/Copy need a selection, edits need an unlocked composer) + the macOS Look up text
 │   ├── paste-and-send.ts           # Paste and send: decidePasteAndSend (setup / locked / insert), insertAtSelection, PastePoint + pastePointForPress / pasteRange (where the text lands after a contextual click)
 │   ├── notification-cleanup.ts     # decideNotificationCleanup — what a notification cleanup pass does: defer until an app-wide quiet minute since the latest posting, else remove superseded/orphaned entries and evict FIFO overflow; clampDelay + parseSharedTimestamp (I52 round 9)
-│   ├── notify-row.ts               # I422 folded helper results: deriveNotifyExcerpt (one-line excerpt + whether there's more), findFoldedAnchors (an engine-turn anchor right after a notify row folds into it), resolveSessionToken + createSessionNameResolver (session IDs in code spans → helper names)
+│   ├── notify-row.ts               # I422 folded helper results: deriveNotifyExcerpt (one-line excerpt + whether there's more), findFoldedAnchors (an engine-turn anchor right after a notify row folds into it), resolveSessionToken + createSessionNameResolver (session IDs in code spans → helper names); isPassThroughRow + findStreamingMessageIndex (I429: rows from other sessions an open text block continues past, and the message the reply streams into)
 │   ├── notify-gate.ts              # shouldNotifySystem — pure resolver: should an OS notification fire for a backgrounded panel; gates on the flush signal, not an instantaneous focus read (I168)
 │   ├── process-hold.ts             # decideProcessHold — pure resolver: may this tab hold an agent process now (active / busy / warm → hold; idle 1 h with a live session → release; no session: fresh / fork → hold, background restored → defer). Shared owner for eager init (I208) and idle release (I209)
 │   ├── prompt-target.ts            # resolvePromptTarget — where a quick prompt lands: a different agent or mode than the tab → new tab set up that way, else in place; agent/mode matched by id or display name

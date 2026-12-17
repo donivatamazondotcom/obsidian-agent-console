@@ -596,10 +596,19 @@ describe("notify rows", () => {
 		expect(labels).toEqual(["Helper tab", "Roster title", "abcdef12"]);
 	});
 
-	it("a notify row ends the current assistant message", async () => {
+	it("I429: text the agent keeps writing continues its block above a notify row", async () => {
 		const { result } = setup();
 		await feed(result, start("t1"), chunk("before"));
-		await feed(result, notify("hi", "n1"), chunk("after"));
+		await feed(result, notify("hi", "n1"), chunk(" after"));
+		const roles = result.current.messages.map((m) => m.role);
+		expect(roles).toEqual(["system", "assistant", "system"]);
+		expect(result.current.messages[1].content).toMatchObject([{ type: "text", text: "before after" }]);
+	});
+
+	it("a notify row ends the assistant message once something other than text follows it", async () => {
+		const { result } = setup();
+		await feed(result, start("t1"), chunk("before"));
+		await feed(result, notify("hi", "n1"), tool("c1", "in_progress"), chunk("after"));
 		const roles = result.current.messages.map((m) => m.role);
 		expect(roles).toEqual(["system", "assistant", "system", "assistant"]);
 	});

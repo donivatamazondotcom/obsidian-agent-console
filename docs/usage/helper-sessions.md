@@ -73,6 +73,7 @@ A helper can send its results back to the chat that started it, and Kiro may sta
 - A short result, one paragraph or less, shows in full with nothing to open.
 - When Kiro started a turn right after the result arrived, the time it started shows at the right of the row.
 - The sender's name is a link to its tab while that tab is open. Once no tab holds it, the name is plain text.
+- A message that arrives while the agent is writing shows right after the paragraph it arrived in, so that paragraph's end may already refer to it.
 
 When the agent names a helper by its session ID in a reply, the chat shows the helper's name instead, as a link to its tab. Hover the name to see the ID.
 

@@ -9,7 +9,7 @@
  *
  * Spec: [[I422 spec – helper results in the parent chat]] §1, §2, §3.
  */
-import type { ChatMessage } from "../types/chat";
+import type { ChatMessage, SystemNoteKind } from "../types/chat";
 import { isTurnPrompt } from "./turn-prompt";
 import { shortSessionId } from "./helper-tab";
 
@@ -60,6 +60,52 @@ function isNotifyRow(message: ChatMessage): boolean {
 		message.content.length === 1 &&
 		message.content[0]?.type === "session_notification"
 	);
+}
+
+/**
+ * I429: whether a system row arrives from outside the agent's turn (another
+ * session's message, a helper's no-reply or limit row, a session working in
+ * this tab's process), so the agent's open text block may continue past it.
+ * Every other row marks a turn or connection boundary and is never passed.
+ * The switch has no default: a new `SystemNoteKind` must be classed here.
+ */
+export function isPassThroughRow(message: ChatMessage): boolean {
+	if (message.role !== "system" || message.content.length !== 1) return false;
+	const item = message.content[0];
+	if (item?.type === "session_notification") return true;
+	if (item?.type !== "system_note") return false;
+	return passesThrough(item.noteKind);
+}
+
+function passesThrough(kind: SystemNoteKind): boolean {
+	switch (kind) {
+		case "helper_no_reply":
+		case "helper_limit_rejected":
+		case "helper_unasked":
+		case "session_working_here":
+			return true;
+		case "engine_turn":
+		case "detached":
+		case "loaded_again":
+		case "queue_dropped":
+		case "action_stopped":
+		case "attach_failed":
+		case "now_runs_in":
+		case "helpers_stopped":
+		case "process_ended":
+			return false;
+	}
+}
+
+/**
+ * I429: the index of the message the agent's reply is streaming into: the
+ * last message, or the assistant message right before trailing pass-through
+ * rows. -1 when that message isn't an assistant message.
+ */
+export function findStreamingMessageIndex(messages: readonly ChatMessage[]): number {
+	let i = messages.length - 1;
+	while (i >= 0 && isPassThroughRow(messages[i])) i--;
+	return i >= 0 && messages[i].role === "assistant" ? i : -1;
 }
 
 /**

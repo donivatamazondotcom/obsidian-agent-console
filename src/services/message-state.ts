@@ -19,6 +19,7 @@ import type {
 import type { SessionUpdate } from "../types/session";
 import { stripInjectedPromptText } from "./message-sender";
 import { GAP_STAMP_THRESHOLD_MS } from "../utils/time-fields";
+import { isPassThroughRow } from "../resolvers/notify-row";
 
 // ============================================================================
 // Types
@@ -264,8 +265,22 @@ export function applyUpdateLastMessage(
 		return [...prev, newMessage];
 	}
 
-	const lastMessage = prev[prev.length - 1];
-	const updatedMessage = { ...lastMessage };
+	return [...prev.slice(0, -1), mergeIntoMessage(prev[prev.length - 1], content, atBlockBoundary, times)];
+}
+
+/**
+ * Merge a content item into an assistant message, as the streaming apply
+ * does: text and thoughts join the message's item of their type, a plan
+ * replaces its plan, anything else is pushed. Returns a new message with a
+ * new content array; `message` is never changed.
+ */
+function mergeIntoMessage(
+	message: ChatMessage,
+	content: MessageContent,
+	atBlockBoundary: boolean,
+	times?: ItemTimes,
+): ChatMessage {
+	const updatedMessage = { ...message, content: [...message.content] };
 
 	if (content.type === "text" || content.type === "agent_thought") {
 		const existingContentIndex = updatedMessage.content.findIndex(
@@ -308,7 +323,7 @@ export function applyUpdateLastMessage(
 		}
 	}
 
-	return [...prev.slice(0, -1), updatedMessage];
+	return updatedMessage;
 }
 
 /**
@@ -560,6 +575,54 @@ export function createStreamContinuity(): StreamContinuity {
 }
 
 /**
+ * I429: the index of the assistant message whose open text or thought block
+ * a chunk of `type` may continue past the rows after it: walk back over
+ * trailing pass-through rows (another session's message, a helper's row);
+ * when at least one was passed and the message before them is an assistant
+ * message holding an item of `type`, return its index. Otherwise null.
+ *
+ * The caller adds the continuity check: the last chunk applied must have
+ * been this same kind, so the block is the one still streaming.
+ */
+export function findOpenBlockBehindRows(
+	prev: readonly ChatMessage[],
+	type: "text" | "agent_thought",
+): number | null {
+	let i = prev.length - 1;
+	while (i >= 0 && isPassThroughRow(prev[i])) i--;
+	if (i === prev.length - 1 || i < 0) return null;
+	const message = prev[i];
+	if (message.role !== "assistant") return null;
+	return message.content.some((c) => c.type === type) ? i : null;
+}
+
+/**
+ * Apply a text or thought chunk. I429: a chunk that continues the block in
+ * progress joins it even when rows from other sessions arrived after it;
+ * the rows stay below the block.
+ */
+function applyStreamChunk(
+	prev: ChatMessage[],
+	content: { type: "text" | "agent_thought"; text: string },
+	kind: "agent_text" | "agent_thought",
+	continuity: StreamContinuity | undefined,
+	times: ItemTimes | undefined,
+): ChatMessage[] {
+	const before = continuity?.lastApplied ?? null;
+	const atBoundary = continuity !== undefined && before !== null && before !== kind;
+	if (continuity) continuity.lastApplied = kind;
+	if (before === kind) {
+		const i = findOpenBlockBehindRows(prev, content.type);
+		if (i !== null) {
+			const next = prev.slice();
+			next[i] = mergeIntoMessage(prev[i], content, false, times);
+			return next;
+		}
+	}
+	return applyUpdateLastMessage(prev, content, atBoundary, times);
+}
+
+/**
  * Apply a single session update to the messages array.
  * Returns the same array reference if no change (session-level updates).
  *
@@ -580,38 +643,22 @@ export function applySingleUpdate(
 ): ChatMessage[] {
 	const times = itemTimes(update, timing);
 	switch (update.type) {
-		case "agent_message_chunk": {
-			const atBoundary =
-				continuity !== undefined &&
-				continuity.lastApplied !== null &&
-				continuity.lastApplied !== "agent_text";
-			if (continuity) continuity.lastApplied = "agent_text";
-			return applyUpdateLastMessage(
+		case "agent_message_chunk":
+			return applyStreamChunk(
 				prev,
-				{
-					type: "text",
-					text: update.text,
-				},
-				atBoundary,
+				{ type: "text", text: update.text },
+				"agent_text",
+				continuity,
 				times,
 			);
-		}
-		case "agent_thought_chunk": {
-			const atBoundary =
-				continuity !== undefined &&
-				continuity.lastApplied !== null &&
-				continuity.lastApplied !== "agent_thought";
-			if (continuity) continuity.lastApplied = "agent_thought";
-			return applyUpdateLastMessage(
+		case "agent_thought_chunk":
+			return applyStreamChunk(
 				prev,
-				{
-					type: "agent_thought",
-					text: update.text,
-				},
-				atBoundary,
+				{ type: "agent_thought", text: update.text },
+				"agent_thought",
+				continuity,
 				times,
 			);
-		}
 		case "user_message_chunk":
 			if (continuity) continuity.lastApplied = "other";
 			return applyReplayedUserChunk(prev, update.text, times, update.messageId);
