@@ -151,16 +151,17 @@ describe("I429: a notify mid-stream keeps the agent's text in one block", () => 
 		await send(result);
 		await feed(result, chunk("Sent prob"));
 		await feed(result, notify("42"));
-		await feed(result, chunk("e T02b to session B."), chunk(" The probe session replied: 42."));
+		// T28 as recorded: the reaction arrives with no leading space (see review M1).
+		await feed(result, chunk("e T02b to session B."), chunk("The probe session replied: 42."));
 		expect(shape(result.current.messages)).toEqual([
 			"user",
-			"text:Sent probe T02b to session B. The probe session replied: 42.",
+			"text:Sent probe T02b to session B.The probe session replied: 42.",
 			"notify:42",
 		]);
 		await answer(prompts);
 		expect(shape(result.current.messages)).toEqual([
 			"user",
-			"text:Sent probe T02b to session B. The probe session replied: 42.",
+			"text:Sent probe T02b to session B.The probe session replied: 42.",
 			"notify:42",
 		]);
 	});
