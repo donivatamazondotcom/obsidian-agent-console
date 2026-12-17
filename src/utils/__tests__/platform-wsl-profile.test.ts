@@ -42,12 +42,14 @@ describe("WSL profile loading (I453)", () => {
 		expect(args[2].startsWith(PROFILE_GUARD)).toBe(true);
 	});
 
+	const isRoot = process.getuid?.() === 0;
 	it.skipIf(!existsSync("/bin/dash")).each([
 		["missing", "inherited"],
 		["directory", "inherited"],
 		["unreadable", "inherited"],
 		["regular", "loaded"],
 	])("runs the command under dash with a %s profile", (kind, expected) => {
+		if (kind === "unreadable" && isRoot) return;
 		const home = mkdtempSync(join(tmpdir(), "wsl profile "));
 		try {
 			const profile = join(home, ".profile");
