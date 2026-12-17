@@ -250,6 +250,7 @@ export function checkSessionIndex(input: {
 		const out: string[] = [];
 		for (const x of sessions) {
 			const v = str(x[key]);
+			if (!v) continue;
 			if (seen.has(v)) out.push(v);
 			seen.add(v);
 		}
