@@ -7,8 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CdpTransport } from "../../screenshots/lib/cdp";
 import { pickDriver, preflightName, resolveTarget } from "../run";
-
-class StError extends Error {}
+import { StError } from "../../smoke-test/st";
 
 describe("pickDriver", () => {
 	it("studio → cli", () => {
@@ -89,14 +88,14 @@ describe("resolveTarget", () => {
 		const open = vi.fn(async () => {
 			throw new StError("ST-x isn't up (status: dead); run: npx tsx tools/smoke-test/st.ts up x");
 		});
-		const r = await resolveTarget("ST-x", { kind: () => ({ kind: "state" }), openIsolatedTransport: open, isStError: (e) => e instanceof StError });
+		const r = await resolveTarget("ST-x", { kind: () => ({ kind: "state" }), openIsolatedTransport: open });
 		expect(r).toEqual({ error: expect.stringContaining("isn't up") });
 	});
 	it("opener throws a non-StError → propagates", async () => {
 		const open = vi.fn(async () => {
 			throw new TypeError("boom");
 		});
-		await expect(resolveTarget("ST-x", { kind: () => ({ kind: "state" }), openIsolatedTransport: open, isStError: (e) => e instanceof StError })).rejects.toThrow("boom");
+		await expect(resolveTarget("ST-x", { kind: () => ({ kind: "state" }), openIsolatedTransport: open })).rejects.toThrow("boom");
 	});
 	it("registered → CLI Cdp with a command timeout", async () => {
 		const r = await resolveTarget("ST-x", { kind: () => ({ kind: "registered" }), openIsolatedTransport: vi.fn() });

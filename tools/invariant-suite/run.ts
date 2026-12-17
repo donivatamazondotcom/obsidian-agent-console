@@ -115,7 +115,6 @@ export interface Target {
 export interface TargetDeps {
 	kind: (wt: string) => StudioKind;
 	openIsolatedTransport: (wt: string) => Promise<{ transport: CdpTransport; port: number; close(): void }>;
-	isStError?: (e: unknown) => boolean;
 }
 
 /** Build the Cdp for `vault`: over st's connection for an up isolated studio, else the CLI (bounded at 15 s per call). */
@@ -129,7 +128,7 @@ export async function resolveTarget(vault: string, deps: TargetDeps): Promise<Ta
 	if (typeof driver === "object") return driver;
 	if (driver === "isolated") {
 		const wt = vault.slice(3);
-		const isSt = deps.isStError ?? ((e: unknown) => e instanceof StError);
+		const isSt = (e: unknown): boolean => e instanceof StError;
 		try {
 			const t = await deps.openIsolatedTransport(wt);
 			return { cdp: new Cdp({ vault, transport: t.transport }), label: `isolated instance, port ${t.port}`, close: () => t.close() };
@@ -148,7 +147,8 @@ export async function preflightName(cdp: Pick<Cdp, "evaluate">, vault: string, v
 		name = await cdp.evaluate<string>("window.app.vault.getName()");
 	} catch (err) {
 		const suffix = viaCli && vault.startsWith("ST-") ? ` If ${vault} is an isolated studio, run: npx tsx tools/smoke-test/st.ts up ${vault.slice(3)}` : "";
-		return `Cannot reach vault "${vault}" over CDP — is it open in Obsidian? (${err instanceof Error ? err.message : String(err)})${suffix}`;
+		const ask = viaCli ? "is it open in Obsidian?" : "did the isolated instance reload or quit?";
+		return `Cannot reach vault "${vault}" over CDP — ${ask} (${err instanceof Error ? err.message : String(err)})${suffix}`;
 	}
 	if (name !== vault) return `Vault mismatch: asked for "${vault}" but CDP resolved "${name}". Aborting — the vault= scope did not land.`;
 	return null;
