@@ -388,6 +388,16 @@ describe("I434: getHelperRows normalizes the last turn end's stop reason", () =>
 		expect(row.lastTurnEnd?.stopKind).toBe(stopKind);
 		expect(row.lastTurnEnd).not.toHaveProperty("reason");
 	});
+
+	it.each([
+		["no turnEnd", {}],
+		["an empty stopReason", { turnEnd: { stopReason: "" } }],
+	])("a helper turn_end with %s reads as endTurn (Done), not unknown", async (_name, extra) => {
+		const { parent } = await tablessPair();
+		await parent.c.handler.sessionUpdate(upd("H", tstart("t1")));
+		await parent.c.handler.sessionUpdate(upd("H", marker({ kind: "turn_end", turnId: "t1", ...extra })));
+		expect(parent.client.getHelperRows()[0].lastTurnEnd?.stopKind).toBe("endTurn");
+	});
 });
 
 describe("round-6 Low: an attached helper tab's wait fact", () => {
