@@ -493,6 +493,7 @@ function writeJsonAtomic(file: string, v: unknown): void {
 class CdpConn {
 	private nextId = 1;
 	private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+	private closeListeners: (() => void)[] = [];
 	private constructor(private readonly ws: WebSocket) {
 		ws.addEventListener("message", (ev) => {
 			const m = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message: string } };
@@ -506,7 +507,13 @@ class CdpConn {
 		ws.addEventListener("close", () => {
 			for (const p of this.pending.values()) p.reject(new Error("CDP connection closed"));
 			this.pending.clear();
+			for (const cb of this.closeListeners) cb();
 		});
+	}
+
+	/** Run `cb` when the socket closes (far end or our own close()). */
+	onClose(cb: () => void): void {
+		this.closeListeners.push(cb);
 	}
 
 	static open(url: string, timeoutMs = 5000): Promise<CdpConn> {
@@ -728,14 +735,81 @@ function userObsidianJson(): Record<string, { path?: string; open?: boolean }> {
 	}
 }
 
-function runGuard(p: Paths, mode: "launch" | "live", livePid?: number): GuardResult {
-	let real = p.studio;
+type RegistryEntry = { path?: string; open?: boolean };
+
+/** The user's vault-registry entry for a studio, matched by path or realpath. Pure apart from realpath. */
+export function registryEntryFor(studio: string, vaults: Record<string, RegistryEntry>): RegistryEntry | null {
+	let real = studio;
 	try {
-		real = realpathSync(p.studio);
+		real = realpathSync(studio);
 	} catch {
 		/* no studio */
 	}
-	const entry = Object.values(userObsidianJson()).find((v) => v.path === p.studio || v.path === real) ?? null;
+	return Object.values(vaults).find((v) => v.path === studio || v.path === real) ?? null;
+}
+
+/** Like userObsidianJson, but null (not {}) when obsidian.json can't be read or parsed. */
+export function readUserRegistry(): Record<string, RegistryEntry> | null {
+	try {
+		const d = JSON.parse(readFileSync(path.join(homedir(), "Library/Application Support/obsidian/obsidian.json"), "utf8")) as { vaults?: Record<string, RegistryEntry> };
+		return d.vaults ?? {};
+	} catch {
+		return null;
+	}
+}
+
+export type StudioKind = { kind: "state" } | { kind: "none" } | { kind: "registered" } | { kind: "isolated-down"; signal: "marker" | "unregistered" };
+
+/**
+ * How the invariant suite should reach ST-<wt> (I425). Order matters:
+ * state, then no studio dir (a registration whose folder is gone opens the
+ * vault picker), then the isolated signals, then the registry. A clean
+ * `st down` removes state.json and the AC_SMOKE_RUN marker, so "not in the
+ * user's vault list" is the signal that survives it. Reads files only.
+ */
+export function isolatedStudioKind(wt: string, deps: { studiosRoot?: string; readRegistry?: () => Record<string, RegistryEntry> | null } = {}): StudioKind {
+	const root = deps.studiosRoot ?? path.join(mainRoot(), "tools/smoke-test/studios");
+	const studio = path.join(root, `ST-${wt}`);
+	if (existsSync(path.join(root, ".instances", `ST-${wt}`, "state.json"))) return { kind: "state" };
+	if (!existsSync(studio)) return { kind: "none" };
+	let marker = false;
+	try {
+		const data = readFileSync(path.join(studio, pluginRel(configDirOf(studio)), "data.json"), "utf8");
+		marker = data.includes(`"${MARKER_KEY}"`);
+	} catch {
+		/* no config dir or no data.json: no marker */
+	}
+	if (marker) return { kind: "isolated-down", signal: "marker" };
+	const reg = (deps.readRegistry ?? readUserRegistry)();
+	if (reg !== null && !registryEntryFor(studio, reg)) return { kind: "isolated-down", signal: "unregistered" };
+	return { kind: "registered" };
+}
+
+/** A CDP transport that rejects at once once the socket has closed, instead of waiting out CdpConn's 60 s timer. */
+export function closeAwareTransport(conn: { send(method: string, params: Record<string, unknown>): Promise<unknown>; onClose(cb: () => void): void; close(): void }): { transport: { send(method: string, params: Record<string, unknown>): Promise<unknown> }; close(): void } {
+	let closed = false;
+	conn.onClose(() => {
+		closed = true;
+	});
+	return {
+		transport: { send: (m, params) => (closed ? Promise.reject(new Error("CDP connection closed")) : conn.send(m, params)) },
+		close: () => {
+			closed = true;
+			conn.close();
+		},
+	};
+}
+
+/** A transport onto ST-<wt>'s running isolated instance, for the invariant suite. Throws StError with st's own hints. */
+export async function openIsolatedTransport(wt: string): Promise<{ transport: { send(method: string, params: Record<string, unknown>): Promise<unknown> }; port: number; close(): void }> {
+	const p = pathsFor(wt);
+	const { port } = await requireUp(p);
+	const c = await connect(p, port);
+	return { ...closeAwareTransport(c), port };
+}
+
+function runGuard(p: Paths, mode: "launch" | "live", livePid?: number): GuardResult {
+	const entry = registryEntryFor(p.studio, userObsidianJson());
 	const r = guardDecision(
 		{
 			entry,

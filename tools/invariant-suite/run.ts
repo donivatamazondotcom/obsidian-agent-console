@@ -6,7 +6,9 @@
  *   npx tsx tools/invariant-suite/run.ts --vault studio --only INV-2,INV-4
  *
  * Probes a RUNNING Obsidian instance over the obsidian CLI's CDP surface
- * (same substrate as tools/screenshots). Asserts standing invariants that
+ * (same substrate as tools/screenshots). An isolated ST studio
+ * (smoke-test-spawn.sh --isolated) is out of the CLI's reach, so the runner
+ * detects it and drives it over st.ts's CDP connection instead (I425). Asserts standing invariants that
  * jsdom unit tests cannot reach: real workspace focus, keymap scope stack,
  * persisted plugin data on disk.
  *
@@ -21,7 +23,8 @@
  * Spec: vault note "Verification Overhaul" (Pillar 3).
  */
 import { log, logError } from "../lib/cli-log";
-import { Cdp } from "../screenshots/lib/cdp";
+import { Cdp, type CdpTransport } from "../screenshots/lib/cdp";
+import { StError, isolatedStudioKind, openIsolatedTransport, type StudioKind } from "../smoke-test/st";
 import {
 	ensureChatViewOpen,
 	invariants,
@@ -78,6 +81,79 @@ export function formatReport(results: InvariantResult[]): string {
 	return lines.join("\n");
 }
 
+/** st's worktree-name rule (st.ts parseArgs). */
+const validWt = (wt: string): boolean => /^[A-Za-z0-9._-]+$/.test(wt) && wt !== "." && wt !== "..";
+
+/** Which driver reaches `vault`, or why none can. Pure. */
+export function pickDriver(vault: string, k: StudioKind): "cli" | "isolated" | { error: string } {
+	if (!vault.startsWith("ST-")) return "cli";
+	const wt = vault.slice(3);
+	switch (k.kind) {
+		case "state":
+			return "isolated";
+		case "registered":
+			return "cli";
+		case "none":
+			return {
+				error: `no smoke studio ${vault} under tools/smoke-test/studios; spawn it: tools/smoke-test/smoke-test-spawn.sh ${wt} [--isolated]. If ${vault} is still listed in Obsidian, run tools/smoke-test/smoke-test-teardown.sh --prune`,
+			};
+		case "isolated-down":
+			return k.signal === "marker"
+				? { error: `${vault} is an isolated studio with no instance state; run: npx tsx tools/smoke-test/st.ts up ${wt} (it starts the instance or adopts a running one)` }
+				: {
+						error: `${vault} has no isolated instance state and isn't in your Obsidian vault list. If it runs isolated: npx tsx tools/smoke-test/st.ts up ${wt} (it starts the instance or adopts a running one). Otherwise re-run tools/smoke-test/smoke-test-spawn.sh ${wt}.`,
+					};
+	}
+}
+
+export interface Target {
+	cdp: Cdp;
+	label: string;
+	close(): void;
+}
+
+export interface TargetDeps {
+	kind: (wt: string) => StudioKind;
+	openIsolatedTransport: (wt: string) => Promise<{ transport: CdpTransport; port: number; close(): void }>;
+}
+
+/** Build the Cdp for `vault`: over st's connection for an up isolated studio, else the CLI (bounded at 15 s per call). */
+export async function resolveTarget(vault: string, deps: TargetDeps): Promise<Target | { error: string }> {
+	let driver: ReturnType<typeof pickDriver> = "cli";
+	if (vault.startsWith("ST-")) {
+		const wt = vault.slice(3);
+		if (!validWt(wt)) return { error: `bad worktree name in --vault ${vault}` };
+		driver = pickDriver(vault, deps.kind(wt));
+	}
+	if (typeof driver === "object") return driver;
+	if (driver === "isolated") {
+		const wt = vault.slice(3);
+		const isSt = (e: unknown): boolean => e instanceof StError;
+		try {
+			const t = await deps.openIsolatedTransport(wt);
+			return { cdp: new Cdp({ vault, transport: t.transport }), label: `isolated instance, port ${t.port}`, close: () => t.close() };
+		} catch (e) {
+			if (isSt(e)) return { error: (e as Error).message };
+			throw e;
+		}
+	}
+	return { cdp: new Cdp({ vault, commandTimeoutMs: 15_000 }), label: "obsidian CLI", close: () => {} };
+}
+
+/** The vault-name round trip. Returns an error message, or null when the target is the vault we asked for. */
+export async function preflightName(cdp: Pick<Cdp, "evaluate">, vault: string, viaCli: boolean): Promise<string | null> {
+	let name: string;
+	try {
+		name = await cdp.evaluate<string>("window.app.vault.getName()");
+	} catch (err) {
+		const suffix = viaCli && vault.startsWith("ST-") ? ` If ${vault} is an isolated studio, run: npx tsx tools/smoke-test/st.ts up ${vault.slice(3)}` : "";
+		const ask = viaCli ? "is it open in Obsidian?" : "did the isolated instance reload or quit?";
+		return `Cannot reach vault "${vault}" over CDP — ${ask} (${err instanceof Error ? err.message : String(err)})${suffix}`;
+	}
+	if (name !== vault) return `Vault mismatch: asked for "${vault}" but CDP resolved "${name}". Aborting — the vault= scope did not land.`;
+	return null;
+}
+
 async function main(): Promise<number> {
 	const args = parseArgs(process.argv.slice(2));
 	if (!args.vault) {
@@ -93,22 +169,24 @@ async function main(): Promise<number> {
 		return 2;
 	}
 
-	const cdp = new Cdp({ vault: args.vault });
-
-	// Preflight: the target vault must be open and be the vault we think it is.
-	let name: string;
-	try {
-		name = await cdp.evaluate<string>("window.app.vault.getName()");
-	} catch (err) {
-		logError(
-			`Cannot reach vault "${args.vault}" over CDP — is it open in Obsidian? (${err instanceof Error ? err.message : String(err)})`,
-		);
+	const target = await resolveTarget(args.vault, { kind: (wt) => isolatedStudioKind(wt), openIsolatedTransport });
+	if ("error" in target) {
+		logError(target.error);
 		return 2;
 	}
-	if (name !== args.vault) {
-		logError(
-			`Vault mismatch: asked for "${args.vault}" but CDP resolved "${name}". Aborting — the vault= scope did not land.`,
-		);
+	try {
+		return await runOn(target, { ...args, vault: args.vault });
+	} finally {
+		target.close();
+	}
+}
+
+async function runOn(target: Target, args: CliArgs & { vault: string }): Promise<number> {
+	const { cdp } = target;
+	// Preflight: the target vault must be open and be the vault we think it is.
+	const problem = await preflightName(cdp, args.vault, !cdp.isolated);
+	if (problem) {
+		logError(problem);
 		return 2;
 	}
 
@@ -138,7 +216,7 @@ async function main(): Promise<number> {
 		}
 	}
 
-	log(`\nInvariant suite — vault "${args.vault}"\n`);
+	log(`\nInvariant suite — vault "${args.vault}" (${target.label})\n`);
 	log(formatReport(results));
 	log("");
 	return results.some((r) => r.status === "fail") ? 1 : 0;
