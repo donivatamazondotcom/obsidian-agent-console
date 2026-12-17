@@ -5,19 +5,75 @@ import {
 	FileSystemAdapter,
 	MarkdownRenderer as ObsidianMarkdownRenderer,
 	Platform,
+	setTooltip,
 } from "obsidian";
 import { convertWslPathToWindows } from "../../utils/platform";
 import { isAbsolutePath } from "../../utils/paths";
 import { deriveNewLeaf, HOVER_LINK_SOURCE } from "../../utils/link-leaf";
 import type AgentClientPlugin from "../../plugin";
+import { revealSessionTab } from "../helper-link-ports";
+
+/** I422 §3: the helper a session-ID code span names, or null to keep it. */
+export type ResolveSessionName = (token: string) => { id: string; name: string } | null;
+
+/**
+ * I422 §3: replace each inline `code` (not `pre code`) that names a session
+ * the tab knows with an inline link showing the helper's name. Runs on the
+ * staged element before the swap; skipped when the text has no `sess_`.
+ */
+function applySessionNames(
+	staging: HTMLElement,
+	text: string,
+	resolve: ResolveSessionName,
+	plugin: AgentClientPlugin,
+): void {
+	if (!text.includes("sess_")) return;
+	staging.querySelectorAll("code").forEach((code) => {
+		if (code.closest("pre, a")) return;
+		const hit = resolve((code.textContent ?? "").trim());
+		if (!hit) return;
+		const link = createEl("a", { cls: "agent-client-session-ref", text: hit.name });
+		link.setAttribute("href", "#");
+		// The raw ID stays reachable in the tooltip (I199: no `title` attribute).
+		setTooltip(link, `${hit.name} (${hit.id})`);
+		link.addEventListener("click", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			revealSessionTab(plugin, hit.id);
+		});
+		// A middle click would open `#`; the target is a chat tab, not a URL.
+		link.addEventListener("auxclick", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+		});
+		code.replaceWith(link);
+	});
+}
 
 interface MarkdownRendererProps {
 	text: string;
 	plugin: AgentClientPlugin;
+	/**
+	 * I422 §3: session IDs in code spans render as helper names. Read
+	 * through a ref when the markdown renders, so a new identity never
+	 * re-renders the message (names freeze until its text changes).
+	 */
+	resolveSessionName?: ResolveSessionName;
+	/** I422 §1: runs synchronously right after the rendered content is swapped in. */
+	onRendered?: (el: HTMLElement) => void;
 }
 
-export function MarkdownRenderer({ text, plugin }: MarkdownRendererProps) {
+export function MarkdownRenderer({
+	text,
+	plugin,
+	resolveSessionName,
+	onRendered,
+}: MarkdownRendererProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
+	const resolveRef = useRef(resolveSessionName);
+	resolveRef.current = resolveSessionName;
+	const onRenderedRef = useRef(onRendered);
+	onRenderedRef.current = onRendered;
 
 	useEffect(() => {
 		const el = containerRef.current;
@@ -59,11 +115,14 @@ export function MarkdownRenderer({ text, plugin }: MarkdownRendererProps) {
 			component,
 		).then(() => {
 			if (cancelled) return;
+			const resolve = resolveRef.current;
+			if (resolve) applySessionNames(staging, text, resolve, plugin);
 			// Atomic swap in one mutation: standard DOM `replaceChildren`
 			// avoids both the Obsidian-only `empty()` dependency and any
 			// empty-container intermediate state.
 			el.classList.add("markdown-rendered");
 			el.replaceChildren(...Array.from(staging.childNodes));
+			onRenderedRef.current?.(el);
 			// Best-effort styling only — skip if the resolver isn't available
 			// rather than risk throwing or marking everything unresolved.
 			const cache = plugin.app.metadataCache;

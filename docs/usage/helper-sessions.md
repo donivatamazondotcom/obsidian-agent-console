@@ -67,7 +67,14 @@ Quitting Obsidian, or reloading, updating or turning off Agent Console, ends the
 
 ## Messages between sessions
 
-A helper can send its results back to the chat that started it. They show as **Message from ‹sender›**, and Kiro may start a turn to act on them (see [When another session messages this chat](./session-tools.md#when-another-session-messages-this-chat)).
+A helper can send its results back to the chat that started it, and Kiro may start a turn to act on them (see [When another session messages this chat](./session-tools.md#when-another-session-messages-this-chat)). Each result shows as one folded **Message from ‹sender›** row, so the chat's own answer stays easy to find:
+
+- The row shows the result's first line. Click it, or press Enter or Space, to open the full report under it in smaller, muted text. Click again to fold it. Rows start folded each time you open the chat.
+- A short result, one paragraph or less, shows in full with nothing to open.
+- When Kiro started a turn right after the result arrived, the time it started shows at the right of the row.
+- The arrow button at the right switches to the helper's tab, when it's open.
+
+When the agent names a helper by its session ID in a reply, the chat shows the helper's name instead, as a link to its tab. Hover the name to see the ID.
 
 Turn on **Message other sessions** to let a chat message sessions it didn't start, and to let other sessions message it. Both sessions need this setting on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a chat and its helpers. It also reaches sessions that aren't running, such as a closed chat or one [asleep to save memory](./tabbed-sessions.md#sleeping-tabs). It can't reach another chat that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process. That turn uses credits, but Agent Console doesn't show it, even after you reopen the session.
 

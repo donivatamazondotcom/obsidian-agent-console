@@ -29,7 +29,9 @@ vi.mock("obsidian", () => ({
 	Platform: { isMobile: false },
 }));
 
-vi.mock("../MessageBubble", () => ({
+vi.mock("../MessageBubble", async () => ({
+	// I422: MessageList provides the folded notify rows' scroll context.
+	NotifyRowScrollContext: (await import("react")).createContext(null),
 	MessageBubble: () => <div data-testid="bubble" />,
 }));
 

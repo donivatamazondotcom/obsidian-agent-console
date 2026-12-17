@@ -18,7 +18,9 @@ import type { ChatMessage } from "../../types/chat";
 import type { IChatViewHost } from "../view-host";
 import { makeMessageListPlugin } from "../../__test_stubs__/message-list-plugin";
 
-vi.mock("../MessageBubble", () => ({
+vi.mock("../MessageBubble", async () => ({
+	// I422: MessageList provides the folded notify rows' scroll context.
+	NotifyRowScrollContext: (await import("react")).createContext(null),
 	MessageBubble: ({ message }: { message: ChatMessage }) => (
 		<div data-testid="bubble">{message.id}</div>
 	),

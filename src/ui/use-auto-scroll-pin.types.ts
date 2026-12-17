@@ -142,4 +142,10 @@ export interface UseAutoScrollPinResult {
 	 * hidden. Stable across renders.
 	 */
 	jumpToElement: (el: HTMLElement, options?: { topGapPx?: number }) => void;
+	/**
+	 * I422: whether the list is pinned to the bottom right now (reads the
+	 * pin ref, so it is current inside a callback and its identity never
+	 * changes). A folded helper row reads it when its opened body renders.
+	 */
+	isPinned: () => boolean;
 }

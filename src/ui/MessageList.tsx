@@ -1,13 +1,19 @@
 import type { PermissionScopeChoice } from "../types/chat";
 import * as React from "react";
-const { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } = React;
+const { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } = React;
 
 import type { ChatMessage } from "../types/chat";
 import type { AcpClient } from "../acp/acp-client";
 import type AgentClientPlugin from "../plugin";
 import type { IChatViewHost } from "./view-host";
 import { Notice, setIcon } from "obsidian";
-import { MessageBubble, type A2uiBubbleContext } from "./MessageBubble";
+import {
+	MessageBubble,
+	NotifyRowScrollContext,
+	type A2uiBubbleContext,
+	type NotifyRowScrollPorts,
+} from "./MessageBubble";
+import { findFoldedAnchors } from "../resolvers/notify-row";
 import { TimeStamp, useStampHoverAges } from "./TimeStamp";
 import { deriveTurnEndStamp } from "../resolvers/turn-end-stamp";
 import { findTurnStampCarriers, isTurnPrompt } from "../resolvers/turn-prompt";
@@ -296,8 +302,14 @@ export function MessageList({
 	// ============================================================
 	// Auto-scroll (single owner)
 	// ============================================================
-	const { scrollRef, contentRef, isAtBottom, scrollToBottom, jumpToElement } =
+	const { scrollRef, contentRef, isAtBottom, scrollToBottom, jumpToElement, isPinned } =
 		useAutoScrollPin({ isActive, isSending, view });
+	// I422 §1: a folded notify row opened while pinned holds its header in
+	// view. Both functions are stable, so the value never changes.
+	const notifyScrollPorts = useMemo<NotifyRowScrollPorts>(
+		() => ({ isPinned, jumpToElement: (el) => jumpToElement(el) }),
+		[isPinned, jumpToElement],
+	);
 
 	// Working face: above the inactive-tab early return, so its timer and
 	// refs survive tab switches.
@@ -524,6 +536,9 @@ export function MessageList({
 	// isn't a turn prompt never carries it (§11). One backward pass finds the
 	// carriers; the render pass carries the current prompt for tool rows.
 	const stampCarriers = findTurnStampCarriers(messages);
+	// I422 §2: an anchor right after a notify row folds into that row; the
+	// anchor keeps its (empty) row element so jump targets that name it work.
+	const foldedAnchors = findFoldedAnchors(messages);
 	let currentPrompt: ChatMessage | null = null;
 	// Chat Timestamps PR 3: the latest prompt's turn is live while sending,
 	// so its tool rows tick. Found by one backward scan before the pass.
@@ -554,6 +569,7 @@ export function MessageList({
 				{viewId && plugin.mcpAuthManager && (
 					<McpFailureNotice manager={plugin.mcpAuthManager} viewId={viewId} />
 				)}
+				<NotifyRowScrollContext.Provider value={notifyScrollPorts}>
 				{messages.map((message, messageIndex) => {
 					if (isTurnPrompt(message)) currentPrompt = message;
 					const toolRunState: ToolRunState =
@@ -562,11 +578,24 @@ export function MessageList({
 								? "live"
 								: (currentPrompt?.turnEndKind ?? undefined)
 							: undefined;
-					const stampPrompt = stampCarriers.get(messageIndex);
+					const foldedAnchor = foldedAnchors.get(messageIndex);
+					const isFolded = foldedAnchors.get(messageIndex - 1) === message;
+					// A folded anchor that carries its turn's end stamp hands it
+					// to the notify row above it.
+					const stampPrompt = isFolded
+						? undefined
+						: (stampCarriers.get(messageIndex) ??
+							(foldedAnchor !== undefined
+								? stampCarriers.get(messageIndex + 1)
+								: undefined));
 					const endStamp =
 						stampPrompt !== undefined ? deriveTurnEndStamp(stampPrompt) : null;
+					const foldedTurnAt =
+						foldedAnchor !== undefined && typeof foldedAnchor.sentAt === "number"
+							? foldedAnchor.sentAt
+							: null;
 					return (
-					<div key={message.id} data-message-id={message.id} className={`agent-client-message-row${message.pending ? " agent-client-message-pending" : ""}`}>
+					<div key={message.id} data-message-id={message.id} className={`agent-client-message-row${message.pending ? " agent-client-message-pending" : ""}${isFolded ? " agent-client-message-row-folded" : ""}`}>
 						<MemoMessageBubble
 							message={message}
 							plugin={plugin}
@@ -580,6 +609,8 @@ export function MessageList({
 							}
 							a2uiMessageIndex={messageIndex}
 							toolRunState={toolRunState}
+							foldedTurnAt={foldedTurnAt}
+							folded={isFolded}
 						/>
 						{message.pending && (
 							<span className="agent-client-pending-label">
@@ -597,6 +628,7 @@ export function MessageList({
 					</div>
 					);
 				})}
+				</NotifyRowScrollContext.Provider>
 			</div>
 
 			{/* Loading indicator: the working face ([[Agent Console Working Face]]) */}

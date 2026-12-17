@@ -37,7 +37,9 @@ vi.mock("obsidian", () => ({
 	Component: class {},
 }));
 
-vi.mock("../MessageBubble", () => ({
+vi.mock("../MessageBubble", async () => ({
+	// I422: MessageList provides the folded notify rows' scroll context.
+	NotifyRowScrollContext: (await import("react")).createContext(null),
 	MessageBubble: ({ message }: { message: ChatMessage }) => (
 		<div data-testid="bubble" data-message-id={message.id}>
 			{message.content[0]?.type === "text"

@@ -1475,6 +1475,16 @@ export class AcpClient {
 		);
 	}
 
+	/**
+	 * I422 §3: the helpers linked on this client's connection (the parent's
+	 * for an attached client, as `getSessionTitle` reads), for the names a
+	 * tab shows for session IDs in assistant text.
+	 */
+	getLinkedHelperIds(): string[] {
+		const owner = this.attachedTo ?? this;
+		return linkedHelperIds(owner.handler.getHelperRegistry());
+	}
+
 	/** b3 §7: any helper is linked on this client's process (forced `respawn`). */
 	hasLinkedHelpers(): boolean {
 		if (this.attachedTo) return false;

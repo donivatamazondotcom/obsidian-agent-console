@@ -3961,3 +3961,119 @@ describe("useAutoScrollPin — I357 scroll anchoring follows pin state", () => {
 		});
 	});
 });
+
+// ============================================================================
+// I422 T3b: opening a folded helper row while pinned keeps its header in view.
+// The row calls jumpToElement from MarkdownRenderer's onRendered when
+// isPinned() is true; the content observer then fires with the new height.
+// ============================================================================
+
+describe("useAutoScrollPin — I422 opening a folded row (T3b)", () => {
+	interface Geometry {
+		scrollEl: HTMLDivElement;
+		contentEl: HTMLDivElement;
+		getResult: () => ReturnType<typeof useAutoScrollPin>;
+		rows: Record<string, HTMLDivElement>;
+		layout: (heights: Record<string, number>) => number;
+	}
+
+	/** Rows stacked from offsetTop 0 in order; returns the content height. */
+	function mount(order: string[], heights: Record<string, number>, clientHeight: number): Geometry {
+		let handle: HarnessHandle | null = null;
+		render(
+			React.createElement(Harness, {
+				isActive: true,
+				isSending: false,
+				view: makeView(),
+				onMount: (h) => {
+					handle = h;
+				},
+			}),
+		);
+		// biome-ignore lint/style/noNonNullAssertion: bound by render
+		const h = handle!;
+		const rows: Record<string, HTMLDivElement> = {};
+		const tops: Record<string, number> = {};
+		for (const id of order) {
+			const row = document.createElement("div");
+			row.dataset.messageId = id;
+			Object.defineProperty(row, "offsetTop", { configurable: true, get: () => tops[id] });
+			row.getBoundingClientRect = () =>
+				({ top: tops[id] - h.scrollEl.scrollTop, height: 0 }) as DOMRect;
+			h.contentEl.appendChild(row);
+			rows[id] = row;
+		}
+		h.scrollEl.getBoundingClientRect = () => ({ top: 0, height: clientHeight }) as DOMRect;
+		let total = 0;
+		const layout = (hs: Record<string, number>) => {
+			total = 0;
+			for (const id of order) {
+				tops[id] = total;
+				total += hs[id];
+			}
+			return total;
+		};
+		const first = layout(heights);
+		let scrollHeight = first;
+		Object.defineProperty(h.scrollEl, "scrollHeight", { configurable: true, get: () => scrollHeight });
+		Object.defineProperty(h.scrollEl, "clientHeight", { configurable: true, get: () => clientHeight });
+		let top = first - clientHeight;
+		Object.defineProperty(h.scrollEl, "scrollTop", {
+			configurable: true,
+			get: () => top,
+			set: (v: number) => {
+				top = Math.max(0, Math.min(v, scrollHeight - clientHeight));
+			},
+		});
+		act(() => fireResize(h.contentEl, first));
+		return {
+			...h,
+			rows,
+			layout: (hs) => {
+				scrollHeight = layout(hs);
+				return scrollHeight;
+			},
+		};
+	}
+
+	/** The row's open: grow it, run the onRendered-time jump, then the observer. */
+	function open(g: Geometry, id: string, heights: Record<string, number>): void {
+		act(() => {
+			const height = g.layout(heights);
+			if (g.getResult().isPinned()) g.getResult().jumpToElement(g.rows[id]);
+			fireResize(g.contentEl, height);
+		});
+	}
+
+	const rowTop = (g: Geometry, id: string) => g.rows[id].getBoundingClientRect().top;
+
+	it("pinned: the last row grows and its header stays at the jump gap", () => {
+		const g = mount(["a", "r"], { a: 900, r: 100 }, 400);
+		expect(g.getResult().isPinned()).toBe(true);
+		open(g, "r", { a: 900, r: 600 });
+		expect(rowTop(g, "r")).toBe(8);
+		expect(g.getResult().isPinned()).toBe(false);
+	});
+
+	it("pinned: a taller row after it, opened body shorter than that row, header stays in view", () => {
+		const g = mount(["a", "r", "s"], { a: 600, r: 40, s: 300 }, 400);
+		expect(rowTop(g, "r")).toBeGreaterThanOrEqual(0);
+		open(g, "r", { a: 600, r: 240, s: 300 });
+		const top = rowTop(g, "r");
+		expect(top).toBeGreaterThanOrEqual(0);
+		expect(top).toBeLessThan(400);
+	});
+
+	it("unpinned: opening a row doesn't move the scroll position", () => {
+		const g = mount(["a", "r", "s"], { a: 600, r: 40, s: 300 }, 400);
+		act(() => fireWheel(g.scrollEl, -50));
+		act(() => {
+			g.scrollEl.scrollTop = 300;
+			fireScrollEvent(g.scrollEl);
+		});
+		expect(g.getResult().isPinned()).toBe(false);
+		const before = g.scrollEl.scrollTop;
+		open(g, "r", { a: 600, r: 240, s: 300 });
+		expect(g.scrollEl.scrollTop).toBe(before);
+	});
+});

@@ -42,6 +42,8 @@ vi.mock("../MessageBubble", async () => {
 		typeof import("../shared/MarkdownRenderer")
 	>("../shared/MarkdownRenderer");
 	return {
+		// I422: MessageList provides the folded notify rows' scroll context.
+		NotifyRowScrollContext: (await import("react")).createContext(null),
 		MessageBubble: ({
 			message,
 			plugin,
