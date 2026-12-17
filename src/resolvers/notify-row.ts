@@ -119,7 +119,7 @@ export interface SessionNameSources {
 	messages(): readonly ChatMessage[];
 	/** The label of the tab holding the session (the §1 holder lookup). */
 	tabLabel(id: string): string | null;
-	/** The helper title rule: a user rename, the engine title, the record title. */
+	/** The chat title rule (deriveChatName). */
 	titleRule(id: string): string | null;
 }
 

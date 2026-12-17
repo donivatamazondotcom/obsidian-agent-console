@@ -629,6 +629,7 @@ function detachPorts(overrides: Partial<HelperDetachPorts> = {}) {
 		releaseHeldMessage: vi.fn(() => calls.push("releaseHeldMessage")),
 		holdReconnect: vi.fn(() => calls.push("holdReconnect")),
 		commitAfterRender: vi.fn(() => calls.push("commitAfterRender")),
+		chatName: (id: string) => (id === "P" ? "Plan the release" : id.slice(0, 8)),
 		...overrides,
 	};
 	return { ports, calls };
@@ -637,7 +638,7 @@ function detachPorts(overrides: Partial<HelperDetachPorts> = {}) {
 describe("runHelperDetach (§2 Detaching, tab side)", () => {
 	it("ended-by-plugin: ends the turn, detaches the owner, writes the parent row, releases the draft, then commits", () => {
 		const { ports, calls } = detachPorts();
-		runHelperDetach({ cause: "ended-by-plugin" }, ports);
+		runHelperDetach({ cause: "ended-by-plugin", asHelper: true, parentSessionId: "P" }, ports);
 		expect(calls).toEqual([
 			"endTurn",
 			"lazyDetach",
@@ -651,7 +652,7 @@ describe("runHelperDetach (§2 Detaching, tab side)", () => {
 
 	it("exited: the process-ended row", () => {
 		const { ports, calls } = detachPorts();
-		runHelperDetach({ cause: "exited" }, ports);
+		runHelperDetach({ cause: "exited", asHelper: true, parentSessionId: "P" }, ports);
 		expect(ports.endTurn).toHaveBeenCalledWith("exited");
 		expect(calls).toContain(
 			"row:detached:The Kiro process running this helper ended. Send a message to continue here.",
@@ -660,13 +661,53 @@ describe("runHelperDetach (§2 Detaching, tab side)", () => {
 
 	it("a retired client (plugin unload) writes no row and makes no save", () => {
 		const { ports, calls } = detachPorts({ retired: () => true });
-		runHelperDetach({ cause: "ended-by-plugin" }, ports);
+		runHelperDetach({ cause: "ended-by-plugin", asHelper: true, parentSessionId: "P" }, ports);
 		expect(calls).toEqual(["lazyDetach"]);
+	});
+
+	// I431: a chat joined by §8 was told "This chat now runs in ‹sender›'s
+	// Kiro process"; its detach row uses the same words, never "helper".
+	it("§8, ended-by-plugin: the sender's tab stopped the process this chat ran in", () => {
+		const { ports, calls } = detachPorts();
+		runHelperDetach({ cause: "ended-by-plugin", asHelper: false, parentSessionId: "P" }, ports);
+		expect(calls).toEqual([
+			"endTurn",
+			"lazyDetach",
+			"row:detached:Plan the release's tab stopped the Kiro process this chat ran in. Send a message to continue here.",
+			"releaseHeldMessage",
+			"holdReconnect",
+			"commitAfterRender",
+		]);
+	});
+
+	it("§8, exited: the sender's process ended", () => {
+		const { ports, calls } = detachPorts();
+		runHelperDetach({ cause: "exited", asHelper: false, parentSessionId: "P" }, ports);
+		expect(calls).toContain(
+			"row:detached:Plan the release's Kiro process, which this chat ran in, ended. Send a message to continue here.",
+		);
+	});
+
+	it("§8 with no parent session ID names another session", () => {
+		const { ports, calls } = detachPorts();
+		runHelperDetach({ cause: "ended-by-plugin", asHelper: false, parentSessionId: null }, ports);
+		expect(calls).toContain(
+			"row:detached:another session's tab stopped the Kiro process this chat ran in. Send a message to continue here.",
+		);
+	});
+
+	it("§8, retired or dropped: no row", () => {
+		const retired = detachPorts({ retired: () => true });
+		runHelperDetach({ cause: "exited", asHelper: false, parentSessionId: "P" }, retired.ports);
+		expect(retired.calls).toEqual(["lazyDetach"]);
+		const dropped = detachPorts();
+		runHelperDetach({ cause: "dropped", asHelper: false, parentSessionId: "P" }, dropped.ports);
+		expect(dropped.calls).toEqual([]);
 	});
 
 	it("a dropped attachment is the tab's own action and changes nothing here", () => {
 		const { ports, calls } = detachPorts();
-		runHelperDetach({ cause: "dropped" }, ports);
+		runHelperDetach({ cause: "dropped", asHelper: true, parentSessionId: "P" }, ports);
 		expect(calls).toEqual([]);
 	});
 });

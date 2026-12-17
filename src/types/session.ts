@@ -615,6 +615,13 @@ export type EngineStopKind = TurnStopKind | "error";
  */
 export type TeardownCause = "exited" | "ended-by-plugin";
 
+/**
+ * The title a saved record gets when its chat has no user message yet
+ * (`deriveSessionTitle`). Not a name Agent Console gave the chat, so the
+ * chat name rule (I430 `deriveChatName`) skips it.
+ */
+export const UNTITLED_SESSION_TITLE = "Session";
+
 /** Why a synthetic turn's UI ended. */
 export type EngineTurnEndCause = "turn_end" | "stop" | "superseded" | "teardown";
 

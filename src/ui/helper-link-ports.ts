@@ -13,7 +13,8 @@ import { useCallback, useSyncExternalStore } from "react";
 import { Notice } from "obsidian";
 import { t } from "../i18n";
 import type { SavedSessionInfo } from "../types/session";
-import { deriveHelperTitle } from "../resolvers/helper-tray";
+import { deriveChatName, deriveHelperTitle } from "../resolvers/helper-tray";
+import { deriveSenderLabel, type SenderLabelLookups } from "../resolvers/helper-tab";
 import { findSessionRecord } from "../utils/session-record-key";
 import type { HelperLinkPorts } from "./ToolCallBlock";
 
@@ -43,6 +44,56 @@ export function createHelperTitleRule(
 				findSessionRecord(settings.getSavedSessions(), { by: "sessionId", id: sessionId }) ??
 				null,
 		});
+}
+
+/** I430: the chat name rule (`deriveChatName`) with the record read at call time. */
+export function createChatTitleRule(
+	settings: Pick<SavedRecordsSource, "getSavedSessions">,
+): (sessionId: string, engineTitle: string | null) => string {
+	return (sessionId, engineTitle) =>
+		deriveChatName({
+			sessionId,
+			engineTitle,
+			record:
+				findSessionRecord(settings.getSavedSessions(), { by: "sessionId", id: sessionId }) ??
+				null,
+		});
+}
+
+/** What a panel names other chats from. */
+export interface PanelChatNameDeps {
+	settings: Pick<SavedRecordsSource, "getSavedSessions">;
+	/** The §1 holder lookup (the view registry). */
+	viewRegistry: { findSessionHolder(id: string): { label: string } | null } | null | undefined;
+	/** The panel's client, read at call time (the `acp/` port for engine titles). */
+	client: () => { getSessionTitle?: (id: string) => string | null };
+}
+
+/**
+ * I430: the one naming the panel uses wherever a row or link names another
+ * chat (a notify row's sender, the working row and its Stop, the "now runs
+ * in" and detach rows, session IDs in assistant text): the tab holding the
+ * session, else the chat name rule over its saved record and engine title.
+ */
+export function createPanelChatNames(deps: PanelChatNameDeps): {
+	senderLookups: SenderLabelLookups;
+	titleRule: (sessionId: string) => string;
+	nameOf: (sessionId: string) => string;
+} {
+	const rule = createChatTitleRule(deps.settings);
+	const titleRule = (id: string) => {
+		const client = deps.client();
+		return rule(id, typeof client.getSessionTitle === "function" ? client.getSessionTitle(id) : null);
+	};
+	const senderLookups: SenderLabelLookups = {
+		tabLabel: (id) => deps.viewRegistry?.findSessionHolder(id)?.label ?? null,
+		engineTitle: titleRule,
+	};
+	return {
+		senderLookups,
+		titleRule,
+		nameOf: (id) => deriveSenderLabel(id, senderLookups, t("chat.messages.unknownSender")),
+	};
 }
 
 export function createHelperLinkPorts(deps: HelperLinkPortDeps): HelperLinkPorts {
@@ -76,3 +127,4 @@ export function revealSessionTab(plugin: SessionHolderLookup, sessionId: string)
 	if (holder) holder.reveal();
 	else new Notice(t("notices.chatNotOpenInTab"));
 }
+

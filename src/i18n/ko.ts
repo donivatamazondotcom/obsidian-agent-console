@@ -502,6 +502,10 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.messages.helperNoReply.refusal": "{title}이(가) 거부하고 메시지 없이 턴을 끝냈습니다.",
 	"chat.messages.helperNoReply.error": "{title}이(가) 메시지를 보내지 않고 턴을 끝냈습니다(오류).",
 	"chat.messages.nowRunsIn": "이제 이 채팅은 {parent}의 Kiro 프로세스에서 실행됩니다.",
+	"chat.messages.runsInStopped":
+		"{parent}의 탭이 이 채팅이 실행되던 Kiro 프로세스를 중지했습니다. 메시지를 보내면 여기서 계속합니다.",
+	"chat.messages.runsInExited":
+		"이 채팅이 실행되던 {parent}의 Kiro 프로세스가 종료되었습니다. 메시지를 보내면 여기서 계속합니다.",
 	"settings.kiroSessionTools.local.name": "도우미 세션 시작",
 	"settings.kiroSessionTools.local.desc":
 		"에이전트가 도우미 세션을 시작할 수 있게 합니다. 각 도우미는 채팅 위의 도우미 목록에 표시되며, 작업 내용을 보고 중지하거나 탭으로 열 수 있습니다. 승인 요청은 해당 탭을 열기 전까지 이 채팅에 표시됩니다. 자동 허용이 꺼져 있으면 Kiro가 시작할 때마다 묻습니다. 도우미는 같은 폴더에서 작업하고 같은 파일을 편집할 수 있으며, 이 채팅에서 선택한 '항상 허용'은 도우미에도 적용됩니다. 변경 사항은 새 채팅에 적용됩니다.",

@@ -291,6 +291,8 @@ describe("T11: the parent's process ending detaches the helper with the measured
 			helperId: "H",
 			epoch: helper.client.getAttachEpoch(),
 			cause: "ended-by-plugin",
+			asHelper: true,
+			parentSessionId: "P",
 		});
 		// A second teardown of the same process does nothing more.
 		await parent.client.disconnect();
@@ -352,6 +354,55 @@ describe("T11: the parent's process ending detaches the helper with the measured
 		const { parent, helper } = await linkedPair();
 		await parent.client.disconnect();
 		await expect(helper.client.whenAttached()).resolves.toBeUndefined();
+	});
+});
+
+describe("I431: the detach signal says whether the tab ran a helper, and on whose process", () => {
+	/** A tab that holds session B attaches to P's process by §8 (not linked). */
+	async function joined() {
+		const parent = running("P");
+		const holder = fresh();
+		parent.client.onUnownedWorking((e) => {
+			if (e.sessionId === "B") void holder.client.attach(parent.client, "B");
+		});
+		await parent.c.handler.sessionUpdate(upd("B", tstart("b1")));
+		await flush();
+		expect(holder.client.isAttached()).toBe(true);
+		return { parent, holder };
+	}
+
+	it("§8 attach, the parent's process ends: asHelper false and the parent's session ID", async () => {
+		const { parent, holder } = await joined();
+		expect(holder.client.isAttachedAsHelper()).toBe(false);
+		await parent.client.disconnect();
+		expect(holder.changes.at(-1)).toMatchObject({
+			attached: false,
+			cause: "ended-by-plugin",
+			asHelper: false,
+			parentSessionId: "P",
+		});
+	});
+
+	it("§8 attach, the tab drops it: the same facts on the dropped change", async () => {
+		const { holder } = await joined();
+		await holder.client.disconnect();
+		expect(holder.changes.at(-1)).toMatchObject({
+			attached: false,
+			cause: "dropped",
+			asHelper: false,
+			parentSessionId: "P",
+		});
+	});
+
+	it("a helper's tab closing (releaseView) carries asHelper true", async () => {
+		const { helper } = await linkedPair();
+		helper.client.releaseView();
+		expect(helper.changes.at(-1)).toMatchObject({
+			attached: false,
+			cause: "dropped",
+			asHelper: true,
+			parentSessionId: "P",
+		});
 	});
 });
 
