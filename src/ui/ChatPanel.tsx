@@ -9,7 +9,12 @@ import {
 } from "../services/helper-status-port";
 import { createHelperLinkPorts, createHelperTitleRule } from "./helper-link-ports";
 import { HelperLinkContext, type HelperLinkPorts } from "./ToolCallBlock";
-import { WorkingHereContext, type WorkingHerePorts } from "./MessageBubble";
+import {
+	SessionNameContext,
+	WorkingHereContext,
+	type WorkingHerePorts,
+} from "./MessageBubble";
+import { createSessionNameResolver } from "../resolvers/notify-row";
 import { decideHelperReview } from "../resolvers/helper-tray";
 import {
 	decideEngineTitle,
@@ -4314,6 +4319,32 @@ export function ChatPanel({
 		[plugin, acpClient],
 	);
 
+	// I422 §3: session IDs in this tab's assistant text show as helper names.
+	// One identity for the tab's life; reads the client and transcript
+	// through refs when a message renders.
+	const nameClientRef = useRef(acpClient);
+	nameClientRef.current = acpClient;
+	const resolveSessionName = useMemo(() => {
+		const rule = createHelperTitleRule(plugin.settingsService);
+		return createSessionNameResolver({
+			linkedHelperIds: () => {
+				const client = nameClientRef.current;
+				return typeof client.getLinkedHelperIds === "function"
+					? client.getLinkedHelperIds()
+					: [];
+			},
+			messages: () => messagesRef.current,
+			tabLabel: (id) => plugin.viewRegistry.findSessionHolder(id)?.label ?? null,
+			titleRule: (id) => {
+				const client = nameClientRef.current;
+				return rule(
+					id,
+					typeof client.getSessionTitle === "function" ? client.getSessionTitle(id) : null,
+				);
+			},
+		});
+	}, [plugin]);
+
 	// b3 §8: a working row's Stop, read from the client by row ID; the
 	// value changes when a row gains or loses its Stop, so the row renders.
 	const [workingHereSeq, setWorkingHereSeq] = useState(0);
@@ -4608,6 +4639,7 @@ export function ChatPanel({
 	return (
 		<HelperLinkContext.Provider value={helperLinkPorts}>
 		<WorkingHereContext.Provider value={workingHerePorts}>
+		<SessionNameContext.Provider value={resolveSessionName}>
 		<TurnActivityStoreContext.Provider value={turnActivityStore}>
 		<A2uiTurnStoreContext.Provider value={a2uiTurnStore}>
 		<div
@@ -4648,6 +4680,7 @@ export function ChatPanel({
 		</div>
 		</A2uiTurnStoreContext.Provider>
 		</TurnActivityStoreContext.Provider>
+		</SessionNameContext.Provider>
 		</WorkingHereContext.Provider>
 		</HelperLinkContext.Provider>
 	);

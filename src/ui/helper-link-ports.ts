@@ -10,6 +10,8 @@
  * string snapshot re-renders them only when that helper's title changes.
  */
 import { useCallback, useSyncExternalStore } from "react";
+import { Notice } from "obsidian";
+import { t } from "../i18n";
 import type { SavedSessionInfo } from "../types/session";
 import { deriveHelperTitle } from "../resolvers/helper-tray";
 import { findSessionRecord } from "../utils/session-record-key";
@@ -56,4 +58,21 @@ export function createHelperLinkPorts(deps: HelperLinkPortDeps): HelperLinkPorts
 export function useHelperTitle(ports: HelperLinkPorts, sessionId: string): string {
 	const snapshot = useCallback(() => ports.helperTitle(sessionId), [ports, sessionId]);
 	return useSyncExternalStore(ports.subscribe, snapshot, snapshot);
+}
+
+/** The one holder lookup the §4 go button and an inline helper name share. */
+export interface SessionHolderLookup {
+	viewRegistry?: {
+		findSessionHolder(id: string): { reveal(): void } | null;
+	} | null;
+}
+
+/**
+ * I422: reveal the tab holding `sessionId` (the §1 holder lookup, read on
+ * click), or say the chat isn't open in a tab.
+ */
+export function revealSessionTab(plugin: SessionHolderLookup, sessionId: string): void {
+	const holder = plugin.viewRegistry?.findSessionHolder(sessionId) ?? null;
+	if (holder) holder.reveal();
+	else new Notice(t("notices.chatNotOpenInTab"));
 }

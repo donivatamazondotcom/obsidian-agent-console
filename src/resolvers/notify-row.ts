@@ -1,0 +1,153 @@
+/**
+ * I422: the folded helper-result row (pure and total, no React or Obsidian).
+ *
+ * - `deriveNotifyExcerpt`: the folded row's one-line excerpt, and whether the
+ *   message has more than one line to open.
+ * - `findFoldedAnchors`: which "Kiro started a turn" anchors fold into the
+ *   notify row right before them.
+ * - `resolveSessionToken`: the helper name a session ID in a code span shows.
+ *
+ * Spec: [[I422 spec – helper results in the parent chat]] §1, §2, §3.
+ */
+import type { ChatMessage } from "../types/chat";
+import { isTurnPrompt } from "./turn-prompt";
+import { shortSessionId } from "./helper-tab";
+
+export interface NotifyExcerpt {
+	/** The first content line, markers removed; empty when none. */
+	excerpt: string;
+	/** The message has more than that line to open. */
+	hasMore: boolean;
+}
+
+const FENCE = /^\s*(```|~~~)/;
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+
+function stripLine(line: string): string {
+	let s = line.trim();
+	// Leading quote, heading, list and number markers (repeatable: "> - x").
+	for (;;) {
+		const next = s
+			.replace(/^>\s?/, "")
+			.replace(/^#{1,6}\s+/, "")
+			.replace(/^[-*+]\s+/, "")
+			.replace(/^\d+[.)]\s+/, "");
+		if (next === s) break;
+		s = next.trim();
+	}
+	return s
+		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/\*\*|__|\*|`/g, "")
+		.trim();
+}
+
+/**
+ * §1 excerpt: the first non-empty line that isn't a code fence or a table
+ * row, with its markdown markers removed. `hasMore` when the text has a
+ * second non-empty line, or when no line qualifies.
+ */
+export function deriveNotifyExcerpt(text: string): NotifyExcerpt {
+	const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+	if (lines.length === 0) return { excerpt: "", hasMore: false };
+	const first = lines.find((l) => !FENCE.test(l) && !TABLE_ROW.test(l));
+	if (first === undefined) return { excerpt: "", hasMore: true };
+	return { excerpt: stripLine(first), hasMore: lines.length > 1 };
+}
+
+function isNotifyRow(message: ChatMessage): boolean {
+	return (
+		message.role === "system" &&
+		message.content.length === 1 &&
+		message.content[0]?.type === "session_notification"
+	);
+}
+
+/**
+ * §2: each anchor of an engine-started turn whose message right before it
+ * (adjacent in the array) is a notify row. Returns notify index → anchor.
+ */
+export function findFoldedAnchors(
+	messages: readonly ChatMessage[],
+): Map<number, ChatMessage> {
+	const folded = new Map<number, ChatMessage>();
+	for (let i = 0; i + 1 < messages.length; i++) {
+		const next = messages[i + 1];
+		if (isNotifyRow(messages[i]) && next.role === "system" && isTurnPrompt(next)) {
+			folded.set(i, next);
+		}
+	}
+	return folded;
+}
+
+/** A full session ID or its `sess_` + 8-hex prefix. */
+const SESSION_TOKEN = /^sess_[0-9a-f]{8}(-[0-9a-f-]+)?$/;
+
+/**
+ * §3: the session a code-span token names, and the name it shows. The token
+ * resolves when it is a full ID among `knownIds`, or a prefix of exactly one.
+ * `nameOf` returns the naming sources in order (holder tab label, the title
+ * rule, a notify row's sender label); the first that is non-empty and isn't
+ * the session's short ID or the ID itself wins. Null keeps the raw code.
+ */
+export function resolveSessionToken(
+	token: string,
+	knownIds: readonly string[],
+	nameOf: (id: string) => ReadonlyArray<string | null | undefined>,
+): { id: string; name: string } | null {
+	if (!SESSION_TOKEN.test(token)) return null;
+	const unique = [...new Set(knownIds)];
+	const id =
+		unique.find((k) => k === token) ??
+		(() => {
+			const matches = unique.filter((k) => k.startsWith(token));
+			return matches.length === 1 ? matches[0] : undefined;
+		})();
+	if (id === undefined) return null;
+	const short = shortSessionId(id);
+	for (const candidate of nameOf(id)) {
+		const name = candidate?.trim();
+		if (name && name !== short && name !== id) return { id, name };
+	}
+	return null;
+}
+
+/** What a tab's session-name pass reads, at call time. */
+export interface SessionNameSources {
+	/** The helpers linked on the tab's connection. */
+	linkedHelperIds(): readonly string[];
+	/** The tab's transcript (for its notify rows' caller IDs and labels). */
+	messages(): readonly ChatMessage[];
+	/** The label of the tab holding the session (the §1 holder lookup). */
+	tabLabel(id: string): string | null;
+	/** The helper title rule: a user rename, the engine title, the record title. */
+	titleRule(id: string): string | null;
+}
+
+/**
+ * §3: a tab's `resolveSessionName`. Known IDs are the linked helpers plus the
+ * caller of every notify row in the transcript; names follow the helper
+ * naming order, then the newest notify row's sender label from that session,
+ * which is saved with the chat and so still names it after a restart.
+ */
+export function createSessionNameResolver(
+	sources: SessionNameSources,
+): (token: string) => { id: string; name: string } | null {
+	return (token) => {
+		if (!SESSION_TOKEN.test(token)) return null;
+		const messages = sources.messages();
+		const labels = new Map<string, string>();
+		for (const m of messages) {
+			if (!isNotifyRow(m)) continue;
+			const item = m.content[0];
+			if (item?.type === "session_notification" && item.callerSessionId) {
+				labels.set(item.callerSessionId, item.senderLabel);
+			}
+		}
+		const known = [...sources.linkedHelperIds(), ...labels.keys()];
+		return resolveSessionToken(token, known, (id) => [
+			sources.tabLabel(id),
+			sources.titleRule(id),
+			labels.get(id),
+		]);
+	};
+}

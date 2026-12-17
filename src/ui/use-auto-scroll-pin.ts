@@ -1288,8 +1288,11 @@ export function useAutoScrollPin(
 		// already handle re-attachment when the element changes.
 	}, []);
 
+	// I422: stable; reads the ref, so a callback sees the pin as it is now.
+	const isPinned = useCallback(() => isAtBottomRef.current, []);
+
 	return useMemo(
-		() => ({ scrollRef, contentRef, isAtBottom, scrollToBottom, jumpToElement }),
-		[scrollRef, contentRef, isAtBottom, scrollToBottom, jumpToElement],
+		() => ({ scrollRef, contentRef, isAtBottom, scrollToBottom, jumpToElement, isPinned }),
+		[scrollRef, contentRef, isAtBottom, scrollToBottom, jumpToElement, isPinned],
 	);
 }

@@ -25,7 +25,7 @@ It can't change other sessions, run them, or send them messages. Reading saved s
 
 ## When another session messages this chat
 
-Kiro can start a turn in a chat on its own, for example when another session sends it a message. The chat then shows a **Kiro started a turn** row, with the agent's reply below it, the same way a reply to your own message appears. The message itself shows as **Message from ‹sender›**, naming the tab that sent it, or that session's title, or the start of its ID. This applies to a chat whose agent is running. A chat that was asleep or closed when the message arrived runs its turn elsewhere, and this chat doesn't show it (see **Message other sessions** under [The other session tools](#the-other-session-tools)).
+Kiro can start a turn in a chat on its own, for example when another session sends it a message. The chat then shows a **Kiro started a turn** row, with the agent's reply below it, the same way a reply to your own message appears. The message itself shows as **Message from ‹sender›**, naming the tab that sent it, or that session's title, or the start of its ID. This applies to a chat whose agent is running. A chat that was asleep or closed when the message arrived runs its turn elsewhere, and this chat doesn't show it (see **Message other sessions** under [The other session tools](#the-other-session-tools)). When a message starts the turn, the two share one row: the message, folded, with the time the turn started at its right (see [Messages between sessions](./helper-sessions.md#messages-between-sessions)).
 
 ## The other session tools
 

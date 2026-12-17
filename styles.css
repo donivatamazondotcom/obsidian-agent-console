@@ -1082,6 +1082,12 @@ del.acp-header-branded-profile {
 	padding-bottom: 2px;
 }
 
+/* I422 §2: an anchor folded into the notify row above it keeps its
+ * (empty) row element so jump targets that name it still land there. */
+.agent-client-message-row.agent-client-message-row-folded {
+	padding: 0;
+}
+
 .agent-client-message-pending {
 	opacity: 0.6;
 }
@@ -2177,8 +2183,8 @@ del.acp-header-branded-profile {
 }
 
 /* Rows the plugin writes (Agent-Spawned Sessions §11): one muted row, no
- * bubble. A notify row keeps its markdown text at the normal size under a
- * small sender line. */
+ * bubble. A notify row folds like the Thinking row (I422): its opened body,
+ * and a one-paragraph message shown in full, stay muted and small. */
 .agent-client-message-renderer.agent-client-message-system {
 	background-color: transparent;
 	border: none;
@@ -2203,9 +2209,8 @@ del.acp-header-branded-profile {
 	font-weight: var(--font-semibold);
 }
 
-/* §4: a sender with a caller ID, and a helper banner's open parent, are
- * native buttons shown as inline links (Agent-Spawned Sessions §2, §4). */
-button.agent-client-system-notify-sender,
+/* A helper banner's open parent is a native button shown as an inline link
+ * (Agent-Spawned Sessions §2). */
 button.agent-client-helper-banner-parent {
 	display: inline;
 	height: auto;
@@ -2223,13 +2228,13 @@ button.agent-client-helper-banner-parent {
 	text-underline-offset: 2px;
 }
 
-button.agent-client-system-notify-sender:hover,
 button.agent-client-helper-banner-parent:hover {
 	text-decoration-style: solid;
 }
 
-button.agent-client-system-notify-sender:focus-visible,
-button.agent-client-helper-banner-parent:focus-visible {
+button.agent-client-helper-banner-parent:focus-visible,
+.agent-client-notify-row .agent-client-notify-row-toggle:focus-visible,
+a.agent-client-session-ref:focus-visible {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: 1px;
 	border-radius: var(--radius-s);
@@ -2514,9 +2519,130 @@ button.agent-client-helper-tray-title:hover {
 	border-radius: var(--radius-s);
 }
 
-.agent-client-system-notify .agent-client-markdown-text-renderer {
+/* I422 §1: a helper's result folds to one row. The toggle is a native
+ * button; two classes so the reset outranks Obsidian's
+ * `button:not(.clickable-icon)` fill and shadow (0,1,1), as the rail keys do. */
+.agent-client-notify-row .agent-client-notify-row-head {
+	align-items: flex-start;
+	gap: 4px;
+}
+
+.agent-client-notify-row .agent-client-notify-row-toggle {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: flex-start;
+	gap: 4px;
+	min-width: 0;
+	height: auto;
+	padding: 2px 4px;
+	margin: 0;
+	border: none;
+	border-radius: var(--radius-s);
+	box-shadow: none;
+	background-color: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	white-space: normal;
+	cursor: pointer;
+}
+
+.agent-client-notify-row .agent-client-notify-row-toggle:hover {
+	background-color: var(--background-modifier-hover);
 	color: var(--text-normal);
-	font-size: var(--font-text-size);
+}
+
+.agent-client-notify-row-chevron {
+	display: flex;
+	flex: none;
+	margin-top: 2px;
+	opacity: 0.7;
+}
+
+.agent-client-notify-row-chevron svg {
+	width: 14px;
+	height: 14px;
+}
+
+/* Sender line, then the excerpt; a plain row's sender line sits in the
+ * same box so both kinds of row line up. */
+.agent-client-notify-row-text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-width: 0;
+	padding: 2px 0;
+}
+
+.agent-client-notify-row-toggle .agent-client-notify-row-text {
+	padding: 0;
+}
+
+.agent-client-notify-row-excerpt {
+	display: block;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-faint);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.agent-client-notify-row-time {
+	flex: none;
+	padding-top: 2px;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+
+.agent-client-notify-row-go {
+	flex: none;
+}
+
+/* The opened body: indented under the chevron behind a 2 px left rule. */
+.agent-client-notify-row-body {
+	margin: 2px 0 4px 10px;
+	padding-left: 12px;
+	border-left: 2px solid var(--background-modifier-border);
+}
+
+.agent-client-notify-row-plain {
+	padding: 0 4px;
+}
+
+/* One rule for the opened body and the plain row: muted, small, headings
+ * at body size (I422 Decision 12: doesn't follow the chat font-size). */
+.agent-client-system-notify .agent-client-markdown-text-renderer {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.agent-client-system-notify .agent-client-markdown-text-renderer h1,
+.agent-client-system-notify .agent-client-markdown-text-renderer h2,
+.agent-client-system-notify .agent-client-markdown-text-renderer h3,
+.agent-client-system-notify .agent-client-markdown-text-renderer h4,
+.agent-client-system-notify .agent-client-markdown-text-renderer h5,
+.agent-client-system-notify .agent-client-markdown-text-renderer h6 {
+	font-size: inherit;
+	font-weight: inherit;
+}
+
+.agent-client-notify-row-plain .agent-client-markdown-text-renderer > * {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+/* I422 §3: a session ID in a reply shown as the helper's name. */
+a.agent-client-session-ref {
+	color: var(--text-accent);
+	text-decoration: underline;
+	text-decoration-style: dotted;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+a.agent-client-session-ref:hover {
+	text-decoration-style: solid;
 }
 
 /* Opaque (I381): the bar sits over the message's bottom-right corner, and

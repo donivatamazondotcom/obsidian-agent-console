@@ -4,14 +4,17 @@ import {
 	resolveNoteReference,
 } from "../utils/mention-parser";
 import * as React from "react";
-const { useState, useCallback } = React;
-import { Notice, setIcon } from "obsidian";
+const { useState, useCallback, useId, useRef, useSyncExternalStore } = React;
+import { setIcon, setTooltip } from "obsidian";
 import type { ChatMessage, MessageContent, Role } from "../types/chat";
 import { isTurnPrompt } from "../resolvers/turn-prompt";
 import type { AcpClient } from "../acp/acp-client";
 import type AgentClientPlugin from "../plugin";
 import { deriveNewLeaf } from "../utils/link-leaf";
-import { MarkdownRenderer } from "./shared/MarkdownRenderer";
+import { MarkdownRenderer, type ResolveSessionName } from "./shared/MarkdownRenderer";
+import { deriveNotifyExcerpt } from "../resolvers/notify-row";
+import { revealSessionTab } from "./helper-link-ports";
+import { localDayStore } from "../services/local-day-store";
 import { TerminalBlock } from "./TerminalBlock";
 import { ToolCallBlock } from "./ToolCallBlock";
 import type { ToolRunState } from "../resolvers/turn-activity";
@@ -22,7 +25,7 @@ import { deriveA2uiActionMessageView } from "../services/a2ui/action";
 import { hasNonEmptyText } from "../resolvers/reply-start-target";
 import type { A2uiBubbleContext } from "../services/a2ui/bubble-context";
 import { t } from "../i18n";
-import { TimeStamp } from "./TimeStamp";
+import { TimeStamp, formatStampTime } from "./TimeStamp";
 
 // ---------------------------------------------------------------------------
 // TextWithMentions (internal helper)
@@ -232,12 +235,14 @@ function AssistantTextWithSurfaces({
 	a2ui,
 	isStreamingTurn,
 	messageIndex,
+	resolveSessionName,
 }: {
 	text: string;
 	plugin: AgentClientPlugin;
 	a2ui: A2uiBubbleContext;
 	isStreamingTurn: boolean;
 	messageIndex: number;
+	resolveSessionName?: ResolveSessionName;
 }): React.ReactElement {
 	const segments = segmentAssistantMessage(text);
 	return (
@@ -248,6 +253,7 @@ function AssistantTextWithSurfaces({
 						key={`md-${i}`}
 						text={segment.text}
 						plugin={plugin}
+						resolveSessionName={resolveSessionName}
 					/>
 				) : (
 					<A2uiSurfaceHost
@@ -353,6 +359,8 @@ interface ContentBlockProps {
 	a2uiMessageIndex?: number;
 	/** Chat Timestamps: where a tool row's turn stands (tool bubbles only). */
 	toolRunState?: ToolRunState;
+	/** I422 §2: the time of the engine-started turn folded into this notify row. */
+	foldedTurnAt?: number | null;
 	/** Callback to approve a permission request */
 	onApprovePermission?: (
 		requestId: string,
@@ -372,6 +380,23 @@ export interface WorkingHerePorts {
 }
 
 export const WorkingHereContext = React.createContext<WorkingHerePorts | null>(null);
+
+/**
+ * I422 §3: the tab's session-name resolver for assistant text. Stable for
+ * the tab's life (it reads the client and transcript through refs).
+ */
+export const SessionNameContext = React.createContext<ResolveSessionName | null>(null);
+
+/**
+ * I422 §1: what MessageList gives a folded notify row so opening it while
+ * pinned keeps its header in view. Both functions are stable.
+ */
+export interface NotifyRowScrollPorts {
+	isPinned(): boolean;
+	jumpToElement(el: HTMLElement): void;
+}
+
+export const NotifyRowScrollContext = React.createContext<NotifyRowScrollPorts | null>(null);
 
 /** A `system_note` row; a §8 working row adds its Stop while it lasts. */
 function SystemNoteRow({
@@ -414,7 +439,9 @@ function ContentBlock({
 	a2uiIsStreamingTurn,
 	a2uiMessageIndex,
 	toolRunState,
+	foldedTurnAt,
 }: ContentBlockProps) {
+	const resolveSessionName = React.useContext(SessionNameContext) ?? undefined;
 	switch (content.type) {
 		case "text":
 			// User messages: render with mention support (a2ui action fences
@@ -440,10 +467,17 @@ function ContentBlock({
 						a2ui={a2ui}
 						isStreamingTurn={a2uiIsStreamingTurn ?? false}
 						messageIndex={a2uiMessageIndex ?? 0}
+						resolveSessionName={resolveSessionName}
 					/>
 				);
 			}
-			return <MarkdownRenderer text={content.text} plugin={plugin} />;
+			return (
+				<MarkdownRenderer
+					text={content.text}
+					plugin={plugin}
+					resolveSessionName={resolveSessionName}
+				/>
+			);
 
 		case "text_with_context":
 			// User messages with auto-mention context
@@ -554,16 +588,11 @@ function ContentBlock({
 			// markdown and never as a2ui surfaces: only assistant text is
 			// split into surfaces, and buttons answer this tab's own agent.
 			return (
-				<div className="agent-client-system-notify">
-					<div className="agent-client-system-notify-head">
-						<NotifySender
-							plugin={plugin}
-							callerSessionId={content.callerSessionId}
-							senderLabel={content.senderLabel}
-						/>
-					</div>
-					<MarkdownRenderer text={content.text} plugin={plugin} />
-				</div>
+				<NotifyRow
+					plugin={plugin}
+					content={content}
+					foldedTurnAt={foldedTurnAt ?? null}
+				/>
 			);
 
 		default:
@@ -571,51 +600,149 @@ function ContentBlock({
 	}
 }
 
-/**
- * §4 sender line: "Message from ‹sender›". With a caller ID the sender is a
- * native button that switches to the tab holding that session (the §1
- * holder lookup, read on click, never at render), or says the chat isn't
- * open in a tab. Without one it is plain text.
- */
-function NotifySender({
-	plugin,
-	callerSessionId,
-	senderLabel,
-}: {
-	plugin: AgentClientPlugin;
-	callerSessionId: string | null;
-	senderLabel: string;
-}) {
+/** "Message from ‹sender›" with the sender in semibold (§4, I422 §1). */
+function NotifyFrom({ senderLabel }: { senderLabel: string }) {
 	const MARK = "\u0000";
 	const [before, after = ""] = t("chat.messages.messageFrom", {
 		sender: MARK,
 	}).split(MARK);
-	if (!callerSessionId) {
-		return (
-			<span className="agent-client-system-notify-from">
-				{before}
-				<span className="agent-client-system-notify-sender">{senderLabel}</span>
-				{after}
-			</span>
-		);
-	}
 	return (
 		<span className="agent-client-system-notify-from">
 			{before}
-			<button
-				type="button"
-				className="agent-client-system-notify-sender"
-				onClick={() => {
-					const holder =
-						plugin.viewRegistry?.findSessionHolder(callerSessionId) ?? null;
-					if (holder) holder.reveal();
-					else new Notice(t("notices.chatNotOpenInTab"));
-				}}
-			>
-				{senderLabel}
-			</button>
+			<span className="agent-client-system-notify-sender">{senderLabel}</span>
 			{after}
 		</span>
+	);
+}
+
+/** I422 §2: the folded anchor's time, with "Kiro started a turn at ‹time›". */
+function NotifyTurnTime({ at }: { at: number }) {
+	const day = useSyncExternalStore(localDayStore.subscribe, localDayStore.getSnapshot);
+	const clock = formatStampTime(at, day);
+	const label = t("chat.messages.engineTurnAt", { time: clock });
+	const ref = useCallback(
+		(el: HTMLSpanElement | null) => {
+			if (el) setTooltip(el, label);
+		},
+		[label],
+	);
+	return (
+		<span ref={ref} className="agent-client-notify-row-time" aria-label={label}>
+			{clock}
+		</span>
+	);
+}
+
+/** I422 §1: the "go to the helper's tab" icon button. */
+function NotifyGoButton({
+	plugin,
+	sessionId,
+	senderLabel,
+}: {
+	plugin: AgentClientPlugin;
+	sessionId: string;
+	senderLabel: string;
+}) {
+	const ref = useCallback((el: HTMLButtonElement | null) => {
+		if (el) setIcon(el, "arrow-up-right");
+	}, []);
+	return (
+		<button
+			type="button"
+			ref={ref}
+			className="clickable-icon agent-client-notify-row-go"
+			aria-label={t("chat.messages.openHelperTab", { sender: senderLabel })}
+			onClick={() => revealSessionTab(plugin, sessionId)}
+		/>
+	);
+}
+
+/**
+ * I422 §1: a message from another session, folded like the Thinking row.
+ * A toggle (chevron, sender, one-line excerpt) opens the muted body under a
+ * left rule; a one-paragraph message shows in full as a plain row. The time
+ * of a turn the message started folds in at the right (§2), and a go button
+ * reveals the sender's tab. Starts folded; nothing is saved.
+ */
+function NotifyRow({
+	plugin,
+	content,
+	foldedTurnAt,
+}: {
+	plugin: AgentClientPlugin;
+	content: Extract<MessageContent, { type: "session_notification" }>;
+	foldedTurnAt: number | null;
+}) {
+	const [open, setOpen] = useState(false);
+	const bodyId = useId();
+	const rowRef = useRef<HTMLDivElement>(null);
+	const scroll = React.useContext(NotifyRowScrollContext);
+	const { excerpt, hasMore } = deriveNotifyExcerpt(content.text);
+	const hasText = content.text.trim().length > 0;
+	// Opening while pinned: hold the header in view instead of letting the
+	// pin push it off the top as the body renders in (read when it renders).
+	const onBodyRendered = useCallback(() => {
+		const row = rowRef.current;
+		if (row && scroll?.isPinned()) scroll.jumpToElement(row);
+	}, [scroll]);
+	const chevronRef = useCallback(
+		(el: HTMLSpanElement | null) => {
+			if (el) setIcon(el, open ? "chevron-down" : "chevron-right");
+		},
+		[open],
+	);
+	return (
+		<div ref={rowRef} className="agent-client-system-notify agent-client-notify-row">
+			<div className="agent-client-system-notify-head agent-client-notify-row-head">
+				{hasMore ? (
+					<button
+						type="button"
+						className="agent-client-notify-row-toggle"
+						aria-expanded={open}
+						aria-controls={open ? bodyId : undefined}
+						onClick={() => setOpen((v) => !v)}
+					>
+						<span
+							ref={chevronRef}
+							className="agent-client-notify-row-chevron"
+							aria-hidden="true"
+						/>
+						<span className="agent-client-notify-row-text">
+							<NotifyFrom senderLabel={content.senderLabel} />
+							{!open && excerpt && (
+								<span className="agent-client-notify-row-excerpt">{excerpt}</span>
+							)}
+						</span>
+					</button>
+				) : (
+					<span className="agent-client-notify-row-text">
+						<NotifyFrom senderLabel={content.senderLabel} />
+					</span>
+				)}
+				{foldedTurnAt !== null && <NotifyTurnTime at={foldedTurnAt} />}
+				{content.callerSessionId && (
+					<NotifyGoButton
+						plugin={plugin}
+						sessionId={content.callerSessionId}
+						senderLabel={content.senderLabel}
+					/>
+				)}
+			</div>
+			{hasMore && open && (
+				<div id={bodyId} className="agent-client-notify-row-body">
+					<MarkdownRenderer
+						text={content.text}
+						plugin={plugin}
+						onRendered={onBodyRendered}
+					/>
+				</div>
+			)}
+			{!hasMore && hasText && (
+				<div className="agent-client-notify-row-plain">
+					<MarkdownRenderer text={content.text} plugin={plugin} />
+				</div>
+			)}
+		</div>
 	);
 }
 
@@ -645,6 +772,10 @@ export interface MessageBubbleProps {
 	 * that hold a tool call, so text bubbles never re-render for it.
 	 */
 	toolRunState?: ToolRunState;
+	/** I422 §2: a notify row's folded anchor time (the anchor is the next message). */
+	foldedTurnAt?: number | null;
+	/** I422 §2: this anchor folds into the notify row before it; it renders nothing. */
+	folded?: boolean;
 }
 
 /**
@@ -764,7 +895,11 @@ export const MessageBubble = React.memo(function MessageBubble({
 	a2uiIsStreamingTurn,
 	a2uiMessageIndex,
 	toolRunState,
+	foldedTurnAt,
+	folded,
 }: MessageBubbleProps) {
+	// I422 §2: a folded anchor is shown by the notify row above it.
+	if (folded) return null;
 	const groups = groupContent(message.content);
 
 	// I179 — publish the A2UI action condition as a class so the A2UI-I04
@@ -853,6 +988,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 								a2uiIsStreamingTurn={a2uiIsStreamingTurn}
 								a2uiMessageIndex={a2uiMessageIndex}
 								toolRunState={toolRunState}
+								foldedTurnAt={foldedTurnAt}
 							/>
 						</div>
 					);

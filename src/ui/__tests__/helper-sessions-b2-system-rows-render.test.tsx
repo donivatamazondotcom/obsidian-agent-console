@@ -9,7 +9,7 @@
  * Spec: [[Agent-Spawned Sessions]] § 11 and T23.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import * as React from "react";
 
 vi.mock("../shared/MarkdownRenderer", async () => {
@@ -178,6 +178,8 @@ describe("system row render", () => {
 	it("a notify's text renders as markdown, never as an a2ui surface host", () => {
 		const fence = "```a2ui\n{}\n```";
 		const { container } = renderList([notify("n1", fence)]);
+		// I422: a multi-line message starts folded; open it to read the body.
+		fireEvent.click(container.querySelector("button.agent-client-notify-row-toggle") as HTMLButtonElement);
 		const md = container.querySelector(".agent-client-message-system .test-markdown");
 		expect(md?.textContent).toBe(fence);
 		expect(container.querySelector(".agent-client-a2ui-surface")).toBeNull();
@@ -271,12 +273,15 @@ describe("§4 notify sender (step 4c)", () => {
 		);
 	}
 
-	it("a sender with a caller ID is a native button that switches to the holder's tab", async () => {
+	// I422: the sender name is plain text inside the row; a separate
+	// "go to the helper's tab" icon button does the switch.
+	it("a sender with a caller ID gets a native go button that switches to the holder's tab", async () => {
 		const reveal = vi.fn();
 		const plugin = await senderPlugin({ reveal });
 		const { container } = renderWith(plugin, senderRow("helper-1"));
-		const button = container.querySelector("button.agent-client-system-notify-sender");
-		expect(button?.textContent).toBe("Lint helper");
+		expect(container.querySelector(".agent-client-system-notify-sender")?.textContent).toBe("Lint helper");
+		const button = container.querySelector("button.agent-client-notify-row-go");
+		expect(button?.getAttribute("aria-label")).toBe("Open the Lint helper tab");
 		(button as HTMLButtonElement).click();
 		expect(reveal).toHaveBeenCalledTimes(1);
 	});
@@ -287,14 +292,14 @@ describe("§4 notify sender (step 4c)", () => {
 		notices.length = 0;
 		const plugin = await senderPlugin(null);
 		const { container } = renderWith(plugin, senderRow("helper-1"));
-		(container.querySelector("button.agent-client-system-notify-sender") as HTMLButtonElement).click();
+		(container.querySelector("button.agent-client-notify-row-go") as HTMLButtonElement).click();
 		expect(notices.map((n) => n.message)).toEqual(["[Agent Console] That chat isn't open in a tab."]);
 	});
 
-	it("a sender with no caller ID is plain text, not a button", async () => {
+	it("a sender with no caller ID is plain text, with no go button", async () => {
 		const plugin = await senderPlugin(null);
 		const { container } = renderWith(plugin, senderRow(null));
-		expect(container.querySelector("button.agent-client-system-notify-sender")).toBeNull();
+		expect(container.querySelector("button.agent-client-notify-row-go")).toBeNull();
 		expect(container.querySelector(".agent-client-system-notify-head")?.textContent).toContain(
 			"Message from Lint helper",
 		);
