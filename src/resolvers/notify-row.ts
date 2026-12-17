@@ -132,17 +132,24 @@ export interface SessionNameSources {
 export function createSessionNameResolver(
 	sources: SessionNameSources,
 ): (token: string) => { id: string; name: string } | null {
+	// One-entry cache: a message with several IDs scans the transcript once.
+	let lastMessages: readonly ChatMessage[] | null = null;
+	let lastLabels = new Map<string, string>();
 	return (token) => {
 		if (!SESSION_TOKEN.test(token)) return null;
 		const messages = sources.messages();
-		const labels = new Map<string, string>();
-		for (const m of messages) {
-			if (!isNotifyRow(m)) continue;
-			const item = m.content[0];
-			if (item?.type === "session_notification" && item.callerSessionId) {
-				labels.set(item.callerSessionId, item.senderLabel);
+		if (messages !== lastMessages) {
+			lastLabels = new Map<string, string>();
+			for (const m of messages) {
+				if (!isNotifyRow(m)) continue;
+				const item = m.content[0];
+				if (item?.type === "session_notification" && item.callerSessionId) {
+					lastLabels.set(item.callerSessionId, item.senderLabel);
+				}
 			}
+			lastMessages = messages;
 		}
+		const labels = lastLabels;
 		const known = [...sources.linkedHelperIds(), ...labels.keys()];
 		return resolveSessionToken(token, known, (id) => [
 			sources.tabLabel(id),

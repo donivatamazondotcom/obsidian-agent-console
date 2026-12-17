@@ -2552,6 +2552,11 @@ button.agent-client-helper-tray-title:hover {
 	color: var(--text-normal);
 }
 
+/* The excerpt brightens one step on hover, staying quieter than the sender. */
+.agent-client-notify-row .agent-client-notify-row-toggle:hover .agent-client-notify-row-excerpt {
+	color: var(--text-muted);
+}
+
 .agent-client-notify-row-chevron {
 	display: flex;
 	flex: none;

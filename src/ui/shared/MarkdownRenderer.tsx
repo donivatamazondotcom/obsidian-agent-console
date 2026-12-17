@@ -29,7 +29,7 @@ function applySessionNames(
 ): void {
 	if (!text.includes("sess_")) return;
 	staging.querySelectorAll("code").forEach((code) => {
-		if (code.closest("pre")) return;
+		if (code.closest("pre, a")) return;
 		const hit = resolve((code.textContent ?? "").trim());
 		if (!hit) return;
 		const link = createEl("a", { cls: "agent-client-session-ref", text: hit.name });

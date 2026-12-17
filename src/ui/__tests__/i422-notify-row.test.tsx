@@ -16,7 +16,7 @@ import * as React from "react";
 import { MarkdownRenderer as ObsidianMarkdownRenderer } from "obsidian";
 
 import { MessageList } from "../MessageList";
-import { MessageBubble, SessionNameContext } from "../MessageBubble";
+import { MessageBubble, NotifyRowScrollContext, SessionNameContext } from "../MessageBubble";
 import { localDayStore } from "../../services/local-day-store";
 import { createSessionNameResolver } from "../../resolvers/notify-row";
 import type { ChatMessage } from "../../types/chat";
@@ -391,5 +391,78 @@ describe("T6 names after restart", () => {
 			titleRule: (id) => id.slice(0, 8),
 		});
 		expect(resolve("sess_495c9bc6")).toBeNull();
+	});
+});
+
+describe("T3c opening a row runs the pinned jump through the real wiring", () => {
+	function renderWithPorts(messages: ChatMessage[], pinned: boolean) {
+		const calls: Array<{ inRow: string | null; bodyRendered: boolean }> = [];
+		const ports = {
+			isPinned: () => pinned,
+			jumpToElement: (el: HTMLElement) =>
+				calls.push({
+					inRow: el.closest("[data-message-id]")?.getAttribute("data-message-id") ?? null,
+					bodyRendered: el.querySelector(".agent-client-notify-row-body h2") !== null,
+				}),
+		};
+		const rows = messages.map((m) => (
+			<div key={m.id} data-message-id={m.id}>
+				<MessageBubble message={m} plugin={PLUGIN} />
+			</div>
+		));
+		const view = render(<NotifyRowScrollContext.Provider value={ports}>{rows}</NotifyRowScrollContext.Provider>);
+		return { ...view, calls };
+	}
+
+	it("pinned: one jump at the row, after the opened body rendered; again on each reopen", async () => {
+		const { container, calls } = renderWithPorts([notify("n1", LONG)], true);
+		const toggle = toggleOf(container)!;
+		fireEvent.click(toggle);
+		await flush();
+		expect(calls).toEqual([{ inRow: "n1", bodyRendered: true }]);
+		fireEvent.click(toggle);
+		await flush();
+		fireEvent.click(toggle);
+		await flush();
+		expect(calls).toHaveLength(2);
+	});
+
+	it("unpinned: no jump", async () => {
+		const { container, calls } = renderWithPorts([notify("n1", LONG)], false);
+		fireEvent.click(toggleOf(container)!);
+		await flush();
+		expect(calls).toEqual([]);
+	});
+
+	it("the plain row and the folded excerpt never jump", async () => {
+		const { calls } = renderWithPorts([notify("n1", "DONE"), notify("n2", LONG)], true);
+		await flush();
+		expect(calls).toEqual([]);
+	});
+});
+
+describe("T5c a session ID inside a markdown link", () => {
+	it("stays code inside the outer link (no nested links)", async () => {
+		const resolve = () => ({ id: HELPER, name: "marked" });
+		const { container } = render(bubble(assistant("a1", "[`sess_495c9bc6`](https://x.test)"), resolve));
+		await flush();
+		expect(container.querySelector("a.agent-client-session-ref")).toBeNull();
+		expect(container.querySelector("a code")?.textContent).toBe("sess_495c9bc6");
+	});
+});
+
+describe("T6b the name resolver follows the transcript", () => {
+	it("a new transcript array refreshes the names its notify rows give", () => {
+		let current: ChatMessage[] = [notify("n1", "done", HELPER, "Old")];
+		const resolve = createSessionNameResolver({
+			linkedHelperIds: () => [],
+			messages: () => current,
+			tabLabel: () => null,
+			titleRule: () => null,
+		});
+		expect(resolve("sess_495c9bc6")?.name).toBe("Old");
+		expect(resolve("sess_495c9bc6")?.name).toBe("Old");
+		current = [notify("n1", "done", HELPER, "New")];
+		expect(resolve("sess_495c9bc6")?.name).toBe("New");
 	});
 });
