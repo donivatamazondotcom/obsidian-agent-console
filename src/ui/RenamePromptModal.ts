@@ -38,8 +38,10 @@ export class RenamePromptModal extends Modal {
 			cls: "agent-client-rename-prompt-input",
 		});
 		this.inputEl.value = this.currentLabel;
+		// Enter submits, except while an IME is composing: there Enter confirms
+		// the conversion (I455, as InputArea and Agent Client c733eba do).
 		this.inputEl.addEventListener("keydown", (e) => {
-			if (e.key === "Enter") {
+			if (e.key === "Enter" && !e.isComposing) {
 				e.preventDefault();
 				this.submit();
 			}
