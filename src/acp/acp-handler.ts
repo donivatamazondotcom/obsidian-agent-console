@@ -1074,8 +1074,9 @@ export class AcpHandler {
 		ended: { parentSessionId: string; reason: string },
 		arrivedAt: number,
 	): void {
-		// Delta 1: a reason outside the known set is shown as a plain end;
-		// log it so a new value can get a case of its own.
+		// Delta 1: a reason outside the known set is shown as a plain end.
+		// Logged in debug mode only (Logger.log), so a maintainer tracing a
+		// new value can give it a case of its own; users see nothing.
 		if (toEngineStopKind(ended.reason) === "unknown") {
 			this.logger.log("helperNoReplyUnknownReason:", { helperId, reason: ended.reason });
 		}
