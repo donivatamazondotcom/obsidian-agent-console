@@ -451,6 +451,11 @@ interface SessionUpdateBase {
 export interface AgentMessageChunk extends SessionUpdateBase {
 	type: "agent_message_chunk";
 	text: string;
+	/**
+	 * I429: the agent's ID for the model output this chunk belongs to, when
+	 * it sends one (Kiro V3 `_meta.kiro.replayId`). Read at the `acp/` edge.
+	 */
+	outputId?: string;
 }
 
 /**
@@ -460,6 +465,8 @@ export interface AgentMessageChunk extends SessionUpdateBase {
 export interface AgentThoughtChunk extends SessionUpdateBase {
 	type: "agent_thought_chunk";
 	text: string;
+	/** I429: as on `AgentMessageChunk`. */
+	outputId?: string;
 }
 
 /**

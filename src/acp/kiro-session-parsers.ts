@@ -184,6 +184,17 @@ export function readSpawnLink(update: unknown): string | null {
 		: null;
 }
 
+/**
+ * I429: Kiro V3's ID for the model output a text or thought chunk belongs
+ * to (`_meta.kiro.replayId`; one value per output on 3.12.1-nightly.2).
+ * Null when absent, empty or not a string.
+ */
+export function readKiroOutputId(meta: unknown): string | null {
+	if (!isRecord(meta) || !isRecord(meta.kiro)) return null;
+	const id = meta.kiro.replayId;
+	return typeof id === "string" && id.length > 0 ? id : null;
+}
+
 /** A non-replayed tool call that finished: `completed` or `failed`. */
 export function readToolCallClose(
 	update: unknown,

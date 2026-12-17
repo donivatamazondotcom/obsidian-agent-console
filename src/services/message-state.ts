@@ -568,10 +568,12 @@ export function rebuildToolCallIndex(
  */
 export interface StreamContinuity {
 	lastApplied: "agent_text" | "agent_thought" | "other" | null;
+	/** I429: the output ID of the last text or thought chunk applied, or null. */
+	lastOutputId: string | null;
 }
 
 export function createStreamContinuity(): StreamContinuity {
-	return { lastApplied: null };
+	return { lastApplied: null, lastOutputId: null };
 }
 
 /**
@@ -607,11 +609,20 @@ function applyStreamChunk(
 	kind: "agent_text" | "agent_thought",
 	continuity: StreamContinuity | undefined,
 	times: ItemTimes | undefined,
+	outputId: string | undefined,
 ): ChatMessage[] {
 	const before = continuity?.lastApplied ?? null;
+	const beforeOutput = continuity?.lastOutputId ?? null;
 	const atBoundary = continuity !== undefined && before !== null && before !== kind;
-	if (continuity) continuity.lastApplied = kind;
-	if (before === kind) {
+	if (continuity) {
+		continuity.lastApplied = kind;
+		continuity.lastOutputId = outputId ?? null;
+	}
+	// Amendment 1: a chunk from a new model output (both IDs known and
+	// different) never continues past rows. The ID decides nothing else.
+	const newOutput =
+		outputId !== undefined && beforeOutput !== null && outputId !== beforeOutput;
+	if (before === kind && !newOutput) {
 		const i = findOpenBlockBehindRows(prev, content.type);
 		if (i !== null) {
 			const next = prev.slice();
@@ -650,6 +661,7 @@ export function applySingleUpdate(
 				"agent_text",
 				continuity,
 				times,
+				update.outputId,
 			);
 		case "agent_thought_chunk":
 			return applyStreamChunk(
@@ -658,6 +670,7 @@ export function applySingleUpdate(
 				"agent_thought",
 				continuity,
 				times,
+				update.outputId,
 			);
 		case "user_message_chunk":
 			if (continuity) continuity.lastApplied = "other";

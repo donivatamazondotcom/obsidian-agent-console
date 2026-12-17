@@ -95,8 +95,10 @@ async function answer(prompts: Prompt[], stopKind: TurnStopKind = "endTurn") {
 	await flushBatch();
 }
 
-const chunk = (text: string): SessionUpdate => ({ type: "agent_message_chunk", sessionId: "s1", text });
-const thought = (text: string): SessionUpdate => ({ type: "agent_thought_chunk", sessionId: "s1", text });
+const chunk = (text: string, outputId?: string): SessionUpdate =>
+	({ type: "agent_message_chunk", sessionId: "s1", text, ...(outputId ? { outputId } : {}) }) as SessionUpdate;
+const thought = (text: string, outputId?: string): SessionUpdate =>
+	({ type: "agent_thought_chunk", sessionId: "s1", text, ...(outputId ? { outputId } : {}) }) as SessionUpdate;
 const tool = (id: string): SessionUpdate =>
 	({ type: "tool_call", sessionId: "s1", toolCallId: id, title: id, status: "in_progress" }) as SessionUpdate;
 const notify = (message: string, notifyId: string | null = "n1", caller = "sess_bbbbbbbb-1"): SessionUpdate =>
@@ -384,3 +386,80 @@ describe("I429: the turn's last batch is applied against that turn's tracker (de
 		expect(shape(result.current.messages)).toEqual(["note:engine_turn", "text:Sent probe T02b.", "notify:42"]);
 	});
 });
+
+describe("I429 Amendment 1: a new model output after a row starts below it (Kiro V3 output IDs)", () => {
+	it("T28 with output IDs: the interrupted sentence stays above the row, the reaction starts below it", async () => {
+		const { result, prompts } = setup();
+		await send(result);
+		await feed(result, chunk("Sent prob", "A-say"));
+		await feed(result, notify("42"));
+		await feed(result, chunk("e T02b to session B.", "A-say"), chunk("The probe session replied: 42.", "B-say"));
+		await answer(prompts);
+		expect(shape(result.current.messages)).toEqual([
+			"user",
+			"text:Sent probe T02b to session B.",
+			"notify:42",
+			"text:The probe session replied: 42.",
+		]);
+	});
+
+	it("two outputs with no row join raw, as today", async () => {
+		const { result } = setup();
+		await send(result);
+		await feed(result, chunk("One.", "A-say"), chunk("Two.", "B-say"));
+		expect(shape(result.current.messages)).toEqual(["user", "text:One.Two."]);
+	});
+
+	it("an ID on only one side counts as the same output", async () => {
+		const { result } = setup();
+		await send(result);
+		await feed(result, chunk("Sent prob", "A-say"), notify("42"), chunk("e."));
+		expect(shape(result.current.messages)).toEqual(["user", "text:Sent probe.", "notify:42"]);
+	});
+
+	it("thoughts: the same ID across a row merges above it; a different ID opens a new message below it", async () => {
+		const { result } = setup();
+		await send(result);
+		await feed(result, thought("Let me th", "A-say"), notify("42", "n1"), thought("ink.", "A-say"));
+		await feed(result, notify("43", "n2"), thought("New idea.", "B-say"));
+		const s = shape(result.current.messages);
+		expect(s).toEqual(["user", "thought:Let me think.", "notify:42", "notify:43", "thought:New idea."]);
+	});
+
+	it("title buffer: its released chunk (no ID) after a row merges above the row", async () => {
+		const { result, prompts } = setup();
+		await send(result);
+		await feed(result, chunk("Answer", "A-say"), notify("42"), chunk(" continues", "A-say"));
+		await answer(prompts);
+		expect(shape(result.current.messages)).toEqual(["user", "text:Answer continues", "notify:42"]);
+	});
+
+	it("replay then live, no row between, joins raw", async () => {
+		const { result } = setup();
+		await send(result);
+		await feed(
+			result,
+			{ ...chunk("Repl", "R-say"), replayed: true } as SessionUpdate,
+			chunk("ayed and live.", "L-say"),
+		);
+		expect(shape(result.current.messages)).toEqual(["user", "text:Replayed and live."]);
+	});
+
+	it("held wake: the prompted turn's reaction in a new output goes below the row; the wake's anchor follows it", async () => {
+		const { result, prompts } = setup();
+		await send(result);
+		await feed(result, chunk("Sent prob", "A-say"), notify("42"), start("t1"));
+		await feed(result, chunk("e.", "A-say"), chunk("Got 42.", "B-say"));
+		await answer(prompts);
+		await feed(result, chunk("Woken.", "C-say"), endTurn("t1"));
+		expect(shape(result.current.messages)).toEqual([
+			"user",
+			"text:Sent probe.",
+			"notify:42",
+			"text:Got 42.",
+			"note:engine_turn",
+			"text:Woken.",
+		]);
+	});
+});
+
