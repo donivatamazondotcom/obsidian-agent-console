@@ -483,6 +483,12 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.helperStop.closeChatsLine_one": "1 个辅助会话仍在工作。关闭这些聊天会停止它。",
 	"modals.helperStop.closeChatsLine_other": "{count} 个辅助会话仍在工作。关闭这些聊天会停止它们。",
 	"chat.messages.sessionWorkingHere": "会话 {name} 正在此标签页的 Kiro 进程中工作。",
+	"chat.messages.helperNoReply.endTurn": "{title} 未给你发消息就结束了本轮。",
+	"chat.messages.helperNoReply.cancelled": "{title} 未给你发消息就已停止。",
+	"chat.messages.helperNoReply.maxTokens": "{title} 未给你发消息就达到了输出上限。",
+	"chat.messages.helperNoReply.maxTurnRequests": "{title} 未给你发消息就达到了步骤上限。",
+	"chat.messages.helperNoReply.refusal": "{title} 拒绝了请求，未给你发消息就结束了本轮。",
+	"chat.messages.helperNoReply.error": "{title} 未给你发消息就结束了本轮（错误）。",
 	"chat.messages.nowRunsIn": "此聊天现在在 {parent} 的 Kiro 进程中运行。",
 	"settings.kiroSessionTools.local.name": "启动辅助会话",
 	"settings.kiroSessionTools.local.desc":

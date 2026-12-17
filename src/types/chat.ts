@@ -40,7 +40,9 @@ export type SystemNoteKind =
 	/** b3 §6: a helper linked with no reservation, over the limit. */
 	| "helper_unasked"
 	/** b3 §8: a session no tab holds is working on this tab's process. */
-	| "session_working_here";
+	| "session_working_here"
+	/** I415 fix (a): a helper ended a turn this chat started without messaging it. */
+	| "helper_no_reply";
 
 /** The helper's task on a `create_session` approval (b3 §6). */
 export interface SpawnTask {
@@ -339,6 +341,8 @@ export type MessageContent = (
 			type: "system_note";
 			noteKind: SystemNoteKind;
 			text: string;
+			/** `helper_no_reply`: the helper the row is about (its Open helper). */
+			helperSessionId?: string;
 	  }
 	| {
 			/** A message another session sent this one (`_kiro/session/notify`, §4). */

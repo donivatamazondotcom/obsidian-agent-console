@@ -495,6 +495,12 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.helperStop.closeChatsLine_one": "도우미 세션 1개가 아직 작업 중입니다. 이 채팅들을 닫으면 중지됩니다.",
 	"modals.helperStop.closeChatsLine_other": "도우미 세션 {count}개가 아직 작업 중입니다. 이 채팅들을 닫으면 중지됩니다.",
 	"chat.messages.sessionWorkingHere": "세션 {name}이(가) 이 탭의 Kiro 프로세스에서 작업 중입니다.",
+	"chat.messages.helperNoReply.endTurn": "{title}이(가) 메시지를 보내지 않고 턴을 끝냈습니다.",
+	"chat.messages.helperNoReply.cancelled": "{title}이(가) 메시지를 보내지 않고 중지되었습니다.",
+	"chat.messages.helperNoReply.maxTokens": "{title}이(가) 메시지를 보내지 않고 출력 한도에 도달했습니다.",
+	"chat.messages.helperNoReply.maxTurnRequests": "{title}이(가) 메시지를 보내지 않고 단계 한도에 도달했습니다.",
+	"chat.messages.helperNoReply.refusal": "{title}이(가) 거부하고 메시지 없이 턴을 끝냈습니다.",
+	"chat.messages.helperNoReply.error": "{title}이(가) 메시지를 보내지 않고 턴을 끝냈습니다(오류).",
 	"chat.messages.nowRunsIn": "이제 이 채팅은 {parent}의 Kiro 프로세스에서 실행됩니다.",
 	"settings.kiroSessionTools.local.name": "도우미 세션 시작",
 	"settings.kiroSessionTools.local.desc":

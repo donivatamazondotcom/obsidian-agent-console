@@ -325,6 +325,12 @@ export interface UseAgentMessagesReturn {
 	 */
 	setSenderLabelResolver: (lookups: SenderLabelLookups | null) => void;
 
+	/**
+	 * I415 fix (a): how a `helper_no_reply` row names its helper when it is
+	 * written (the panel's helper title rule); null leaves the short ID.
+	 */
+	setHelperTitleResolver: (resolve: ((sessionId: string) => string) | null) => void;
+
 	// Permission
 	activePermission: ActivePermission | null;
 	hasActivePermission: boolean;
@@ -343,6 +349,24 @@ export interface UseAgentMessagesReturn {
 }
 
 /** b3 §6: the text of a helper-limit row (plural by count). */
+/** I415 fix (a): the row text for a helper's turn end with no message back. */
+export function helperNoReplyText(stopReason: string, title: string): string {
+	switch (stopReason) {
+		case "end_turn":
+			return t("chat.messages.helperNoReply.endTurn", { title });
+		case "cancelled":
+			return t("chat.messages.helperNoReply.cancelled", { title });
+		case "max_tokens":
+			return t("chat.messages.helperNoReply.maxTokens", { title });
+		case "max_turn_requests":
+			return t("chat.messages.helperNoReply.maxTurnRequests", { title });
+		case "refusal":
+			return t("chat.messages.helperNoReply.refusal", { title });
+		default:
+			return t("chat.messages.helperNoReply.error", { title });
+	}
+}
+
 export function helperSpawnNoteText(
 	note: "limit_rejected" | "unasked",
 	count: number,
@@ -752,6 +776,14 @@ export function useAgentMessages(
 		[],
 	);
 
+	const helperTitleResolverRef = useRef<((sessionId: string) => string) | null>(null);
+	const setHelperTitleResolver = useCallback(
+		(resolve: ((sessionId: string) => string) | null) => {
+			helperTitleResolverRef.current = resolve;
+		},
+		[],
+	);
+
 	/** §4: a notify for this tab's session becomes a row. */
 	const appendNotify = useCallback(
 		(u: SessionNotificationUpdate): void => {
@@ -794,6 +826,31 @@ export function useAgentMessages(
 			// b3 §8: the working row, under the edge's row ID (its Stop's key).
 			// Written even during a load's replay suppression: it is live state
 			// the engine never replays (code review M1).
+			// I415 fix (a): live state the engine never replays, so it is
+			// written even during a load's replay suppression.
+			if (update.type === "helper_no_reply") {
+				flushPendingUpdates();
+				const title =
+					helperTitleResolverRef.current?.(update.helperSessionId) ??
+					shortSessionId(update.helperSessionId);
+				const at = update.arrivedAt ?? Date.now();
+				const row: ChatMessage = {
+					id: crypto.randomUUID(),
+					role: "system",
+					content: [
+						{
+							type: "system_note",
+							noteKind: "helper_no_reply",
+							text: helperNoReplyText(update.stopReason, title),
+							helperSessionId: update.helperSessionId,
+						},
+					],
+					timestamp: new Date(at),
+					sentAt: at,
+				};
+				setMessages((prev) => [...prev, row]);
+				return;
+			}
 			if (update.type === "session_working_here") {
 				flushPendingUpdates();
 				const row = createSystemNote(
@@ -1724,6 +1781,7 @@ export function useAgentMessages(
 		endTurnForDetach,
 		appendSystemNote,
 		setSenderLabelResolver,
+		setHelperTitleResolver,
 		activePermission,
 		hasActivePermission,
 		approvePermission,
