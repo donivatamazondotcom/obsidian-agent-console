@@ -210,8 +210,10 @@ export class AcpHandler {
 	private unownedListeners = new Set<(event: UnownedWorkingEvent) => void>();
 	private workingHereListeners = new Set<() => void>();
 	/**
-	 * §8: every session this process shown or attached by §8, so a later
-	 * `turn_start` for it adds nothing. `rowId` is the working row's ID and
+	 * §8: every session this process shown or attached by §8. A later
+	 * `turn_start` for a session attached by §8 adds nothing; a session
+	 * shown with a row is forgotten at its turn's `turn_end`, so its next
+	 * turn is checked again (I420). `rowId` is the working row's ID and
 	 * `stoppable` is true until that turn's `turn_end` (null row: a holder
 	 * tab took it).
 	 */
@@ -382,8 +384,9 @@ export class AcpHandler {
 	 * §8, at once or when the last open spawn closes: attach a tab that
 	 * holds the session (the view's listener starts that attach in the same
 	 * call, so the route is expected when it returns), else write the
-	 * working row with its Stop. A session already shown or attached on
-	 * this process adds nothing.
+	 * working row with its Stop. A later `turn_start` for a session attached
+	 * by §8 adds nothing; a session shown with a row is forgotten at its
+	 * turn's `turn_end`, so its next turn is checked again (I420).
 	 */
 	private showUnowned(sessionId: string): void {
 		if (this.workingHere.has(sessionId) || this.routes.has(sessionId)) return;
@@ -1202,11 +1205,22 @@ export class AcpHandler {
 			if (r.endedOwing) this.emitNoReply(sessionId, r.endedOwing, arrivedAt);
 			// §8: after the registry records the turn (its title, its open turn).
 			if (show) this.showUnowned(sessionId);
-			// §8: that turn's turn_end removes the row's Stop.
+			// §8: the turn_end that closes the turn removes the row's Stop and
+			// forgets a shown session, so its next turn_start is checked again
+			// (a holder tab may hold it by then; I420). A stale turn_end for a
+			// turn already replaced closes nothing and changes nothing.
 			const shown = this.workingHere.get(sessionId);
-			if (marker.type === "engine_turn" && marker.phase === "end" && shown?.stoppable) {
-				shown.stoppable = false;
-				this.emitWorkingHere();
+			if (
+				marker.type === "engine_turn" &&
+				marker.phase === "end" &&
+				shown &&
+				this.helperRegistry.sessions[sessionId]?.currentTurnId == null
+			) {
+				if (shown.stoppable) {
+					shown.stoppable = false;
+					this.emitWorkingHere();
+				}
+				if (shown.rowId !== null) this.workingHere.delete(sessionId);
 			}
 			// A turn_end or a new turn_start can close spawns (§1 Working).
 			if (marker.type === "engine_turn") this.releaseHeld();

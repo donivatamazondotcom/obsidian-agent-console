@@ -6,8 +6,9 @@
  * listener that attaches a second client synchronously, as ChatView does) or
  * writes one "Session ‹x› is working in this tab's Kiro process" row into
  * the connection's tab, whose Stop sends `session/cancel` and goes away at
- * that turn's `turn_end`. A later `turn_start` for a session already shown or
- * attached adds nothing (T19, T9c §8 cases).
+ * that turn's `turn_end`. A later `turn_start` for a session attached by §8
+ * adds nothing; a session shown with a row is forgotten at its turn's
+ * `turn_end`, so its next turn is checked again (T19, T9c §8 cases, I420).
  *
  * Seam (R2): two real AcpClients with real handlers; updates enter through
  * the parent handler's protocol entry. Only the wire (`request` / `notify`)
@@ -164,14 +165,32 @@ describe("T19: the working row when no tab holds the session", () => {
 		expect(parent.notify).not.toHaveBeenCalled();
 	});
 
-	it("a later turn_start for a session already shown adds no row and no Stop", async () => {
+	it("a shown session is forgotten at its turn_end: its next turn writes a new row with its own Stop (I420 H1)", async () => {
 		const parent = running("P");
 		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
 		await parent.c.handler.sessionUpdate(upd("X", tend("x1")));
+		const [first] = workingRows(parent.received);
+		// The old row's Stop is gone and a Stop sends nothing between turns.
+		expect(parent.client.getWorkingHereStop(first.rowId)).toBeNull();
+		await parent.client.stopWorkingHere("X");
+		expect(parent.notify).not.toHaveBeenCalled();
 		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
 		const rows = workingRows(parent.received);
-		expect(rows).toHaveLength(1);
+		expect(rows).toHaveLength(2);
 		expect(parent.client.getWorkingHereStop(rows[0].rowId)).toBeNull();
+		expect(parent.client.getWorkingHereStop(rows[1].rowId)?.sessionId).toBe("X");
+	});
+
+	it("a stale turn_end for a replaced turn keeps the row's Stop, and a repeat turn_start adds no row (I420 review r2 L1)", async () => {
+		const parent = running("P");
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
+		await parent.c.handler.sessionUpdate(upd("X", tend("x1")));
+		const rows = workingRows(parent.received);
+		expect(rows).toHaveLength(1);
+		expect(parent.client.getWorkingHereStop(rows[0].rowId)?.sessionId).toBe("X");
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
+		expect(workingRows(parent.received)).toHaveLength(1);
 	});
 
 	it("its updates stay dropped: nothing but the row reaches the tab", async () => {
@@ -352,6 +371,46 @@ describe("T19 / T9c §8: a tab that holds the session attaches instead", () => {
 		expect(workingRows(parent.received)).toEqual([]);
 		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
 		expect(workingRows(parent.received).map((r) => r.workingSessionId)).toEqual(["X"]);
+	});
+
+	it("a session shown while no tab held it attaches the tab that holds it now on its next turn (I420 H1: closed, then reopened)", async () => {
+		const parent = running("P");
+		const holder = fresh();
+		let tabOpen = false;
+		parent.client.onUnownedWorking((e) => {
+			if (tabOpen) void holder.client.attach(parent.client, e.sessionId);
+		});
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
+		expect(workingRows(parent.received)).toHaveLength(1);
+		await parent.c.handler.sessionUpdate(upd("X", tend("x1")));
+		tabOpen = true;
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
+		await flush();
+		expect(holder.client.isAttached()).toBe(true);
+		expect(holder.client.getAttachedHelperId()).toBe("X");
+		expect(workingRows(parent.received)).toHaveLength(1);
+	});
+
+	it("a §8 holder closed mid-turn gets a row; after that turn ends, the reopened tab attaches on the next turn with no second row (I420 review r2 L3a)", async () => {
+		const parent = running("P");
+		const first = fresh();
+		const reopened = fresh();
+		let holder: ReturnType<typeof fresh> | null = first;
+		parent.client.onUnownedWorking((e) => {
+			if (holder) void holder.client.attach(parent.client, e.sessionId);
+		});
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x1")));
+		await flush();
+		holder = null;
+		first.client.releaseView();
+		expect(workingRows(parent.received)).toHaveLength(1);
+		await parent.c.handler.sessionUpdate(upd("X", tend("x1")));
+		holder = reopened;
+		await parent.c.handler.sessionUpdate(upd("X", tstart("x2")));
+		await flush();
+		expect(reopened.client.isAttached()).toBe(true);
+		expect(reopened.client.getAttachedHelperId()).toBe("X");
+		expect(workingRows(parent.received)).toHaveLength(1);
 	});
 
 	it("a repeat turn_start for a §8-attached tab does nothing", async () => {
