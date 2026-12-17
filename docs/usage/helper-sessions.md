@@ -76,6 +76,8 @@ A helper can send its results back to the chat that started it, and Kiro may sta
 
 When the agent names a helper by its session ID in a reply, the chat shows the helper's name instead, as a link to its tab. Hover the name to see the ID.
 
+A helper's answer only reaches the chat when the helper sends it. If a helper ends a turn the chat started without sending anything back, for example because it wrote its answer only in its own transcript, the chat says so: "‹helper› ended its turn without messaging you." (or that it stopped, or hit a limit). Use **Open helper** on that row to read what it did. Turns you start in the helper's own tab don't add this row.
+
 Turn on **Message other sessions** to let a chat message sessions it didn't start, and to let other sessions message it. Both sessions need this setting on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a chat and its helpers. It also reaches sessions that aren't running, such as a closed chat or one [asleep to save memory](./tabbed-sessions.md#sleeping-tabs). It can't reach another chat that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process. That turn uses credits, but Agent Console doesn't show it, even after you reopen the session.
 
 ## How many helpers at once

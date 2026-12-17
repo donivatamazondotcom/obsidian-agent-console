@@ -164,7 +164,7 @@ export interface HelperLinkPorts {
 export const HelperLinkContext = React.createContext<HelperLinkPorts | null>(null);
 
 /** §13 "Open helper": its name follows the helper's title (b3 delta-2). */
-function OpenHelperButton({ ports, helperId }: { ports: HelperLinkPorts; helperId: string }) {
+export function OpenHelperButton({ ports, helperId }: { ports: HelperLinkPorts; helperId: string }) {
 	const title = useHelperTitle(ports, helperId);
 	return (
 		<button

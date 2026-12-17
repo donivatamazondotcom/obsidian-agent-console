@@ -66,6 +66,13 @@ export interface TrackedSession {
 	 * the tray row's tooltip. Display only; never decides anything.
 	 */
 	lastActivity?: string;
+	/**
+	 * I415 fix (a): the sessions that messaged this one since it last
+	 * messaged them (`_kiro/session/notify` callers). A closing turn end
+	 * while its parent is here is "ended a turn the parent started without
+	 * messaging it".
+	 */
+	owedTo?: readonly string[];
 }
 
 export type { HelperRequestLocation, HelperRowFacts } from "../types/session";
@@ -101,6 +108,11 @@ export interface MarkerResult {
 	 * `cancelled` (an approval can't outlive its turn).
 	 */
 	settleApprovals: boolean;
+	/**
+	 * I415 fix (a): the turn end closed a linked helper's current turn while
+	 * it owed its parent a reply (the parent's message, no message back).
+	 */
+	endedOwing: { parentSessionId: string; reason: string } | null;
 }
 
 /** Close everything the session's turn held. */
@@ -140,11 +152,12 @@ export function recordMarker(
 		return {
 			registry: put(reg, sessionId, { ...s, openInteractions }),
 			settleApprovals: false,
+			endedOwing: null,
 		};
 	}
 	if (ev.phase === "start") {
 		if (s.currentTurnId === ev.turnId) {
-			return { registry: reg, settleApprovals: false };
+			return { registry: reg, settleApprovals: false, endedOwing: null };
 		}
 		// Everything open at this moment belonged to the turn before, even
 		// when no current turn was recorded (a spawn opened with turnId null).
@@ -164,20 +177,54 @@ export function recordMarker(
 				...(now !== undefined ? { turnStartedAt: now } : {}),
 			}),
 			settleApprovals: replaced,
+			endedOwing: null,
 		};
 	}
 	if (s.currentTurnId !== null && s.currentTurnId !== ev.turnId) {
-		return { registry: reg, settleApprovals: false };
+		return { registry: reg, settleApprovals: false, endedOwing: null };
 	}
 	const closed: TrackedSession = { ...closeTurn(s, s.currentTurnId) };
 	delete closed.turnStartedAt;
+	const reason = ev.stopReason ?? "end_turn";
 	if (now !== undefined) {
-		closed.lastTurnEnd = { reason: ev.stopReason ?? "end_turn", at: now };
+		closed.lastTurnEnd = { reason, at: now };
 	}
+	const parent = s.parentSessionId;
+	const owing = parent !== undefined && (s.owedTo ?? []).includes(parent);
+	if (owing) closed.owedTo = (s.owedTo ?? []).filter((x) => x !== parent);
 	return {
 		registry: put(reg, sessionId, closed),
 		settleApprovals: true,
+		endedOwing: owing ? { parentSessionId: parent, reason } : null,
 	};
+}
+
+/**
+ * I415 fix (a): one `_kiro/session/notify` from `callerId` to `targetId`.
+ * The target now owes the caller a reply; the caller no longer owes the
+ * target one. Recorded whether or not either is linked yet, so a notify
+ * before the link still counts at the turn end.
+ */
+export function recordHelperNotify(
+	reg: HelperRegistry,
+	callerId: string,
+	targetId: string,
+): HelperRegistry {
+	if (callerId === targetId) return reg;
+	let next = reg;
+	const target = get(next, targetId);
+	const owed = target.owedTo ?? [];
+	if (!owed.includes(callerId)) {
+		next = put(next, targetId, { ...target, owedTo: [...owed, callerId] });
+	}
+	const caller = get(next, callerId);
+	if ((caller.owedTo ?? []).includes(targetId)) {
+		next = put(next, callerId, {
+			...caller,
+			owedTo: (caller.owedTo ?? []).filter((x) => x !== targetId),
+		});
+	}
+	return next;
 }
 
 /**

@@ -2328,6 +2328,14 @@ button.agent-client-system-row-stop {
 	display: inline-flex;
 }
 
+/* I415 fix (a): Open helper on a "ended its turn without messaging you"
+ * row sits inline after the text, like the working row's Stop. */
+.agent-client-message-system .agent-client-tool-call-open-helper {
+	position: static;
+	margin-left: 8px;
+	vertical-align: baseline;
+}
+
 .agent-client-tool-call-open-helper-icon svg {
 	width: 12px;
 	height: 12px;

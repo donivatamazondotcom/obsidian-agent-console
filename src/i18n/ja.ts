@@ -530,6 +530,12 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.helperStop.closeChatsLine_one": "1 件のヘルパーセッションがまだ作業中です。これらのチャットを閉じると停止します。",
 	"modals.helperStop.closeChatsLine_other": "{count} 件のヘルパーセッションがまだ作業中です。これらのチャットを閉じると停止します。",
 	"chat.messages.sessionWorkingHere": "セッション {name} がこのタブの Kiro プロセスで作業中です。",
+	"chat.messages.helperNoReply.endTurn": "{title} はメッセージを送らずにターンを終えました。",
+	"chat.messages.helperNoReply.cancelled": "{title} はメッセージを送らずに停止しました。",
+	"chat.messages.helperNoReply.maxTokens": "{title} はメッセージを送らずに出力上限に達しました。",
+	"chat.messages.helperNoReply.maxTurnRequests": "{title} はメッセージを送らずにステップ上限に達しました。",
+	"chat.messages.helperNoReply.refusal": "{title} は拒否し、メッセージを送らずにターンを終えました。",
+	"chat.messages.helperNoReply.error": "{title} はメッセージを送らずにターンを終えました（エラー）。",
 	"chat.messages.nowRunsIn": "このチャットは {parent} の Kiro プロセスで実行されるようになりました。",
 	"settings.kiroSessionTools.local.name": "ヘルパーセッションを開始",
 	"settings.kiroSessionTools.local.desc":

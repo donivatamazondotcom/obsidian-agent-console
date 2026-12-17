@@ -50,7 +50,7 @@ src/
 │   ├── type-converter.ts        # ACP SDK ↔ internal type conversion; capability normalizer (toAgentCapabilities)
 │   ├── permission-handler.ts    # Permission queue, auto-approve, Promise resolution
 │   ├── engine-turn.ts           # Agent-Spawned Sessions §3: pure reducer for engine-started turns from Kiro V3 turn markers (turn_start/turn_end by turnId), prompt and load windows, Stop vs settle
-│   ├── helper-sessions.ts       # Agent-Spawned Sessions §1/§8: pure helper registry (current turn, interactions, spawns, links, isWorking), bounded pending queue, decideUnownedTurnStart
+│   ├── helper-sessions.ts       # Agent-Spawned Sessions §1/§8: pure helper registry (current turn, interactions, spawns, links, isWorking, owed replies for I415's no-reply row), bounded pending queue, decideUnownedTurnStart
 │   ├── kiro-session-parsers.ts  # Kiro V3 session-tool wire shapes: turn/interaction markers, spawn link and permission, _kiro/session/notify, _kiro/sessions/changed parsers
 │   ├── stop-kind.ts             # toTurnStopKind — ACP StopReason → TurnStopKind at the acp/ edge; an unknown or missing value maps to `unknown` (Tab Attention States)
 │   ├── process-teardown.ts      # teardownProcessTree — single owner of agent teardown (I211): snapshot tree, stdin EOF, group SIGTERM, grace, SIGKILL snapshot survivors incl. own-group MCP servers

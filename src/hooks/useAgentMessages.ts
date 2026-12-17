@@ -325,6 +325,12 @@ export interface UseAgentMessagesReturn {
 	 */
 	setSenderLabelResolver: (lookups: SenderLabelLookups | null) => void;
 
+	/**
+	 * I415 fix (a): how a `helper_no_reply` row names its helper when it is
+	 * written (the panel's helper title rule); null leaves the short ID.
+	 */
+	setHelperTitleResolver: (resolve: ((sessionId: string) => string) | null) => void;
+
 	// Permission
 	activePermission: ActivePermission | null;
 	hasActivePermission: boolean;
@@ -340,6 +346,24 @@ export interface UseAgentMessagesReturn {
 	enqueueUpdate: (update: SessionUpdate) => void;
 	/** The live turn's clocks for the ticker; null outside a live turn (Chat Timestamps). */
 	getLiveTurnClock: () => LiveTurnClock | null;
+}
+
+/** I415 fix (a): the row text for a helper's turn end with no message back. */
+export function helperNoReplyText(stopReason: string, title: string): string {
+	switch (stopReason) {
+		case "end_turn":
+			return t("chat.messages.helperNoReply.endTurn", { title });
+		case "cancelled":
+			return t("chat.messages.helperNoReply.cancelled", { title });
+		case "max_tokens":
+			return t("chat.messages.helperNoReply.maxTokens", { title });
+		case "max_turn_requests":
+			return t("chat.messages.helperNoReply.maxTurnRequests", { title });
+		case "refusal":
+			return t("chat.messages.helperNoReply.refusal", { title });
+		default:
+			return t("chat.messages.helperNoReply.error", { title });
+	}
 }
 
 /** b3 §6: the text of a helper-limit row (plural by count). */
@@ -752,6 +776,14 @@ export function useAgentMessages(
 		[],
 	);
 
+	const helperTitleResolverRef = useRef<((sessionId: string) => string) | null>(null);
+	const setHelperTitleResolver = useCallback(
+		(resolve: ((sessionId: string) => string) | null) => {
+			helperTitleResolverRef.current = resolve;
+		},
+		[],
+	);
+
 	/** §4: a notify for this tab's session becomes a row. */
 	const appendNotify = useCallback(
 		(u: SessionNotificationUpdate): void => {
@@ -789,6 +821,31 @@ export function useAgentMessages(
 			// the tab holds.
 			if (update.type === "engine_turn_effect") {
 				handleEngineTurnEffect(update);
+				return;
+			}
+			// I415 fix (a): live state the engine never replays, so it is
+			// written even during a load's replay suppression.
+			if (update.type === "helper_no_reply") {
+				flushPendingUpdates();
+				const title =
+					helperTitleResolverRef.current?.(update.helperSessionId) ??
+					shortSessionId(update.helperSessionId);
+				const at = update.arrivedAt ?? Date.now();
+				const row: ChatMessage = {
+					id: crypto.randomUUID(),
+					role: "system",
+					content: [
+						{
+							type: "system_note",
+							noteKind: "helper_no_reply",
+							text: helperNoReplyText(update.stopReason, title),
+							helperSessionId: update.helperSessionId,
+						},
+					],
+					timestamp: new Date(at),
+					sentAt: at,
+				};
+				setMessages((prev) => [...prev, row]);
 				return;
 			}
 			// b3 §8: the working row, under the edge's row ID (its Stop's key).
@@ -1724,6 +1781,7 @@ export function useAgentMessages(
 		endTurnForDetach,
 		appendSystemNote,
 		setSenderLabelResolver,
+		setHelperTitleResolver,
 		activePermission,
 		hasActivePermission,
 		approvePermission,

@@ -2533,6 +2533,34 @@
 			"docPage": "docs/usage/helper-sessions.md",
 			"manualCapture": true,
 			"captureNote": "I422 PR: needs a live Kiro V3 chat with Start helper sessions on and three helpers that reported back; open the second row. Capture at the default width."
+		},
+		{
+			"name": "helper-no-reply",
+			"pending": true,
+			"width": 560,
+			"height": 120,
+			"crop": {
+				"x": 0,
+				"y": 0,
+				"width": 560,
+				"height": 120
+			},
+			"cropSelector": ".agent-client-message-system",
+			"cropPadding": 8,
+			"initialState": {
+				"openNote": "Welcome.md",
+				"clickRibbon": true
+			},
+			"approvalThreshold": 0.05,
+			"placement": "feature",
+			"purpose": "Know when a helper ended its turn without sending its answer back, and open it to read what it did.",
+			"differentiator": "Row in the chat with Open helper when a helper ends without messaging",
+			"mustShow": ".agent-client-message-system .agent-client-tool-call-open-helper",
+			"caption": "See when a helper ended without sending its answer",
+			"altText": "Agent Console chat row saying a helper ended its turn without messaging you, with an Open helper button.",
+			"docPage": "docs/usage/helper-sessions.md",
+			"manualCapture": true,
+			"captureNote": "I415 fix (a): a parent chat after a helper ended its task turn without send_message. Needs a live Kiro V3 chat."
 		}
 	]
 }

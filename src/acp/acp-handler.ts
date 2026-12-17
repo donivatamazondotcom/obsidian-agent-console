@@ -44,6 +44,7 @@ import {
 	linkHelper,
 	openSpawn,
 	openSpawnCount,
+	recordHelperNotify,
 	recordMarker,
 	recordRosterRow,
 	setHelperTitle,
@@ -1063,6 +1064,36 @@ export class AcpHandler {
 		this.emitSessionUpdate({ type: "helper_spawn_note", sessionId: current, note, count });
 	}
 
+	/**
+	 * I415 fix (a): a helper ended a turn its parent started without
+	 * messaging it. The row goes only to a tab that shows the parent (this
+	 * tab, or the parent's route), never to the current tab as a fall-back.
+	 */
+	private emitNoReply(
+		helperId: string,
+		ended: { parentSessionId: string; reason: string },
+		arrivedAt: number,
+	): void {
+		const parent = ended.parentSessionId;
+		const update: SessionUpdate = {
+			type: "helper_no_reply",
+			sessionId: parent,
+			helperSessionId: helperId,
+			stopReason: ended.reason,
+			arrivedAt,
+		};
+		if (parent === this.getCurrentSessionId()) {
+			this.emitSessionUpdate(update);
+			return;
+		}
+		const route = this.routes.get(parent);
+		if (route) {
+			route.routedRow(update);
+			return;
+		}
+		this.logger.log("helperNoReplyUnshown:", { helperId, parent });
+	}
+
 	/** A row the parent writes into this routed helper's tab, in order. */
 	routedRow(update: SessionUpdate): void {
 		if (this.adopt) {
@@ -1141,6 +1172,7 @@ export class AcpHandler {
 			const r = recordMarker(this.helperRegistry, sessionId, marker, arrivedAt);
 			this.setRegistry(r.registry);
 			if (r.settleApprovals) this.settleApprovalsEverywhere(sessionId);
+			if (r.endedOwing) this.emitNoReply(sessionId, r.endedOwing, arrivedAt);
 			// §8: after the registry records the turn (its title, its open turn).
 			if (show) this.showUnowned(sessionId);
 			// §8: that turn's turn_end removes the row's Stop.
@@ -1207,6 +1239,10 @@ export class AcpHandler {
 		}
 		const id = params.sessionId;
 		const arrivedAt = Date.now();
+		// I415 fix (a): who owes whom a reply, before any routing.
+		if (params.callerSessionId) {
+			this.setRegistry(recordHelperNotify(this.helperRegistry, params.callerSessionId, id));
+		}
 		if (id === this.getCurrentSessionId()) {
 			this.deliverNotify(params);
 			return Promise.resolve();

@@ -16,7 +16,7 @@ import { deriveNotifyExcerpt } from "../resolvers/notify-row";
 import { revealSessionTab } from "./helper-link-ports";
 import { localDayStore } from "../services/local-day-store";
 import { TerminalBlock } from "./TerminalBlock";
-import { ToolCallBlock } from "./ToolCallBlock";
+import { HelperLinkContext, OpenHelperButton, ToolCallBlock } from "./ToolCallBlock";
 import type { ToolRunState } from "../resolvers/turn-activity";
 import { LucideIcon } from "./shared/IconButton";
 import { A2uiSurfaceHost } from "./A2uiSurfaceHost";
@@ -407,6 +407,13 @@ function SystemNoteRow({
 	messageId?: string;
 }) {
 	const ports = React.useContext(WorkingHereContext);
+	const helperPorts = React.useContext(HelperLinkContext);
+	const openHelperId =
+		content.noteKind === "helper_no_reply" &&
+		typeof content.helperSessionId === "string" &&
+		content.helperSessionId !== ""
+			? content.helperSessionId
+			: null;
 	const stop =
 		content.noteKind === "session_working_here" && messageId && ports
 			? ports.stopFor(messageId)
@@ -423,6 +430,9 @@ function SystemNoteRow({
 				>
 					{t("chat.helperTray.stop")}
 				</button>
+			)}
+			{openHelperId && helperPorts && (
+				<OpenHelperButton ports={helperPorts} helperId={openHelperId} />
 			)}
 		</>
 	);

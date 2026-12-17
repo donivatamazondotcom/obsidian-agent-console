@@ -661,6 +661,17 @@ export interface HelperSpawnNoteUpdate extends SessionUpdateBase {
 }
 
 /**
+ * I415 fix (a): a linked helper's live turn ended, with `stopReason`, while
+ * it owed `sessionId` (its parent, shown by this tab) a reply: the parent
+ * messaged it and it didn't message the parent back.
+ */
+export interface HelperNoReplyUpdate extends SessionUpdateBase {
+	type: "helper_no_reply";
+	helperSessionId: string;
+	stopReason: string;
+}
+
+/**
  * b3 §8: a session outside the owned set is working on this tab's process
  * and no tab holds it. One row, "Session ‹title or short id› is working in
  * this tab's Kiro process.", with `rowId` as the message ID, so the panel
@@ -802,6 +813,7 @@ export type SessionUpdate =
 	| EngineTurnEffectUpdate
 	| SessionNotificationUpdate
 	| HelperSpawnNoteUpdate
+	| HelperNoReplyUpdate
 	| SessionWorkingHereUpdate;
 
 /**

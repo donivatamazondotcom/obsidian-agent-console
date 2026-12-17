@@ -4318,6 +4318,12 @@ export function ChatPanel({
 			}),
 		[plugin, acpClient],
 	);
+	// I415 fix (a): a helper_no_reply row names its helper by the title rule.
+	const setHelperTitleResolver = agent.setHelperTitleResolver;
+	useEffect(() => {
+		setHelperTitleResolver((id) => helperLinkPorts.helperTitle(id));
+		return () => setHelperTitleResolver(null);
+	}, [helperLinkPorts, setHelperTitleResolver]);
 
 	// I422 §3: session IDs in this tab's assistant text show as helper names.
 	// One identity for the tab's life; reads the client and transcript

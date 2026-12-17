@@ -137,6 +137,8 @@ export interface UseAgentReturn {
 	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
 	/** §4: the notify sender lookup (see useAgentMessages). */
 	setSenderLabelResolver: (lookups: SenderLabelLookups | null) => void;
+	/** I415 fix (a): the helper title rule for `helper_no_reply` rows. */
+	setHelperTitleResolver: (resolve: ((sessionId: string) => string) | null) => void;
 	// Permission
 	activePermission: ActivePermission | null;
 	hasActivePermission: boolean;
@@ -315,6 +317,7 @@ export function useAgent(
 			endTurnForDetach: agentMessages.endTurnForDetach,
 			appendSystemNote: agentMessages.appendSystemNote,
 			setSenderLabelResolver: agentMessages.setSenderLabelResolver,
+			setHelperTitleResolver: agentMessages.setHelperTitleResolver,
 
 			// Permission
 			activePermission: agentMessages.activePermission,
@@ -365,6 +368,7 @@ export function useAgent(
 			agentMessages.endTurnForDetach,
 			agentMessages.appendSystemNote,
 			agentMessages.setSenderLabelResolver,
+			agentMessages.setHelperTitleResolver,
 			agentMessages.activePermission,
 			agentMessages.hasActivePermission,
 			agentMessages.approvePermission,
