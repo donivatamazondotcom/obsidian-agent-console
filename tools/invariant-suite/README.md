@@ -35,7 +35,7 @@ Some probes mutate disposable UI state (INV-1 opens a new chat tab). The runner 
 |----|---------|---------------------------|
 | INV-1 | Composer textarea holds focus after the new-chat command | focus-return class |
 | INV-2 | Keymap scope returns to root scope on blur (no lingering chat-UI scopes) | scope-leak class |
-| INV-3 | Saved-session index ⇔ disk artifacts ⇔ per-leaf tab slices all resolve | restore / session-store-split class |
+| INV-3 | Saved-session index ⇔ disk artifacts ⇔ per-leaf tab slices all resolve. A helper record no tab ever saved (`helperOf`, no `helperSynced`, no `lastTurnAt`) has no transcript file by design and is counted, not flagged (I428). Assumes no save is in flight | restore / session-store-split class |
 | INV-4 | `getAvailableAgents()` is non-empty, unique, includes enabled custom agents and the default agent | picker/dropdown wiring class |
 | INV-5 | Notification click reveal path: `revealOwningLeaf` wiring exists and reactivates the chat leaf from a background state (cross-window OS race stays human via SF-6) | notification class |
 | INV-6 | Quick-prompt chips all carry non-empty labels | cold-start label race |
