@@ -26,6 +26,7 @@ function applySessionNames(
 	text: string,
 	resolve: ResolveSessionName,
 	plugin: AgentClientPlugin,
+	openRef?: { current: ((sessionId: string) => void) | undefined },
 ): void {
 	if (!text.includes("sess_")) return;
 	staging.querySelectorAll("code").forEach((code) => {
@@ -39,7 +40,10 @@ function applySessionNames(
 		link.addEventListener("click", (e) => {
 			e.preventDefault();
 			e.stopPropagation();
-			revealSessionTab(plugin, hit.id);
+			// I420 part 1 §4: open a closed chat too, when the panel offers it.
+			const open = openRef?.current;
+			if (open) open(hit.id);
+			else revealSessionTab(plugin, hit.id);
 		});
 		// A middle click would open `#`; the target is a chat tab, not a URL.
 		link.addEventListener("auxclick", (e) => {
@@ -61,6 +65,12 @@ interface MarkdownRendererProps {
 	resolveSessionName?: ResolveSessionName;
 	/** I422 §1: runs synchronously right after the rendered content is swapped in. */
 	onRendered?: (el: HTMLElement) => void;
+	/**
+	 * I420 part 1 §4: a session-name link's click reveals or opens that chat.
+	 * Kept in a ref and read inside the click handler (bound once per render
+	 * of the text); without it the link only reveals an open tab.
+	 */
+	revealOrOpenSession?: (sessionId: string) => void;
 }
 
 export function MarkdownRenderer({
@@ -68,12 +78,15 @@ export function MarkdownRenderer({
 	plugin,
 	resolveSessionName,
 	onRendered,
+	revealOrOpenSession,
 }: MarkdownRendererProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const resolveRef = useRef(resolveSessionName);
 	resolveRef.current = resolveSessionName;
 	const onRenderedRef = useRef(onRendered);
 	onRenderedRef.current = onRendered;
+	const openRef = useRef(revealOrOpenSession);
+	openRef.current = revealOrOpenSession;
 
 	useEffect(() => {
 		const el = containerRef.current;
@@ -116,7 +129,7 @@ export function MarkdownRenderer({
 		).then(() => {
 			if (cancelled) return;
 			const resolve = resolveRef.current;
-			if (resolve) applySessionNames(staging, text, resolve, plugin);
+			if (resolve) applySessionNames(staging, text, resolve, plugin, openRef);
 			// Atomic swap in one mutation: standard DOM `replaceChildren`
 			// avoids both the Obsidian-only `empty()` dependency and any
 			// empty-container intermediate state.

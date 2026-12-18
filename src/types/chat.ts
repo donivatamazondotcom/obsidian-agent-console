@@ -377,8 +377,14 @@ export type MessageContent = (
 			type: "system_note";
 			noteKind: SystemNoteKind;
 			text: string;
-			/** `helper_no_reply`: the helper the row is about (its Open helper). */
+			/**
+			 * `helper_no_reply`: the helper the row is about (its Open helper).
+			 * `session_working_here` (I420 part 1 §4): the working session,
+			 * whose name in the row opens that chat.
+			 */
 			helperSessionId?: string;
+			/** `session_working_here`: the name as written into `text`. */
+			helperLabel?: string;
 	  }
 	| {
 			/** A message another session sent this one (`_kiro/session/notify`, §4). */

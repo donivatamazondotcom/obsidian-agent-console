@@ -207,6 +207,31 @@ describe("pending queue (§1; T6)", () => {
 		expect(cancelled).toEqual([]);
 	});
 
+	it("past the cap the newest notify and the open turn's turn_start are kept (I420 part 1 §1 pinning)", () => {
+		const note = (n: number): PendingItem<number> => ({ kind: "notify", payload: n });
+		const ts = (n: number): PendingItem<number> => ({ kind: "update", payload: n, turnMarker: "start" });
+		const items = [note(-2), ts(-1), ...Array.from({ length: PENDING_QUEUE_MAX_ITEMS + 5 }, (_, i) => upd(i))];
+		const { q } = fill(EMPTY_PENDING_QUEUE as PendingQueue<number>, "h", items);
+		const list = q.items.h;
+		expect(list).toHaveLength(PENDING_QUEUE_MAX_ITEMS);
+		expect(list.slice(0, 2).map((i) => i.payload)).toEqual([-2, -1]);
+		expect(list[2].payload).toBe(7);
+		expect(q.dropped.h).toBe(7);
+	});
+
+	it("only the newest notify and the open turn's turn_start are pinned; an ended turn's markers and older notifies drop (I420 part 1 §1)", () => {
+		const note = (n: number): PendingItem<number> => ({ kind: "notify", payload: n });
+		const ts = (n: number): PendingItem<number> => ({ kind: "update", payload: n, turnMarker: "start" });
+		const te = (n: number): PendingItem<number> => ({ kind: "update", payload: n, turnMarker: "end" });
+		const head = [note(-4), ts(-3), te(-2), note(-1), ts(0)];
+		const tail = Array.from({ length: PENDING_QUEUE_MAX_ITEMS }, (_, i) => upd(i + 1));
+		const { q } = fill(EMPTY_PENDING_QUEUE as PendingQueue<number>, "h", [...head, ...tail]);
+		const list = q.items.h.map((i) => i.payload);
+		expect(list).toHaveLength(PENDING_QUEUE_MAX_ITEMS);
+		expect(list.slice(0, 3)).toEqual([-1, 0, 3]);
+		expect(q.dropped.h).toBe(5);
+	});
+
 	it("when only approvals remain, the cap settles the oldest one instead of dropping it", () => {
 		const items = Array.from({ length: PENDING_QUEUE_MAX_ITEMS + 1 }, (_, i) => appr(i));
 		const { q, cancelled } = fill(EMPTY_PENDING_QUEUE as PendingQueue<number>, "h", items);

@@ -249,7 +249,7 @@ export const en = {
 		"Lets the agent start helper sessions. Each one shows in a Helpers list above the chat, where you can see what it's doing, stop it or open it as a tab. Its approval requests appear in this chat until you open its tab. Kiro asks before each one unless Auto-allow is on. Helpers work in the same folder and can edit the same files, and 'Always allow' choices you make in this chat also apply to them. Changes apply to new chats.",
 	"settings.kiroSessionTools.messaging.name": "Message other sessions",
 	"settings.kiroSessionTools.messaging.desc":
-		"Lets this session message sessions it didn't start, and lets other sessions message it. Both sessions need this setting on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a tab and its helpers. It also reaches sessions that aren't running, such as a closed tab or one asleep to save memory. It can't reach another tab that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process, and that turn uses credits. A tab that was asleep joins the sender's process and shows the turn. A closed tab doesn't show it, even after you reopen it. Changes apply to new chats.",
+		"Lets this session message sessions it didn't start, and lets other sessions message it. Both sessions need this setting on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a tab and its helpers. It also reaches sessions that aren't running, such as a closed tab or one asleep to save memory. It can't reach another tab that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process, and that turn uses credits. A tab that was asleep joins the sender's process and shows the turn. A closed tab shows it when you reopen it while the chat that messaged it is still running. After that chat's Kiro process ends (it goes idle, or you reload the plugin or restart Obsidian), a reopened tab doesn't show it, though its agent remembers it. Changes apply to new chats.",
 	"settings.helperTabLimit.name": "Most helpers working at once",
 	"settings.helperTabLimit.desc":
 		"How many helper sessions can be working or starting at once in one Kiro process. At the limit, Agent Console declines Kiro's request to start another and says so in the chat.",
@@ -1308,6 +1308,8 @@ export const en = {
 		"Couldn't open this helper. Its parent tab still runs it.",
 	"chat.messages.helperQueueDropped":
 		"{count} earlier updates from this helper weren't kept.",
+	"chat.messages.chatQueueDropped":
+		"{count} earlier updates from this turn weren't kept.",
 	"chat.messages.actionStoppedStarted":
 		"{action} stopped: this tab started running a helper session. Try it again.",
 	"chat.messages.actionStoppedStopped":

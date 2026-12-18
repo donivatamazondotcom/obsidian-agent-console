@@ -21,6 +21,7 @@ import type { QuickPromptGesture } from "./quick-prompts-logic";
 import { getLogger } from "../utils/logger";
 import type { AcpClient } from "../acp/acp-client";
 import type { SpawnedBy } from "../types/tab";
+import { pickSessionKeeper, type KeptFacts } from "../resolvers/reopen-join";
 
 /**
  * A tab that holds a session ID: open, restored, released or detached
@@ -83,6 +84,23 @@ export interface HelperParent {
 	 * panel mounts (b3 §2 steps 2–4).
 	 */
 	openHelper(helperId: string): void;
+}
+
+/**
+ * I420 part 1 §1: a tab whose own Kiro process keeps a closed chat's woken
+ * turn (a §8 working entry or queued items), which a reopened tab joins.
+ */
+export interface SessionKeeper {
+	readonly viewId: string;
+	/** The keeper's tab (the process-owning tab). */
+	readonly tabId: string;
+	readonly label: string;
+	/** The keeper tab's own session ID. */
+	readonly sessionId: string;
+	/** The keeper's process generation when found (§1 recheck). */
+	readonly generation: number;
+	/** The keeper's client, whose process holds the chat. */
+	readonly client: AcpClient;
 }
 
 // ============================================================================
@@ -240,6 +258,8 @@ export interface IChatViewContainer {
 	findTab?(tabId: string): SessionHolder | null;
 	/** b3 §2: the tab of this view whose process runs the live helper `sessionId`. */
 	findHelperParent?(sessionId: string): HelperParent | null;
+	/** I420 part 1 §1: this view's tabs whose process keeps `sessionId`. */
+	findSessionKeepers?(sessionId: string): Array<{ keeper: SessionKeeper; kept: KeptFacts }>;
 
 	// ============================================================
 	// Quick Prompts
@@ -502,6 +522,19 @@ export class ChatViewRegistry {
 			if (found) return found;
 		}
 		return null;
+	}
+
+	/**
+	 * I420 part 1 §1: the tab, in any view, whose Kiro process keeps
+	 * `sessionId` for a closed chat; with several, one with an open turn,
+	 * then the latest arrival. Null when none does.
+	 */
+	findSessionKeeper(sessionId: string): SessionKeeper | null {
+		const all: Array<{ keeper: SessionKeeper; kept: KeptFacts }> = [];
+		for (const view of this.views.values()) {
+			all.push(...(view.findSessionKeepers?.(sessionId) ?? []));
+		}
+		return pickSessionKeeper(all)?.keeper ?? null;
 	}
 
 	/**

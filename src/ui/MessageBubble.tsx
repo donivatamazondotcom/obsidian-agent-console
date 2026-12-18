@@ -244,6 +244,7 @@ function AssistantTextWithSurfaces({
 	messageIndex: number;
 	resolveSessionName?: ResolveSessionName;
 }): React.ReactElement {
+	const helperLinks = React.useContext(HelperLinkContext);
 	const segments = segmentAssistantMessage(text);
 	return (
 		<>
@@ -254,6 +255,7 @@ function AssistantTextWithSurfaces({
 						text={segment.text}
 						plugin={plugin}
 						resolveSessionName={resolveSessionName}
+						revealOrOpenSession={helperLinks?.revealOrOpenSession}
 					/>
 				) : (
 					<A2uiSurfaceHost
@@ -398,13 +400,34 @@ export interface NotifyRowScrollPorts {
 
 export const NotifyRowScrollContext = React.createContext<NotifyRowScrollPorts | null>(null);
 
+/**
+ * I420 part 1 §4: "Session ‹name› is working…" with the name as a native
+ * button styled as a link. The sentence comes from the same string with a
+ * marker in the name's place, so word order follows each locale.
+ */
+function WorkingHereText({ label, onOpen }: { label: string; onOpen: () => void }) {
+	const marker = "\u0000";
+	const [before, after = ""] = t("chat.messages.sessionWorkingHere", { name: marker }).split(marker);
+	return (
+		<span className="agent-client-system-row-text">
+			{before}
+			<button type="button" className="agent-client-system-row-link" onClick={onOpen}>
+				{label}
+			</button>
+			{after}
+		</span>
+	);
+}
+
 /** A `system_note` row; a §8 working row adds its Stop while it lasts. */
 function SystemNoteRow({
 	content,
 	messageId,
+	plugin,
 }: {
 	content: Extract<MessageContent, { type: "system_note" }>;
 	messageId?: string;
+	plugin: AgentClientPlugin;
 }) {
 	const ports = React.useContext(WorkingHereContext);
 	const helperPorts = React.useContext(HelperLinkContext);
@@ -418,9 +441,28 @@ function SystemNoteRow({
 		content.noteKind === "session_working_here" && messageId && ports
 			? ports.stopFor(messageId)
 			: null;
+	// I420 part 1 §4: the working session's name opens that chat. Only a row
+	// that stored its ID and label (rows saved before keep their text).
+	const workingId =
+		content.noteKind === "session_working_here" &&
+		content.helperSessionId &&
+		content.helperLabel
+			? content.helperSessionId
+			: null;
 	return (
 		<>
-			<span className="agent-client-system-row-text">{content.text}</span>
+			{workingId && content.helperLabel ? (
+				<WorkingHereText
+					label={content.helperLabel}
+					onOpen={() =>
+						helperPorts?.revealOrOpenSession
+							? helperPorts.revealOrOpenSession(workingId)
+							: revealSessionTab(plugin, workingId)
+					}
+				/>
+			) : (
+				<span className="agent-client-system-row-text">{content.text}</span>
+			)}
 			{stop && (
 				<button
 					type="button"
@@ -452,6 +494,7 @@ function ContentBlock({
 	foldedTurnAt,
 }: ContentBlockProps) {
 	const resolveSessionName = React.useContext(SessionNameContext) ?? undefined;
+	const helperLinks = React.useContext(HelperLinkContext);
 	switch (content.type) {
 		case "text":
 			// User messages: render with mention support (a2ui action fences
@@ -486,6 +529,7 @@ function ContentBlock({
 					text={content.text}
 					plugin={plugin}
 					resolveSessionName={resolveSessionName}
+						revealOrOpenSession={helperLinks?.revealOrOpenSession}
 				/>
 			);
 
@@ -589,7 +633,7 @@ function ContentBlock({
 
 		case "system_note":
 			// A row the plugin wrote (§11): shown as stored.
-			return <SystemNoteRow content={content} messageId={messageId} />;
+			return <SystemNoteRow content={content} messageId={messageId} plugin={plugin} />;
 
 		case "session_notification":
 			// A message from another session (§4). The engine's severity is
@@ -644,6 +688,7 @@ function NotifySender({
 	linked: boolean;
 	describedById: string;
 }) {
+	const helperLinks = React.useContext(HelperLinkContext);
 	if (!sessionId || !linked) {
 		return <span className="agent-client-system-notify-sender">{senderLabel}</span>;
 	}
@@ -652,7 +697,11 @@ function NotifySender({
 			type="button"
 			className="agent-client-notify-row-sender-link"
 			aria-describedby={describedById}
-			onClick={() => revealSessionTab(plugin, sessionId)}
+			onClick={() =>
+				helperLinks?.revealOrOpenSession
+					? helperLinks.revealOrOpenSession(sessionId)
+					: revealSessionTab(plugin, sessionId)
+			}
 		>
 			{senderLabel}
 		</button>
@@ -705,7 +754,13 @@ function NotifyRow({
 	const hasText = content.text.trim().length > 0;
 	const senderId = content.callerSessionId;
 	const held = useSessionHeld(plugin, senderId ?? "");
-	const linked = senderId !== null && senderId !== "" && held;
+	const helperLinks = React.useContext(HelperLinkContext);
+	// I420 part 1 §4: a closed sender with a saved record links too, and
+	// the click opens it (joining the process that keeps it).
+	const linked =
+		senderId !== null &&
+		senderId !== "" &&
+		(held || helperLinks?.canOpenSession?.(senderId) === true);
 	// Opening while pinned: hold the header in view instead of letting the
 	// pin push it off the top as the body renders in (read when it renders).
 	const onBodyRendered = useCallback(() => {

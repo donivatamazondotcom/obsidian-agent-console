@@ -569,6 +569,35 @@ export interface PendingItem<T = unknown> {
 	payload: T;
 	/** An approval answered `cancelled` while it waited (cap or turn end). */
 	settled?: boolean;
+	/**
+	 * I420 part 1 §1: an update carrying Kiro's `turn_start` or `turn_end`
+	 * marker, tagged by the handler so the cap can keep the open turn's start.
+	 */
+	turnMarker?: "start" | "end";
+}
+
+/**
+ * I420 part 1 §1 pinning: the items the cap never drops for an ID, besides
+ * approvals: the newest notify and the `turn_start` of the turn still open
+ * (the newest start with no later end). Returns their indexes.
+ */
+function pinnedIndexes<T>(list: readonly PendingItem<T>[]): Set<number> {
+	const pinned = new Set<number>();
+	for (let i = list.length - 1; i >= 0; i--) {
+		if (list[i].kind === "notify") {
+			pinned.add(i);
+			break;
+		}
+	}
+	for (let i = list.length - 1; i >= 0; i--) {
+		const m = list[i].turnMarker;
+		if (m === "end") break;
+		if (m === "start") {
+			pinned.add(i);
+			break;
+		}
+	}
+	return pinned;
 }
 
 export interface PendingQueue<T = unknown> {
@@ -620,7 +649,8 @@ export function enqueuePending<T>(
 	}
 	let list = [...(items[id] ?? []), item];
 	if (list.length > PENDING_QUEUE_MAX_ITEMS) {
-		const dropAt = list.findIndex((it) => it.kind !== "approval");
+		const pinned = pinnedIndexes(list);
+		const dropAt = list.findIndex((it, i) => it.kind !== "approval" && !pinned.has(i));
 		if (dropAt >= 0) {
 			list = list.filter((_, i) => i !== dropAt);
 			dropped = { ...dropped, [id]: (dropped[id] ?? 0) + 1 };

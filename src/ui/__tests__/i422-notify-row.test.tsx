@@ -16,6 +16,7 @@ import * as React from "react";
 import { MarkdownRenderer as ObsidianMarkdownRenderer } from "obsidian";
 
 import { MessageList } from "../MessageList";
+import { HelperLinkContext, type HelperLinkPorts } from "../ToolCallBlock";
 import { MessageBubble, NotifyRowScrollContext, SessionNameContext } from "../MessageBubble";
 import { localDayStore } from "../../services/local-day-store";
 import { createSessionNameResolver } from "../../resolvers/notify-row";
@@ -468,5 +469,51 @@ describe("T6b the name resolver follows the transcript", () => {
 		expect(resolve("sess_495c9bc6")?.name).toBe("Old");
 		current = [notify("n1", "done", HELPER, "New")];
 		expect(resolve("sess_495c9bc6")?.name).toBe("New");
+	});
+});
+
+describe("I420 part 1 §4: the panel's open-or-reveal port", () => {
+	const resolve = (token: string) =>
+		token === "sess_495c9bc6" ? { id: HELPER, name: "Parser research: marked" } : null;
+	const ports = (open: (id: string) => void): HelperLinkPorts => ({
+		openHelper: vi.fn(),
+		helperTitle: (id) => id,
+		subscribe: () => () => {},
+		revealOrOpenSession: open,
+	});
+
+	it("a session-name link in a reply runs the port, not the reveal-only path", async () => {
+		const open = vi.fn();
+		const { container } = render(
+			<HelperLinkContext.Provider value={ports(open)}>{bubble(assistant("a1", "See `sess_495c9bc6`."), resolve)}</HelperLinkContext.Provider>,
+		);
+		await flush();
+		fireEvent.click(container.querySelector("a.agent-client-session-ref")!);
+		expect(open).toHaveBeenCalledWith(HELPER);
+		expect(reveal).not.toHaveBeenCalled();
+	});
+
+	it("a closed sender with a saved record links, and its click runs the port (merged with I433)", () => {
+		const open = vi.fn();
+		const p = { ...ports(open), canOpenSession: (id: string) => id === HELPER };
+		const { container } = render(
+			<HelperLinkContext.Provider value={p}>
+				<MessageList
+					lastTurnEnd={null}
+					messages={[notify("n1", LONG)]}
+					isSending={false}
+					lazyState="ready"
+					isRestoringSession={false}
+					agentLabel="Kiro"
+					plugin={PLUGIN}
+					view={VIEW}
+					hasActivePermission={false}
+				/>
+			</HelperLinkContext.Provider>,
+		);
+		const link = container.querySelector<HTMLButtonElement>("button.agent-client-notify-row-sender-link");
+		expect(link).not.toBeNull();
+		fireEvent.click(link!);
+		expect(open).toHaveBeenCalledWith(HELPER);
 	});
 });

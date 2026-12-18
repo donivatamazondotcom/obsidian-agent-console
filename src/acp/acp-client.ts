@@ -1136,6 +1136,15 @@ export class AcpClient {
 	}
 
 	/**
+	 * I420 part 1 §1: this client's own process keeps `sessionId` for a
+	 * closed chat (null for an attached client, which owns no process).
+	 */
+	keepsSession(sessionId: string): { openTurn: boolean; lastArrivedAt: number } | null {
+		if (this.attachedTo !== null || this.connection === null) return null;
+		return this.handler.keepsSession(sessionId);
+	}
+
+	/**
 	 * b3 §2 (`findHelperParent`): `sessionId` is a linked helper on this
 	 * client's own running process. An attached client runs none.
 	 */
