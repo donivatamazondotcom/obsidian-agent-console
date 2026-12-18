@@ -48,6 +48,7 @@ src/
 │   ├── kiro-startup-failure.ts  # D3: an older kiro-cli rejecting --agent-engine=v3 (exit code + stderr, never the version) → "Kiro CLI needs an update"
 │   ├── kiro-v3.ts               # Kiro CLI V3 adapter: launch-arg rewrite, initialize capabilities (hooks opt-in), per-session mode/model/effort and session tools (`sessionTools.awareness` on `session/new`, [[Agent-Spawned Sessions]]), resource-link adapter + its `<attached_file>` replay inverse (I220/I222)
 │   ├── type-converter.ts        # ACP SDK ↔ internal type conversion; capability normalizer (toAgentCapabilities)
+│   ├── update-kinds.ts          # Stable session/update kinds; drops other kinds from the incoming stream (I459)
 │   ├── permission-handler.ts    # Permission queue, auto-approve, Promise resolution
 │   ├── engine-turn.ts           # Agent-Spawned Sessions §3: pure reducer for engine-started turns from Kiro V3 turn markers (turn_start/turn_end by turnId), prompt and load windows, Stop vs settle
 │   ├── helper-sessions.ts       # Agent-Spawned Sessions §1/§8: pure helper registry (current turn, interactions, spawns, links, isWorking, owed replies for I415's no-reply row and the agent's no-reply count), bounded pending queue, decideUnownedTurnStart

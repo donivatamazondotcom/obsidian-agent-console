@@ -7,7 +7,7 @@
 		"target": "ES6",
 		"allowJs": true,
 		"noImplicitAny": true,
-		"moduleResolution": "node",
+		"moduleResolution": "bundler",
 		"noEmit": true,
 		"allowImportingTsExtensions": true,
 		"importHelpers": true,

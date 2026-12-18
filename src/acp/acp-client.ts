@@ -1,5 +1,6 @@
 import { spawn, ChildProcess } from "child_process";
 import * as acp from "@agentclientprotocol/sdk";
+import type * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import { agentLaunchKey } from "../utils/agent-launch-key";
 import {
 	A2UI_CAPABILITY_META_KEY,
@@ -73,6 +74,8 @@ import {
 } from "./kiro-startup-failure";
 import type { McpAuthEvent } from "../types/mcp-auth";
 import { getLogger, Logger } from "../utils/logger";
+import { filterUpdateKinds } from "./update-kinds";
+import { t } from "../i18n";
 import { toEngineStopKind, toTurnStopKind } from "./stop-kind";
 import type { TeardownCause, TurnStopKind } from "../types/session";
 import type AgentClientPlugin from "../plugin";
@@ -113,6 +116,43 @@ import {
  * Runtime configuration for launching an AI agent process.
  * Converted from BaseAgentSettings by toAgentConfig() in settings-service.
  */
+
+/** `session/fork` (unstable ACP; not in the SDK's stable `methods`). */
+export const FORK_SESSION_METHOD = "session/fork";
+
+/** What stdoutStream needs of the agent's stdout (a Node.js Readable). */
+export interface DataEvents {
+	on(event: string, listener: (chunk: Uint8Array) => void): unknown;
+	off(event: string, listener: (chunk: Uint8Array) => void): unknown;
+}
+
+/**
+ * The agent's stdout as a web stream for the SDK (I459 A3). The SDK cancels
+ * it when it gives up on the connection, e.g. on a message over its 32 MiB
+ * limit; the stream then stops reading stdout, since enqueueing on a
+ * cancelled controller throws.
+ */
+export function stdoutStream(
+	stdout: DataEvents,
+	onCancel: (reason: unknown) => void,
+): ReadableStream<Uint8Array> {
+	let onData: ((chunk: Uint8Array) => void) | undefined;
+	let onEnd: (() => void) | undefined;
+	return new ReadableStream<Uint8Array>({
+		start(controller) {
+			onData = (chunk) => controller.enqueue(chunk);
+			onEnd = () => controller.close();
+			stdout.on("data", onData);
+			stdout.on("end", onEnd);
+		},
+		cancel(reason) {
+			if (onData) stdout.off("data", onData);
+			if (onEnd) stdout.off("end", onEnd);
+			onCancel(reason);
+		},
+	});
+}
+
 export interface AgentConfig {
 	id: string;
 	displayName: string;
@@ -741,15 +781,17 @@ export class AcpClient {
 				stdin.end();
 			},
 		});
-		const output = new ReadableStream<Uint8Array>({
-			start(controller) {
-				stdout.on("data", (chunk: Uint8Array) => {
-					controller.enqueue(chunk);
-				});
-				stdout.on("end", () => {
-					controller.close();
-				});
-			},
+		const output = stdoutStream(stdout, (reason) => {
+			this.logger.error(`${agentLabel}: stopped reading the agent:`, reason);
+			// I459 A3/A5: record why, then take the one teardown path
+			// (#286, I211). connection.closed reaches it too; the
+			// process-identity guard makes the second call a no-op.
+			this.recordConnectionLoss(
+				agentProcess,
+				{ id: config.id, name: config.displayName },
+				reason,
+			);
+			this.reconcileProcessGone(agentProcess);
 		});
 
 		this.logger.log(
@@ -757,7 +799,12 @@ export class AcpClient {
 			config.workingDirectory,
 		);
 
-		const stream = acp.ndJsonStream(input, output);
+		const raw = acp.ndJsonStream(input, output);
+		// I459 A7: drop update kinds the stable schema rejects.
+		const stream = {
+			writable: raw.writable,
+			readable: filterUpdateKinds(raw.readable),
+		};
 		// b1 review N4: every teardown path retires this connection's
 		// callbacks, so a killed process's late items never reach the handler.
 		const connectionGeneration = ++this.connectionGeneration;
@@ -2036,6 +2083,18 @@ export class AcpClient {
 			`Reaping agent process (PID ${agentProcess.pid}) after connection/process end`,
 		);
 
+		// I459 A5: the SDK gave up on this connection. Say why, once, before
+		// the session id is cleared.
+		const loss = this.connectionLoss;
+		this.connectionLoss = null;
+		if (loss && loss.process === agentProcess) {
+			this.handler.emitSessionUpdate({
+				type: "process_error",
+				sessionId: this.currentSessionId ?? "",
+				error: connectionLossError(loss.agent, loss.reason),
+			});
+		}
+
 		// I213: nobody can answer a dead process's permission requests or read
 		// its terminals. Settle them so the dialog doesn't outlive the agent.
 		this.cancelAllOperations();
@@ -2050,6 +2109,21 @@ export class AcpClient {
 		this.isInitializedFlag = false;
 		this.currentSessionId = null;
 		this.unsentSessionIds.clear();
+	}
+
+	/** Why the SDK gave up on a connection (I459 A5); read once by reconcileProcessGone. */
+	private connectionLoss: {
+		process: ChildProcess;
+		agent: { id: string; name: string };
+		reason: unknown;
+	} | null = null;
+
+	private recordConnectionLoss(
+		process: ChildProcess,
+		agent: { id: string; name: string },
+		reason: unknown,
+	): void {
+		this.connectionLoss = { process, agent, reason };
 	}
 
 	/** OS boundary for process teardown; overridden in tests. */
@@ -2728,7 +2802,12 @@ export class AcpClient {
 		try {
 			this.logger.log(`Forking session: ${sessionId}...`);
 
-			const response = await connection.agent.request(acp.methods.agent.session.fork, {
+			// session/fork is unstable in ACP, so the SDK's stable entry point
+			// leaves it untyped; the response passes through as the agent sent it.
+			const response = await connection.agent.request<
+				acpUnstable.ForkSessionResponse,
+				acpUnstable.ForkSessionRequest
+			>(FORK_SESSION_METHOD, {
 				sessionId,
 				cwd: this.toSessionCwd(cwd),
 				mcpServers: [],
@@ -2868,4 +2947,31 @@ export function gateClientCallbacks(
 			};
 		},
 	});
+}
+
+/**
+ * The banner for a connection the SDK closed (I459 A5). States only what the
+ * SDK reported: the size limit from MessageTooLargeError, or the reason.
+ */
+export function connectionLossError(
+	agent: { id: string; name: string },
+	reason: unknown,
+): ProcessError {
+	const message =
+		reason instanceof acp.MessageTooLargeError
+			? t("acp.connectionLost.tooLarge", {
+					agent: agent.name,
+					size: `${Math.round(reason.maxMessageBytes / (1024 * 1024))} MiB`,
+				})
+			: t("acp.connectionLost.other", {
+					agent: agent.name,
+					reason: reason instanceof Error ? reason.message : String(reason),
+				});
+	return {
+		type: "process_crashed",
+		agentId: agent.id,
+		title: t("acp.connectionLost.title"),
+		message,
+		originalError: reason,
+	};
 }

@@ -1,4 +1,5 @@
 import * as acp from "@agentclientprotocol/sdk";
+import type * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import { isKiroCliCommand } from "./kiro-v3";
 import type { ToolCallContent, PromptContent } from "../types/chat";
 import type {
@@ -298,7 +299,9 @@ export class AcpTypeConverter {
 	 * Convert ACP InitializeResponse to domain InitializeResult.
 	 */
 	static toInitializeResult(
-		initResult: acp.InitializeResponse,
+		// Unstable type: it also has `sessionCapabilities.fork`; the SDK passes
+		// the response through as the agent sent it.
+		initResult: acpUnstable.InitializeResponse,
 		launch: {
 			kiroEngine?: "v2" | "v3";
 			command?: string;
