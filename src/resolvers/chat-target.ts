@@ -208,21 +208,26 @@ export function copyLinkResult(
 
 /**
  * The agent session a tab is bound to (I432). Same rule as the history record
- * id (I269): today, the tab's report or, failing that, the session it was
- * restored with.
+ * id (I269): once the tab has reported, its report is the authority,
+ * including "no session" after a reset (New chat, agent switch, hard reload),
+ * so the session it was restored with can't leak onto the new chat. Before
+ * the first report, the restored session stands in.
  */
 export function tabBoundSessionId(
 	tabId: string,
 	reports: ReadonlyMap<string, string | null>,
 	persisted: ReadonlyMap<string, string | null>,
 ): string | null {
-	return reports.get(tabId) ?? persisted.get(tabId) ?? null;
+	if (reports.has(tabId)) return reports.get(tabId) ?? null;
+	return persisted.get(tabId) ?? null;
 }
 
 /**
  * The tab that holds `sessionId` ([[Agent-Spawned Sessions]] §1): the first
- * tab bound to it, or whose client follows it (the client keeps its session
- * ID across a detach). Null when none does.
+ * tab bound to it ({@link tabBoundSessionId}), or whose client follows it (the
+ * client keeps its session ID across a detach, and a live session with no
+ * messages isn't reported yet, I236). A tab that moved on from its restored
+ * session no longer matches it. Null when none does.
  */
 export function findSessionHolderTab(
 	sessionId: string,
@@ -234,8 +239,7 @@ export function findSessionHolderTab(
 	if (!sessionId) return null;
 	for (const tabId of tabIds) {
 		const held =
-			reports.get(tabId) === sessionId ||
-			persisted.get(tabId) === sessionId ||
+			tabBoundSessionId(tabId, reports, persisted) === sessionId ||
 			clientSessionId(tabId) === sessionId;
 		if (held) return tabId;
 	}
