@@ -4,19 +4,16 @@ Let a Kiro CLI chat hand parts of a job to helper sessions that work at the same
 
 ## Turn it on or off
 
-**Start helper sessions** is on by default for Kiro CLI on the V3 engine, so a new Kiro chat can start helpers without any setup. Kiro still asks before each helper starts, unless **Auto-allow** is on.
+**Local sessions** is on by default for Kiro CLI on the V3 engine, so a new Kiro chat can start helpers without any setup. Kiro still asks before each helper starts, unless **Auto-allow** is on.
 
 To turn it off:
 
-1. Open **Settings → Agent Console**, then the **Kiro CLI** section (or the custom agent that runs `kiro-cli`).
-2. Turn off **Start helper sessions**.
-3. Start a new chat. The setting applies to chats you start after changing it.
+1. In a Kiro chat's composer, hover the **On**/**Off** chips to find **Local sessions**.
+2. Set it to **Off**. The chat changes right away, and new chats for that agent start with it off.
 
-If you had turned it on and then off in an earlier version, it is on again after the update, because earlier versions stored an off toggle as no setting at all. Turn it off once more and it stays off.
+A chat whose first message goes out with Local sessions on also tells the agent when a helper is worth starting and how to brief one (see [Obsidian system prompt](./obsidian-context.md)). If you turn Local sessions on later in a chat, the agent can start helpers but gets no extra guidance; start a new chat to get it.
 
-New chats with helper sessions on also tell the agent when a helper is worth starting and how to brief one (see [Obsidian system prompt](./obsidian-context.md)).
-
-Helper sessions need the V3 engine (see [Choose the engine](../agent-setup/kiro-cli.md#choose-the-engine)). On **V2 (legacy)** the toggle is greyed out with "Needs the V3 engine".
+Helper sessions need the V3 engine (see [Choose the engine](../agent-setup/kiro-cli.md#choose-the-engine)).
 
 ## Starting a helper
 
@@ -79,7 +76,7 @@ When the agent names a helper by its session ID in a reply, the chat shows the h
 
 A helper's answer only reaches the chat when the helper sends it. If a helper ends a turn the chat started without sending anything back, for example because it wrote its answer only in its own transcript, the chat says so: "‹helper› ended its turn without messaging you." (or that it stopped, or hit a limit). Use **Open helper** on that row to read what it did. Turns you start in the helper's own tab don't add this row. On your next message, Agent Console also tells the agent which helpers ended without messaging it, once, so it doesn't keep waiting for them. Turns Kiro starts on its own, such as one started by another helper's result, don't carry this.
 
-Turn on **Message other sessions** to let a chat message sessions it didn't start, and to let other sessions message it. Both sessions need this setting on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a chat and its helpers. It also reaches sessions that aren't running, such as a closed chat or one [asleep to save memory](./tabbed-sessions.md#sleeping-tabs). It can't reach another chat that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process, and that turn uses credits. A chat that was asleep joins the sender's process and shows the turn in its own tab. A closed chat shows the turn when you reopen it while the chat that messaged it is still running: it joins that chat's Kiro process, as an asleep chat does. After that process ends (you close the sender's tab or restart its agent, it goes to sleep, or you reload the plugin or restart Obsidian), a reopened chat doesn't show the turn, though its agent remembers it. The sender's tab shows a **Session ‹name› is working in this tab's Kiro process** row, with a Stop button while that turn runs and no chat shows it; click the name to open that chat. A session name in a **Message from** row or in a reply opens that chat the same way.
+Set **Session messaging** to **On** in the composer to let a chat message sessions it didn't start, and to let other sessions message it. Both sessions need it on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a chat and its helpers. It also reaches sessions that aren't running, such as a closed chat or one [asleep to save memory](./tabbed-sessions.md#sleeping-tabs). It can't reach another chat that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process, and that turn uses credits. A chat that was asleep joins the sender's process and shows the turn in its own tab. A closed chat shows the turn when you reopen it while the chat that messaged it is still running: it joins that chat's Kiro process, as an asleep chat does. After that process ends (you close the sender's tab or restart its agent, it goes to sleep, or you reload the plugin or restart Obsidian), a reopened chat doesn't show the turn, though its agent remembers it. The sender's tab shows a **Session ‹name› is working in this tab's Kiro process** row, with a Stop button while that turn runs and no chat shows it; click the name to open that chat. A session name in a **Message from** row or in a reply opens that chat the same way.
 
 ## How many helpers at once
 

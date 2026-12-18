@@ -18,6 +18,7 @@ import {
 	kiroV3SessionMeta,
 	resolveKiroEngine,
 	isKiroCliCommand,
+	KIRO_HELPER_DELIVERY_LIMIT,
 } from "../kiro-v3";
 import {
 	A2UI_CAPABILITY_META_KEY,
@@ -264,9 +265,11 @@ describe("Kiro engine on custom agents (S1b)", () => {
 		expect(kiroV3SessionMeta(c)).toEqual({
 			_meta: { kiro: { modeId: "team-agent", modelId: "claude-opus-5.5" } },
 		});
+		// I480 D6: every V3 launch states the message cap.
 		expect(buildClientCapabilities(c)._meta?.kiro).toEqual({
 			hooks: { enabled: true, v2: true },
 			openExternalUrl: true,
+			settings: { sendMessage: { deliveryLimit: KIRO_HELPER_DELIVERY_LIMIT } },
 		});
 	});
 

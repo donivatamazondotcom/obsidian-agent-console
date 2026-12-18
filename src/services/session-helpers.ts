@@ -289,15 +289,91 @@ export function resolveAgentKiroEngine(
 }
 
 /**
- * Defaults for the Kiro V3 session tools when a key is not stored (I419):
- * "Start helper sessions" is on; "Find other sessions" and "Message other
- * sessions" are off.
+ * Defaults for the Kiro V3 session tools when no pick is stored (I419):
+ * Local sessions is on; Session awareness, Session messaging and the
+ * Conductor skill are off.
  */
 export const KIRO_SESSION_TOOL_DEFAULTS: Required<KiroSessionToolsSettings> = {
 	awareness: false,
 	local: true,
 	messaging: false,
+	conductor: false,
 };
+
+/** A remembered Kiro session tool (Cloud sessions is never remembered). */
+export type SessionToolKey = keyof KiroSessionToolsSettings;
+
+/**
+ * Kiro V3's config-option id for each remembered session tool (I479). The
+ * composer shows these options; a user pick is saved under the key.
+ */
+export const SESSION_TOOL_CONFIG_IDS: Record<SessionToolKey, string> = {
+	awareness: "sessionToolsAwareness",
+	local: "sessionToolsLocal",
+	messaging: "sessionToolsMessaging",
+	conductor: "sessionToolsConductor",
+};
+
+/** The remembered session tool a config-option id stands for, if any. */
+export function sessionToolKeyForConfigId(
+	configId: string,
+): SessionToolKey | undefined {
+	return (Object.keys(SESSION_TOOL_CONFIG_IDS) as SessionToolKey[]).find(
+		(k) => SESSION_TOOL_CONFIG_IDS[k] === configId,
+	);
+}
+
+/**
+ * A session tool's state in a live session (I480): the value Kiro reports
+ * for its config option when the session has that option; otherwise the
+ * value Agent Console stated on `session/new` (`statedTools`).
+ */
+export function sessionToolOn(
+	session: Pick<ChatSession, "configOptions" | "statedTools">,
+	key: SessionToolKey,
+): boolean {
+	const option = session.configOptions?.find(
+		(o) => o.id === SESSION_TOOL_CONFIG_IDS[key],
+	);
+	if (option) return option.currentValue === "on";
+	return session.statedTools?.[key] === true;
+}
+
+/**
+ * Whether Kiro offers its Conductor skill in this session (I481): it does
+ * only with Conductor, Session awareness, Local sessions and Session
+ * messaging all on (kiro-cli 3.12.1-nightly.2 probe). With no Conductor
+ * option the Kiro build has no Conductor skill, so this is false.
+ */
+export function conductorOffered(
+	session: Pick<ChatSession, "configOptions" | "statedTools">,
+): boolean {
+	const conductor = session.configOptions?.find(
+		(o) => o.id === SESSION_TOOL_CONFIG_IDS.conductor,
+	);
+	if (!conductor || conductor.currentValue !== "on") return false;
+	return (
+		sessionToolOn(session, "awareness") &&
+		sessionToolOn(session, "local") &&
+		sessionToolOn(session, "messaging")
+	);
+}
+
+/**
+ * Whether a chat's system instruction carries the helper sessions block
+ * (I480, I481): Local sessions is on, Kiro doesn't offer its Conductor
+ * skill, and the tab isn't a helper.
+ */
+export function sendsHelperBlock(
+	session: Pick<ChatSession, "configOptions" | "statedTools">,
+	isHelperTab: boolean,
+): boolean {
+	return (
+		!isHelperTab &&
+		sessionToolOn(session, "local") &&
+		!conductorOffered(session)
+	);
+}
 
 /**
  * Each session tool's effective value: the stored value when there is one,
@@ -311,6 +387,7 @@ export function effectiveKiroSessionTools(
 		awareness: tools?.awareness ?? KIRO_SESSION_TOOL_DEFAULTS.awareness,
 		local: tools?.local ?? KIRO_SESSION_TOOL_DEFAULTS.local,
 		messaging: tools?.messaging ?? KIRO_SESSION_TOOL_DEFAULTS.messaging,
+		conductor: tools?.conductor ?? KIRO_SESSION_TOOL_DEFAULTS.conductor,
 	};
 }
 
@@ -339,7 +416,39 @@ export function resolveAgentSessionTools(
 		...(on.awareness ? { awareness: true } : {}),
 		...(on.local ? { local: true } : {}),
 		...(on.messaging ? { messaging: true } : {}),
+		...(on.conductor ? { conductor: true } : {}),
 	};
+}
+
+/**
+ * Whether a new chat that states these tools gets the helper sessions block
+ * (the Settings prompt preview, I479 § 2): Local sessions is on and the
+ * four Conductor switches are not all on (§ 5).
+ */
+export function statedToolsSendHelperBlock(tools: InitialSessionTools): boolean {
+	const conductor =
+		tools.conductor === true &&
+		tools.awareness === true &&
+		tools.messaging === true;
+	return tools.local === true && !conductor;
+}
+
+/**
+ * The agent's resolved session tools with a released tab's own values on
+ * top (I479 § 1, I325): `true` adds a tool, `false` removes it, because
+ * `InitialSessionTools` carries only `true`.
+ */
+export function overlaySessionTools(
+	base: InitialSessionTools,
+	over: KiroSessionToolsSettings | undefined,
+): InitialSessionTools {
+	if (!over) return base;
+	const out: InitialSessionTools = { ...base };
+	for (const key of Object.keys(over) as SessionToolKey[]) {
+		if (over[key] === true) out[key] = true;
+		else if (over[key] === false) delete out[key];
+	}
+	return out;
 }
 
 /**
@@ -354,7 +463,10 @@ export function statedSessionTools(
 ): InitialSessionTools {
 	if (!picksAsInputs) return {};
 	const any =
-		tools.awareness === true || tools.local === true || tools.messaging === true;
+		tools.awareness === true ||
+		tools.local === true ||
+		tools.messaging === true ||
+		tools.conductor === true;
 	return any ? tools : {};
 }
 
@@ -369,6 +481,42 @@ export function setKiroSessionTool(
 	on: boolean,
 ): KiroSessionToolsSettings {
 	return { ...tools, [key]: on };
+}
+
+/**
+ * The settings update that remembers one composer session-tool pick for
+ * an agent (I479 § 1): the built-in Kiro agent's or a custom kiro-cli
+ * agent's `kiroSessionTools`. Null for any other agent.
+ */
+export function rememberSessionToolPick(
+	settings: Pick<AgentClientPluginSettings, "kiro" | "customAgents">,
+	agentId: string,
+	key: SessionToolKey,
+	on: boolean,
+): Partial<Pick<AgentClientPluginSettings, "kiro" | "customAgents">> | null {
+	if (agentId === settings.kiro.id) {
+		return {
+			kiro: {
+				...settings.kiro,
+				kiroSessionTools: setKiroSessionTool(
+					settings.kiro.kiroSessionTools,
+					key,
+					on,
+				),
+			},
+		};
+	}
+	const index = settings.customAgents.findIndex((a) => a.id === agentId);
+	if (index < 0 || !isKiroCliCommand(settings.customAgents[index].command)) {
+		return null;
+	}
+	const customAgents = settings.customAgents.slice();
+	const entry = customAgents[index];
+	customAgents[index] = {
+		...entry,
+		kiroSessionTools: setKiroSessionTool(entry.kiroSessionTools, key, on),
+	};
+	return { customAgents };
 }
 
 /**
@@ -443,8 +591,6 @@ export function buildAgentConfigWithApiKey(
 	agentSettings: BaseAgentSettings,
 	agentId: string,
 	workingDirectory: string,
-	/** The resolved session tools; `local` sets the §4 message cap. */
-	sessionTools: InitialSessionTools = {},
 ) {
 	const baseConfig = toAgentConfig(agentSettings, workingDirectory);
 
@@ -492,10 +638,9 @@ export function buildAgentConfigWithApiKey(
 		return {
 			...baseConfig,
 			kiroEngine: "v3" as const,
-			// §4 Message cap: only when helpers can start on this launch.
-			...(sessionTools.local === true
-				? { kiroDeliveryLimit: KIRO_HELPER_DELIVERY_LIMIT }
-				: {}),
+			// §4 Message cap on every V3 launch (I480 D6): a chat can turn
+			// Local sessions or Session messaging on mid-chat.
+			kiroDeliveryLimit: KIRO_HELPER_DELIVERY_LIMIT,
 			// I302: Default may fall back to V2 on a kiro-cli without V3.
 			...(followsKiroDefault(settings, agentId)
 				? { kiroEngineFollowsDefault: true as const }

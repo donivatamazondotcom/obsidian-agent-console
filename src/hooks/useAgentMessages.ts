@@ -48,6 +48,7 @@ import {
 	DEFAULT_MAX_SELECTION_LENGTH,
 } from "../services/message-sender";
 import type { HelperStatusPort } from "../services/helper-status-port";
+import { sendsHelperBlock } from "../services/session-helpers";
 import { extractErrorMessage } from "../utils/error-utils";
 import { Platform } from "obsidian";
 import {
@@ -213,6 +214,11 @@ export interface SendMessageOptions {
 	 * `isFirstMessage` when unset.
 	 */
 	sendsSystemInstruction?: boolean;
+	/**
+	 * The sending tab is a helper (`spawnedBy`). A helper never gets the
+	 * helper sessions block (I480 D7). Read at call time.
+	 */
+	isHelperTab?: boolean;
 	/** Session working directory (cwd) for the host-context briefing. */
 	workingDirectory?: string;
 	/** True vault root for the host-context vault-collaboration gate. */
@@ -1407,8 +1413,12 @@ export function useAgentMessages(
 							: undefined,
 					titleStrategy: settingsAccess.getSnapshot().titleStrategy,
 					replyLanguageName: getReplyLanguage()?.englishName ?? null,
-					// The session's own fact, not the current setting.
-					helperSessionsOn: session.helperSessionsOn === true,
+					// The session's own values at send time, not the remembered
+					// picks (I480, I481).
+					helperSessionsOn: sendsHelperBlock(
+						session,
+						options.isHelperTab === true,
+					),
 					obsidianSystemPrompt:
 						settingsAccess.getSnapshot().obsidianSystemPrompt,
 					workingDirectory: options.workingDirectory,
@@ -1638,7 +1648,8 @@ export function useAgentMessages(
 			session.sessionId,
 			session.authMethods,
 			session.promptCapabilities,
-			session.helperSessionsOn,
+			session.configOptions,
+			session.statedTools,
 			shouldConvertToWsl,
 			addMessage,
 			setErrorInfo,

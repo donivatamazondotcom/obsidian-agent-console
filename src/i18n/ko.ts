@@ -275,7 +275,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.obsidianPrompt.interactiveButtons.desc": "에이전트가 명확한 클릭 선택지를 제시하도록 유도하지만, 메시지당 토큰 사용량이 약 3-6% 증가합니다.",
 	"settings.obsidianPrompt.helperSessions.name": "도우미 세션 사용법 안내",
 	"settings.obsidianPrompt.helperSessions.desc":
-		"도우미 세션을 시작할 만한 때와 지시하는 방법을 에이전트에게 알려 줍니다. '도우미 세션 시작'을 켜고 시작한 채팅에만 전송됩니다(Kiro CLI, V3 엔진).",
+		"도우미 세션을 시작할 만한 때와 지시하는 방법을 에이전트에게 알려 줍니다. 'Local sessions'가 켜져 있으면 Kiro 채팅의 첫 메시지와 함께 전송되며, Conductor 스킬이 제공되는 경우는 제외됩니다. 도우미 탭에는 전송되지 않습니다.",
 	"settings.obsidianPrompt.respondInLanguage.name": "내 언어로 응답",
 	"settings.obsidianPrompt.respondInLanguage.desc":
 		"Agent Console가 영어가 아닐 때, 에이전트가 내 언어로 응답하고 새 탭 이름도 내 언어로 짓도록 요청합니다. 다른 언어로 쓰거나 바꿔 달라고 하면 그대로 따릅니다.",
@@ -507,12 +507,6 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 		"{parent}의 탭이 이 채팅이 실행되던 Kiro 프로세스를 중지했습니다. 메시지를 보내면 여기서 계속합니다.",
 	"chat.messages.runsInExited":
 		"이 채팅이 실행되던 {parent}의 Kiro 프로세스가 종료되었습니다. 메시지를 보내면 여기서 계속합니다.",
-	"settings.kiroSessionTools.local.name": "도우미 세션 시작",
-	"settings.kiroSessionTools.local.desc":
-		"에이전트가 도우미 세션을 시작할 수 있게 합니다. 각 도우미는 채팅 위의 도우미 목록에 표시되며, 작업 내용을 보고 중지하거나 탭으로 열 수 있습니다. 승인 요청은 해당 탭을 열기 전까지 이 채팅에 표시됩니다. 자동 허용이 꺼져 있으면 Kiro가 시작할 때마다 묻습니다. 도우미는 같은 폴더에서 작업하고 같은 파일을 편집할 수 있으며, 이 채팅에서 선택한 '항상 허용'은 도우미에도 적용됩니다. 변경 사항은 새 채팅에 적용됩니다.",
-	"settings.kiroSessionTools.messaging.name": "다른 세션에 메시지 보내기",
-	"settings.kiroSessionTools.messaging.desc":
-		"이 세션이 시작하지 않은 세션에 메시지를 보낼 수 있고, 다른 세션도 이 세션에 메시지를 보낼 수 있게 합니다. 두 세션 모두 이 설정이 켜져 있어야 합니다. 단, 도우미가 자신을 시작한 채팅에 메시지를 보낼 때는 예외입니다. 같은 Kiro 프로세스의 세션(현재는 탭과 그 도우미)과 실행 중이 아닌 세션(닫힌 탭이나 메모리를 아끼려고 잠든 탭 등)에 메시지를 보낼 수 있습니다. 깨어 있는 다른 탭에는 보낼 수 없습니다. 실행 중이 아니던 세션은 메시지를 받으면 깨어나 보낸 쪽의 Kiro 프로세스에서 한 턴을 실행하며, 이 턴은 크레딧을 사용합니다. 잠든 탭은 보낸 쪽의 프로세스에 합류해 그 턴을 보여 줍니다. 닫힌 탭은 메시지를 보낸 채팅이 아직 실행 중일 때 다시 열면 그 턴을 보여 줍니다. 그 채팅의 Kiro 프로세스가 끝난 뒤(그 채팅을 닫거나 에이전트를 다시 시작하거나, 잠들거나, 플러그인을 다시 불러오거나 Obsidian을 다시 시작한 경우)에는 다시 연 탭이 그 턴을 보여 주지 않지만, 에이전트는 기억합니다. 변경 사항은 새 채팅에 적용됩니다.",
 	"settings.helperTabLimit.name": "동시에 작업하는 도우미 최대 수",
 	"settings.helperTabLimit.desc":
 		"하나의 Kiro 프로세스에서 동시에 작업 중이거나 시작 중일 수 있는 도우미 세션 수입니다. 한도에 도달하면 Agent Console이 Kiro의 추가 시작 요청을 거절하고 채팅에 알립니다.",
@@ -642,6 +636,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 		"대기 중인 메시지(잠김) — 바꾸려면 '수정'을 사용하세요",
 	"chat.composer.sendNow": "지금 보내기",
 	"chat.composer.sendNowReason": "현재 답변을 멈추고 이 메시지를 보냅니다 ({key})",
+	"chat.composer.configOptionReason": "{name}: {description}",
 	"chat.composer.edit": "수정",
 	"chat.composer.delete": "삭제",
 	"chat.composer.mode": "모드",

@@ -34,6 +34,9 @@ import {
 	createInitialSession,
 	resolveAgentSessionTools,
 	statedSessionTools,
+	overlaySessionTools,
+	sessionToolKeyForConfigId,
+	rememberSessionToolPick,
 } from "../services/session-helpers";
 import {
 	applyLegacyValue,
@@ -249,7 +252,15 @@ export function useAgentSession(
 	 * Absent → the working directory.
 	 */
 	vaultRoot?: string,
+	/**
+	 * Whether this tab is a helper (`spawnedBy`), read at call time. A
+	 * helper's session-tool picks are never remembered for the agent (I479).
+	 */
+	isHelperTab?: () => boolean,
 ): UseAgentSessionReturn {
+	// Kept in a ref so `applyConfigOption`'s deps don't change each render.
+	const isHelperTabRef = useRef(isHelperTab);
+	isHelperTabRef.current = isHelperTab;
 	const pendingRestoredModeRef = useRef<string | undefined>(restoredModeId);
 	/**
 	 * I325: the picks a tab was running with when its process went away (idle
@@ -427,9 +438,9 @@ export function useAgentSession(
 				sessionId: null,
 				state: "initializing",
 				unmetModeRequest: undefined,
-				helperSessionsOn: false,
 				systemPromptDelivered: false,
 				needsInPromptInstruction: false,
+				statedTools: undefined,
 				agentId: agentId,
 				agentDisplayName: currentAgent.displayName,
 				authMethods: [],
@@ -477,16 +488,19 @@ export function useAgentSession(
 					return null;
 				}
 
-				// Kiro V3 session tools ([[Agent-Spawned Sessions]] § Slice (a)):
-				// live settings at call time. The same tools set the launch's
-				// message cap (§4).
-				const sessionTools = resolveAgentSessionTools(settings, agentId);
+				// I325: a released tab's own picks win over the agent's saved ones.
+				const releasedPicks = releasedPicksRef.current;
+				// Kiro V3 session tools: the agent's remembered composer picks
+				// at call time (I479), with a released tab's own on top.
+				const sessionTools = overlaySessionTools(
+					resolveAgentSessionTools(settings, agentId),
+					releasedPicks?.sessionTools,
+				);
 				const agentConfig = buildAgentConfigWithApiKey(
 					settings,
 					agentSettings,
 					agentId,
 					effectiveCwd,
-					sessionTools,
 				);
 
 				const initResult =
@@ -498,8 +512,6 @@ export function useAgentSession(
 				// Kiro CLI V3 takes the saved model / effort as session/new
 				// inputs and applies them itself, so the restore can't race a
 				// model list that arrives after the response (I217).
-				// I325: a released tab's own picks win over the agent's saved ones.
-				const releasedPicks = releasedPicksRef.current;
 				// A restored tab whose load failed starts in its own mode too (I231).
 				const restoredMode = pendingRestoredModeRef.current;
 				const savedPicks = overlayPicks(
@@ -509,14 +521,14 @@ export function useAgentSession(
 				const picksAsInputs =
 					typeof agentClient.acceptsInitialConfigPicks === "function" &&
 					agentClient.acceptsInitialConfigPicks();
-				// Tools are passed only when one resolves on (Start helper
-				// sessions does by default on V3, I419).
+				// Tools are passed only when one resolves on (Local sessions
+				// does by default on V3, I419).
 				const initialPicks = {
 					modelId: savedPicks.model,
 					effortLevel: savedPicks.thoughtLevel,
 				};
-				// The tools that actually go on session/new; the helper block is
-				// gated on these, not on the setting (statedSessionTools).
+				// The tools that actually go on session/new; the fallback for
+				// the session's own values (`sessionToolOn`, I480).
 				const stated = statedSessionTools(picksAsInputs, sessionTools);
 				// I459 B1, B2: the briefing goes as systemPrompt to agents that
 				// take it; the client leaves it out for the rest.
@@ -656,9 +668,9 @@ export function useAgentSession(
 					...prev,
 					sessionId: sessionResult.sessionId,
 					state: "ready",
-					helperSessionsOn: stated.local === true,
 					systemPromptDelivered: systemPromptSent,
 					needsInPromptInstruction: false,
+					statedTools: stated,
 					// A start that finishes after an agent switch reports nothing for
 					// the new agent: the switch already said why the prompt came back.
 					unmetModeRequest:
@@ -876,9 +888,9 @@ export function useAgentSession(
 				agentDisplayName: nextAgent.displayName,
 				sessionId: null,
 				state: "disconnected",
-				helperSessionsOn: false,
 				systemPromptDelivered: false,
 				needsInPromptInstruction: false,
+				statedTools: undefined,
 				authMethods: [],
 				availableCommands: undefined,
 				modes: undefined,
@@ -990,13 +1002,13 @@ export function useAgentSession(
 				// A reconnect has no unmet request: otherwise the first send after
 				// an idle release or a reload bounces back to the composer (I322).
 				unmetModeRequest: undefined,
-				// Agent Console didn't create this session, so it has no fact
-				// about its tools (helper-sessions block § 2).
-				helperSessionsOn: false,
 				// I459 B3: written with the sessionId it describes.
 				systemPromptDelivered: systemPrompt?.systemPromptDelivered ?? false,
 				needsInPromptInstruction:
 					systemPrompt?.needsInPromptInstruction ?? false,
+				// Agent Console didn't state this session's tools; its own
+				// config options report them (`sessionToolOn`, I480).
+				statedTools: undefined,
 				modes: finalModes ?? prev.modes,
 				models: finalModels ?? prev.models,
 				configOptions: finalConfigOptions ?? prev.configOptions,
@@ -1164,7 +1176,6 @@ export function useAgentSession(
 					agentSettings,
 					agentId,
 					effectiveCwd,
-					resolveAgentSessionTools(settings, agentId),
 				);
 				await agentClient.initialize(agentConfig);
 				ensureCurrent();
@@ -1350,6 +1361,24 @@ export function useAgentSession(
 							[s.agentId]: value,
 						},
 					});
+				}
+				// I479: a session-tool pick becomes the agent's starting value
+				// for new chats, except from a helper tab.
+				const toolKey = sessionToolKeyForConfigId(configId);
+				if (
+					persist &&
+					toolKey &&
+					changedOption &&
+					s.agentId &&
+					!(isHelperTabRef.current?.() ?? false)
+				) {
+					const update = rememberSessionToolPick(
+						settingsAccess.getSnapshot(),
+						s.agentId,
+						toolKey,
+						changedOption?.currentValue === "on",
+					);
+					if (update) void settingsAccess.updateSettings(update);
 				}
 			} catch (error) {
 				getLogger().error("Failed to set config option:", error);

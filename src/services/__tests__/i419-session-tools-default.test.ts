@@ -42,16 +42,19 @@ describe("effectiveKiroSessionTools (T1)", () => {
 			awareness: false,
 			local: true,
 			messaging: false,
+			conductor: false,
 		});
 		expect(effectiveKiroSessionTools(undefined)).toEqual({
 			awareness: false,
 			local: true,
 			messaging: false,
+			conductor: false,
 		});
 		expect(effectiveKiroSessionTools({})).toEqual({
 			awareness: false,
 			local: true,
 			messaging: false,
+			conductor: false,
 		});
 	});
 
@@ -60,16 +63,28 @@ describe("effectiveKiroSessionTools (T1)", () => {
 			awareness: false,
 			local: false,
 			messaging: false,
+			conductor: false,
 		});
 		expect(effectiveKiroSessionTools({ awareness: true, messaging: true })).toEqual({
 			awareness: true,
 			local: true,
 			messaging: true,
+			conductor: false,
 		});
 	});
 });
 
 describe("readKiroSessionTools (T2)", () => {
+	it("I479 T9: keeps conductor, and an old three-key shape reads unchanged", () => {
+		expect(readKiroSessionTools({ conductor: true, local: false })).toEqual({
+			conductor: true,
+			local: false,
+		});
+		expect(
+			readKiroSessionTools({ awareness: true, local: false, messaging: true }),
+		).toEqual({ awareness: true, local: false, messaging: true });
+	});
+
 	it("keeps false values", () => {
 		expect(readKiroSessionTools({ local: false })).toEqual({ local: false });
 		expect(readKiroSessionTools({ local: false, awareness: true })).toEqual({

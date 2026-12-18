@@ -171,9 +171,10 @@ export interface ObsidianSystemPromptContext {
 	 */
 	replyLanguageName?: string | null;
 	/**
-	 * The agent session receiving this first message was created with "Start
-	 * helper sessions" stated on its session/new (`ChatSession.helperSessionsOn`).
-	 * A session fact, never the current setting or the agent id.
+	 * The receiving session has Local sessions on and doesn't offer Kiro's
+	 * Conductor skill, and the tab isn't a helper (`sendsHelperBlock`, I480,
+	 * I481). Read from the session's own values at send time, never the
+	 * remembered picks or the agent id.
 	 */
 	helperSessions?: boolean;
 }

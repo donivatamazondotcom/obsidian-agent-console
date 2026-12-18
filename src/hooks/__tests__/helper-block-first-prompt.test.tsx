@@ -4,10 +4,15 @@
  *
  * Driven as ChatPanel wires it (the i265 harness): the real `useLazySession`,
  * `useChatActions` and `useAgentMessages`, which builds the prompt the agent
- * receives. Only the ACP, settings and vault ports are faked. The session fact
- * (`helperSessionsOn`) is set the way useAgentSession sets it: true on a
- * created session that stated "Start helper sessions", false on a load.
- * Asserts the text of the prompt on the wire (R3).
+ * receives. Only the ACP, settings and vault ports are faked. The session's
+ * tools are set the way useAgentSession sets them: `statedTools` on a created
+ * session, cleared on a load, and the session's own config options when Kiro
+ * reports them (I480). Asserts the text of the prompt on the wire (R3).
+ *
+ * I479/I480/I481 additions: T5 (Local sessions turned off in the composer
+ * before the first send), T6/T6b (Conductor), T11 (a helper tab whose own
+ * Local sessions is on). The composer write itself is pinned in
+ * helper-block-session-fact.test.ts (T1).
  */
 import { describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -64,9 +69,26 @@ function fakeClient(known: string[]) {
 	return { client, initialize: vi.fn(async () => { initialized = true; }) };
 }
 
+type OnOff = "on" | "off";
+
+function option(id: string, value: OnOff) {
+	return {
+		id,
+		name: id,
+		type: "select",
+		currentValue: value,
+		options: [
+			{ value: "on", name: "On" },
+			{ value: "off", name: "Off" },
+		],
+	};
+}
+
 interface TabOptions {
-	/** "Start helper sessions" stated on the session this tab creates. */
+	/** Local sessions stated on the session this tab creates. */
 	statesHelpers: boolean;
+	/** The session's own config options at send time (Kiro V3 reports them). */
+	optionsAtSend?: Record<string, OnOff>;
 	/** The setting at send time (the send must not read it). */
 	settingAtSend?: boolean;
 	restoredSessionId?: string | null;
@@ -79,7 +101,14 @@ function mountTab(opts: TabOptions) {
 	const wire = vi.fn(async (_sid: string, _content: PromptContent[]) => {});
 	const acp = fakeClient(opts.knownToAgent ?? []);
 	const transcript = opts.transcript ?? [];
-	const live = { sessionId: null as string | null, helperSessionsOn: false };
+	const live = {
+		sessionId: null as string | null,
+		statedTools: undefined as Record<string, boolean> | undefined,
+		configOptions: undefined as ReturnType<typeof option>[] | undefined,
+	};
+	const atSend = opts.optionsAtSend
+		? Object.entries(opts.optionsAtSend).map(([id, v]) => option(id, v))
+		: undefined;
 	const continuesRef: { current: (() => boolean) | null } = { current: null };
 	const helperTabRef: { current: HelperTabActionPorts | null } = {
 		current: opts.helperTab
@@ -109,7 +138,8 @@ function mountTab(opts: TabOptions) {
 			{ getAllFiles: () => [], readNote: vi.fn() } as unknown as AMParams[2],
 			{
 				sessionId: live.sessionId,
-				helperSessionsOn: live.helperSessionsOn,
+				statedTools: live.statedTools,
+				configOptions: live.configOptions,
 				promptCapabilities: { embeddedContext: false },
 				authMethods: [],
 			} as unknown as AMParams[3],
@@ -143,7 +173,8 @@ function mountTab(opts: TabOptions) {
 			forkFromSessionId: null,
 			acquireNewSession: async () => {
 				live.sessionId = "new-1";
-				live.helperSessionsOn = opts.statesHelpers;
+				live.statedTools = opts.statesHelpers ? { local: true } : {};
+				live.configOptions = atSend;
 				return { ok: true, sessionId: "new-1" };
 			},
 			loadExistingSession: (id) =>
@@ -155,7 +186,8 @@ function mountTab(opts: TabOptions) {
 					haveLocalHistory: () => transcript.length > 0,
 					onLoaded: (r) => {
 						live.sessionId = r.sessionId;
-						live.helperSessionsOn = false;
+						live.statedTools = undefined;
+						live.configOptions = atSend;
 					},
 					setIgnoreUpdates: () => {},
 					storedEngine: "v3",
@@ -230,5 +262,60 @@ describe("helper-sessions block on the first prompt (T7)", () => {
 		const tab = mountTab({ statesHelpers: true, settingAtSend: false });
 		await tab.send("hi");
 		expect(tab.sent(0)).toContain(HELPER_SESSIONS_BLOCK);
+	});
+
+	it("I479 T5: Local sessions turned off in the composer before the first send: no block", async () => {
+		const tab = mountTab({ statesHelpers: true, optionsAtSend: { sessionToolsLocal: "off" } });
+		await tab.send("hi");
+		expect(tab.sent(0)).toContain(INSTRUCTION);
+		expect(tab.sent(0)).not.toContain("Helper sessions are on");
+	});
+
+	it("I479 T5b: Local sessions turned on in the composer before the first send: the block", async () => {
+		const tab = mountTab({ statesHelpers: false, optionsAtSend: { sessionToolsLocal: "on" } });
+		await tab.send("hi");
+		expect(tab.sent(0)).toContain(HELPER_SESSIONS_BLOCK);
+	});
+
+	it("I481 T6: Kiro offers Conductor (all four on): no block", async () => {
+		const tab = mountTab({
+			statesHelpers: true,
+			optionsAtSend: {
+				sessionToolsLocal: "on",
+				sessionToolsAwareness: "on",
+				sessionToolsMessaging: "on",
+				sessionToolsConductor: "on",
+			},
+		});
+		await tab.send("hi");
+		expect(tab.sent(0)).toContain(INSTRUCTION);
+		expect(tab.sent(0)).not.toContain("Helper sessions are on");
+	});
+
+	it("I481 T6b: Conductor on with Session messaging off: the block stays", async () => {
+		const tab = mountTab({
+			statesHelpers: true,
+			optionsAtSend: {
+				sessionToolsLocal: "on",
+				sessionToolsAwareness: "on",
+				sessionToolsMessaging: "off",
+				sessionToolsConductor: "on",
+			},
+		});
+		await tab.send("hi");
+		expect(tab.sent(0)).toContain(HELPER_SESSIONS_BLOCK);
+	});
+
+	it("I480 T11: a helper tab whose own Local sessions is on gets no block", async () => {
+		const tab = mountTab({
+			statesHelpers: true,
+			restoredSessionId: "helper-1",
+			knownToAgent: ["helper-1"],
+			helperTab: true,
+			optionsAtSend: { sessionToolsLocal: "on" },
+		});
+		await tab.send("status?");
+		expect(tab.sent(0)).toContain(INSTRUCTION);
+		expect(tab.sent(0)).not.toContain("Helper sessions are on");
 	});
 });

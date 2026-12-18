@@ -6,6 +6,7 @@ import { registerOpenMenu, showMenuAtEvent } from "../utils/menu-registry";
 import { useTooltip } from "./shared/useTooltip";
 import { isSessionLive } from "../resolvers/send-affordance";
 import {
+	configOptionHeading,
 	deriveComposerPickers,
 	type ComposerPickers,
 } from "../resolvers/composer-pickers";
@@ -42,6 +43,8 @@ interface ToolbarDropdownProps {
 	 * second, OS-native tooltip (I199).
 	 */
 	tooltip: string;
+	/** The menu's header row; defaults to `tooltip` (I479 § 2b). */
+	heading?: string;
 	items: ToolbarDropdownItem[];
 	currentValue: string | undefined;
 	onChange: (value: string) => void;
@@ -56,6 +59,7 @@ interface ToolbarDropdownProps {
 function ToolbarDropdown({
 	label,
 	tooltip,
+	heading,
 	items,
 	currentValue,
 	onChange,
@@ -96,7 +100,7 @@ function ToolbarDropdown({
 			);
 
 			menu.addItem((menuItem) => {
-				menuItem.setTitle(tooltip).setIsLabel(true);
+				menuItem.setTitle(heading ?? tooltip).setIsLabel(true);
 			});
 
 			let lastGroupName: string | undefined;
@@ -127,7 +131,7 @@ function ToolbarDropdown({
 			// via the registerOpenMenu callback above). (I123)
 			if (!triggeredByKeyboard) buttonRef.current?.blur();
 		},
-		[items, currentValue, onChange, tooltip],
+		[items, currentValue, onChange, tooltip, heading],
 	);
 
 	const wrapperClass = `clickable-icon agent-client-toolbar-dropdown${className ? ` ${className}` : ""}`;
@@ -387,13 +391,25 @@ export function InputToolbar({
 							(it) => it.value === option.currentValue,
 						);
 						const label = currentItem?.label ?? option.name;
-						const tooltip = option.description ?? option.name;
+						// I479 § 2b: an option whose chip shows only a value
+						// ("On") names itself in its header and tooltip.
+						const heading = configOptionHeading(option);
+						const tooltip =
+							heading === null
+								? (option.description ?? option.name)
+								: option.description
+									? t("chat.composer.configOptionReason", {
+											name: heading,
+											description: option.description,
+										})
+									: heading;
 
 						return (
 							<ToolbarDropdown
 								key={option.id}
 								label={label}
 								tooltip={tooltip}
+								heading={heading ?? undefined}
 								items={items}
 								currentValue={option.currentValue}
 								onChange={(value) => {

@@ -18,7 +18,6 @@ import type AgentClientPlugin from "../plugin";
 import {
 	isKiroCliCommand,
 	readKiroEngineSetting,
-	resolveKiroEngine,
 } from "../acp/kiro-v3";
 import {
 	t,
@@ -75,10 +74,8 @@ import {
 	agentOptionsFromSettings,
 	collectAgentIdsExcept,
 	resolveUniqueAgentId,
-	resolveAgentKiroEngine,
-	effectiveKiroSessionTools,
-	setKiroSessionTool,
 	resolveAgentSessionTools,
+	statedToolsSendHelperBlock,
 } from "../services/session-helpers";
 import {
 	type BuiltInAgentKey,
@@ -87,30 +84,6 @@ import {
 import type { AntigravityAgentSettings } from "../types/agent";
 import { deriveImportPlacement } from "../utils/settings-layout";
 import { redrawPreservingScroll } from "../utils/preserve-scroll";
-
-/** The Kiro session tools rows ([[Agent-Spawned Sessions]] § Slice (a)), in order. */
-const SESSION_TOOL_ORDER = ["awareness", "local", "messaging"] as const;
-type SessionToolKey = (typeof SESSION_TOOL_ORDER)[number];
-const SESSION_TOOL_KEYS = {
-	awareness: {
-		name: "settings.kiroSessionTools.awareness.name",
-		desc: "settings.kiroSessionTools.awareness.desc",
-	},
-	local: {
-		name: "settings.kiroSessionTools.local.name",
-		desc: "settings.kiroSessionTools.local.desc",
-	},
-	messaging: {
-		name: "settings.kiroSessionTools.messaging.name",
-		desc: "settings.kiroSessionTools.messaging.desc",
-	},
-} as const;
-
-/** A session tools row's help text, with the V3 note on V2. */
-function sessionToolDesc(key: SessionToolKey, v3: boolean): string {
-	const desc = t(SESSION_TOOL_KEYS[key].desc);
-	return v3 ? desc : `${t("settings.kiroSessionTools.needsV3")} ${desc}`;
-}
 
 /**
  * One row of a built-in agent's settings page. A single row list feeds both
@@ -250,7 +223,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 		const anyAgentStartsHelpers = (): boolean => {
 			const s = this.plugin.settings;
 			return [s.kiro.id, ...s.customAgents.map((a) => a.id)].some(
-				(id) => resolveAgentSessionTools(s, id).local === true,
+				(id) => statedToolsSendHelperBlock(resolveAgentSessionTools(s, id)),
 			);
 		};
 		const hcbComposed = (
@@ -2282,33 +2255,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 	}
 
 	private kiroRows(): AgentRow[] {
-		// Session tools ([[Agent-Spawned Sessions]] § Slice (a)): enabled only
-		// on V3; the engine dropdown calls this so the rows follow it live.
-		const refreshers: Array<() => void> = [];
-		const refreshSessionTools = (): void => refreshers.forEach((r) => r());
-		const sessionToolRow = (key: SessionToolKey): AgentRow => ({
-			name: t(SESSION_TOOL_KEYS[key].name),
-			desc: t(SESSION_TOOL_KEYS[key].desc),
-			render: (setting) => {
-				setting.addToggle((toggle) => {
-					toggle
-						.setValue(
-							effectiveKiroSessionTools(this.plugin.settings.kiro.kiroSessionTools)[key],
-						)
-						.onChange(async (value) => {
-							const kiro = { ...this.plugin.settings.kiro };
-							kiro.kiroSessionTools = setKiroSessionTool(kiro.kiroSessionTools, key, value);
-							await this.plugin.settingsService.updateSettings({ kiro });
-						});
-					refreshers.push(() => {
-						const v3 = resolveKiroEngine(this.plugin.settings.kiro) === "v3";
-						toggle.setDisabled(!v3);
-						setting.setDesc(sessionToolDesc(key, v3));
-					});
-					refreshers[refreshers.length - 1]();
-				});
-			},
-		});
 		return [
 			{
 				name: t("settings.authentication.name"),
@@ -2360,14 +2306,10 @@ export class AgentClientSettingTab extends PluginSettingTab {
 										engine: readKiroEngineSetting({ engine: value }),
 									},
 								});
-								refreshSessionTools();
 							}),
 					);
 				},
 			},
-			sessionToolRow("awareness"),
-			sessionToolRow("local"),
-			sessionToolRow("messaging"),
 			{
 				name: t("settings.arguments.name2"),
 				desc: t("settings.arguments.desc2"),
@@ -3045,7 +2987,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 
 		// Kiro CLI engine row — visible only while the command is kiro-cli.
 		let kiroEngineRow: Setting | null = null;
-		let refreshSessionTools = (): void => {};
 		new Setting(blockEl)
 			.setName(t("settings.path.name6"))
 			.setDesc(t("settings.displayName.desc2"))
@@ -3059,7 +3000,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 							"agent-client-setting-hidden",
 							!isKiroCliCommand(value),
 						);
-						refreshSessionTools();
 						await this.flushSettings();
 					});
 			});
@@ -3078,7 +3018,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						const engine = readKiroEngineSetting({ engine: value });
 						if (engine === "default") delete entry.engine;
 						else entry.engine = engine;
-						refreshSessionTools();
 						await this.flushSettings();
 					}),
 			);
@@ -3086,37 +3025,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 			"agent-client-setting-hidden",
 			!isKiroCliCommand(agent.command),
 		);
-
-		// Session tools rows ([[Agent-Spawned Sessions]] § Slice (a)): shown
-		// with the engine row, enabled only when the agent resolves to V3.
-		const refreshers: Array<() => void> = [];
-		for (const key of SESSION_TOOL_ORDER) {
-			const row = new Setting(blockEl)
-				.setName(t(SESSION_TOOL_KEYS[key].name))
-				.setDesc(t(SESSION_TOOL_KEYS[key].desc))
-				.addToggle((toggle) => {
-					toggle
-						.setValue(effectiveKiroSessionTools(agent.kiroSessionTools)[key])
-						.onChange(async (value) => {
-							const entry = this.plugin.settings.customAgents[index];
-							entry.kiroSessionTools = setKiroSessionTool(entry.kiroSessionTools, key, value);
-							await this.flushSettings();
-						});
-					refreshers.push(() => {
-						const entry = this.plugin.settings.customAgents[index];
-						const v3 =
-							resolveAgentKiroEngine(this.plugin.settings, entry.id) === "v3";
-						row.settingEl.classList.toggle(
-							"agent-client-setting-hidden",
-							!isKiroCliCommand(entry.command),
-						);
-						toggle.setDisabled(!v3);
-						row.setDesc(sessionToolDesc(key, v3));
-					});
-				});
-		}
-		refreshSessionTools = () => refreshers.forEach((r) => r());
-		refreshSessionTools();
 
 		new Setting(blockEl)
 			.setName(t("settings.arguments.name6"))

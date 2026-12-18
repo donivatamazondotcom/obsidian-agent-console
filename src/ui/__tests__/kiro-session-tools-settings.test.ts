@@ -1,7 +1,7 @@
 /**
- * Session tools settings row ([[Agent-Spawned Sessions]] § Slice (a), cut
- * tests T3): the "Find other sessions" toggle follows the engine live and is
- * shown for a custom agent only while its command is kiro-cli.
+ * Kiro session tools in Settings after I479: the three toggles are gone (the
+ * composer is the only control, T8); the helper limit and Guide helper
+ * sessions rows remain.
  */
 import { describe, it, expect, vi } from "vitest";
 
@@ -324,198 +324,32 @@ function renderPane(
 }
 
 
-const AWARE = t("settings.kiroSessionTools.awareness.name");
 const ENGINE = t("settings.kiroEngine.name");
 const all = (reg: MockSetting[], name: string) =>
 	reg.filter((s) => s.name === name);
-
-describe("Find other sessions toggle (T3)", () => {
-	it("built-in Kiro: enabled on V3, disabled with the V3 note after switching to V2, live", async () => {
-		const { settings, updateSettings } = renderPane({}, { live: true });
-		const row = all(settings, AWARE)[0];
-		expect(row).toBeDefined();
-		expect(row.comps.toggle.disabled).toBe(false);
-		const engine = all(settings, ENGINE)[0];
-		await engine.comps.dropdown.onChangeCb?.("v2");
-		expect(row.comps.toggle.disabled).toBe(true);
-		expect(row.desc.startsWith(t("settings.kiroSessionTools.needsV3"))).toBe(true);
-		await engine.comps.dropdown.onChangeCb?.("v3");
-		expect(row.comps.toggle.disabled).toBe(false);
-		expect(updateSettings).toHaveBeenCalled();
-	});
-
-	it("built-in Kiro: turning it on stores awareness and off stores false (I419)", async () => {
-		const ctx = renderPane({}, { live: true });
-		const row = all(ctx.settings, AWARE)[0];
-		await row.comps.toggle.onChangeCb?.(true);
-		expect(
-			(ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools,
-		).toEqual({ awareness: true });
-		await row.comps.toggle.onChangeCb?.(false);
-		expect(
-			(ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools,
-		).toEqual({ awareness: false });
-	});
-
-	it("custom agent: shown only on a kiro-cli command, follows command and engine live, writes the value and stores false on off (I419)", async () => {
-		const ctx = renderPane(
-			{
-				customAgents: [
-					{ id: "my-kiro", displayName: "My Kiro", command: "kiro-cli", args: [], env: [] },
-				],
-			},
-			{ live: true },
-		);
-		const rows = all(ctx.settings, AWARE);
-		expect(rows.length).toBe(2);
-		// The custom agent's block: its path field (holding its command),
-		// then its engine row, then its session tools row.
-		// The built-in Kiro page has a path field with the same value, so
-		// take the last one: custom agents render after the built-in pages.
-		const pathIdx = ctx.settings.findLastIndex(
-			(x) => x.name === t("settings.path.name6") && x.comps.text?.getValue() === "kiro-cli",
-		);
-		expect(pathIdx).toBeGreaterThanOrEqual(0);
-		const after = ctx.settings.slice(pathIdx);
-		const row = after.find((x) => x.name === AWARE)!;
-		expect(row).toBeDefined();
-		expect(ctx.settings[ctx.settings.indexOf(row) - 1].name).toBe(ENGINE);
-		const customEngine = ctx.settings[ctx.settings.indexOf(row) - 1];
-		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(false);
-		expect(row.comps.toggle.disabled).toBe(false);
-		await customEngine.comps.dropdown.onChangeCb?.("v2");
-		expect(row.comps.toggle.disabled).toBe(true);
-		expect(row.desc.startsWith(t("settings.kiroSessionTools.needsV3"))).toBe(true);
-		await customEngine.comps.dropdown.onChangeCb?.("default");
-		expect(row.comps.toggle.disabled).toBe(false);
-		await row.comps.toggle.onChangeCb?.(true);
-		const agents = ctx.plugin.settings.customAgents as Array<Record<string, unknown>>;
-		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
-		expect(agents[0].kiroSessionTools).toEqual({ awareness: true });
-		await row.comps.toggle.onChangeCb?.(false);
-		expect(agents[0].kiroSessionTools).toEqual({ awareness: false });
-		// The custom agent's own path field is the one holding its command.
-		await ctx.settings[pathIdx].comps.text.onChangeCb?.("claude");
-		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(true);
-		await ctx.settings[pathIdx].comps.text.onChangeCb?.("kiro-cli");
-		expect(row.settingEl.classList.contains("agent-client-setting-hidden")).toBe(false);
-	});
-});
-
-// b3 commit 14 (§ Slice (a) UI, T3 for all three toggles; §6 the limit row).
-const LOCAL = t("settings.kiroSessionTools.local.name");
-const MESSAGING = t("settings.kiroSessionTools.messaging.name");
 const LIMIT = t("settings.helperTabLimit.name");
+const GUIDE = t("settings.obsidianPrompt.helperSessions.name");
+/** The rows I479 removed; the composer is now the only control. */
+const REMOVED = ["Find other sessions", "Start helper sessions", "Message other sessions"];
 
-describe("Start helper sessions and Message other sessions toggles (T3)", () => {
-	it("built-in Kiro: both rows follow the engine live", async () => {
-		const { settings } = renderPane({}, { live: true });
-		const local = all(settings, LOCAL)[0];
-		const messaging = all(settings, MESSAGING)[0];
-		expect(local).toBeDefined();
-		expect(messaging).toBeDefined();
-		expect(local.comps.toggle.disabled).toBe(false);
-		const engine = all(settings, ENGINE)[0];
-		await engine.comps.dropdown.onChangeCb?.("v2");
-		expect(local.comps.toggle.disabled).toBe(true);
-		expect(messaging.comps.toggle.disabled).toBe(true);
-		expect(local.desc.startsWith(t("settings.kiroSessionTools.needsV3"))).toBe(true);
-		await engine.comps.dropdown.onChangeCb?.("v3");
-		expect(messaging.comps.toggle.disabled).toBe(false);
+describe("I479 T8: Settings has no session-tool rows", () => {
+	it("built-in Kiro and a custom kiro-cli agent show no session-tool rows; the engine row stays", () => {
+		const ctx = renderPane({
+			customAgents: [
+				{ id: "my-kiro", displayName: "My Kiro", command: "kiro-cli", args: [], env: [] },
+			],
+		});
+		for (const name of REMOVED) expect(all(ctx.settings, name)).toEqual([]);
+		expect(all(ctx.settings, ENGINE).length).toBe(2);
 	});
 
-	it("built-in Kiro: each toggle writes only its own key; off is stored as false (I419)", async () => {
-		const ctx = renderPane({}, { live: true });
-		const tools = () => (ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools;
-		await all(ctx.settings, AWARE)[0].comps.toggle.onChangeCb?.(true);
-		await all(ctx.settings, LOCAL)[0].comps.toggle.onChangeCb?.(true);
-		await all(ctx.settings, MESSAGING)[0].comps.toggle.onChangeCb?.(true);
-		expect(tools()).toEqual({ awareness: true, local: true, messaging: true });
-		await all(ctx.settings, AWARE)[0].comps.toggle.onChangeCb?.(false);
-		expect(tools()).toEqual({ awareness: false, local: true, messaging: true });
-		await all(ctx.settings, LOCAL)[0].comps.toggle.onChangeCb?.(false);
-		await all(ctx.settings, MESSAGING)[0].comps.toggle.onChangeCb?.(false);
-		expect(tools()).toEqual({ awareness: false, local: false, messaging: false });
-	});
-
-	it("I419 T5: with nothing stored, Start helper sessions renders on and the other two off", () => {
-		const ctx = renderPane({}, { live: true });
-		expect(all(ctx.settings, LOCAL)[0].comps.toggle.getValue()).toBe(true);
-		expect(all(ctx.settings, MESSAGING)[0].comps.toggle.getValue()).toBe(false);
-		expect(all(ctx.settings, AWARE)[0].comps.toggle.getValue()).toBe(false);
-		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
-	});
-
-	it("I419 T5: turning Start helper sessions off writes only local: false and renders off after", async () => {
-		const ctx = renderPane({}, { live: true });
-		await all(ctx.settings, LOCAL)[0].comps.toggle.onChangeCb?.(false);
-		expect(
-			(ctx.plugin.settings.kiro as { kiroSessionTools?: unknown }).kiroSessionTools,
-		).toEqual({ local: false });
-		const again = renderPane(
-			{ kiro: { ...(ctx.plugin.settings.kiro as object), kiroSessionTools: { local: false } } },
-			{ live: true },
+	it("Most helpers working at once and Guide helper sessions remain", () => {
+		const ctx = renderPane();
+		expect(all(ctx.settings, LIMIT).length).toBe(1);
+		expect(all(ctx.settings, GUIDE).length).toBe(1);
+		expect(all(ctx.settings, GUIDE)[0].desc).toBe(
+			"Tells the agent when helper sessions are worth starting and how to brief them. Sent with a Kiro chat's first message when Local sessions is on, unless the Conductor skill is offered. Not sent to helper tabs.",
 		);
-		expect(all(again.settings, LOCAL)[0].comps.toggle.getValue()).toBe(false);
-	});
-
-	it("I419 L6: a custom kiro-cli agent with nothing stored renders on/off/off, and its stored off survives a reload", async () => {
-		const ctx = renderPane(
-			{
-				customAgents: [
-					{ id: "my-kiro", displayName: "My Kiro", command: "kiro-cli", args: [], env: [] },
-				],
-			},
-			{ live: true },
-		);
-		// Index 1 is the custom agent's row; the built-in Kiro rows come first.
-		const local = all(ctx.settings, LOCAL)[1];
-		expect(local.comps.toggle.getValue()).toBe(true);
-		expect(all(ctx.settings, MESSAGING)[1].comps.toggle.getValue()).toBe(false);
-		expect(all(ctx.settings, AWARE)[1].comps.toggle.getValue()).toBe(false);
-		await local.comps.toggle.onChangeCb?.(false);
-		const agents = ctx.plugin.settings.customAgents as Array<Record<string, unknown>>;
-		expect(agents[0].kiroSessionTools).toEqual({ local: false });
-		const reloaded = normalizeRawSettings(
-			{ kiroEngineDefaultMigrated: true, customAgents: structuredClone(agents) },
-			DEFAULT_SETTINGS,
-			(_d: string, _f: string, current: string) => current,
-		);
-		expect(reloaded.customAgents[0].kiroSessionTools).toEqual({ local: false });
-		const again = renderPane({ customAgents: reloaded.customAgents }, { live: true });
-		expect(all(again.settings, LOCAL)[1].comps.toggle.getValue()).toBe(false);
-	});
-
-	it("the helper toggle's help text says where helpers show and that Always allow applies to them", () => {
-		const { settings } = renderPane({}, { live: true });
-		const desc = all(settings, LOCAL)[0].desc;
-		expect(desc).toContain("Helpers list above the chat");
-		expect(desc).toContain("'Always allow'");
-	});
-
-	it("custom agent: both rows write the agent's own keys and hide off kiro-cli", async () => {
-		const ctx = renderPane(
-			{
-				customAgents: [
-					{ id: "my-kiro", displayName: "My Kiro", command: "kiro-cli", args: [], env: [], kiroSessionTools: { awareness: true } },
-				],
-			},
-			{ live: true },
-		);
-		const local = all(ctx.settings, LOCAL).at(-1)!;
-		const messaging = all(ctx.settings, MESSAGING).at(-1)!;
-		expect(all(ctx.settings, LOCAL)).toHaveLength(2);
-		await local.comps.toggle.onChangeCb?.(true);
-		await messaging.comps.toggle.onChangeCb?.(true);
-		const agents = ctx.plugin.settings.customAgents as Array<Record<string, unknown>>;
-		expect(agents[0].kiroSessionTools).toEqual({ awareness: true, local: true, messaging: true });
-		expect(ctx.plugin.settings.kiro).not.toHaveProperty("kiroSessionTools");
-		const pathIdx = ctx.settings.findLastIndex(
-			(x) => x.name === t("settings.path.name6") && x.comps.text?.getValue() === "kiro-cli",
-		);
-		await ctx.settings[pathIdx].comps.text.onChangeCb?.("claude");
-		expect(local.settingEl.classList.contains("agent-client-setting-hidden")).toBe(true);
-		expect(messaging.settingEl.classList.contains("agent-client-setting-hidden")).toBe(true);
 	});
 });
 

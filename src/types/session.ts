@@ -285,21 +285,21 @@ export interface ChatSession {
 	unmetModeRequest?: string;
 
 	/**
-	 * This agent session was created by Agent Console with "Start helper
-	 * sessions" stated on its session/new
-	 * ([[Obsidian System Prompt – helper sessions block]] § 2). Written with
-	 * `sessionId` by createSession; false after a load, a resume or an agent
-	 * switch (Agent Console didn't state that session's tools). Gates the
-	 * helper-sessions system prompt block.
+	 * The Kiro V3 session tools Agent Console stated on this session's
+	 * session/new ([[Obsidian System Prompt – helper sessions block]] § 2).
+	 * Written with `sessionId` by createSession; cleared when a start begins,
+	 * after a load and on an agent switch (Agent Console didn't state that
+	 * session's tools). The fallback for `sessionToolOn` when the session
+	 * reports no config option for a tool (I480).
 	 */
-	helperSessionsOn?: boolean;
+	statedTools?: KiroSessionToolsSettings;
 
 	/**
 	 * I459 B3: the request that bound this `sessionId` (new, load, resume or
 	 * server fork) carried `systemPrompt` and wasn't retried without it, so
 	 * the agent already has the Obsidian briefing and the first send leaves
 	 * out `<obsidian_system_instruction>`. Written with `sessionId`; reset at
-	 * every session start and agent switch, like `helperSessionsOn`.
+	 * every session start and agent switch, like `statedTools`.
 	 */
 	systemPromptDelivered?: boolean;
 
@@ -431,6 +431,7 @@ import type {
 	SpawnTask,
 } from "./chat";
 import type { ErrorInfo, ProcessError } from "./errors";
+import type { KiroSessionToolsSettings } from "./agent";
 
 // ============================================================================
 // Base Type

@@ -13,6 +13,11 @@
  *   selectors stay hidden even when no config option has a second choice.
  * - Otherwise, a legacy selector shows when its list has more than one entry
  *   and the composer has a change handler for it.
+ * - An option in `HIDDEN_WHEN_OFF_CONFIG_OPTION_IDS` shows only while the
+ *   session reports it on, so the user can turn it off (I479 § 3).
+ * - An option that isn't the agent's mode, model or effort names itself in
+ *   its menu header and tooltip (`configOptionHeading`, I479 § 2b); its chip
+ *   still shows the current value.
  *
  * `matchesOptionKind` is the one place that decides whether a config option is
  * the agent's mode, model or effort (by id or by category). Every reader of
@@ -53,6 +58,34 @@ export interface ComposerPickersInput {
 	canChangeModel: boolean;
 }
 
+/**
+ * Config options shown only while on (I479 § 3): Kiro V3's Cloud sessions,
+ * whose helpers run in a cloud sandbox the Helpers list and tab model don't
+ * support yet.
+ */
+export const HIDDEN_WHEN_OFF_CONFIG_OPTION_IDS: ReadonlySet<string> = new Set([
+	"sessionToolsCloud",
+]);
+
+/**
+ * The name a config option's menu header and tooltip show (I479 § 2b): the
+ * option's own name for options that aren't the agent's mode, model or
+ * effort, whose chip shows only a value such as "On". Null for those three,
+ * which keep today's header and tooltip.
+ */
+export function configOptionHeading(
+	option: Pick<SessionConfigOption, "id" | "category" | "name">,
+): string | null {
+	if (
+		matchesOptionKind(option, "mode") ||
+		matchesOptionKind(option, "model") ||
+		matchesOptionKind(option, "thought_level")
+	) {
+		return null;
+	}
+	return option.name;
+}
+
 export function matchesOptionKind(
 	option: Pick<SessionConfigOption, "id" | "category">,
 	kind: OptionKind,
@@ -66,7 +99,9 @@ export function deriveComposerPickers(
 	const configOptions = input.configOptions;
 	if (configOptions && configOptions.length > 0) {
 		const shown = configOptions.filter(
-			(o) => flattenConfigSelectOptions(o.options).length > 1,
+			(o) =>
+				flattenConfigSelectOptions(o.options).length > 1 &&
+				!(HIDDEN_WHEN_OFF_CONFIG_OPTION_IDS.has(o.id) && o.currentValue !== "on"),
 		);
 		return {
 			source: "config",

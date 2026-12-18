@@ -15,6 +15,8 @@ import { flattenConfigSelectOptions } from "../types/session";
 import type { AcpClient } from "../acp/acp-client";
 import type { AgentClientPluginSettings } from "../plugin";
 import { matchesOptionKind } from "../resolvers/composer-pickers";
+import type { KiroSessionToolsSettings } from "../types/agent";
+import { SESSION_TOOL_CONFIG_IDS, type SessionToolKey } from "./session-helpers";
 
 // ============================================================================
 // Legacy Config Helpers
@@ -80,6 +82,12 @@ export interface SavedConfigPicks {
 	model?: string;
 	thoughtLevel?: string;
 	mode?: string;
+	/**
+	 * A released tab's own Kiro V3 session tools (I479 § 1). Only live
+	 * picks carry it; the agent's remembered tools come from
+	 * `resolveAgentSessionTools`, and `restoreConfigOptions` ignores it.
+	 */
+	sessionTools?: KiroSessionToolsSettings;
 }
 
 /**
@@ -129,10 +137,18 @@ export function livePicksOf(
 	const current = (category: string) =>
 		session.configOptions?.find((o) => o.category === category)
 			?.currentValue || undefined;
+	const sessionTools: KiroSessionToolsSettings = {};
+	for (const key of Object.keys(SESSION_TOOL_CONFIG_IDS) as SessionToolKey[]) {
+		const option = session.configOptions?.find(
+			(o) => o.id === SESSION_TOOL_CONFIG_IDS[key],
+		);
+		if (option) sessionTools[key] = option.currentValue === "on";
+	}
 	return {
 		model: current("model") ?? (session.models?.currentModelId || undefined),
 		thoughtLevel: current("thought_level"),
 		mode: current("mode") ?? (session.modes?.currentModeId || undefined),
+		...(Object.keys(sessionTools).length > 0 ? { sessionTools } : {}),
 	};
 }
 
@@ -146,6 +162,9 @@ export function overlayPicks(
 		model: over.model ?? base.model,
 		thoughtLevel: over.thoughtLevel ?? base.thoughtLevel,
 		mode: over.mode ?? base.mode,
+		...(over.sessionTools ?? base.sessionTools
+			? { sessionTools: over.sessionTools ?? base.sessionTools }
+			: {}),
 	};
 }
 
@@ -160,7 +179,7 @@ export function dropPendingPick(
 ): void {
 	const picks = pending.get(sessionId);
 	if (!picks) return;
-	const key = (Object.keys(PICK_CATEGORY) as Array<keyof SavedConfigPicks>).find(
+	const key = (Object.keys(PICK_CATEGORY) as PickCategoryKey[]).find(
 		(k) => PICK_CATEGORY[k] === category,
 	);
 	if (!key || picks[key] === undefined) return;
@@ -272,8 +291,11 @@ export function findUnofferedModel(
 	};
 }
 
+/** The saved picks that map to one config-option category. */
+type PickCategoryKey = Exclude<keyof SavedConfigPicks, "sessionTools">;
+
 /** Config-option category for each saved pick. */
-const PICK_CATEGORY: Record<keyof SavedConfigPicks, string> = {
+const PICK_CATEGORY: Record<PickCategoryKey, string> = {
 	model: "model",
 	thoughtLevel: "thought_level",
 	mode: "mode",

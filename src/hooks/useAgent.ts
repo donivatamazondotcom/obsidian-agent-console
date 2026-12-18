@@ -175,6 +175,8 @@ export function useAgent(
 	restoredModeId?: string,
 	/** I459 B2: the vault root, for the briefing sent as systemPrompt. */
 	vaultRoot?: string,
+	/** Whether this tab is a helper, read at call time (I479). */
+	isHelperTab?: () => boolean,
 ): UseAgentReturn {
 	// ============================================================
 	// Shared Error State
@@ -195,6 +197,7 @@ export function useAgent(
 		initialModeRequest,
 		restoredModeId,
 		vaultRoot,
+		isHelperTab,
 	);
 
 	const agentMessages = useAgentMessages(
