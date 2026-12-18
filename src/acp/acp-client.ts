@@ -810,15 +810,16 @@ export class AcpClient {
 		});
 		const output = stdoutStream(stdout, (reason) => {
 			this.logger.error(`${agentLabel}: stopped reading the agent:`, reason);
-			// I459 A3/A5: record why, then take the one teardown path
-			// (#286, I211). connection.closed reaches it too; the
-			// process-identity guard makes the second call a no-op.
+			// I459 A3/A5: record why only. The SDK still dispatches the
+			// messages it parsed before the bad line and then settles
+			// connection.closed, whose watcher takes the one teardown path
+			// (#286, I211). Reaping here would retire this connection's
+			// callbacks first and drop those messages.
 			this.recordConnectionLoss(
 				agentProcess,
 				{ id: config.id, name: config.displayName },
 				reason,
 			);
-			this.reconcileProcessGone(agentProcess);
 		});
 
 		this.logger.log(
