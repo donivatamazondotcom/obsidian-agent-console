@@ -24,6 +24,7 @@ import {
 	readSpawnLink,
 	readSpawnPermission,
 	readToolCallClose,
+	readKiroOutputId,
 	type KiroSessionNotifyParams,
 	type KiroSessionsChangedParams,
 } from "./kiro-session-parsers";
@@ -1560,10 +1561,13 @@ export class AcpHandler {
 			case "agent_message_chunk":
 			case "agent_thought_chunk":
 				if (update.content.type === "text") {
+					// I429: the per-output marker, read on V3 only (probed there).
+					const outputId = this.isKiroV3() ? readKiroOutputId(update._meta) : null;
 					emit({
 						type: update.sessionUpdate,
 						sessionId,
 						text: update.content.text,
+						...(outputId !== null ? { outputId } : {}),
 					});
 				}
 				break;

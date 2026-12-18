@@ -576,6 +576,10 @@ export function useAgentMessages(
 		// Chat Timestamps: one clock read per flush, passed into the updater
 		// (which React may call twice), never read inside it.
 		const now = Date.now();
+		// I429: the tracker of the turn these updates belong to, taken now.
+		// React may run the updater after a turn end or load has replaced
+		// the ref with a new tracker.
+		const continuity = streamContinuityRef.current;
 
 		setMessages((prev) => {
 			let result = prev;
@@ -584,7 +588,7 @@ export function useAgentMessages(
 					result,
 					queued.update,
 					toolCallIndexRef.current,
-					streamContinuityRef.current,
+					continuity,
 					{
 						now: queued.arrivedAt ?? now,
 						lastUpdateBefore: queued.lastUpdateBefore,
@@ -597,6 +601,10 @@ export function useAgentMessages(
 
 	/** The turn is over: content between turns gets no gap stamp. */
 	const resetTurnClocks = useCallback((): void => {
+		// I429: a new tracker, so no later chunk continues this turn's block
+		// past a row. Replaced, never mutated: a flush queued before this
+		// keeps the tracker it took.
+		streamContinuityRef.current = createStreamContinuity();
 		lastUpdateAtRef.current = null;
 		heldChunkRef.current = null;
 		hasUpdateRef.current = false;
@@ -1081,6 +1089,8 @@ export function useAgentMessages(
 
 	const setIgnoreUpdates = useCallback((ignore: boolean): void => {
 		ignoreUpdatesRef.current = ignore;
+		// I429: a load starts a new block; replaced, never mutated.
+		if (ignore) streamContinuityRef.current = createStreamContinuity();
 	}, []);
 
 	/** Discard any pending batched updates and reset the streaming flag. */

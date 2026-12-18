@@ -13,7 +13,7 @@ import {
 	type A2uiBubbleContext,
 	type NotifyRowScrollPorts,
 } from "./MessageBubble";
-import { findFoldedAnchors } from "../resolvers/notify-row";
+import { findFoldedAnchors, findStreamingMessageIndex } from "../resolvers/notify-row";
 import { TimeStamp, useStampHoverAges } from "./TimeStamp";
 import { deriveTurnEndStamp } from "../resolvers/turn-end-stamp";
 import { findTurnStampCarriers, isTurnPrompt } from "../resolvers/turn-prompt";
@@ -539,6 +539,8 @@ export function MessageList({
 	// I422 §2: an anchor right after a notify row folds into that row; the
 	// anchor keeps its (empty) row element so jump targets that name it work.
 	const foldedAnchors = findFoldedAnchors(messages);
+	// I429: the reply may stream into a message above rows from other sessions.
+	const streamingIndex = isSending ? findStreamingMessageIndex(messages) : -1;
 	let currentPrompt: ChatMessage | null = null;
 	// Chat Timestamps PR 3: the latest prompt's turn is live while sending,
 	// so its tool rows tick. Found by one backward scan before the pass.
@@ -602,11 +604,7 @@ export function MessageList({
 							terminalClient={terminalClient}
 							onApprovePermission={onApprovePermission}
 							a2ui={a2ui}
-							a2uiIsStreamingTurn={
-								isSending &&
-								messageIndex === messages.length - 1 &&
-								message.role === "assistant"
-							}
+							a2uiIsStreamingTurn={messageIndex === streamingIndex}
 							a2uiMessageIndex={messageIndex}
 							toolRunState={toolRunState}
 							foldedTurnAt={foldedTurnAt}

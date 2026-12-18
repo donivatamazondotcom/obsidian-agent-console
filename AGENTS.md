@@ -51,7 +51,7 @@ src/
 │   ├── permission-handler.ts    # Permission queue, auto-approve, Promise resolution
 │   ├── engine-turn.ts           # Agent-Spawned Sessions §3: pure reducer for engine-started turns from Kiro V3 turn markers (turn_start/turn_end by turnId), prompt and load windows, Stop vs settle
 │   ├── helper-sessions.ts       # Agent-Spawned Sessions §1/§8: pure helper registry (current turn, interactions, spawns, links, isWorking, owed replies for I415's no-reply row and the agent's no-reply count), bounded pending queue, decideUnownedTurnStart
-│   ├── kiro-session-parsers.ts  # Kiro V3 session-tool wire shapes: turn/interaction markers, spawn link and permission, _kiro/session/notify, _kiro/sessions/changed parsers
+│   ├── kiro-session-parsers.ts  # Kiro V3 session-tool wire shapes: turn/interaction markers, spawn link and permission, _kiro/session/notify, _kiro/sessions/changed parsers; readKiroOutputId (per-output chunk ID, I429)
 │   ├── stop-kind.ts             # toTurnStopKind — ACP StopReason → TurnStopKind at the acp/ edge; an unknown or missing value maps to `unknown` (Tab Attention States)
 │   ├── process-teardown.ts      # teardownProcessTree — single owner of agent teardown (I211): snapshot tree, stdin EOF, group SIGTERM, grace, SIGKILL snapshot survivors incl. own-group MCP servers
 │   └── terminal-handler.ts      # Terminal process create/output/kill; per-terminal timing (last output, exit, release) for tool-row times
@@ -92,7 +92,7 @@ src/
 │   ├── agent-packages.ts        # Built-in agent install metadata (npm package, docs setup slug, install-command form) — single source of truth
 │   ├── builtin-agents.ts        # The one list of built-in agents (settings keys in presentation order) + ids and the per-agent detection input key (`detectionInputKey`) derived from it (I313); type-only imports, so the normalizer can use it
 │   ├── session-state.ts         # Session state updates (legacy mode/model, config restore)
-│   ├── message-state.ts         # Message array transforms (upsert, merge, streaming apply); replayed user text is stripped of injected blocks here (I222)
+│   ├── message-state.ts         # Message array transforms (upsert, merge, streaming apply); replayed user text is stripped of injected blocks here (I222); an open text or thought block continues past rows from other sessions (findOpenBlockBehindRows, I429), unless Kiro V3's output ID says a new model output began
 │   ├── message-sender.ts        # Prompt preparation + sending (pure functions)
 │   ├── carried-over-preview.ts  # Cross-agent carry-over preview builder (pure)
 │   ├── carry-over-builder.ts    # Carry-over transcript + content blocks for an agent switch or a fallback to a new session (pure)
@@ -287,7 +287,7 @@ src/
 │   ├── composer-menu.ts            # deriveComposerMenuState — the composer right-click menu's enabled states (Cut/Copy need a selection, edits need an unlocked composer) + the macOS Look up text
 │   ├── paste-and-send.ts           # Paste and send: decidePasteAndSend (setup / locked / insert), insertAtSelection, PastePoint + pastePointForPress / pasteRange (where the text lands after a contextual click)
 │   ├── notification-cleanup.ts     # decideNotificationCleanup — what a notification cleanup pass does: defer until an app-wide quiet minute since the latest posting, else remove superseded/orphaned entries and evict FIFO overflow; clampDelay + parseSharedTimestamp (I52 round 9)
-│   ├── notify-row.ts               # I422 folded helper results: deriveNotifyExcerpt (one-line excerpt + whether there's more), findFoldedAnchors (an engine-turn anchor right after a notify row folds into it), resolveSessionToken + createSessionNameResolver (session IDs in code spans → helper names)
+│   ├── notify-row.ts               # I422 folded helper results: deriveNotifyExcerpt (one-line excerpt + whether there's more), findFoldedAnchors (an engine-turn anchor right after a notify row folds into it), resolveSessionToken + createSessionNameResolver (session IDs in code spans → helper names); isPassThroughRow + findStreamingMessageIndex (I429: rows from other sessions an open text block continues past, and the message the reply streams into)
 │   ├── notify-gate.ts              # shouldNotifySystem — pure resolver: should an OS notification fire for a backgrounded panel; gates on the flush signal, not an instantaneous focus read (I168)
 │   ├── process-hold.ts             # decideProcessHold — pure resolver: may this tab hold an agent process now (active / busy / warm → hold; idle 1 h with a live session → release; no session: fresh / fork → hold, background restored → defer). Shared owner for eager init (I208) and idle release (I209)
 │   ├── prompt-target.ts            # resolvePromptTarget — where a quick prompt lands: a different agent or mode than the tab → new tab set up that way, else in place; agent/mode matched by id or display name
