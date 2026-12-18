@@ -198,6 +198,18 @@ describe("I470 a superseded reconnect sends and binds nothing", () => {
 		expect(result).toMatchObject({ ok: false, failure: "superseded" });
 	});
 
+	it("an attached (§2 Adopt) load that rejects after the supersession → superseded", async () => {
+		const c = gatedClient({ initialized: true });
+		c.client.isAttached = () => true;
+		const r = start(c);
+		await flush();
+		r.supersede();
+		c.load.reject(new Error("ACP connection closed"));
+		const result = await r.result;
+		expect(r.onLoaded).not.toHaveBeenCalled();
+		expect(result).toMatchObject({ ok: false, failure: "superseded" });
+	});
+
 	it("without stillCurrent the flow loads and binds as before", async () => {
 		const c = gatedClient({ initialized: true });
 		const r = start(c, { stillCurrent: undefined });
@@ -316,7 +328,7 @@ describe("I470 useLazySession: a reset supersedes the kept-ID load", () => {
 	});
 
 	it("isReconnecting is false during the typing debounce and during a fork", async () => {
-		const typing = mount({ restoredSessionId: null } as Partial<UseLazySessionOptions>);
+		const typing = mount();
 		act(() => {
 			typing.hook.result.current.onComposerChange("h");
 		});
