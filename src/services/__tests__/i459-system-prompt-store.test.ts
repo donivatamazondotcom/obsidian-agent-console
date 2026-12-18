@@ -184,3 +184,34 @@ describe("I459 B4 review M2: the record marks a session that got systemPrompt", 
 		expect(moved?.systemPromptSessionId).toBeUndefined();
 	});
 });
+
+describe("I459 review r2 M1: the real turn save writes the record marker", () => {
+	it("recordTurnSave with systemPromptAtBind sets systemPromptSessionId", async () => {
+		const port = fakePort();
+		const store = new SessionStore(port);
+		await store.recordTurnSave({
+			sessionId: "sess_1",
+			agentId: "claude",
+			cwd: "/v",
+			messages: [
+				{ id: "m1", role: "user", content: [{ type: "text", text: "Hi" }], timestamp: new Date(), sentAt: 1 },
+			] as unknown as Parameters<SessionStore["recordTurnSave"]>[0]["messages"],
+			turnEnded: true,
+			systemPromptAtBind: true,
+		});
+		expect(port.sessions[0].systemPromptSessionId).toBe("sess_1");
+	});
+});
+
+describe("I459 review r2 L9: the record marker is validated when saved chats load", () => {
+	it("drops a non-string systemPromptSessionId", async () => {
+		const { normalizeSavedSessions } = await import("../session-record");
+		const warns: string[] = [];
+		const [r] = normalizeSavedSessions(
+			[{ recordId: "r", sessionId: "s", agentId: "claude", cwd: "/v", title: "t", createdAt: "x", updatedAt: "x", systemPromptSessionId: 5 }],
+			(m) => warns.push(m),
+		);
+		expect(r.systemPromptSessionId).toBeUndefined();
+		expect(warns.some((w) => w.includes("systemPromptSessionId"))).toBe(true);
+	});
+});

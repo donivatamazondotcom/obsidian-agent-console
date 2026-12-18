@@ -914,10 +914,10 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.toolCall.resultAudioLabel": "ツールからの音声",
 	"chat.toolCall.imageNotShown": "画像（{mime}）は表示されません",
 	"chat.toolCall.audioNotShown": "音声（{mime}）は再生されません",
-	"chat.toolCall.imageNotSaved": "画像は保存されていません（{size} MB）",
-	"chat.toolCall.audioNotSaved": "音声は保存されていません（{size} MB）",
+	"chat.toolCall.imageNotSaved": "画像は保存されていません（{size} MB）",
+	"chat.toolCall.audioNotSaved": "音声は保存されていません（{size} MB）",
 	"chat.toolCall.unknownFileType": "不明な形式",
-	"chat.toolCall.sizeBytes": "{count} バイト",
+	"chat.toolCall.sizeBytes": "{count} バイト",
 	"chat.mcpBanner.toolFailed":
 		"サーバーにサインインしていないため、このツールは失敗しました。",
 	"chat.mcpBanner.toolFailedOpens":

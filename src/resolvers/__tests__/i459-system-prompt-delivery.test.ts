@@ -129,6 +129,18 @@ describe("I459 B4: systemPromptForReconnect", () => {
 		});
 	});
 
+	it("review r2 M2: no entry but the record marks the session → a fresh compose", () => {
+		expect(
+			systemPromptForReconnect({
+				saved: undefined,
+				cwd: "/v",
+				vaultRoot: "/v",
+				compose: () => "fresh",
+				boundWithSystemPrompt: true,
+			}),
+		).toEqual({ kind: "recomposed", value: { text: "fresh", cwd: "/v", vaultRoot: "/v" } });
+	});
+
 	it("no entry → nothing", () => {
 		expect(
 			systemPromptForReconnect({ saved: undefined, cwd: "/v", vaultRoot: "/v", compose: () => "x" }),

@@ -212,6 +212,7 @@ export class SessionStore {
 				kiroEngine: params.kiroEngine,
 				turnEnded: params.turnEnded === true,
 				helperSyncedTo: params.helperSyncedTo,
+				systemPromptAtBind: params.systemPromptAtBind === true,
 			});
 			if (write) await this.port.saveSession(write);
 			return recordId;

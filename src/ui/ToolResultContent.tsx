@@ -25,6 +25,7 @@ import { t } from "../i18n";
 import {
 	openResourceLink,
 	resolveResourceLink,
+	vaultRootOf,
 } from "../utils/resource-link";
 
 /** Image types rendered inline. SVG is left out on purpose. */
@@ -247,9 +248,11 @@ function LinkBlock({
 	vaultPath: string;
 }) {
 	const label = block.title || block.name;
+	// One vault root for rendering and for the click (review r2 L5).
+	const root = vaultRootOf(app) ?? (vaultPath || null);
 	const target = useMemo(
-		() => resolveResourceLink(block.uri, vaultPath || null),
-		[block.uri, vaultPath],
+		() => resolveResourceLink(block.uri, root),
+		[block.uri, root],
 	);
 	if (target.kind === "none") {
 		return (
@@ -262,10 +265,17 @@ function LinkBlock({
 		<div className="agent-client-tool-result-line">
 			<a
 				className="agent-client-tool-result-link"
-				href={target.kind === "external" ? target.url : block.uri}
+				// A vault note opens through openResourceLink only, so a
+				// middle-click can't hand a file:// URI to the OS (review r2 L5).
+				href={target.kind === "external" ? target.url : "#"}
 				onClick={(e) => {
 					e.preventDefault();
-					openResourceLink(app, block.uri);
+					openResourceLink(app, block.uri, root);
+				}}
+				onAuxClick={(e) => {
+					if (e.button !== 1) return;
+					e.preventDefault();
+					openResourceLink(app, block.uri, root);
 				}}
 			>
 				{label}

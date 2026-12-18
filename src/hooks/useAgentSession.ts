@@ -1041,6 +1041,12 @@ export function useAgentSession(
 				vaultRoot: vaultRoot ?? cwd,
 				// Agent Console states no helper tools on a reconnect.
 				compose: () => composeBriefing(cwd, false),
+				boundWithSystemPrompt:
+					settingsAccess
+						.getSnapshot()
+						.savedSessions?.some(
+							(s) => s.systemPromptSessionId === sessionId,
+						) === true,
 			}),
 		[settingsAccess, vaultRoot, composeBriefing],
 	);

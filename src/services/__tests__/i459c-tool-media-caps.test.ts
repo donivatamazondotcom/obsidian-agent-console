@@ -94,7 +94,7 @@ describe("I459 C4: media caps in saved transcripts", () => {
 		];
 		const { written, restored } = await roundTrip(live);
 		const [big, edge] = blocksOf(restored);
-		expect(big).toEqual({ type: "image", mimeType: "image/png", omittedBytes: 2 * MB + 1 });
+		expect(big).toEqual({ type: "image", mimeType: "image/png", omittedBytes: Math.floor(((2 * MB + 1) * 3) / 4) });
 		expect(edge.type === "audio" && edge.data?.length).toBe(2 * MB);
 		expect(written.includes("BBBB")).toBe(false);
 		// The live transcript keeps its data.
@@ -120,7 +120,7 @@ describe("I459 C4: media caps in saved transcripts", () => {
 			true,
 			true,
 		]);
-		expect(blocks[0]).toEqual({ type: "image", mimeType: "image/png", omittedBytes: size });
+		expect(blocks[0]).toEqual({ type: "image", mimeType: "image/png", omittedBytes: Math.floor((size * 3) / 4) });
 	});
 
 	it("text results and other blocks are saved unchanged", async () => {

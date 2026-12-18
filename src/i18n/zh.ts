@@ -879,10 +879,10 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.toolCall.resultAudioLabel": "工具返回的音频",
 	"chat.toolCall.imageNotShown": "图片（{mime}）未显示",
 	"chat.toolCall.audioNotShown": "音频（{mime}）未显示",
-	"chat.toolCall.imageNotSaved": "图片未保存（{size} MB）",
-	"chat.toolCall.audioNotSaved": "音频未保存（{size} MB）",
+	"chat.toolCall.imageNotSaved": "图片未保存（{size} MB）",
+	"chat.toolCall.audioNotSaved": "音频未保存（{size} MB）",
 	"chat.toolCall.unknownFileType": "未知类型",
-	"chat.toolCall.sizeBytes": "{count} 字节",
+	"chat.toolCall.sizeBytes": "{count} 字节",
 	"chat.mcpBanner.toolFailed": "服务器未登录，此工具失败。",
 	"chat.mcpBanner.toolFailedOpens":
 		"服务器未登录，此工具失败。将打开 {host}。",

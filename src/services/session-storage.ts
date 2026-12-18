@@ -129,7 +129,8 @@ export function capToolMediaForSave(messages: ChatMessage[]): ChatMessage[] {
 							content: {
 								type: block.type,
 								mimeType: block.mimeType,
-								omittedBytes: block.data?.length ?? 0,
+								// Decoded size, as the label states it (the caps use stored length).
+								omittedBytes: Math.floor(((block.data?.length ?? 0) * 3) / 4),
 							},
 						};
 					}),

@@ -870,8 +870,8 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.toolCall.resultAudioLabel": "도구에서 받은 오디오",
 	"chat.toolCall.imageNotShown": "이미지({mime})를 표시하지 않음",
 	"chat.toolCall.audioNotShown": "오디오({mime})를 재생하지 않음",
-	"chat.toolCall.imageNotSaved": "이미지가 저장되지 않음({size} MB)",
-	"chat.toolCall.audioNotSaved": "오디오가 저장되지 않음({size} MB)",
+	"chat.toolCall.imageNotSaved": "이미지가 저장되지 않음({size} MB)",
+	"chat.toolCall.audioNotSaved": "오디오가 저장되지 않음({size} MB)",
 	"chat.toolCall.unknownFileType": "알 수 없는 형식",
 	"chat.toolCall.sizeBytes": "{count}바이트",
 	"chat.mcpBanner.toolFailed":

@@ -70,16 +70,31 @@ export type ReconnectSystemPrompt =
  * B4: the text a load or resume offers. The saved text when its paths are
  * this device's; otherwise a fresh compose for this device (the saved text
  * would state the wrong working directory), which the caller saves in its
- * place. No saved entry: nothing.
+ * place. No saved entry: nothing, unless the record says the session got
+ * systemPrompt at bind (then a fresh compose).
  */
 export function systemPromptForReconnect(input: {
 	saved: SystemPromptText | undefined;
 	cwd: string;
 	vaultRoot: string;
 	compose: () => string | null;
+	/**
+	 * The record marks this session as having got systemPrompt at bind
+	 * (`SavedSessionInfo.systemPromptSessionId`). With no saved text, a fresh
+	 * compose is offered and saved, so the session gets the briefing as
+	 * systemPrompt again instead of an in-prompt block on every reconnect
+	 * (code review r2 M2).
+	 */
+	boundWithSystemPrompt?: boolean;
 }): ReconnectSystemPrompt {
 	const { saved, cwd, vaultRoot } = input;
-	if (!saved) return { kind: "none" };
+	if (!saved) {
+		if (!input.boundWithSystemPrompt) return { kind: "none" };
+		const text = input.compose();
+		return text
+			? { kind: "recomposed", value: { text, cwd, vaultRoot } }
+			: { kind: "none" };
+	}
 	if (
 		isSameDirectory(saved.cwd, cwd) &&
 		isSameDirectory(saved.vaultRoot, vaultRoot)

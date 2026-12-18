@@ -135,6 +135,13 @@ function dropInvalidHelperFields(
 	raw: Record<string, unknown>,
 	warn: (message: string, entry: unknown) => void,
 ): void {
+	if (
+		raw.systemPromptSessionId !== undefined &&
+		!isNonEmptyString(raw.systemPromptSessionId)
+	) {
+		warn("[SessionRecord] Dropped an invalid systemPromptSessionId", raw);
+		delete record.systemPromptSessionId;
+	}
 	if (raw.helperOf !== undefined && !isNonEmptyString(raw.helperOf)) {
 		warn("[SessionRecord] Dropped an invalid helperOf", raw);
 		delete record.helperOf;

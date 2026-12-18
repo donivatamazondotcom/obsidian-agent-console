@@ -360,7 +360,7 @@ describe("I459 B4: create → persist → unmount → remount", () => {
 		expect(tab.count(tab.prompt(1))).toBe(0);
 	});
 
-	it("review M2: the saved text was lost, but the record marks the session → the wrapper on the first send", async () => {
+	it("review M2 (r2): the saved text was lost, but the record marks the session → a fresh compose goes as systemPrompt and is saved; no wrapper, twice", async () => {
 		const disk = makeDisk();
 		await createAndClose(disk);
 		disk.disk.records = [
@@ -378,7 +378,29 @@ describe("I459 B4: create → persist → unmount → remount", () => {
 		disk.disk.store = EMPTY_SYSTEM_PROMPT_STORE;
 		const tab = mountTab({ agent: { capable: true }, disk, restoredSessionId: "s1", transcript: HISTORY });
 		await tab.send("What number?");
-		expect(tab.agent.calls[0]).toEqual({ method: "load", systemPrompt: undefined });
+		expect(tab.agent.calls[0]).toEqual({ method: "load", systemPrompt: expect.stringContaining("/v") });
+		expect(tab.count(tab.prompt(0))).toBe(0);
+		await settle(tab.store);
+		expect(Object.keys(disk.disk.store.sessionSystemPrompts)).toEqual(["s1"]);
+		tab.hook.unmount();
+		// Next restart: the re-saved text, still no wrapper.
+		const again = mountTab({ agent: { capable: true }, disk, restoredSessionId: "s1", transcript: HISTORY });
+		await again.send("And now?");
+		expect(again.agent.calls[0].systemPrompt).toBe(tab.agent.calls[0].systemPrompt);
+		expect(again.count(again.prompt(0))).toBe(0);
+	});
+
+	it("review M2 (r2): marker set, text lost, the agent refuses the field → the wrapper once", async () => {
+		const disk = makeDisk();
+		disk.disk.records = [
+			{
+				recordId: "r1", sessionId: "s1", agentId: AGENT, cwd: "/v", title: "Hello",
+				createdAt: "2026-12-17T00:00:00Z", updatedAt: "2026-12-17T00:00:00Z",
+				systemPromptSessionId: "s1",
+			},
+		];
+		const tab = mountTab({ agent: { capable: true, refuse: ["load"] }, disk, restoredSessionId: "s1", transcript: HISTORY });
+		await tab.send("What number?");
 		expect(tab.count(tab.prompt(0))).toBe(1);
 	});
 

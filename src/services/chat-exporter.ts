@@ -434,8 +434,11 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 				return "[image]\n\n";
 			case "audio":
 				return "[audio]\n\n";
-			case "resource_link":
-				return `[${block.title || block.name}](${block.uri})\n\n`;
+			case "resource_link": {
+				const label = (block.title || block.name).replace(/[[\]\\]/g, "\\$&");
+				const dest = block.uri.replace(/[<>]/g, encodeURIComponent);
+				return `[${label}](<${dest}>)\n\n`;
+			}
 			case "resource":
 				return block.resource.kind === "text"
 					? `\`${block.resource.uri}\`\n\n${fencedText(block.resource.text)}`

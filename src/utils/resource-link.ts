@@ -62,8 +62,12 @@ export function vaultRootOf(app: App): string | null {
 }
 
 /** Open a link as `resolveResourceLink` classifies it. True when it opened. */
-export function openResourceLink(app: App, uri: string): boolean {
-	const target = resolveResourceLink(uri, vaultRootOf(app));
+export function openResourceLink(
+	app: App,
+	uri: string,
+	vaultRoot: string | null = vaultRootOf(app),
+): boolean {
+	const target = resolveResourceLink(uri, vaultRoot);
 	if (target.kind === "note") {
 		void app.workspace.openLinkText(target.path, "", false);
 		return true;

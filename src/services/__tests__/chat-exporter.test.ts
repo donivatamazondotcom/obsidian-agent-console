@@ -662,6 +662,6 @@ describe("I459 C5: export includes tool-result content", () => {
 		expect(content).toContain("`file:///v/a.md`\n\n```text\nembedded plan\n```");
 		expect(content).toContain("[image]");
 		expect(content).not.toContain("iVBORw0K");
-		expect(content).toContain("[x](https://x.test)");
+		expect(content).toContain("[x](<https://x.test>)");
 	});
 });
