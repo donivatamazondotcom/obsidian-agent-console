@@ -493,6 +493,61 @@ describe("I420 part 1 §4: the panel's open-or-reveal port", () => {
 		expect(reveal).not.toHaveBeenCalled();
 	});
 
+	it("a closed sender with no saved record stays plain text with the port present", () => {
+		const p = { ...ports(vi.fn()), canOpenSession: () => false };
+		const { container } = render(
+			<HelperLinkContext.Provider value={p}>
+				<MessageList
+					lastTurnEnd={null}
+					messages={[notify("n1", LONG)]}
+					isSending={false}
+					lazyState="ready"
+					isRestoringSession={false}
+					agentLabel="Kiro"
+					plugin={PLUGIN}
+					view={VIEW}
+					hasActivePermission={false}
+				/>
+			</HelperLinkContext.Provider>,
+		);
+		expect(container.querySelector("button.agent-client-notify-row-sender-link")).toBeNull();
+		expect(container.querySelector("span.agent-client-system-notify-sender")).not.toBeNull();
+	});
+
+	it("a saved record deleted while the sender is closed stops linking (I420 review r4 L1)", () => {
+		let hasRecord = true;
+		const listeners = new Set<() => void>();
+		const p: HelperLinkPorts = {
+			...ports(vi.fn()),
+			subscribe: (l) => {
+				listeners.add(l);
+				return () => listeners.delete(l);
+			},
+			canOpenSession: () => hasRecord,
+		};
+		const { container } = render(
+			<HelperLinkContext.Provider value={p}>
+				<MessageList
+					lastTurnEnd={null}
+					messages={[notify("n1", LONG)]}
+					isSending={false}
+					lazyState="ready"
+					isRestoringSession={false}
+					agentLabel="Kiro"
+					plugin={PLUGIN}
+					view={VIEW}
+					hasActivePermission={false}
+				/>
+			</HelperLinkContext.Provider>,
+		);
+		expect(container.querySelector("button.agent-client-notify-row-sender-link")).not.toBeNull();
+		act(() => {
+			hasRecord = false;
+			for (const l of listeners) l();
+		});
+		expect(container.querySelector("button.agent-client-notify-row-sender-link")).toBeNull();
+	});
+
 	it("a closed sender with a saved record links, and its click runs the port (merged with I433)", () => {
 		const open = vi.fn();
 		const p = { ...ports(open), canOpenSession: (id: string) => id === HELPER };

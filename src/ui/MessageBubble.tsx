@@ -13,7 +13,7 @@ import type AgentClientPlugin from "../plugin";
 import { deriveNewLeaf } from "../utils/link-leaf";
 import { MarkdownRenderer, type ResolveSessionName } from "./shared/MarkdownRenderer";
 import { deriveNotifyExcerpt } from "../resolvers/notify-row";
-import { revealSessionTab, useSessionHeld } from "./helper-link-ports";
+import { revealSessionTab, useSessionHeld, useSessionSaved } from "./helper-link-ports";
 import { localDayStore } from "../services/local-day-store";
 import { TerminalBlock } from "./TerminalBlock";
 import { HelperLinkContext, OpenHelperButton, ToolCallBlock } from "./ToolCallBlock";
@@ -681,8 +681,9 @@ function NotifyFrom({ sender }: { sender: React.ReactNode }) {
 }
 
 /**
- * I433: the sender's name. While a tab holds the sender it is a native
- * button styled as a link that reveals that tab; otherwise plain semibold
+ * I433: the sender's name. While a tab holds the sender, or (I420 part 1
+ * §4) a saved record can open it, it is a native button styled as a link
+ * that reveals or opens that chat; otherwise plain semibold
  * text. No aria-label, so the visible name stays the toggle's name too; the
  * action is named through `aria-describedby`.
  */
@@ -742,7 +743,8 @@ function NotifyTurnTime({ at }: { at: number }) {
  * A toggle (chevron, sender, one-line excerpt) opens the muted body under a
  * left rule; a one-paragraph message shows in full as a plain row. The time
  * of a turn that starts right after the message folds in at the right (§2). The
- * sender's name links to its tab while a tab holds it (I433). The toggle is a
+ * sender's name links to its chat while a tab holds it (I433) or a saved
+ * record can open it (I420). The toggle is a
  * button stretched behind the text, because the link can't sit inside it.
  * Starts folded; nothing is saved.
  */
@@ -767,11 +769,10 @@ function NotifyRow({
 	const held = useSessionHeld(plugin, senderId ?? "");
 	const helperLinks = React.useContext(HelperLinkContext);
 	// I420 part 1 §4: a closed sender with a saved record links too, and
-	// the click opens it (joining the process that keeps it).
-	const linked =
-		senderId !== null &&
-		senderId !== "" &&
-		(held || helperLinks?.canOpenSession?.(senderId) === true);
+	// the click opens it (joining the process that keeps it). Re-read on
+	// settings changes, so a deleted record stops linking.
+	const saved = useSessionSaved(helperLinks, senderId ?? "");
+	const linked = senderId !== null && senderId !== "" && (held || saved);
 	// Opening while pinned: hold the header in view instead of letting the
 	// pin push it off the top as the body renders in (read when it renders).
 	const onBodyRendered = useCallback(() => {

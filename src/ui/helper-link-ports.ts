@@ -137,6 +137,16 @@ export function useSessionHeld(plugin: SessionHolderLookup, sessionId: string): 
 	return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
+/** I420 part 1 §4: a saved record can open `sessionId`, re-read on settings changes. */
+export function useSessionSaved(ports: HelperLinkPorts | null, sessionId: string): boolean {
+	const subscribe = ports?.subscribe ?? NO_SUBSCRIBE;
+	const snapshot = useCallback(
+		() => sessionId !== "" && ports?.canOpenSession?.(sessionId) === true,
+		[ports, sessionId],
+	);
+	return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
 /**
  * I420 part 1 §4: reveal the tab that holds `sessionId` anywhere, else open
  * its saved record in the clicking tab's view (which joins the process that
