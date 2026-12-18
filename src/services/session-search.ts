@@ -90,8 +90,7 @@ function extractBlockText(
 					const r = c.content;
 					if (r.type === "text") {
 						parts.push(resultDisplayText(r.text, block.rawOutput));
-					}
-					else if (r.type === "resource" && r.resource.kind === "text") {
+					} else if (r.type === "resource" && r.resource.kind === "text") {
 						parts.push(r.resource.text);
 					} else if (r.type === "resource_link") {
 						parts.push(r.title || r.name);
