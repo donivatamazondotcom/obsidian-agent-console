@@ -1384,7 +1384,7 @@ function ChatComponent({
 				return next;
 			});
 			// Persist the ids synchronously so the insert-driven save effect
-			// captures them (getSessionIdForTab falls back to this ref).
+			// captures them (getSessionIdForTab reads this ref until the tab reports).
 			newIds.forEach((id, i) => {
 				persistedSessionIdsRef.current.set(id, records[i].sessionId);
 				const recordId = records[i].recordId;
@@ -1406,9 +1406,10 @@ function ChatComponent({
 	 * Apply a user-requested tab rename (manual or F15 AI) to the tab and to
 	 * session history. Persists through the single writer (Phase 4 §2c) so the
 	 * rename can't be clobbered by a concurrent turn-end save. Resolves the
-	 * session id with the persisted fallback (I73) — a restored,
-	 * not-yet-reconnected tab has no live-map entry, only
-	 * persistedSessionIdsRef. createIfMissing:false keeps the prior
+	 * session id through getSessionIdForTab (I73, I432): a restored tab
+	 * reports its restored id at mount, the persisted id stands in only
+	 * before that report, and a tab that moved on renames no old record.
+	 * createIfMissing:false keeps the prior
 	 * skip-if-missing contract (a tab whose session isn't in history is a
 	 * no-op).
 	 */

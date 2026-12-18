@@ -12,9 +12,10 @@
  * - `tabBoundSessionId`, `findSessionHolderTab`: the agent session a tab is
  *   bound to, and the tab that holds a session (I432).
  *
- * Records are matched only by record ID, and tabs only by their bound chat ID,
- * never by agent session ID: a migrated record ID can equal another record's
- * current `sessionId`.
+ * The chat-link resolvers match records only by record ID, and tabs only by
+ * their bound chat ID, never by agent session ID: a migrated record ID can
+ * equal another record's current `sessionId`. The I432 pair is the exception:
+ * it answers which tab holds an agent session, so it matches session IDs.
  */
 
 import type { ChatId, SavedSessionInfo } from "../types/session";
