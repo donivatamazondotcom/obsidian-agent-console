@@ -76,9 +76,10 @@ When the user clicks, their next message contains an \`a2ui\` "action" envelope 
 
 /**
  * Helper sessions ([[Obsidian System Prompt – helper sessions block]]).
- * Delegation judgment plus the host facts that change it. Sent only to a
- * session that Agent Console created with "Start helper sessions" stated on
- * its session/new (`ctx.helperSessions`). The last sentences are fixed by
+ * Delegation judgment plus the host facts that change it. Sent only when the
+ * receiving session has Local sessions on, Kiro doesn't offer its Conductor
+ * skill and the tab isn't a helper (`ctx.helperSessions`, `sendsHelperBlock`,
+ * I480, I481). The last sentences are fixed by
  * probes (Kiro Session Messaging T21): a status message to a stopped helper
  * restarts it or makes it report done, and a result that lands mid-turn
  * starts no turn of its own. The send-result sentence is fixed by Kiro Session
