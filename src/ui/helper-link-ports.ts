@@ -60,11 +60,30 @@ export function useHelperTitle(ports: HelperLinkPorts, sessionId: string): strin
 	return useSyncExternalStore(ports.subscribe, snapshot, snapshot);
 }
 
-/** The one holder lookup the §4 go button and an inline helper name share. */
+/** The one holder lookup the §4 sender link and an inline helper name share. */
 export interface SessionHolderLookup {
 	viewRegistry?: {
 		findSessionHolder(id: string): { reveal(): void } | null;
+		/** I433: fires when which tabs hold which sessions may have changed. */
+		subscribeHolders?: (this: void, listener: () => void) => () => void;
 	} | null;
+}
+
+const NO_SUBSCRIBE = (): (() => void) => () => {};
+
+/**
+ * I433: whether a tab holds `sessionId` now, re-read when the registry says
+ * holders changed. A boolean snapshot, so a row re-renders only when its own
+ * answer changes.
+ */
+export function useSessionHeld(plugin: SessionHolderLookup, sessionId: string): boolean {
+	const registry = plugin.viewRegistry ?? null;
+	const subscribe = registry?.subscribeHolders ?? NO_SUBSCRIBE;
+	const snapshot = useCallback(
+		() => (registry?.findSessionHolder(sessionId) ?? null) !== null,
+		[registry, sessionId],
+	);
+	return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 /**

@@ -137,6 +137,7 @@ src/
 │       └── context-validator.bench.ts  # context-validator throughput benchmark
 ├── hooks/                       # React custom hooks (state + logic)
 │   ├── useAgent.ts              # Facade: composes useAgentSession + useAgentMessages
+│   ├── useHolderSignal.ts       # I433: tells the view registry a view's session holders may have changed, keyed on tab IDs + session signature (never on tab icon state)
 │   ├── useLazySession.ts        # Typing-as-intent session lifecycle (debounce + queued send); a call-time canStart gate returns "blocked" under a first-run card; wakeNow starts the agent for an explicit intent such as Rename with AI on an asleep tab (I387) or Try starting <Target> anyway (explicit bypass)
 │   ├── useFirstRunTabGate.ts    # First-run gates for one tab (design C § 6): useFirstRunTabGate (store subscription, setupNeeded, canStart, measured start), useFirstRunTabEffects (queued message back to a draft), useStoredFirstPrompt (a stored first prompt waits for its target's own ready answer)
 │   ├── useWhatsNewHold.ts       # What's new hold for a chat view (design C § 7): held while the active tab's (or, at zero tabs, the default) built-in agent isn't found, until that tab's session reaches ready; a tab's start is forgotten when its agent changes
@@ -197,7 +198,7 @@ src/
 │   ├── TabBar.tsx               # Tab bar UI for parallel agent sessions (drag-reorder, +button, status icons)
 │   ├── HelperBanner.tsx         # Banner above a helper tab's messages: "Started by ‹parent›" (a button while the parent tab is open), the shared-folder line and the agent's reported status
 │   ├── HelperTray.tsx           # Agent-Spawned Sessions b3 §12: the Helpers list above the composer of a process-owning tab (header counts, collapse, one row per helper with state, ref-written time, Stop and Review)
-│   ├── helper-link-ports.ts     # Agent-Spawned Sessions b3 delta-2: createHelperLinkPorts (stable tool-call-row ports), createHelperTitleRule (the title rule over saved records for the sender name and approval line), useHelperTitle (per-row useSyncExternalStore, re-renders only on that helper's title change)
+│   ├── helper-link-ports.ts     # Agent-Spawned Sessions b3 delta-2: createHelperLinkPorts (stable tool-call-row ports), createHelperTitleRule (the title rule over saved records for the sender name and approval line), useHelperTitle (per-row useSyncExternalStore, re-renders only on that helper's title change); useSessionHeld (I433: whether a tab holds a session, re-read on the registry's subscribeHolders signal)
 │   ├── TabRail.tsx              # Vertical tab rail (Tab display: Vertical): status-icon keys, piano-key flyouts, resize handle; owns the rail width state ([[Agent Console Vertical Tab Rail]])
 │   ├── TabsLayout.tsx           # One-root, fixed-slot layout for strip or rail + useTabDisplay (primitive subscription) so a display switch never remounts a panel; optional `notice` slot above the panels
 │   ├── WhatsNewCard.tsx         # "What's new" card shown once per chat view after an update (I300) + useWhatsNewNotice (stable element, called above ChatView's zero-tab early return); memoized, three primitive subscriptions

@@ -2532,7 +2532,7 @@
 			"altText": "Agent Console chat with three folded Message from rows, one opened to a muted report, and a reply naming the helpers.",
 			"docPage": "docs/usage/helper-sessions.md",
 			"manualCapture": true,
-			"captureNote": "I422 PR: needs a live Kiro V3 chat with Start helper sessions on and three helpers that reported back; open the second row. Capture at the default width."
+			"captureNote": "I422 PR: needs a live Kiro V3 chat with Start helper sessions on and three helpers that reported back; open the second row. Capture at the default width. I433: keep the helper tabs open so each sender name shows as a link."
 		},
 		{
 			"name": "helper-no-reply",

@@ -24,8 +24,8 @@ import type { SpawnedBy } from "../types/tab";
 
 /**
  * A tab that holds a session ID: open, restored, released or detached
- * ([[Agent-Spawned Sessions]] §1 holder lookup). Read at the moment of a
- * link, a notify sender click or a parent-label click, never at render.
+ * ([[Agent-Spawned Sessions]] §1 holder lookup). Read on click; the notify
+ * sender link also reads it at render through `subscribeHolders` (I433).
  */
 export interface SessionHolder {
 	readonly viewId: string;
@@ -290,6 +290,25 @@ export class ChatViewRegistry {
 		if (this.views.size === 1) {
 			this.setFocused(view.viewId);
 		}
+		this.notifyHoldersChanged();
+	}
+
+	private holderListeners = new Set<() => void>();
+
+	/**
+	 * I433: subscribe to "which tabs hold which sessions may have changed".
+	 * An arrow property so its identity is stable for `useSyncExternalStore`.
+	 */
+	subscribeHolders = (listener: () => void): (() => void) => {
+		this.holderListeners.add(listener);
+		return () => {
+			this.holderListeners.delete(listener);
+		};
+	};
+
+	/** I433: a view's holders may have changed; listeners re-read. */
+	notifyHoldersChanged(): void {
+		for (const listener of Array.from(this.holderListeners)) listener();
 	}
 
 	/**
@@ -312,6 +331,7 @@ export class ChatViewRegistry {
 				this.views.get(this.focusedViewId)?.onActivate();
 			}
 		}
+		this.notifyHoldersChanged();
 	}
 
 	/**

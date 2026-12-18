@@ -273,33 +273,30 @@ describe("§4 notify sender (step 4c)", () => {
 		);
 	}
 
-	// I422: the sender name is plain text inside the row; a separate
-	// "go to the helper's tab" icon button does the switch.
-	it("a sender with a caller ID gets a native go button that switches to the holder's tab", async () => {
+	// I433: the sender name is the link to the holder's tab while a tab
+	// holds it, and plain text otherwise; there is no separate go button.
+	it("a sender with a caller ID and a holder is a native link that switches to the holder's tab", async () => {
 		const reveal = vi.fn();
 		const plugin = await senderPlugin({ reveal });
 		const { container } = renderWith(plugin, senderRow("helper-1"));
-		expect(container.querySelector(".agent-client-system-notify-sender")?.textContent).toBe("Lint helper");
-		const button = container.querySelector("button.agent-client-notify-row-go");
-		expect(button?.getAttribute("aria-label")).toBe("Open the Lint helper tab");
-		(button as HTMLButtonElement).click();
+		const link = container.querySelector("button.agent-client-notify-row-sender-link");
+		expect(link?.textContent).toBe("Lint helper");
+		expect(container.querySelector("button.agent-client-notify-row-go")).toBeNull();
+		(link as HTMLButtonElement).click();
 		expect(reveal).toHaveBeenCalledTimes(1);
 	});
 
-	it("a click when no tab holds the sender shows the notice", async () => {
-		const { Notice } = await import("obsidian");
-		const notices = (Notice as unknown as { instances: Array<{ message: unknown }> }).instances;
-		notices.length = 0;
+	it("a sender no tab holds is plain text with nothing to click", async () => {
 		const plugin = await senderPlugin(null);
 		const { container } = renderWith(plugin, senderRow("helper-1"));
-		(container.querySelector("button.agent-client-notify-row-go") as HTMLButtonElement).click();
-		expect(notices.map((n) => n.message)).toEqual(["[Agent Console] That chat isn't open in a tab."]);
+		expect(container.querySelector(".agent-client-system-notify-sender")?.textContent).toBe("Lint helper");
+		expect(container.querySelector("button.agent-client-notify-row-sender-link")).toBeNull();
 	});
 
-	it("a sender with no caller ID is plain text, with no go button", async () => {
+	it("a sender with no caller ID is plain text, with no link", async () => {
 		const plugin = await senderPlugin(null);
 		const { container } = renderWith(plugin, senderRow(null));
-		expect(container.querySelector("button.agent-client-notify-row-go")).toBeNull();
+		expect(container.querySelector("button.agent-client-notify-row-sender-link")).toBeNull();
 		expect(container.querySelector(".agent-client-system-notify-head")?.textContent).toContain(
 			"Message from Lint helper",
 		);
