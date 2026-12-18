@@ -105,7 +105,11 @@ import { deriveHelperTitle } from "../resolvers/helper-tray";
 import { useRecentlyClosedTabs } from "../hooks/useRecentlyClosedTabs";
 import { useLandingHistoryModal } from "../hooks/useLandingHistoryModal";
 import { useOpenChatBridge } from "../hooks/useOpenChatBridge";
-import { planHistoryOpen } from "../resolvers/chat-target";
+import {
+	findSessionHolderTab,
+	planHistoryOpen,
+	tabBoundSessionId,
+} from "../resolvers/chat-target";
 import { runChatLinkCopy } from "../services/chat-link-copy";
 import type { OpenChatBridge, OpenRecordResult } from "../types/chat-link";
 import type { ChatId, SavedSessionInfo } from "../types/session";
@@ -129,7 +133,6 @@ import {
 	clearHelperSessionEntries,
 	getCurrentAgent,
 	resolveRecordIdForSave,
-	resolveSessionIdForSave,
 } from "../services/session-helpers";
 import { decideAiRenameNotice } from "../resolvers/ai-rename-notice";
 import { decideAiTitleApply } from "../resolvers/ai-title-apply";
@@ -899,11 +902,14 @@ function ChatComponent({
 		[plugin.settingsService],
 	);
 
+	// I432: one binding for the tab state, reopen-closed, the tab list,
+	// rename and the holder lookup.
 	const getSessionIdForTab = useCallback(
 		(tabId: string) =>
-			resolveSessionIdForSave(
-				tabSessionIdsRef.current.get(tabId) ?? null,
-				persistedSessionIdsRef.current.get(tabId) ?? null,
+			tabBoundSessionId(
+				tabId,
+				tabSessionIdsRef.current,
+				persistedSessionIdsRef.current,
 			),
 		[],
 	);
@@ -1378,7 +1384,7 @@ function ChatComponent({
 				return next;
 			});
 			// Persist the ids synchronously so the insert-driven save effect
-			// captures them (getSessionIdForTab falls back to this ref).
+			// captures them (getSessionIdForTab reads this ref until the tab reports).
 			newIds.forEach((id, i) => {
 				persistedSessionIdsRef.current.set(id, records[i].sessionId);
 				const recordId = records[i].recordId;
@@ -1400,19 +1406,17 @@ function ChatComponent({
 	 * Apply a user-requested tab rename (manual or F15 AI) to the tab and to
 	 * session history. Persists through the single writer (Phase 4 §2c) so the
 	 * rename can't be clobbered by a concurrent turn-end save. Resolves the
-	 * session id with the persisted fallback (I73) — a restored,
-	 * not-yet-reconnected tab has no live-map entry, only
-	 * persistedSessionIdsRef. createIfMissing:false keeps the prior
+	 * session id through getSessionIdForTab (I73, I432): a restored tab
+	 * reports its restored id at mount, the persisted id stands in only
+	 * before that report, and a tab that moved on renames no old record.
+	 * createIfMissing:false keeps the prior
 	 * skip-if-missing contract (a tab whose session isn't in history is a
 	 * no-op).
 	 */
 	const applyTabRename = useCallback(
 		async (tabId: string, agentId: string, title: string) => {
 			tabManager.setTabLabel(tabId, title, true);
-			const renameSessionId = resolveSessionIdForSave(
-				tabSessionIdsRef.current.get(tabId) ?? null,
-				persistedSessionIdsRef.current.get(tabId) ?? null,
-			);
+			const renameSessionId = getSessionIdForTab(tabId);
 			if (renameSessionId) {
 				await plugin.settingsService.sessionStore.renameSession({
 					// I269: the tab's own record when it has one.
@@ -1425,7 +1429,7 @@ function ChatComponent({
 				});
 			}
 		},
-		[plugin, tabManager, getRecordIdForTab],
+		[plugin, tabManager, getRecordIdForTab, getSessionIdForTab],
 	);
 
 	const handleRenameTab = useCallback(
@@ -1642,16 +1646,17 @@ function ChatComponent({
 	 * or detached. Reads the live and persisted session maps and the tab's
 	 * client, which keeps its session ID across a detach.
 	 */
-	const findHolderTabId = useCallback((sessionId: string): string | null => {
-		for (const tab of tabsRef.current) {
-			const held =
-				tabSessionIdsRef.current.get(tab.tabId) === sessionId ||
-				persistedSessionIdsRef.current.get(tab.tabId) === sessionId ||
-				acpClientsRef.current.get(tab.tabId)?.getSessionId() === sessionId;
-			if (held) return tab.tabId;
-		}
-		return null;
-	}, []);
+	const findHolderTabId = useCallback(
+		(sessionId: string): string | null =>
+			findSessionHolderTab(
+				sessionId,
+				tabsRef.current.map((t) => t.tabId),
+				tabSessionIdsRef.current,
+				persistedSessionIdsRef.current,
+				(id) => acpClientsRef.current.get(id)?.getSessionId() ?? null,
+			),
+		[],
+	);
 
 	const sessionHolderFor = useCallback(
 		(tabId: string): SessionHolder | null => {

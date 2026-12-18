@@ -9,10 +9,13 @@
  * - `usableChatId`: an ID counts only once its record exists (D3, D7).
  * - `planHistoryOpen`: the record part of opening a history record in a tab.
  * - `copyLinkResult`: what Copy link to chat does.
+ * - `tabBoundSessionId`, `findSessionHolderTab`: the agent session a tab is
+ *   bound to, and the tab that holds a session (I432).
  *
- * Records are matched only by record ID, and tabs only by their bound chat ID,
- * never by agent session ID: a migrated record ID can equal another record's
- * current `sessionId`.
+ * The chat-link resolvers match records only by record ID, and tabs only by
+ * their bound chat ID, never by agent session ID: a migrated record ID can
+ * equal another record's current `sessionId`. The I432 pair is the exception:
+ * it answers which tab holds an agent session, so it matches session IDs.
  */
 
 import type { ChatId, SavedSessionInfo } from "../types/session";
@@ -202,4 +205,44 @@ export function copyLinkResult(
 	return chatId
 		? { kind: "copy", markdown: buildChatLinkMarkdown(title, vault, chatId) }
 		: { kind: "no-id" };
+}
+
+/**
+ * The agent session a tab is bound to (I432). Same rule as the history record
+ * id (I269): once the tab has reported, its report is the authority,
+ * including "no session" after a reset (New chat, agent switch, hard reload),
+ * so the session it was restored with can't leak onto the new chat. Before
+ * the first report, the restored session stands in.
+ */
+export function tabBoundSessionId(
+	tabId: string,
+	reports: ReadonlyMap<string, string | null>,
+	persisted: ReadonlyMap<string, string | null>,
+): string | null {
+	if (reports.has(tabId)) return reports.get(tabId) ?? null;
+	return persisted.get(tabId) ?? null;
+}
+
+/**
+ * The tab that holds `sessionId` ([[Agent-Spawned Sessions]] §1): the first
+ * tab bound to it ({@link tabBoundSessionId}), or whose client follows it (the
+ * client keeps its session ID across a detach, and a live session with no
+ * messages isn't reported yet, I236). A tab that moved on from its restored
+ * session no longer matches it. Null when none does.
+ */
+export function findSessionHolderTab(
+	sessionId: string,
+	tabIds: readonly string[],
+	reports: ReadonlyMap<string, string | null>,
+	persisted: ReadonlyMap<string, string | null>,
+	clientSessionId: (tabId: string) => string | null,
+): string | null {
+	if (!sessionId) return null;
+	for (const tabId of tabIds) {
+		const held =
+			tabBoundSessionId(tabId, reports, persisted) === sessionId ||
+			clientSessionId(tabId) === sessionId;
+		if (held) return tabId;
+	}
+	return null;
 }
