@@ -322,6 +322,7 @@ export class AcpTypeConverter {
 						close: sessionCaps.close ?? undefined,
 						// SDK: null means "not supported" (I259).
 						delete: sessionCaps.delete ?? undefined,
+						systemPrompt: sessionCaps.systemPrompt ?? undefined,
 					}
 				: undefined,
 			mcpCapabilities: mcpCaps

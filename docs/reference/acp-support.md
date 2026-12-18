@@ -18,15 +18,15 @@ Methods the plugin can call on agents.
 |--------|--------|-------|
 | `initialize` | ✅ Supported | |
 | `authenticate` | ✅ Supported | |
-| `session/new` | ✅ Supported | |
+| `session/new` | ✅ Supported | Sends the Obsidian system prompt as `systemPrompt` (mode `append`) to agents that advertise `sessionCapabilities.systemPrompt` (Claude Code today); retried once without it if the agent refuses |
 | `session/prompt` | ✅ Supported | |
 | `session/cancel` | ✅ Supported | |
 | `session/set_mode` | ✅ Supported | |
-| `session/load` | ✅ Supported | |
+| `session/load` | ✅ Supported | Resends the `systemPrompt` the session was created with |
 | `session/set_model` | ✅ Supported | Not in the ACP schema; sent raw to agents that report legacy models (Kiro CLI V2) |
 | `session/list` | ✅ Supported | |
-| `session/resume` | ✅ Supported | |
-| `session/fork` | ✅ Supported | Unstable API |
+| `session/resume` | ✅ Supported | Resends the `systemPrompt` the session was created with |
+| `session/fork` | ✅ Supported | Unstable API; carries the source session's `systemPrompt` |
 | `session/set_config_option` | ✅ Supported | |
 
 ::: tip

@@ -11,7 +11,9 @@ By default the agent is told six things:
 - **When to use helper sessions** — the agent is told when helpers are worth starting, how to brief them and how to handle their results. This one is only sent when the chat was started with **Start helper sessions** on (Kiro CLI, V3 engine). See [Helper sessions](/usage/helper-sessions).
 - **It can work with your notes** — the agent is told it can read and edit your notes to build things with you. This one is only sent when the chat is running inside your vault, so the agent is never told it can touch notes it can't actually reach.
 
-This happens once, on the first message of each chat. Later messages don't repeat it.
+This happens once per chat. Agents that take a system prompt from the app (today, Claude Code) get the note when the chat starts, as part of their own instructions, so it stays with them even after they summarize a long conversation. Other agents get it with your first message, as before. Later messages don't repeat it.
+
+When you reopen a Claude Code chat later, Agent Console gives it the same note it started with. If you open the chat on another computer where your vault lives in a different folder, the note is updated to that folder.
 
 ## Choose what's included
 
@@ -29,7 +31,7 @@ The **Your vault context** box is for your own notes to the agent — where thin
 
 ## See exactly what's sent
 
-The **What gets sent** box is a read-only preview of the exact text the agent receives on the first message. It updates live as you flip switches or edit your vault context, so the settings always show the honest picture.
+The **What gets sent** box is a read-only preview of the exact text the agent receives. It updates live as you flip switches or edit your vault context, so the settings always show the honest picture.
 
 ## Write the whole prompt yourself
 

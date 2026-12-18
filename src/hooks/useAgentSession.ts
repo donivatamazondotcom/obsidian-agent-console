@@ -59,7 +59,18 @@ import {
 	ReloadSupersededError,
 	type ReloadSessionFlowResult,
 } from "./reloadSessionFlow";
-import { t } from "../i18n";
+import { t, getReplyLanguage } from "../i18n";
+import {
+	composeObsidianSystemPrompt,
+	DEFAULT_OBSIDIAN_SYSTEM_PROMPT_SETTINGS,
+} from "../utils/obsidian-system-prompt";
+import {
+	decideSystemPromptFlags,
+	systemPromptForReconnect as resolveReconnectSystemPrompt,
+	type ReconnectSystemPrompt,
+	type SystemPromptFlags,
+} from "../resolvers/system-prompt-delivery";
+import type { SessionResult } from "../types/session";
 import { Notice } from "obsidian";
 
 // ============================================================================
@@ -127,6 +138,8 @@ export interface UseAgentSessionReturn {
 		haveLocalHistory?: () => boolean,
 		/** False once the tab was attached mid-reload ([[Agent-Spawned Sessions]] §2). */
 		stillCurrent?: () => boolean,
+		/** I459 B3: the transcript holds any user message. */
+		hasAnyUserMessage?: () => boolean,
 	) => Promise<ReloadSessionFlowResult>;
 	cancelOperation: () => Promise<void>;
 	getAvailableAgents: () => AgentDisplayInfo[];
@@ -150,7 +163,36 @@ export interface UseAgentSessionReturn {
 		modes?: SessionModeState,
 		models?: SessionModelState,
 		configOptions?: SessionConfigOption[],
+		/** I459 B3: from `settleSystemPrompt`; absent means neither flag. */
+		systemPrompt?: SystemPromptFlags,
 	) => Promise<void>;
+
+	/**
+	 * I459 B4: the briefing a load, resume or server fork of `sessionId`
+	 * offers as `systemPrompt`: the saved text, a fresh compose when the saved
+	 * paths aren't this device's, or none.
+	 */
+	systemPromptForReconnect: (
+		sessionId: string,
+		cwd: string,
+	) => ReconnectSystemPrompt;
+	/**
+	 * I459 B3, B4: after a load, resume or server fork, save the entry when
+	 * needed (a recompose, or the fork's new id) and return the flags for
+	 * `updateSessionFromLoad`.
+	 */
+	settleSystemPrompt: (args: {
+		kind: "load" | "resume" | "fork";
+		offered: ReconnectSystemPrompt;
+		result: SessionResult;
+		hasAnyUserMessage: boolean;
+	}) => SystemPromptFlags;
+	/**
+	 * I459 B7: read and consume `needsInPromptInstruction` at the send
+	 * decision. Synchronous (a ref), so a steer or queued send right after
+	 * sees it consumed even before React re-renders.
+	 */
+	takeInPromptInstruction: () => boolean;
 
 	/** Propagate cached initialize() capabilities into session state
 	 * without creating a session (I54 — fresh-tab image paste). */
@@ -175,6 +217,13 @@ export interface UseAgentSessionReturn {
 // Hook Implementation
 // ============================================================================
 
+/** I459: fakes and older clients without the method don't take it. */
+function clientTakesSystemPrompt(client: AcpClient): boolean {
+	return (
+		typeof client.takesSystemPrompt === "function" && client.takesSystemPrompt()
+	);
+}
+
 export function useAgentSession(
 	agentClient: AcpClient,
 	settingsAccess: ISettingsAccess,
@@ -195,6 +244,11 @@ export function useAgentSession(
 	 * silently ignored when the session no longer offers it (I231).
 	 */
 	restoredModeId?: string,
+	/**
+	 * I459 B2: the vault root, for the briefing composed as `systemPrompt`.
+	 * Absent → the working directory.
+	 */
+	vaultRoot?: string,
 ): UseAgentSessionReturn {
 	const pendingRestoredModeRef = useRef<string | undefined>(restoredModeId);
 	/**
@@ -237,6 +291,8 @@ export function useAgentSession(
 
 	// Ref for accessing latest session in callbacks without deps
 	const sessionRef = useRef(session);
+	/** I459 B7: mirrors `needsInPromptInstruction`, written with it. */
+	const needsInPromptRef = useRef(false);
 	/** I217: per-session saved picks still waiting for their option to appear. */
 	const pendingPicks = useRef<Map<string, SavedConfigPicks>>(new Map());
 	/**
@@ -332,6 +388,25 @@ export function useAgentSession(
 	// Session Lifecycle
 	// ============================================================
 
+	// I459 B2: the same composition the first-message path uses, without the
+	// <obsidian_system_instruction> wrapper.
+	const composeBriefing = useCallback(
+		(cwd: string, helperSessions: boolean): string | null => {
+			const settings = settingsAccess.getSnapshot();
+			const text = composeObsidianSystemPrompt(
+				settings.obsidianSystemPrompt ?? DEFAULT_OBSIDIAN_SYSTEM_PROMPT_SETTINGS,
+				{
+					cwd,
+					vaultRoot: vaultRoot ?? cwd,
+					replyLanguageName: getReplyLanguage()?.englishName ?? null,
+					helperSessions,
+				},
+			);
+			return text && text.length > 0 ? text : null;
+		},
+		[settingsAccess, vaultRoot],
+	);
+
 	const createSession = useCallback(
 		async (overrideAgentId?: string, overrideCwd?: string) => {
 			const effectiveCwd = overrideCwd || workingDirectory;
@@ -346,12 +421,15 @@ export function useAgentSession(
 			const requestFromOtherAgent =
 				modeRequest !== undefined && modeRequest.agentId !== agentId;
 
+			needsInPromptRef.current = false;
 			setSession((prev) => ({
 				...prev,
 				sessionId: null,
 				state: "initializing",
 				unmetModeRequest: undefined,
 				helperSessionsOn: false,
+				systemPromptDelivered: false,
+				needsInPromptInstruction: false,
 				agentId: agentId,
 				agentDisplayName: currentAgent.displayName,
 				authMethods: [],
@@ -440,15 +518,45 @@ export function useAgentSession(
 				// The tools that actually go on session/new; the helper block is
 				// gated on these, not on the setting (statedSessionTools).
 				const stated = statedSessionTools(picksAsInputs, sessionTools);
-				const sessionResult = picksAsInputs
-					? Object.keys(stated).length > 0
-						? await agentClient.newSession(
-								effectiveCwd,
-								initialPicks,
-								stated,
-							)
-						: await agentClient.newSession(effectiveCwd, initialPicks)
-					: await agentClient.newSession(effectiveCwd);
+				// I459 B1, B2: the briefing goes as systemPrompt to agents that
+				// take it; the client leaves it out for the rest.
+				const briefing = clientTakesSystemPrompt(agentClient)
+					? composeBriefing(effectiveCwd, stated.local === true)
+					: null;
+				const hasStated = Object.keys(stated).length > 0;
+				const sessionResult = briefing
+					? await agentClient.newSession(
+							effectiveCwd,
+							picksAsInputs ? initialPicks : undefined,
+							picksAsInputs && hasStated ? stated : undefined,
+							{ systemPrompt: briefing },
+						)
+					: picksAsInputs
+						? hasStated
+							? await agentClient.newSession(
+									effectiveCwd,
+									initialPicks,
+									stated,
+								)
+							: await agentClient.newSession(effectiveCwd, initialPicks)
+						: await agentClient.newSession(effectiveCwd);
+				const systemPromptSent = sessionResult.systemPromptSent === true;
+				// B4: saved at bind, before any transcript exists.
+				if (briefing && systemPromptSent && sessionResult.sessionId) {
+					void settingsAccess.sessionStore
+						?.bindSystemPrompt({
+							sessionId: sessionResult.sessionId,
+							agentId,
+							value: {
+								text: briefing,
+								cwd: effectiveCwd,
+								vaultRoot: vaultRoot ?? effectiveCwd,
+							},
+						})
+						.catch((e: unknown) =>
+							getLogger().warn("[I459] Saving the systemPrompt failed:", e),
+						);
+				}
 
 				// Pre-compute restored modes/models/configOptions BEFORE
 				// marking state as "ready" to avoid a UI race: without this,
@@ -543,11 +651,14 @@ export function useAgentSession(
 				if (pendingModeRequestRef.current === modeRequest) {
 					pendingModeRequestRef.current = undefined;
 				}
+				needsInPromptRef.current = false;
 				setSession((prev) => ({
 					...prev,
 					sessionId: sessionResult.sessionId,
 					state: "ready",
 					helperSessionsOn: stated.local === true,
+					systemPromptDelivered: systemPromptSent,
+					needsInPromptInstruction: false,
 					// A start that finishes after an agent switch reports nothing for
 					// the new agent: the switch already said why the prompt came back.
 					unmetModeRequest:
@@ -614,7 +725,7 @@ export function useAgentSession(
 				return null;
 			}
 		},
-		[agentClient, settingsAccess, workingDirectory, setErrorInfo],
+		[agentClient, settingsAccess, workingDirectory, setErrorInfo, composeBriefing, vaultRoot],
 	);
 
 	const restartSession = useCallback(
@@ -758,6 +869,7 @@ export function useAgentSession(
 			}
 			const settings = settingsAccess.getSnapshot();
 			const nextAgent = getCurrentAgent(settings, agentId);
+			needsInPromptRef.current = false;
 			setSession((prev) => ({
 				...prev,
 				agentId,
@@ -765,6 +877,8 @@ export function useAgentSession(
 				sessionId: null,
 				state: "disconnected",
 				helperSessionsOn: false,
+				systemPromptDelivered: false,
+				needsInPromptInstruction: false,
 				authMethods: [],
 				availableCommands: undefined,
 				modes: undefined,
@@ -797,6 +911,7 @@ export function useAgentSession(
 			modes?: SessionModeState,
 			models?: SessionModelState,
 			configOptions?: SessionConfigOption[],
+			systemPrompt?: SystemPromptFlags,
 		) => {
 			// A load that succeeds ends any earlier failure, as createSession
 			// does: a retry that recovered the restored session must not sit
@@ -867,6 +982,7 @@ export function useAgentSession(
 			// I322: a quick prompt's mode request is for the tab's first session;
 			// a loaded one counts, so a later new session doesn't pick it up.
 			pendingModeRequestRef.current = undefined;
+			needsInPromptRef.current = systemPrompt?.needsInPromptInstruction ?? false;
 			setSession((prev) => ({
 				...prev,
 				sessionId,
@@ -877,6 +993,10 @@ export function useAgentSession(
 				// Agent Console didn't create this session, so it has no fact
 				// about its tools (helper-sessions block § 2).
 				helperSessionsOn: false,
+				// I459 B3: written with the sessionId it describes.
+				systemPromptDelivered: systemPrompt?.systemPromptDelivered ?? false,
+				needsInPromptInstruction:
+					systemPrompt?.needsInPromptInstruction ?? false,
 				modes: finalModes ?? prev.modes,
 				models: finalModels ?? prev.models,
 				configOptions: finalConfigOptions ?? prev.configOptions,
@@ -913,10 +1033,71 @@ export function useAgentSession(
 		[agentClient, settingsAccess, setErrorInfo],
 	);
 
+	const systemPromptForReconnect = useCallback(
+		(sessionId: string, cwd: string): ReconnectSystemPrompt =>
+			resolveReconnectSystemPrompt({
+				saved: settingsAccess.sessionStore?.getSystemPrompt(sessionId),
+				cwd,
+				vaultRoot: vaultRoot ?? cwd,
+				// Agent Console states no helper tools on a reconnect.
+				compose: () => composeBriefing(cwd, false),
+			}),
+		[settingsAccess, vaultRoot, composeBriefing],
+	);
+
+	const settleSystemPrompt = useCallback(
+		(args: {
+			kind: "load" | "resume" | "fork";
+			offered: ReconnectSystemPrompt;
+			result: SessionResult;
+			hasAnyUserMessage: boolean;
+		}): SystemPromptFlags => {
+			const sent = args.result.systemPromptSent === true;
+			const { offered } = args;
+			// B4: a recompose replaces the entry; a fork saves under its new id.
+			if (
+				sent &&
+				offered.kind !== "none" &&
+				(offered.kind === "recomposed" || args.kind === "fork")
+			) {
+				void settingsAccess.sessionStore
+					?.bindSystemPrompt({
+						sessionId: args.result.sessionId,
+						agentId: sessionRef.current.agentId,
+						value: offered.value,
+					})
+					.catch((e: unknown) =>
+						getLogger().warn("[I459] Saving the systemPrompt failed:", e),
+					);
+			}
+			return decideSystemPromptFlags({
+				kind: args.kind,
+				takesSystemPrompt: clientTakesSystemPrompt(agentClient),
+				offered: offered.kind !== "none",
+				sent,
+				hasAnyUserMessage: args.hasAnyUserMessage,
+			});
+		},
+		[agentClient, settingsAccess],
+	);
+
+	const takeInPromptInstruction = useCallback((): boolean => {
+		if (!needsInPromptRef.current) return false;
+		needsInPromptRef.current = false;
+		setSession((prev) =>
+			prev.needsInPromptInstruction
+				? { ...prev, needsInPromptInstruction: false }
+				: prev,
+		);
+		return true;
+	}, []);
+
 	const reloadSession = useCallback(async (
 		setIgnoreUpdates?: (ignore: boolean) => void,
 		haveLocalHistory?: () => boolean,
 		stillCurrent: () => boolean = () => true,
+		/** I459 B3: the transcript holds any user message (with or without sentAt). */
+		hasAnyUserMessage?: () => boolean,
 	): Promise<ReloadSessionFlowResult> => {
 		// [[Agent-Spawned Sessions]] §2: the tab was attached while a step
 		// waited. Stop before the next step touches the client.
@@ -984,7 +1165,15 @@ export function useAgentSession(
 					agentClient.getInitializeResult()?.kiroEngine,
 					agentClient.getInitializeResult()?.kiroEngineFallback,
 				);
-				const result = await agentClient.loadSession(sid, effectiveCwd);
+				// I459 B4: the soft reload resends the saved briefing.
+				const offered = systemPromptForReconnect(sid, effectiveCwd);
+				const result = await agentClient.loadSession(
+					sid,
+					effectiveCwd,
+					offered.kind === "none"
+						? undefined
+						: { systemPrompt: offered.value.text },
+				);
 				ensureCurrent();
 				// I264: an empty load for a chat with a transcript means the
 				// agent doesn't have it; throw so the flow starts fresh.
@@ -998,6 +1187,13 @@ export function useAgentSession(
 					result.modes,
 					result.models,
 					result.configOptions,
+					settleSystemPrompt({
+						kind: "load",
+						offered,
+						result,
+						hasAnyUserMessage:
+							hasAnyUserMessage?.() ?? haveLocalHistory?.() ?? false,
+					}),
 				);
 				return result.sessionId;
 			},
@@ -1016,6 +1212,8 @@ export function useAgentSession(
 		createSession,
 		updateSessionFromLoad,
 		setErrorInfo,
+		systemPromptForReconnect,
+		settleSystemPrompt,
 	]);
 
 	// ============================================================
@@ -1280,6 +1478,9 @@ export function useAgentSession(
 		getAvailableAgents,
 		setAgentWithoutSession,
 		updateSessionFromLoad,
+		systemPromptForReconnect,
+		settleSystemPrompt,
+		takeInPromptInstruction,
 		applyInitCapabilities,
 		applyInitFailure,
 		setMode,

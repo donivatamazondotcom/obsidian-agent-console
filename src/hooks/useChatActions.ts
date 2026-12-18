@@ -363,6 +363,9 @@ export function useChatActions(
 			agent.clearError();
 			setAgentUpdateNotification(null);
 
+			// I459 B7: consumed here, at the send decision, like the fallback
+			// flag (a steer right after sees it consumed).
+			const needsInPromptInstruction = agent.takeInPromptInstruction();
 			// One decision, two gates (I241, I265): chat-start extras vs the
 			// system instruction a fresh agent session needs.
 			const firstMessage = decideFirstMessage({
@@ -375,9 +378,15 @@ export function useChatActions(
 				helperTabUnsent:
 					(helperTabRef?.current?.isHelperTab() ?? false) &&
 					!hasSentUserMessage(messages),
+				// I459 B3: a load or resume bound a session with no briefing.
+				needsInPromptInstruction,
 			});
 			const isFirstMessage = isFirstMessageOfChat(firstMessage);
-			const sendsSystemInstruction = sendsSystemInstructionFor(firstMessage);
+			// I459 B3: a session that took systemPrompt has the briefing already.
+			const sendsSystemInstruction = sendsSystemInstructionFor(
+				firstMessage,
+				session.systemPromptDelivered === true,
+			);
 			// Consumed once, like the carry-over below.
 			fallbackSessionStartRef.current = false;
 
@@ -554,8 +563,11 @@ export function useChatActions(
 		[
 			agent.clearError,
 			agent.sendMessage,
+			agent.takeInPromptInstruction,
 			messages.length,
 			session.sessionId,
+			session.needsInPromptInstruction,
+			session.systemPromptDelivered,
 			sessionHistory.saveSessionLocally,
 			logger,
 			plugin,

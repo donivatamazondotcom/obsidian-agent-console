@@ -130,8 +130,16 @@ export interface ReconnectClientPort {
 		/** Why it runs V2 instead of the Default V3 (I302). */
 		kiroEngineFallback?: KiroEngineFallback;
 	} | null;
-	loadSession: (sessionId: string, cwd: string) => Promise<SessionResult>;
-	resumeSession: (sessionId: string, cwd: string) => Promise<SessionResult>;
+	loadSession: (
+		sessionId: string,
+		cwd: string,
+		options?: { systemPrompt?: string },
+	) => Promise<SessionResult>;
+	resumeSession: (
+		sessionId: string,
+		cwd: string,
+		options?: { systemPrompt?: string },
+	) => Promise<SessionResult>;
 }
 
 export interface ReconnectExistingSessionArgs {
@@ -180,6 +188,12 @@ export interface ReconnectExistingSessionArgs {
 	 * puts the held transcript on screen before the owner's fallback.
 	 */
 	helperRecordLoad?: HelperRecordLoad;
+	/**
+	 * I459 B4: the briefing to offer as `systemPrompt` on resume and load
+	 * (the saved text, or a fresh compose for this device). The client sends
+	 * it only to agents that take it; an attached helper's load never does.
+	 */
+	systemPrompt?: string;
 }
 
 /** b3 §2: a not-live helper's record, loaded from the engine. */
@@ -282,10 +296,18 @@ async function reconnectInner(
 	}
 	const capabilities = init?.capabilities ?? NO_AGENT_CAPABILITIES;
 	const haveLocalHistory = args.haveLocalHistory();
+	const lifecycle =
+		args.systemPrompt !== undefined
+			? { systemPrompt: args.systemPrompt }
+			: undefined;
 
 	if (haveLocalHistory && capabilities.restoresViaResume) {
 		try {
-			const result = await client.resumeSession(sessionId, cwd);
+			// B6: a refused systemPrompt is retried inside resumeSession, so
+			// only a real resume failure reaches the load below.
+			const result = lifecycle
+				? await client.resumeSession(sessionId, cwd, lifecycle)
+				: await client.resumeSession(sessionId, cwd);
 			args.onLoaded(result);
 			return { ok: true, sessionId: result.sessionId };
 		} catch (err) {
@@ -299,7 +321,8 @@ async function reconnectInner(
 		haveLocalHistory,
 		hasLocalRecord: args.hasLocalRecord?.() ?? true,
 		expectsConversation: args.expectsConversation,
-		loadSession: (id, c) => client.loadSession(id, c),
+		loadSession: (id, c) =>
+			lifecycle ? client.loadSession(id, c, lifecycle) : client.loadSession(id, c),
 		onLoaded: args.onLoaded,
 		setIgnoreUpdates: args.setIgnoreUpdates,
 	});

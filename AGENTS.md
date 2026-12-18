@@ -77,6 +77,7 @@ src/
 │   ├── chat-link-copy.ts        # runChatLinkCopy — Copy link to chat: copy the link or the send-first notice, report a failed write, refocus through copy-chat-link (Chat ID D16)
 │   ├── server-session-cache.ts  # The only reader/writer of serverSessionCache (last session/list per launch, keyed by agentLaunchKey, never agent id) + its settings-edge validation (I270)
 │   ├── session-store.ts         # Single serialized writer of record for savedSessions metadata/title (I114), keyed by recordId (I269)
+│   ├── system-prompt-store.ts   # The briefing each agent session got as ACP systemPrompt, deduplicated by content; bind, lookup, prune, validate (I459)
 │   ├── helper-link-record.ts    # Agent-Spawned Sessions b3 delta-3: writeHelperLinkRecord, the one record write per `linked` event on either branch (recordHelperLink, or noteHelperLinked for an attach in place)
 │   ├── helper-status-port.ts    # Agent-Spawned Sessions b3 delta-3 §14: createHelperStatusPort, the list/markNoted ports sendMessage uses for the helper status block, plus noReplies/markNoRepliesNoted (I415 a §3)
 │   ├── paste-and-send.ts        # Paste and send's clipboard step: runPasteAndSend (read → deliver or a no-text / couldn't-read notice) + createClipboardReader (Electron system clipboard, navigator fallback)
@@ -279,6 +280,7 @@ src/
 │   ├── first-run-card.ts           # resolveFirstRunCard — the first-run card (design C): one step per facts × target × setup entry × view, rows 2 > 6a > 3 > 3′ > 6b > 4 > 5; settlePending (a probe older than the setup's epoch never settles it); install command and first-run priority
 │   ├── mention-attachments.ts      # decideMentionAttachments — which referenced notes attach on a send: one budget for pills and inlining, pinned refs free, auto-default slot reserved
 │   ├── detached-send.ts            # heldSendMessage / flushSendOptions — button (A2UI) sends stay detached when held, so they attach no notes and keep the composer draft
+│   ├── system-prompt-delivery.ts   # How a session bind leaves the briefing: systemPromptDelivered / needsInPromptInstruction, and the text a reconnect offers (I459)
 │   ├── first-message.ts            # isFirstMessageOfSession — a send is a first message only on an empty transcript of a session that does not already exist (restored/forked tabs never are; I241)
 │   ├── image-intake-notice.ts      # deriveImageIntakeNotice — which notice when an image arrives before image support is known (paste vs attach wording; "agent didn't start" on error)
 │   ├── header-agent.ts             # deriveHeaderAgent / deriveHeaderModelName / deriveConfirmedModelDiffers / deriveHeaderEngine — which agent, model and engine the header names; reads modes via session-modes (I207)
