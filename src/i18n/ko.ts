@@ -459,7 +459,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.changeDirectory.title": "디렉터리에서 새 채팅",
 	"modals.changeDirectory.body":
 		"지정한 디렉터리에서 에이전트가 작업하는 새 채팅 세션을 시작합니다.",
-	"modals.changeDirectory.browse": "찾아보기...",
+	"modals.changeDirectory.browse": "찾아보기…",
 	"modals.changeDirectory.start": "시작",
 	"modals.corruptionRecovery.title": "탭 상태 손상",
 	"modals.corruptionRecovery.body":
@@ -583,7 +583,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	// ---- Phase 3: more-menu + tab bar ----
 	"chat.menu.switchAgent": "에이전트 전환",
 	"chat.menu.openNewView": "새 화면 열기",
-	"chat.menu.newChatInDirectory": "디렉터리에서 새 채팅...",
+	"chat.menu.newChatInDirectory": "디렉터리에서 새 채팅…",
 	"chat.menu.pluginSettings": "플러그인 설정",
 	"chat.tabBar.rename": "이름 바꾸기",
 	"chat.tabBar.copyChatLink": "채팅 링크 복사",

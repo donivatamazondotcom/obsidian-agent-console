@@ -1,5 +1,6 @@
 import { App, Modal } from "obsidian";
 import { t } from "../i18n";
+import { labelInputByHeading } from "../utils/label-by-heading";
 
 /**
  * Rename a quick prompt's display label (slice 5 chip context menu → Rename).
@@ -37,6 +38,7 @@ export class RenamePromptModal extends Modal {
 			type: "text",
 			cls: "agent-client-rename-prompt-input",
 		});
+		labelInputByHeading(this.inputEl, this.titleEl);
 		this.inputEl.value = this.currentLabel;
 		// Enter submits, except while an IME is composing: there Enter confirms
 		// the conversion (I455, as InputArea and Agent Client c733eba do).

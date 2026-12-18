@@ -368,6 +368,7 @@ src/
 │   ├── file-mention.ts          # Pure `[@name](file://…)` pattern + isFileMentionTitle (I242), shared by acp/claude-code-replay and resolvers/session-title
 │   ├── format-session-title.ts  # Pure display-formatter for session-history titles (renders markdown links/wikilinks to readable text, collapses whitespace; no truncation — CSS owns width); used by SessionHistoryModal, carries into HistoryRow
 │   ├── folder-picker.ts         # Shared Electron native folder picker (modal + settings Browse)
+│   ├── label-by-heading.ts      # labelInputByHeading: name a modal input after its on-screen title via aria-labelledby, not aria-label (Obsidian tooltip) (I468)
 │   ├── edit-roles.ts            # Electron edit actions for the composer menu: runEditRole (the window's own webContents cut/copy/paste/pasteAndMatchStyle/Look up) + readSystemClipboardText
 │   ├── file-path.ts             # getFilePathForFile — the disk path behind a dropped/pasted/picked File (Electron webUtils); the composer's one host seam, mocked in tests
 │   ├── agent-launch-key.ts      # agentLaunchKey({ command, kiroEngine }) — the launch identity that keys the persisted capability cache (I260; never the agent id)

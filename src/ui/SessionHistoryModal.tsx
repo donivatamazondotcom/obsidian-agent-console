@@ -24,6 +24,7 @@ import { rowForkBlocked } from "../resolvers/helper-tab";
 import { useSessionSearch } from "../hooks/useSessionSearch";
 import type { SearchSnippet } from "../services/session-search";
 import { formatSessionTitle } from "../utils/format-session-title";
+import { labelInputByHeading } from "../utils/label-by-heading";
 import { t } from "../i18n";
 
 // ============================================================
@@ -132,13 +133,16 @@ export class EditTitleModal extends Modal {
 		const { contentEl } = this;
 		contentEl.empty();
 
-		contentEl.createEl("h2", { text: t("modals.editTitle.title") });
+		const heading = contentEl.createEl("h2", {
+			text: t("modals.editTitle.title"),
+		});
 
 		const inputEl = contentEl.createEl("input", {
 			type: "text",
 			cls: "agent-client-edit-title-input",
 			attr: { maxlength: "100" },
 		});
+		labelInputByHeading(inputEl, heading);
 		// createEl sets HTML attribute; explicit assignment sets DOM property (displayed value)
 		inputEl.value = this.currentTitle;
 

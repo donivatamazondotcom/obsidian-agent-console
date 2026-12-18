@@ -447,7 +447,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.mcpAuth.restartSession": "重新启动会话",
 	"modals.changeDirectory.title": "在目录中新建聊天",
 	"modals.changeDirectory.body": "让代理在指定目录中工作，开始一个新的聊天会话。",
-	"modals.changeDirectory.browse": "浏览...",
+	"modals.changeDirectory.browse": "浏览…",
 	"modals.changeDirectory.start": "开始",
 	"modals.corruptionRecovery.title": "标签页状态损坏",
 	"modals.corruptionRecovery.body":
@@ -570,7 +570,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	// ---- Phase 3: more-menu + tab bar ----
 	"chat.menu.switchAgent": "切换代理",
 	"chat.menu.openNewView": "打开新视图",
-	"chat.menu.newChatInDirectory": "在目录中新建聊天...",
+	"chat.menu.newChatInDirectory": "在目录中新建聊天…",
 	"chat.menu.pluginSettings": "插件设置",
 	"chat.tabBar.rename": "重命名",
 	"chat.tabBar.copyChatLink": "复制聊天链接",
