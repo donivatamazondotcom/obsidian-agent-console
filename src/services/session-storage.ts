@@ -113,6 +113,12 @@ export function capToolMediaForSave(messages: ChatMessage[]): ChatMessage[] {
 	const mirrors = (c: ChatMessage["content"][number]): boolean =>
 		c.type === "tool_call" &&
 		c.rawOutput !== undefined &&
+		// Only a pure mirror: never drop other keys of an object (r4 L6).
+		(Array.isArray(c.rawOutput) ||
+			(typeof c.rawOutput === "object" &&
+				c.rawOutput !== null &&
+				Object.keys(c.rawOutput).length === 1 &&
+				"content" in c.rawOutput)) &&
 		(c.content ?? []).some(
 			(i) =>
 				i.type === "content" &&

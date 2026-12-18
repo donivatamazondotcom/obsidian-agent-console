@@ -47,21 +47,28 @@ export function hasRenderableContent(content: ToolCallContent): boolean {
 }
 
 /**
+ * The text a tool-result text block shows (I459 smoke P3, code review r4 M1).
+ * Results render as plain text (Decision 5). Claude Code's Bash wraps the
+ * output in one markdown fence ("```console … ```") and puts the unwrapped
+ * output in `rawOutput`. So the fence counts as the agent's wrapper, and the
+ * inside is shown, only when the whole text is one fence (three or more
+ * backticks, matching close) and `rawOutput` is a string equal to the
+ * inside. Any other text, including a tool's own fenced output, is shown
+ * as it came.
+ */
+const SINGLE_FENCE = /^(`{3,})[^\n`]*\n([\s\S]*?)\n?\1[ \t]*\n?$/;
+
+export function resultDisplayText(text: string, rawOutput: unknown): string {
+	if (typeof rawOutput !== "string") return text;
+	const m = SINGLE_FENCE.exec(text);
+	if (!m) return text;
+	return rawOutput.trim() === m[2].trim() ? m[2] : text;
+}
+
+/**
  * The tool-result blocks (standard ACP `content` items, I459 C3) of a row,
  * in order. Empty when the row has none.
  */
-/**
- * The text a tool-result text block shows (I459 smoke P3). Claude Code wraps
- * a command's output in one markdown code fence ("```console … ```"). Results
- * render as plain text (Decision 5), so when the whole text is a single
- * fence with nothing else, the inside is shown. Any other text is unchanged.
- */
-export function resultDisplayText(text: string): string {
-	const m = /^```[^\n`]*\n([\s\S]*?)\n?```[ \t]*\n?$/.exec(text);
-	if (!m || m[1].includes("```")) return text;
-	return m[1];
-}
-
 export function resultBlocks(content: ToolCallContent): ToolResultBlock[] {
 	const out: ToolResultBlock[] = [];
 	for (const item of content.content ?? []) {
@@ -91,16 +98,26 @@ export function textLineCount(text: string): number {
  * ≤ 1 ms per flush for a 1,000-line result).
  */
 const blockLineCache = new WeakMap<ToolResultBlock, number>();
+/** Text blocks, keyed by the text actually shown (r4 M1: it can depend on rawOutput). */
+const textLineCache = new WeakMap<ToolResultBlock, { shown: string; lines: number }>();
 
-/** Lines `ToolResultContent` renders for one block. */
-export function countResultBlockLines(block: ToolResultBlock): number {
+/** Lines `ToolResultContent` renders for one block of a row with this `rawOutput`. */
+export function countResultBlockLines(
+	block: ToolResultBlock,
+	rawOutput?: unknown,
+): number {
+	if (block.type === "text") {
+		const shown = resultDisplayText(block.text, rawOutput);
+		const hit = textLineCache.get(block);
+		if (hit && hit.shown === shown) return hit.lines;
+		const lines = textLineCount(shown);
+		textLineCache.set(block, { shown, lines });
+		return lines;
+	}
 	const cached = blockLineCache.get(block);
 	if (cached !== undefined) return cached;
 	let lines: number;
 	switch (block.type) {
-		case "text":
-			lines = textLineCount(resultDisplayText(block.text));
-			break;
 		case "resource":
 			lines =
 				block.resource.kind === "text"
@@ -116,17 +133,19 @@ export function countResultBlockLines(block: ToolResultBlock): number {
 }
 
 /**
- * Does `rawOutput` only repeat the row's text result? Then the body leaves
- * it out (C3), so the same text isn't shown twice. Repeats when rawOutput
- * is that text, an object whose one field is that text, or an MCP-style
- * `{ content: [{ type: "text", text }] }` carrying the same text.
+ * Does `rawOutput` only repeat what the row's result blocks already render?
+ * Then the body leaves it out (C3) and a saved transcript drops it when the
+ * row has media. It is a repeat when rawOutput is the shown text, an object
+ * whose one field is that text, or an array of content items (bare or under
+ * `content`) whose texts equal the shown text and whose image/audio items
+ * carry the same `data` as a rendered block.
  */
 export function rawOutputRepeatsContent(content: ToolCallContent): boolean {
 	const raw: unknown = content.rawOutput;
 	if (raw === undefined || raw === null) return false;
 	const blocks = resultBlocks(content);
 	const texts = blocks.flatMap((b) =>
-		b.type === "text" ? [resultDisplayText(b.text)] : [],
+		b.type === "text" ? [resultDisplayText(b.text, raw)] : [],
 	);
 	const joined = texts.join("\n").trim();
 	// I459 smoke P3 (review r2 L7): media the row already renders. Claude
@@ -270,7 +289,7 @@ export function countLines(content: ToolCallContent): number {
 
 	// I459 C3: tool-result blocks render after any diff or terminal.
 	for (const block of resultBlocks(content)) {
-		total += countResultBlockLines(block);
+		total += countResultBlockLines(block, content.rawOutput);
 	}
 
 	if (hasRenderableContent(content)) {

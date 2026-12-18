@@ -419,7 +419,10 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 				if (item.type === "diff") {
 					md += this.convertDiffToMarkdown(item);
 				} else if (item.type === "content") {
-					md += this.convertToolResultToMarkdown(item.content);
+					md += this.convertToolResultToMarkdown(
+						item.content,
+						content.rawOutput,
+					);
 				}
 			}
 		}
@@ -427,12 +430,15 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 		return md;
 	}
 
-	private convertToolResultToMarkdown(block: ToolResultBlock): string {
+	private convertToolResultToMarkdown(
+		block: ToolResultBlock,
+		rawOutput: unknown,
+	): string {
 		switch (block.type) {
-			case "text":
-				return block.text.length > 0
-					? fencedText(resultDisplayText(block.text))
-					: "";
+			case "text": {
+				const shown = resultDisplayText(block.text, rawOutput);
+				return shown.length > 0 ? fencedText(shown) : "";
+			}
 			case "image":
 				return "[image]\n\n";
 			case "audio":

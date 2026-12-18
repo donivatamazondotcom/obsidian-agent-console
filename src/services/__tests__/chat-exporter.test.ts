@@ -664,4 +664,29 @@ describe("I459 C5: export includes tool-result content", () => {
 		expect(content).not.toContain("iVBORw0K");
 		expect(content).toContain("[x](<https://x.test>)");
 	});
+
+	it("I459 r4: Claude Code's Bash result exports without its wrapper fence; a tool's own fence stays", async () => {
+		const { content } = await exportAndRead([
+			assistantMsg([
+				{
+					type: "tool_call",
+					toolCallId: "b1",
+					title: "echo",
+					status: "completed",
+					content: [{ type: "content", content: { type: "text", text: "```console\nhello-i459\n```" } }],
+					rawOutput: "hello-i459",
+				},
+				{
+					type: "tool_call",
+					toolCallId: "b2",
+					title: "cat",
+					status: "completed",
+					content: [{ type: "content", content: { type: "text", text: "```ts\nconst a = 1;\n```" } }],
+				},
+			] as never),
+		]);
+		expect(content).toContain("```text\nhello-i459\n```");
+		expect(content).not.toContain("```console");
+		expect(content).toContain("```ts\nconst a = 1;\n```");
+	});
 });

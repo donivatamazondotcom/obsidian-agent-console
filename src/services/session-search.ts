@@ -17,6 +17,7 @@
 
 import type { ChatMessage, MessageContent, Role } from "../types/chat";
 import type { SessionInfo } from "../types/session";
+import { resultDisplayText } from "../utils/toolCallSummary";
 
 // ============================================================================
 // Options
@@ -87,7 +88,9 @@ function extractBlockText(
 				} else if (c.type === "content") {
 					// I459 C5: the tool's text result and embedded text.
 					const r = c.content;
-					if (r.type === "text") parts.push(r.text);
+					if (r.type === "text") {
+						parts.push(resultDisplayText(r.text, block.rawOutput));
+					}
 					else if (r.type === "resource" && r.resource.kind === "text") {
 						parts.push(r.resource.text);
 					} else if (r.type === "resource_link") {

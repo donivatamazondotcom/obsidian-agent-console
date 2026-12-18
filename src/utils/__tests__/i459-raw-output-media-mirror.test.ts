@@ -65,19 +65,23 @@ describe("I459 P3: a rawOutput that mirrors the row's media", () => {
 	});
 });
 
-describe("I459 P3: a text result that is one code fence", () => {
-	it("shows its inside (Claude Code's Bash wraps output in ```console)", async () => {
+describe("I459 P3 / r4 M1: a text result that is one code fence", () => {
+	it("shows its inside only when rawOutput is that inside (Claude Code's Bash)", async () => {
 		const { resultDisplayText } = await import("../toolCallSummary");
-		expect(resultDisplayText("```console\nhello-i459\n```")).toBe("hello-i459");
-		expect(resultDisplayText("```\na\nb\n```\n")).toBe("a\nb");
+		expect(resultDisplayText("```console\nhello-i459\n```", "hello-i459")).toBe("hello-i459");
+		expect(resultDisplayText("```\na\nb\n```\n", "a\nb\n")).toBe("a\nb");
+		// r4 L8: a longer fence (output that itself contains ```).
+		expect(resultDisplayText("````\n```\nx\n```\n````", "```\nx\n```")).toBe("```\nx\n```");
 	});
 
-	it("leaves any other text alone", async () => {
+	it("keeps the fences of a tool's own fenced output (no rawOutput, or a different one)", async () => {
 		const { resultDisplayText } = await import("../toolCallSummary");
-		expect(resultDisplayText("plain")).toBe("plain");
-		expect(resultDisplayText("before\n```\nx\n```")).toBe("before\n```\nx\n```");
-		expect(resultDisplayText("```a\nx\n```\nafter")).toBe("```a\nx\n```\nafter");
-		expect(resultDisplayText("```\nx\n```\n```\ny\n```")).toBe("```\nx\n```\n```\ny\n```");
+		const fenced = "```ts\nconst a = 1;\n```";
+		expect(resultDisplayText(fenced, undefined)).toBe(fenced);
+		expect(resultDisplayText(fenced, { stdout: "const a = 1;" })).toBe(fenced);
+		expect(resultDisplayText(fenced, "something else")).toBe(fenced);
+		expect(resultDisplayText("plain", "plain")).toBe("plain");
+		expect(resultDisplayText("before\n```\nx\n```", "x")).toBe("before\n```\nx\n```");
 	});
 
 	it("the badge counts the shown lines, and a rawOutput string equal to the inside counts as a repeat", () => {
@@ -90,5 +94,17 @@ describe("I459 P3: a text result that is one code fence", () => {
 		expect(rawOutputRepeatsContent(row)).toBe(true);
 		// command strip 1 + shown text 1 + rawInput JSON 4.
 		expect(countLines(row)).toBe(6);
+		// Same block, no rawOutput yet (an earlier update): the fences show and count.
+		const early = { ...row, rawOutput: undefined } as unknown as ToolCallContent;
+		expect(countLines(early)).toBe(1 + 3 + 4);
+	});
+});
+
+describe("I459 r4 L6: an object rawOutput with other keys is kept on save", () => {
+	it("{ content: [mirror], isError } is not dropped", () => {
+		const raw = { content: [{ type: "image", data: DATA, mimeType: "image/png" }], isError: false };
+		const msg = { id: "a1", role: "assistant", content: [readRow(raw)], timestamp: new Date() } as unknown as ChatMessage;
+		const [saved] = capToolMediaForSave([msg]);
+		expect((saved.content[0] as ToolCallContent).rawOutput).toEqual(raw);
 	});
 });

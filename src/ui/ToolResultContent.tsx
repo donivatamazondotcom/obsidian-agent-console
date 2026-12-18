@@ -84,6 +84,8 @@ export function formatFileSize(bytes: number): string {
 
 interface ToolResultContentProps {
 	blocks: ToolResultBlock[];
+	/** The row's `rawOutput`: decides whether a wrapping fence is the agent's (r4 M1). */
+	rawOutput?: unknown;
 	app: App;
 	/** Vault root on disk ("" when the adapter has none). */
 	vaultPath: string;
@@ -91,6 +93,7 @@ interface ToolResultContentProps {
 
 export const ToolResultContent = memo(function ToolResultContent({
 	blocks,
+	rawOutput,
 	app,
 	vaultPath,
 }: ToolResultContentProps) {
@@ -101,6 +104,7 @@ export const ToolResultContent = memo(function ToolResultContent({
 				<ResultBlock
 					key={index}
 					block={block}
+					rawOutput={rawOutput}
 					app={app}
 					vaultPath={vaultPath}
 				/>
@@ -111,20 +115,22 @@ export const ToolResultContent = memo(function ToolResultContent({
 
 interface ResultBlockProps {
 	block: ToolResultBlock;
+	rawOutput?: unknown;
 	app: App;
 	vaultPath: string;
 }
 
 const ResultBlock = memo(function ResultBlock({
 	block,
+	rawOutput,
 	app,
 	vaultPath,
 }: ResultBlockProps) {
 	switch (block.type) {
 		case "text": {
-			if (block.text.length === 0) return null;
-			// One wrapping code fence shows as its inside (plain text).
-			const shown = resultDisplayText(block.text);
+			// The agent's own wrapping fence shows as its inside (r4 M1).
+			const shown = resultDisplayText(block.text, rawOutput);
+			if (shown.length === 0) return null;
 			return (
 				<pre className="agent-client-tool-result-text" translate="no">
 					{shown}

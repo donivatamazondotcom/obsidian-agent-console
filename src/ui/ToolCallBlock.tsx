@@ -543,6 +543,7 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 			{results.length > 0 && (
 				<ToolResultContent
 					blocks={results}
+					rawOutput={content.rawOutput}
 					app={plugin.app}
 					vaultPath={vaultPath}
 				/>
