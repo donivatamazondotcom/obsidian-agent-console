@@ -9,6 +9,8 @@
  * - `usableChatId`: an ID counts only once its record exists (D3, D7).
  * - `planHistoryOpen`: the record part of opening a history record in a tab.
  * - `copyLinkResult`: what Copy link to chat does.
+ * - `tabBoundSessionId`, `findSessionHolderTab`: the agent session a tab is
+ *   bound to, and the tab that holds a session (I432).
  *
  * Records are matched only by record ID, and tabs only by their bound chat ID,
  * never by agent session ID: a migrated record ID can equal another record's
@@ -202,4 +204,40 @@ export function copyLinkResult(
 	return chatId
 		? { kind: "copy", markdown: buildChatLinkMarkdown(title, vault, chatId) }
 		: { kind: "no-id" };
+}
+
+/**
+ * The agent session a tab is bound to (I432). Same rule as the history record
+ * id (I269): today, the tab's report or, failing that, the session it was
+ * restored with.
+ */
+export function tabBoundSessionId(
+	tabId: string,
+	reports: ReadonlyMap<string, string | null>,
+	persisted: ReadonlyMap<string, string | null>,
+): string | null {
+	return reports.get(tabId) ?? persisted.get(tabId) ?? null;
+}
+
+/**
+ * The tab that holds `sessionId` ([[Agent-Spawned Sessions]] §1): the first
+ * tab bound to it, or whose client follows it (the client keeps its session
+ * ID across a detach). Null when none does.
+ */
+export function findSessionHolderTab(
+	sessionId: string,
+	tabIds: readonly string[],
+	reports: ReadonlyMap<string, string | null>,
+	persisted: ReadonlyMap<string, string | null>,
+	clientSessionId: (tabId: string) => string | null,
+): string | null {
+	if (!sessionId) return null;
+	for (const tabId of tabIds) {
+		const held =
+			reports.get(tabId) === sessionId ||
+			persisted.get(tabId) === sessionId ||
+			clientSessionId(tabId) === sessionId;
+		if (held) return tabId;
+	}
+	return null;
 }
