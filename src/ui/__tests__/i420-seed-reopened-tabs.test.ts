@@ -1,8 +1,9 @@
 /**
  * I420 part 1 §2 review M1: the step both reopen paths (Session history's
  * `openRecordInTab` and Reopen closed tab's group reopener) run for each new
- * tab: plan its restore payload once, seed it, persist its IDs, then join the
- * process that keeps the chat, in that order, with the same plan's helper
+ * tab: plan its restore payload once, seed it, join the process that keeps
+ * the chat, then persist its IDs (so the join's holder check can't see the
+ * new tab), in that order, with the same plan's helper
  * load deciding the join.
  *
  * Seam (R2): `seedReopenedTabs`, which ChatView calls at both sites; its
@@ -46,7 +47,7 @@ describe("seedReopenedTabs (both reopen paths)", () => {
 		expect(p.persistIds).toHaveBeenCalledWith("t1", "B", "r1");
 		expect(p.join).toHaveBeenCalledWith("t1", "B", false);
 		expect(p.join).toHaveBeenCalledWith("t2", "C", false);
-		expect(p.calls).toEqual(["payload:t1", "payload:t2", "ids:t1", "ids:t2", "join:t1:false", "join:t2:false"]);
+		expect(p.calls).toEqual(["payload:t1", "payload:t2", "join:t1:false", "join:t2:false", "ids:t1", "ids:t2"]);
 	});
 
 	it("a stale helper record is seeded with its history held and joins with helper load true (D4)", () => {

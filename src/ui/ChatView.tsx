@@ -505,7 +505,7 @@ export function planRestorePayload(input: {
 /**
  * I420 part 1 §2: the step both reopen paths run for their new tabs, in
  * order: plan each restore payload once (outside any state updater), seed
- * it, persist the tab's IDs, then join the process that keeps the chat,
+ * it, join the process that keeps the chat, then persist the tab's IDs,
  * with that same plan's helper load deciding the join (D4).
  */
 export function seedReopenedTabs(
@@ -532,8 +532,10 @@ export function seedReopenedTabs(
 		}),
 	);
 	tabs.forEach((t, i) => ports.setPayload(t.tabId, plans[i]));
-	tabs.forEach((t) => ports.persistIds(t.tabId, t.sessionId, t.recordId ?? null));
+	// The join comes before the IDs are persisted, so the holder check it
+	// makes can never count the new tab as already holding the chat.
 	tabs.forEach((t, i) => ports.join(t.tabId, t.sessionId, "helperLoad" in plans[i]));
+	tabs.forEach((t) => ports.persistIds(t.tabId, t.sessionId, t.recordId ?? null));
 }
 
 /**

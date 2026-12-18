@@ -540,7 +540,7 @@ function ContentBlock({
 					text={content.text}
 					plugin={plugin}
 					resolveSessionName={resolveSessionName}
-						revealOrOpenSession={helperLinks?.revealOrOpenSession}
+					revealOrOpenSession={helperLinks?.revealOrOpenSession}
 				/>
 			);
 
