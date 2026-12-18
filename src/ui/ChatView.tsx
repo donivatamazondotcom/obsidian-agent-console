@@ -1458,10 +1458,10 @@ function ChatComponent({
 			);
 			// Seed each new tab's restore payload so its ChatPanel rehydrates
 			// (idle-seed on arrival, I43/I61; reconnect on first keystroke).
-			// b3 §2: a stale helper record loads from the engine. The IDs are
-			// persisted synchronously so the insert-driven save effect captures
-			// them (getSessionIdForTab reads this ref until the tab reports). I420 part 1 §2:
-			// each tab then joins the process that keeps its chat.
+			// b3 §2: a stale helper record loads from the engine. I420 part 1
+			// §2: each tab joins the process that keeps its chat, and then its
+			// IDs are persisted synchronously so the insert-driven save effect
+			// captures them (getSessionIdForTab reads this ref until the tab reports).
 			const saved = plugin.settingsService.getSavedSessions();
 			seedReopenedTabs(
 				newIds.map((id, i) => ({
