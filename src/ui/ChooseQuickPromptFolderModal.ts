@@ -77,6 +77,12 @@ export class ChooseQuickPromptFolderModal extends Modal {
 			type: "text",
 			cls: "agent-client-qp-folder-input",
 			placeholder: this.defaultFolder,
+			// Name the input after the modal title (I468); a path isn't prose.
+			attr: {
+				"aria-label": t("modals.quickPromptFolder.title"),
+				spellcheck: "false",
+				autocomplete: "off",
+			},
 		});
 		this.inputEl.value = this.defaultFolder;
 		new FolderInputSuggest(this.app, this.inputEl);

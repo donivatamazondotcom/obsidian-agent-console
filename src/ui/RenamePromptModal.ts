@@ -36,6 +36,8 @@ export class RenamePromptModal extends Modal {
 		this.inputEl = contentEl.createEl("input", {
 			type: "text",
 			cls: "agent-client-rename-prompt-input",
+			// Name the input after the modal title (I468).
+			attr: { "aria-label": t("modals.renamePrompt.title") },
 		});
 		this.inputEl.value = this.currentLabel;
 		// Enter submits, except while an IME is composing: there Enter confirms

@@ -57,9 +57,15 @@ if (
 /**
  * Obsidian's DOM-creation helpers (`createDiv`, `createEl`, `createFragment`
  * globals plus `HTMLElement.prototype.createDiv`/`createEl`). Minimal shims
- * matching the DomElementInfo subset the plugin uses (cls, text).
+ * matching the DomElementInfo subset the plugin uses (cls, text, attr).
  */
-type DomInfo = { cls?: string | string[]; text?: string } | string;
+type DomInfo =
+	| {
+			cls?: string | string[];
+			text?: string;
+			attr?: Record<string, string | number | boolean | null>;
+	  }
+	| string;
 
 function applyDomInfo(el: HTMLElement, o?: DomInfo): void {
 	if (typeof o === "string") {
@@ -71,6 +77,12 @@ function applyDomInfo(el: HTMLElement, o?: DomInfo): void {
 		el.className = Array.isArray(o.cls) ? o.cls.join(" ") : o.cls;
 	}
 	if (o.text !== undefined) el.textContent = o.text;
+	// I468: Obsidian's createEl sets `attr` entries as HTML attributes.
+	if (o.attr) {
+		for (const [name, value] of Object.entries(o.attr)) {
+			if (value !== null) el.setAttribute(name, String(value));
+		}
+	}
 }
 
 type DomCreationGlobals = {

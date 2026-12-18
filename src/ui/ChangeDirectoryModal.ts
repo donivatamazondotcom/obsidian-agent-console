@@ -44,6 +44,12 @@ export class ChangeDirectoryModal extends Modal {
 			type: "text",
 			cls: "agent-client-change-dir-input",
 			placeholder: t("modals.changeDirectory.placeholder"),
+			// Name the input after the title above it (I468); a path isn't prose.
+			attr: {
+				"aria-label": t("modals.changeDirectory.title"),
+				spellcheck: "false",
+				autocomplete: "off",
+			},
 		});
 		inputEl.value = this.currentPath;
 

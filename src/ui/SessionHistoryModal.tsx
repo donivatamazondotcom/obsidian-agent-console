@@ -137,7 +137,8 @@ export class EditTitleModal extends Modal {
 		const inputEl = contentEl.createEl("input", {
 			type: "text",
 			cls: "agent-client-edit-title-input",
-			attr: { maxlength: "100" },
+			// Name the input after the modal title (I468).
+			attr: { maxlength: "100", "aria-label": t("modals.editTitle.title") },
 		});
 		// createEl sets HTML attribute; explicit assignment sets DOM property (displayed value)
 		inputEl.value = this.currentTitle;
