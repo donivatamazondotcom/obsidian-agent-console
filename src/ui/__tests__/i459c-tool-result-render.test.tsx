@@ -153,7 +153,7 @@ describe("I459 C3: tool-result content renders in the expanded body", () => {
 		expect(text).toContain("const b = 1;\nexport {};");
 		expect(text).toContain("file:///vault/c.bin");
 		expect(text).toContain("application/octet-stream");
-		expect(text).toContain("2 KB");
+		expect(text).toContain("2\u00a0KB");
 	});
 
 	it("T13–T15: the collapsed badge equals the lines the body renders", () => {
@@ -224,8 +224,8 @@ describe("I459 C3: tool-result content renders in the expanded body", () => {
 		);
 		expand(view.container);
 		expect(view.container.querySelector("img")).toBeNull();
-		expect(view.container.textContent).toContain("Image not saved (3.0 MB)");
-		expect(view.container.textContent).toContain("Audio not saved (5.0 MB)");
+		expect(view.container.textContent).toContain("Image not saved (3.0\u00a0MB)");
+		expect(view.container.textContent).toContain("Audio not saved (5.0\u00a0MB)");
 	});
 
 	it("rows with no content item render exactly as before (raw payload only)", () => {

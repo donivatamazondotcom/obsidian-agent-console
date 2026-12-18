@@ -59,15 +59,23 @@ function dataUri(
 
 const MB = 1024 * 1024;
 
+/** One decimal, in the user's number format. */
+const ONE_DECIMAL = new Intl.NumberFormat(undefined, {
+	minimumFractionDigits: 1,
+	maximumFractionDigits: 1,
+});
+
 function formatMb(bytes: number | undefined): string {
-	return ((bytes ?? 0) / MB).toFixed(1);
+	return ONE_DECIMAL.format((bytes ?? 0) / MB);
 }
 
 /** A file size for a one-line label: bytes, KB or MB. */
 export function formatFileSize(bytes: number): string {
 	if (bytes < 1024) return t("chat.toolCall.sizeBytes", { count: bytes });
 	if (bytes < MB) {
-		return t("chat.toolCall.sizeKb", { count: Math.round(bytes / 1024) });
+		return t("chat.toolCall.sizeKb", {
+			count: new Intl.NumberFormat().format(Math.round(bytes / 1024)),
+		});
 	}
 	return t("chat.toolCall.sizeMb", { count: formatMb(bytes) });
 }
@@ -113,7 +121,11 @@ const ResultBlock = memo(function ResultBlock({
 	switch (block.type) {
 		case "text":
 			if (block.text.length === 0) return null;
-			return <pre className="agent-client-tool-result-text">{block.text}</pre>;
+			return (
+				<pre className="agent-client-tool-result-text" translate="no">
+					{block.text}
+				</pre>
+			);
 		case "image":
 			return <ImageBlock block={block} />;
 		case "audio":
@@ -125,18 +137,25 @@ const ResultBlock = memo(function ResultBlock({
 			if (res.kind === "text") {
 				return (
 					<div className="agent-client-tool-result-resource">
-						<div className="agent-client-tool-result-line agent-client-tool-result-label">
+						<div
+							className="agent-client-tool-result-line agent-client-tool-result-label"
+							translate="no"
+						>
 							{res.uri}
 						</div>
 						{res.text.length > 0 && (
-							<pre className="agent-client-tool-result-text">{res.text}</pre>
+							<pre className="agent-client-tool-result-text" translate="no">
+								{res.text}
+							</pre>
 						)}
 					</div>
 				);
 			}
 			return (
 				<div className="agent-client-tool-result-line agent-client-tool-result-note">
-					<span className="agent-client-tool-result-label">{res.uri}</span>{" "}
+					<span className="agent-client-tool-result-label" translate="no">
+						{res.uri}
+					</span>{" "}
 					{t("chat.toolCall.fileInfo", {
 						mime: res.mimeType ?? t("chat.toolCall.unknownFileType"),
 						size: formatFileSize(res.size),
