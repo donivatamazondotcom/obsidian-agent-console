@@ -71,7 +71,7 @@ src/
 │   ├── session-search.ts        # Pure full-text search engine over saved sessions (extract/index/match/snippet)
 │   ├── settings-migration.ts    # One-time settings migration (autoMentionActiveNote → activeNoteAsDefaultContext)
 │   ├── settings-service.ts      # Reactive settings store (observer pattern only)
-│   ├── session-storage.ts       # Session metadata + message file I/O (sessions/*.json); the only evictor (saveSession, applyMaxSavedSessions) — evicted/deleted transcripts go to the trash (I202)
+│   ├── session-storage.ts       # Session metadata + message file I/O (sessions/*.json); the only evictor (saveSession, applyMaxSavedSessions) — evicted/deleted transcripts go to the trash (I202); capToolMediaForSave caps tool-result image/audio data at 2 MB per item and 10 MB per transcript, newest first (I459 C4)
 │   ├── session-record.ts        # Record identity (I269): the savedSessions validator, the one-time recordId migration; re-exports findSessionRecord from utils/session-record-key
 │   ├── chat-link-handler.ts     # createChatLinkHandler — the obsidian://agent-console-chat handler: 2 s rate limit + parse at fire time, runs one at a time, layout-ready wait, resolve across leaves/saved tab state/history, reveal + bridge wait, resolve again once, settle wait; every wait bounded by frames and 2 s of now() time, closed-leaf check, could-not-open releases the repeat (Chat ID D12, D14, D15)
 │   ├── chat-link-copy.ts        # runChatLinkCopy — Copy link to chat: copy the link or the send-first notice, report a failed write, refocus through copy-chat-link (Chat ID D16)
@@ -222,6 +222,7 @@ src/
 │   ├── a2ui-turn-context.ts     # I376: React binding for the A2UI turn store (context + useA2uiTurnSlice selector); the default store outside a provider refuses every click
 │   ├── TimeStamp.tsx            # Chat Timestamps: memoized stamp leaf (prompt/end/gap/hover-row times, static aria-label + data-stamp-label), delegated hover ages (useStampHoverAges), day-store registration per view (useDayStoreRegistration); formatStampRange (a tool row's start-to-end label)
 │   ├── ToolCallBlock.tsx        # Tool call + diff display (word-level highlighting); Chat Timestamps PR 3: row time (duration, RunningToolTime leaf, Stopped / Open at turn end) and its start/end in the row label, refreshed through a date-form day-store selector
+│   ├── ToolResultContent.tsx    # Tool-result content blocks (text, image, audio, links, embedded resources) in an expanded tool call; image MIME allowlist (no SVG), memoized data: URIs, no fetch (I459 C3)
 │   ├── TerminalBlock.tsx        # Terminal output polling
 │   ├── InputArea.tsx            # Textarea, attachments, mentions, history
 │   ├── composer-focus-tracker.ts # Pure composer-cluster focus reducer + classifier (focus-return guardrail)
@@ -345,7 +346,8 @@ src/
 │   ├── injected-blocks.ts       # Primitives that take one complete injected block off the head of replayed user text (I222; each builder exports its own stripper)
 │   ├── host-context-briefing.ts # Compose the Obsidian host-context briefing (per-block selection + cwd-in-vault gate) injected on first message; folds in the system-instruction hints
 │   ├── obsidian-system-prompt.ts # Pure composer of the Obsidian system-prompt briefing (host identity / rendering / cwd / vault-collab / buttons / helper-sessions / language blocks) injected on first message
-│   ├── toolCallSummary.ts       # One-row tool-call summary derivation
+│   ├── toolCallSummary.ts       # One-row tool-call summary derivation; countLines counts tool-result blocks (cached per block) so the badge equals the rendered lines
+│   ├── resource-link.ts         # resolveResourceLink / openResourceLink — a tool result's resource_link: vault path → note, http(s) → browser, else text (I459 C3)
 │   ├── toolCallDiff.ts          # Pure unified-diff computation shared by ToolCallBlock + the line-count badge
 │   ├── args.ts                  # Forgiving Arguments-field parse/format (shell-tokenize spaces+newlines, round-trip quoting) — I162
 │   ├── paths.ts                 # Path resolution, file:// URI; buildAgentSearchPath / withSearchPath / readEnvPath — the PATH the spawn builds, shared by the spawn, the installer and detection; resolveCommandPath(command, { searchPath, nodeDir })

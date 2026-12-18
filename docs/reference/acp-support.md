@@ -92,7 +92,7 @@ Content types the plugin can display in tool calls.
 |------|--------|-------|
 | `diff` | ✅ Supported | |
 | `terminal` | ✅ Supported | |
-| `content` | ❌ Not supported | |
+| `content` | ✅ Supported | Text, images (PNG, JPEG, GIF, WebP), audio, resource links and embedded resources, shown in the expanded tool call. Text shows as plain text. Links to vault notes open the note; web links open in your browser. Nothing is downloaded. Images and audio over 2 MB, or past 10 MB per chat, aren’t kept in saved chat history |
 
 ## Client Capabilities
 

@@ -4486,6 +4486,88 @@ a.agent-client-session-ref:hover {
 	user-select: text;
 }
 
+/* ===== Tool-result content (I459 C3) =====
+ * Standard ACP content blocks a tool returned: text, image, audio, links,
+ * embedded resources. Text matches the raw-payload block so the body reads
+ * as one surface; one-line items (media, links, notes) stack with the same
+ * gap. Media is capped to the body width and a readable height.
+ */
+.agent-client-tool-result {
+	margin-top: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.agent-client-tool-result-text {
+	margin: 0;
+	padding: 8px 12px;
+	background-color: var(--background-primary-alt);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	font-family: var(--font-monospace);
+	font-size: 12px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	word-break: break-word;
+	overflow-x: auto;
+	user-select: text;
+}
+
+.agent-client-tool-result-line {
+	font-size: var(--font-ui-small);
+	line-height: 1.5;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.agent-client-tool-result-label {
+	font-family: var(--font-monospace);
+	color: var(--text-muted);
+	user-select: text;
+}
+
+.agent-client-tool-result-note {
+	color: var(--text-muted);
+	font-style: italic;
+}
+
+.agent-client-tool-result-resource {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.agent-client-tool-result-media {
+	display: flex;
+}
+
+.agent-client-tool-result-image {
+	display: block;
+	max-width: 100%;
+	max-height: 400px;
+	object-fit: contain;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+}
+
+.agent-client-tool-result-audio {
+	width: 100%;
+	max-width: 400px;
+}
+
+.agent-client-tool-result-link {
+	color: var(--link-external-color, var(--text-accent));
+	text-decoration: underline;
+	cursor: var(--cursor-link, pointer);
+}
+
+.agent-client-tool-result-link:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+	border-radius: var(--radius-s);
+}
+
 /* ===== Shared Links Bubble (header link aggregator) =====
  *
  * Icon button left of the reload button that aggregates every link the agent

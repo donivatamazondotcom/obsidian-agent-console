@@ -13,7 +13,10 @@ import {
 	countLines,
 	formatRawPayload,
 	hasRenderableContent,
+	rawOutputRepeatsContent,
+	resultBlocks,
 } from "../utils/toolCallSummary";
+import { ToolResultContent } from "./ToolResultContent";
 import {
 	computeDiffLines,
 	isNewFile,
@@ -351,6 +354,8 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	};
 
 	const lineCount = useMemo(() => countLines(content), [content]);
+	// I459 C3: standard content blocks of the tool's result.
+	const results = useMemo(() => resultBlocks(content), [content]);
 
 	// Chat Timestamps PR 3: the row's own time (Decision 12). The day store is
 	// read through this row's date-form key, so a day or zone change
@@ -533,13 +538,29 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 					return null;
 				})}
 
+			{/* I459 C3: the tool's result as standard content blocks
+			    (text, image, audio, links, embedded resources). */}
+			{results.length > 0 && (
+				<ToolResultContent
+					blocks={results}
+					app={plugin.app}
+					vaultPath={vaultPath}
+				/>
+			)}
+
 			{/* Fallback for generic tool calls (no diff / terminal block):
 			    surface the raw input/output payload so the expanded body is
-			    never empty when the line-count badge promises content (I03). */}
+			    never empty when the line-count badge promises content (I03).
+			    With a text result, rawInput stays (the tool's arguments) and
+			    rawOutput is left out when it only repeats that text. */}
 			{!hasRenderableContent(content) && (
 				<RawPayloadBlock
 					rawInput={rawInput}
-					rawOutput={content.rawOutput}
+					rawOutput={
+						rawOutputRepeatsContent(content)
+							? undefined
+							: content.rawOutput
+					}
 				/>
 			)}
 

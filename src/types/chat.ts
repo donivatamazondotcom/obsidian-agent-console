@@ -76,10 +76,46 @@ export type ToolKind =
 // ============================================================================
 
 /**
- * Content that can be included in a tool call result.
- * Currently supports diffs and terminal output.
+ * Content that can be included in a tool call result: diffs, terminal
+ * output, and standard ACP content blocks (I459 C1, #386).
  */
-export type ToolCallContent = DiffContent | TerminalContent;
+export type ToolCallContent = DiffContent | TerminalContent | ToolResultItem;
+
+/**
+ * A standard ACP content block a tool returned as its result (text, image,
+ * audio, link or embedded resource). Rendered by `ToolResultContent`.
+ */
+export interface ToolResultItem {
+	type: "content";
+	content: ToolResultBlock;
+}
+
+/**
+ * Domain form of an ACP `ContentBlock` inside a tool result.
+ *
+ * Image and audio `data` is base64. It is absent only on a block restored
+ * from a transcript whose save left it out under the media caps (I459 C4);
+ * `omittedBytes` then holds the size that was left out, for the placeholder.
+ * An embedded blob keeps only its decoded size, never its bytes.
+ */
+export type ToolResultBlock =
+	| { type: "text"; text: string }
+	| { type: "image"; mimeType: string; data?: string; omittedBytes?: number }
+	| { type: "audio"; mimeType: string; data?: string; omittedBytes?: number }
+	| {
+			type: "resource_link";
+			uri: string;
+			name: string;
+			title?: string;
+			mimeType?: string;
+			size?: number;
+	  }
+	| {
+			type: "resource";
+			resource:
+				| { kind: "text"; uri: string; text: string; mimeType?: string }
+				| { kind: "blob"; uri: string; mimeType?: string; size: number };
+	  };
 
 /**
  * Represents a file modification with before/after content.

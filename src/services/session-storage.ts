@@ -10,7 +10,12 @@ import { Platform } from "obsidian";
 
 import type { AgentClientPluginSettings } from "../plugin";
 import type AgentClientPlugin from "../plugin";
-import type { ChatMessage, MessageContent, Role } from "../types/chat";
+import type {
+	ChatMessage,
+	MessageContent,
+	Role,
+	ToolResultBlock,
+} from "../types/chat";
 import type { ContextNote } from "../types/context";
 import { sanitizeContextNotes } from "./context-validator";
 import type { SavedSessionInfo } from "../types/session";
@@ -61,6 +66,77 @@ export function validateSystemMessage(
 	if (typeof type !== "string") return { ok: false, reason: "item without a type" };
 	if (KNOWN_NON_SYSTEM_TYPES.has(type)) return { ok: false, reason: `a ${type} item` };
 	return { ok: true };
+}
+
+/** Per-item cap on tool-result image/audio data kept in a saved transcript (I459 C4). */
+export const TOOL_MEDIA_ITEM_CAP = 2 * 1024 * 1024;
+/** Per-transcript cap on tool-result image/audio data, filled newest first. */
+export const TOOL_MEDIA_TRANSCRIPT_CAP = 10 * 1024 * 1024;
+
+type MediaBlock = Extract<ToolResultBlock, { type: "image" | "audio" }>;
+
+/**
+ * The transcript as it should be written (I459 C4): tool-result image and
+ * audio `data` is kept for an item up to `TOOL_MEDIA_ITEM_CAP` and up to
+ * `TOOL_MEDIA_TRANSCRIPT_CAP` across the transcript, newest first. An item
+ * over either cap is written without `data`, with `omittedBytes` set, so a
+ * restore renders the "not saved" placeholder. Sizes are the stored base64
+ * length. Pure: the live messages are not changed; only messages that lose
+ * data are copied, so the common case returns the same array.
+ */
+export function capToolMediaForSave(messages: ChatMessage[]): ChatMessage[] {
+	const omit = new Set<MediaBlock>();
+	let used = 0;
+	for (let m = messages.length - 1; m >= 0; m--) {
+		const content = messages[m].content;
+		for (let c = content.length - 1; c >= 0; c--) {
+			const call = content[c];
+			if (call.type !== "tool_call" || !call.content) continue;
+			for (let i = call.content.length - 1; i >= 0; i--) {
+				const item = call.content[i];
+				if (item.type !== "content") continue;
+				const block = item.content;
+				if (block.type !== "image" && block.type !== "audio") continue;
+				if (block.data === undefined) continue;
+				const size = block.data.length;
+				if (size > TOOL_MEDIA_ITEM_CAP || used + size > TOOL_MEDIA_TRANSCRIPT_CAP) {
+					omit.add(block);
+				} else {
+					used += size;
+				}
+			}
+		}
+	}
+	if (omit.size === 0) return messages;
+	return messages.map((msg) => {
+		const touches = msg.content.some(
+			(c) =>
+				c.type === "tool_call" &&
+				c.content?.some((i) => i.type === "content" && omit.has(i.content as MediaBlock)),
+		);
+		if (!touches) return msg;
+		return {
+			...msg,
+			content: msg.content.map((c) => {
+				if (c.type !== "tool_call" || !c.content) return c;
+				return {
+					...c,
+					content: c.content.map((i) => {
+						if (i.type !== "content" || !omit.has(i.content as MediaBlock)) return i;
+						const block = i.content as MediaBlock;
+						return {
+							type: "content" as const,
+							content: {
+								type: block.type,
+								mimeType: block.mimeType,
+								omittedBytes: block.data?.length ?? 0,
+							},
+						};
+					}),
+				};
+			}),
+		};
+	});
 }
 
 /** Content types this build knows that never belong in a system message. */
@@ -670,7 +746,8 @@ export class SessionStorage {
 	): Promise<boolean> {
 		await this.ensureSessionsDir();
 
-		const serialized = messages.map((msg) => ({
+		// I459 C4: cap tool-result media before it reaches the file.
+		const serialized = capToolMediaForSave(messages).map((msg) => ({
 			...msg,
 			timestamp: msg.timestamp.toISOString(),
 		}));

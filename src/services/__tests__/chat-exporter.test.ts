@@ -632,3 +632,36 @@ describe("ChatExporter — a tool call its turn closed (Chat Timestamps PR 3)", 
 		expect(content).toContain("**Status**: in_progress");
 	});
 });
+
+// I459 C5 (T18): a tool's text result is exported with the chat.
+describe("I459 C5: export includes tool-result content", () => {
+	it("exports content text and embedded text as fenced text, images as [image]", async () => {
+		const { content } = await exportAndRead([
+			assistantMsg([
+				{
+					type: "tool_call",
+					toolCallId: "t1",
+					title: "search",
+					status: "completed",
+					content: [
+						{ type: "content", content: { type: "text", text: "found 3 matches\nin notes" } },
+						{
+							type: "content",
+							content: {
+								type: "resource",
+								resource: { kind: "text", uri: "file:///v/a.md", text: "embedded plan" },
+							},
+						},
+						{ type: "content", content: { type: "image", mimeType: "image/png", data: "iVBORw0K" } },
+						{ type: "content", content: { type: "resource_link", uri: "https://x.test", name: "x" } },
+					],
+				},
+			]),
+		]);
+		expect(content).toContain("```text\nfound 3 matches\nin notes\n```");
+		expect(content).toContain("`file:///v/a.md`\n\n```text\nembedded plan\n```");
+		expect(content).toContain("[image]");
+		expect(content).not.toContain("iVBORw0K");
+		expect(content).toContain("[x](https://x.test)");
+	});
+});

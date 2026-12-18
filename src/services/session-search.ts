@@ -84,6 +84,15 @@ function extractBlockText(
 				if (c.type === "diff") {
 					if (c.oldText) parts.push(c.oldText);
 					parts.push(c.newText);
+				} else if (c.type === "content") {
+					// I459 C5: the tool's text result and embedded text.
+					const r = c.content;
+					if (r.type === "text") parts.push(r.text);
+					else if (r.type === "resource" && r.resource.kind === "text") {
+						parts.push(r.resource.text);
+					} else if (r.type === "resource_link") {
+						parts.push(r.title || r.name);
+					}
 				}
 			}
 			return parts.filter(Boolean).join(" ");
