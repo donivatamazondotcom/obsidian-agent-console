@@ -856,12 +856,15 @@ export function useAgentMessages(
 			// the engine never replays (code review M1).
 			if (update.type === "session_working_here") {
 				flushPendingUpdates();
+				// I430: named like a notify row's sender (the panel's lookups).
+				const lookups = senderLabelResolverRef.current;
+				const name = lookups
+					? deriveSenderLabel(update.workingSessionId, lookups, "")
+					: (update.title ?? shortSessionId(update.workingSessionId));
 				const row = createSystemNote(
 					update.rowId,
 					"session_working_here",
-					t("chat.messages.sessionWorkingHere", {
-						name: update.title ?? shortSessionId(update.workingSessionId),
-					}),
+					t("chat.messages.sessionWorkingHere", { name }),
 					update.arrivedAt ?? Date.now(),
 				);
 				setMessages((prev) => [...prev, row]);

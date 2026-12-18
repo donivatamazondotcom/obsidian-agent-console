@@ -7,7 +7,7 @@
 
 import type { ChatMessage } from "../types/chat";
 import { withoutHelperFields, withPriorSessionId } from "./session-record";
-import type { SavedSessionInfo } from "../types/session";
+import { UNTITLED_SESSION_TITLE, type SavedSessionInfo } from "../types/session";
 import { parseSessionEngine } from "../resolvers/session-engine";
 import { getLogger } from "../utils/logger";
 import {
@@ -35,7 +35,7 @@ export function deriveSessionTitle(messages: ChatMessage[]): string {
 		}
 	}
 	text = text.trim();
-	if (!text) return "Session";
+	if (!text) return UNTITLED_SESSION_TITLE;
 	return text.length > 50 ? text.substring(0, 50) + "..." : text;
 }
 

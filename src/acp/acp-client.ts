@@ -227,7 +227,20 @@ export type AttachChange =
 			 */
 			parentSessionId: string | null;
 	  }
-	| { attached: false; helperId: string; epoch: number; cause: DetachCause };
+	| {
+			attached: false;
+			helperId: string;
+			epoch: number;
+			cause: DetachCause;
+			/**
+			 * I431: whether the attachment ran a linked helper (b3 D6
+			 * `isAttachedAsHelper()`, read at attach); false for a tab attached
+			 * by §8, which was told "This chat now runs in ‹sender›'s Kiro process".
+			 */
+			asHelper: boolean;
+			/** The session of the tab whose process it ran on, read at attach. */
+			parentSessionId: string | null;
+	  };
 
 /** How long a never-sent session's `session/delete` may take (I259). */
 export const UNSENT_DELETE_DEADLINE_MS = 1000;
@@ -280,6 +293,9 @@ export class AcpClient {
 	 */
 	private attachedTo: AcpClient | null = null;
 	private attachedHelperId: string | null = null;
+	/** I431: the attachment's facts at attach, for its detach signal. */
+	private attachedAsHelperAtAttach = false;
+	private attachedParentSessionId: string | null = null;
 	/** Bumped by every attach and detach (§2 Attachment epoch). */
 	private attachEpoch = 0;
 	private attachListeners = new Set<(change: AttachChange) => void>();
@@ -1184,6 +1200,8 @@ export class AcpClient {
 		this.helperInfoUnsub = parent.handler.onHelperInfo(helperId, (info) => {
 			for (const listener of [...this.helperInfoListeners]) listener(info);
 		});
+		this.attachedAsHelperAtAttach = isLinked(parent.handler.getHelperRegistry(), helperId);
+		this.attachedParentSessionId = parent.getSessionId();
 		this.attachEpoch++;
 		this.emitAttachChange({
 			attached: true,
@@ -1197,6 +1215,17 @@ export class AcpClient {
 	private finishAttachWait(): void {
 		this.settleAttachDone?.();
 		this.settleAttachDone = null;
+	}
+
+	/** I431: the attachment's facts for its detach signal; clears them. */
+	private takeAttachFacts(): { asHelper: boolean; parentSessionId: string | null } {
+		const facts = {
+			asHelper: this.attachedAsHelperAtAttach,
+			parentSessionId: this.attachedParentSessionId,
+		};
+		this.attachedAsHelperAtAttach = false;
+		this.attachedParentSessionId = null;
+		return facts;
 	}
 
 	private emitAttachChange(change: AttachChange): void {
@@ -1257,6 +1286,7 @@ export class AcpClient {
 			helperId,
 			epoch: this.attachEpoch,
 			cause,
+			...this.takeAttachFacts(),
 		});
 	}
 
@@ -1303,6 +1333,7 @@ export class AcpClient {
 			helperId,
 			epoch: this.attachEpoch,
 			cause: "dropped",
+			...this.takeAttachFacts(),
 		});
 	}
 
@@ -1341,6 +1372,7 @@ export class AcpClient {
 			helperId,
 			epoch: this.attachEpoch,
 			cause: "dropped",
+			...this.takeAttachFacts(),
 		});
 	}
 

@@ -537,6 +537,10 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.messages.helperNoReply.refusal": "{title} は拒否し、メッセージを送らずにターンを終えました。",
 	"chat.messages.helperNoReply.error": "{title} はメッセージを送らずにターンを終えました（エラー）。",
 	"chat.messages.nowRunsIn": "このチャットは {parent} の Kiro プロセスで実行されるようになりました。",
+	"chat.messages.runsInStopped":
+		"{parent} のタブが、このチャットが実行されていた Kiro プロセスを停止しました。メッセージを送るとここで続けられます。",
+	"chat.messages.runsInExited":
+		"このチャットが実行されていた {parent} の Kiro プロセスが終了しました。メッセージを送るとここで続けられます。",
 	"settings.kiroSessionTools.local.name": "ヘルパーセッションを開始",
 	"settings.kiroSessionTools.local.desc":
 		"エージェントがヘルパーセッションを開始できるようにします。各ヘルパーはチャット上部のヘルパー一覧に表示され、作業内容の確認、停止、タブで開くことができます。承認リクエストは、そのタブを開くまでこのチャットに表示されます。自動許可がオフの場合、Kiro は開始ごとに確認します。ヘルパーは同じフォルダで作業し、同じファイルを編集できます。このチャットで選んだ「常に許可」はヘルパーにも適用されます。変更は新しいチャットに適用されます。",

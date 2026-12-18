@@ -7,7 +7,11 @@ import {
 	createHelperStatusPort,
 	type HelperStatusPort,
 } from "../services/helper-status-port";
-import { createHelperLinkPorts, createHelperTitleRule } from "./helper-link-ports";
+import {
+	createHelperLinkPorts,
+	createHelperTitleRule,
+	createPanelChatNames,
+} from "./helper-link-ports";
 import { HelperLinkContext, type HelperLinkPorts } from "./ToolCallBlock";
 import {
 	SessionNameContext,
@@ -583,6 +587,8 @@ export interface HelperDetachPorts {
 	 * then set the session `disconnected` (the saves need the session ID).
 	 */
 	commitAfterRender: () => void;
+	/** I431: how this panel names another chat (`createPanelChatNames().nameOf`). */
+	chatName: (sessionId: string) => string;
 }
 
 /**
@@ -593,10 +599,12 @@ export interface HelperDetachPorts {
  * waits for the parent's teardown. A synthetic turn was already ended by the
  * client's own teardown effect. A retired client (plugin unload) writes no
  * row and makes no save. A `dropped` attachment is the tab's own action (New
- * chat or agent switch in a helper tab), which owns its steps.
+ * chat or agent switch in a helper tab), which owns its steps. A tab
+ * attached by §8 isn't a helper: its row uses the words of its "now runs
+ * in" row (I431).
  */
 export function runHelperDetach(
-	change: { cause: DetachCause },
+	change: { cause: DetachCause; asHelper: boolean; parentSessionId: string | null },
 	ports: HelperDetachPorts,
 ): void {
 	if (change.cause === "dropped") return;
@@ -606,15 +614,28 @@ export function runHelperDetach(
 	}
 	ports.endTurn(change.cause);
 	ports.lazyDetach();
-	ports.appendRow(
-		"detached",
-		change.cause === "exited"
-			? t("chat.messages.helperProcessExited")
-			: t("chat.messages.helperParentStopped"),
-	);
+	ports.appendRow("detached", helperDetachRowText(change, ports.chatName));
 	ports.releaseHeldMessage();
 	ports.holdReconnect();
 	ports.commitAfterRender();
+}
+
+/** The detach row's words: a helper's, or (§8, I431) a joined chat's. */
+function helperDetachRowText(
+	change: { cause: DetachCause; asHelper: boolean; parentSessionId: string | null },
+	chatName: (sessionId: string) => string,
+): string {
+	if (change.asHelper) {
+		return change.cause === "exited"
+			? t("chat.messages.helperProcessExited")
+			: t("chat.messages.helperParentStopped");
+	}
+	const parent = change.parentSessionId
+		? chatName(change.parentSessionId)
+		: t("chat.messages.unknownSender");
+	return change.cause === "exited"
+		? t("chat.messages.runsInExited", { parent })
+		: t("chat.messages.runsInStopped", { parent });
 }
 
 /** What the panel's attach step drives ([[Agent-Spawned Sessions]] §2 Attach signal). */
@@ -3162,24 +3183,30 @@ export function ChatPanel({
 			unsubUpdates();
 		};
 	}, [acpClient, applyEngineTitle]);
-	// §4: a notify row names its sender by the tab holding that session,
-	// else the title rule (a user rename, its engine title on this
-	// connection, its record title), else the short ID (b3 delta-2).
+	// I430: one naming for every row and link that names another chat: the
+	// tab holding the session, else the chat name rule (its saved title for
+	// a chat Agent Console named, else the helper title rule), else the
+	// short ID. Reads the client through a ref when it names.
+	const nameClientRef = useRef(acpClient);
+	nameClientRef.current = acpClient;
+	const chatNames = useMemo(
+		() =>
+			createPanelChatNames({
+				settings: plugin.settingsService,
+				viewRegistry: {
+					findSessionHolder: (id) => plugin.viewRegistry.findSessionHolder(id),
+				},
+				client: () => nameClientRef.current,
+			}),
+		[plugin],
+	);
+	// §4: a notify row names its sender when it is written; so does the
+	// §8 working row (I430).
 	const setSenderLabelResolver = agent.setSenderLabelResolver;
 	useEffect(() => {
-		const rule = createHelperTitleRule(plugin.settingsService);
-		setSenderLabelResolver({
-			tabLabel: (id) => plugin.viewRegistry.findSessionHolder(id)?.label ?? null,
-			engineTitle: (id) =>
-				rule(
-					id,
-					typeof acpClient.getSessionTitle === "function"
-						? acpClient.getSessionTitle(id)
-						: null,
-				),
-		});
+		setSenderLabelResolver(chatNames.senderLookups);
 		return () => setSenderLabelResolver(null);
-	}, [acpClient, plugin, setSenderLabelResolver]);
+	}, [chatNames, setSenderLabelResolver]);
 	// b3 delta-2: a tab-less helper's approval line ("Helper ‹title› wants
 	// to: …") names it by the same rule, read when the request arrives.
 	useEffect(() => {
@@ -3210,8 +3237,7 @@ export function ChatPanel({
 				},
 				adoptNow: (id) => void lazySession.adoptNow(id),
 				appendRow: agent.appendSystemNote,
-				parentLabel: (id) =>
-					plugin.viewRegistry.findSessionHolder(id)?.label ?? null,
+				parentLabel: chatNames.nameOf,
 				attachedAsHelper: () => acpClient.isAttachedAsHelper(),
 				claimRunsInRow: (epoch) => acpClient.claimRunsInRow(epoch),
 			});
@@ -3227,6 +3253,7 @@ export function ChatPanel({
 			holdReconnect: () =>
 				releaseGateRef.current.hold(acpClient.whenTornDown()),
 			commitAfterRender: () => setDetachCommitSeq((n) => n + 1),
+			chatName: chatNames.nameOf,
 		});
 	};
 	// b3 §2 step 6: a request for this helper waits in the parent's area.
@@ -4328,10 +4355,7 @@ export function ChatPanel({
 	// I422 §3: session IDs in this tab's assistant text show as helper names.
 	// One identity for the tab's life; reads the client and transcript
 	// through refs when a message renders.
-	const nameClientRef = useRef(acpClient);
-	nameClientRef.current = acpClient;
 	const resolveSessionName = useMemo(() => {
-		const rule = createHelperTitleRule(plugin.settingsService);
 		return createSessionNameResolver({
 			linkedHelperIds: () => {
 				const client = nameClientRef.current;
@@ -4340,16 +4364,10 @@ export function ChatPanel({
 					: [];
 			},
 			messages: () => messagesRef.current,
-			tabLabel: (id) => plugin.viewRegistry.findSessionHolder(id)?.label ?? null,
-			titleRule: (id) => {
-				const client = nameClientRef.current;
-				return rule(
-					id,
-					typeof client.getSessionTitle === "function" ? client.getSessionTitle(id) : null,
-				);
-			},
+			tabLabel: chatNames.senderLookups.tabLabel,
+			titleRule: chatNames.titleRule,
 		});
-	}, [plugin]);
+	}, [chatNames]);
 
 	// b3 §8: a working row's Stop, read from the client by row ID; the
 	// value changes when a row gains or loses its Stop, so the row renders.
@@ -4365,13 +4383,14 @@ export function ChatPanel({
 				const stop = acpClient.getWorkingHereStop(rowId);
 				return stop
 					? {
-							label: stop.label,
+							// I430: the Stop names the session like its row does.
+							label: chatNames.nameOf(stop.sessionId),
 							stop: () => void acpClient.stopWorkingHere(stop.sessionId),
 						}
 					: null;
 			},
 		}),
-		[acpClient, workingHereSeq],
+		[acpClient, chatNames, workingHereSeq],
 	);
 
 	// b3 §12: the tray, in the tab that owns a Kiro process (never attached).

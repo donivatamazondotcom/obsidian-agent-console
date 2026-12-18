@@ -1286,6 +1286,10 @@ export const en = {
 		"This helper's parent tab stopped its Kiro process. Send a message to continue here.",
 	"chat.messages.helperProcessExited":
 		"The Kiro process running this helper ended. Send a message to continue here.",
+	"chat.messages.runsInStopped":
+		"{parent}'s tab stopped the Kiro process this chat ran in. Send a message to continue here.",
+	"chat.messages.runsInExited":
+		"{parent}'s Kiro process, which this chat ran in, ended. Send a message to continue here.",
 	"chat.messages.helperAttachFailed":
 		"Couldn't open this helper. Its parent tab still runs it.",
 	"chat.messages.helperQueueDropped":

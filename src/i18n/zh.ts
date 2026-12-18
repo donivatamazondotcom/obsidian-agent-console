@@ -490,6 +490,10 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.messages.helperNoReply.refusal": "{title} 拒绝了请求，未给你发消息就结束了本轮。",
 	"chat.messages.helperNoReply.error": "{title} 未给你发消息就结束了本轮（错误）。",
 	"chat.messages.nowRunsIn": "此聊天现在在 {parent} 的 Kiro 进程中运行。",
+	"chat.messages.runsInStopped":
+		"{parent} 的标签页停止了此聊天运行所在的 Kiro 进程。发送消息即可在这里继续。",
+	"chat.messages.runsInExited":
+		"此聊天运行所在的 {parent} 的 Kiro 进程已结束。发送消息即可在这里继续。",
 	"settings.kiroSessionTools.local.name": "启动辅助会话",
 	"settings.kiroSessionTools.local.desc":
 		"允许智能体启动辅助会话。每个辅助会话显示在聊天上方的辅助列表中，你可以查看它在做什么、停止它或在标签页中打开它。在你打开它的标签页之前，它的批准请求会出现在此聊天中。除非开启自动允许，Kiro 每次启动前都会询问。辅助会话在同一文件夹中工作，可以编辑相同的文件，你在此聊天中做出的“始终允许”选择也适用于它们。更改将应用于新聊天。",

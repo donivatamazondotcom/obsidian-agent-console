@@ -10,6 +10,8 @@ import type {
 	HelperRowFacts,
 	SavedSessionInfo,
 } from "../types/session";
+import { UNTITLED_SESSION_TITLE } from "../types/session";
+import { formatSessionTitle } from "../utils/format-session-title";
 
 export type { HelperRequestLocation };
 import { t } from "../i18n";
@@ -35,6 +37,33 @@ export function deriveHelperTitle(input: {
 	if (saved) return saved;
 	if (input.fallback?.trim()) return input.fallback;
 	return input.sessionId.slice(0, 8);
+}
+
+/**
+ * I430, the name a row or link gives another chat: a chat Agent Console
+ * named (its record has no `helperOf`, so its title is the tab's AI title
+ * or the user's rename) by that saved title, shown as Session history shows
+ * it; otherwise the helper title rule. The untitled placeholder is not a
+ * name unless the user typed it. Helpers keep the engine-first rule because
+ * a helper record can hold the link placeholder "Helper of ‹parent›".
+ */
+export function deriveChatName(input: {
+	sessionId: string;
+	engineTitle: string | null | undefined;
+	record: Pick<SavedSessionInfo, "title" | "titleIsCustom" | "helperOf"> | null | undefined;
+}): string {
+	const record = input.record;
+	const saved = record?.title?.trim();
+	if (
+		record &&
+		!record.helperOf &&
+		saved &&
+		(saved !== UNTITLED_SESSION_TITLE || record.titleIsCustom === true)
+	) {
+		const shown = formatSessionTitle(saved, "");
+		if (shown) return shown;
+	}
+	return deriveHelperTitle(input);
 }
 
 export type HelperRowState =

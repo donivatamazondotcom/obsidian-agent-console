@@ -99,7 +99,7 @@ export function deriveHelperParent(
 export interface SenderLabelLookups {
 	/** The label of the tab holding the session (the §1 holder lookup). */
 	tabLabel: (id: string) => string | null;
-	/** The helper's title by deriveHelperTitle (a user rename, the engine title on this connection, the record title). */
+	/** The chat's title: deriveChatName in the panel (a saved title for a non-helper chat, else the helper title rule). */
 	engineTitle: (id: string) => string | null;
 }
 
