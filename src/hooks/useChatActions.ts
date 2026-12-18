@@ -383,10 +383,13 @@ export function useChatActions(
 			});
 			const isFirstMessage = isFirstMessageOfChat(firstMessage);
 			// I459 B3: a session that took systemPrompt has the briefing already.
-			const sendsSystemInstruction = sendsSystemInstructionFor(
-				firstMessage,
-				session.systemPromptDelivered === true,
-			);
+			// A taken in-prompt flag means this bind did not deliver (B3).
+			const sendsSystemInstruction =
+				needsInPromptInstruction ||
+				sendsSystemInstructionFor(
+					firstMessage,
+					session.systemPromptDelivered === true,
+				);
 			// Consumed once, like the carry-over below.
 			fallbackSessionStartRef.current = false;
 

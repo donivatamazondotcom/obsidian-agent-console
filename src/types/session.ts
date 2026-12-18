@@ -1008,6 +1008,14 @@ export interface SavedSessionInfo {
 	 */
 	lastTurnAt?: string;
 	/**
+	 * I459 B4: the agent session id this record's chat got the Obsidian
+	 * briefing as ACP `systemPrompt` at bind. A reconnect of that session
+	 * that finds no saved text arms the in-prompt briefing instead of reading
+	 * its history as already holding it. Written by `recordTurnSave`; dropped
+	 * when the record moves to another session that didn't get it.
+	 */
+	systemPromptSessionId?: string;
+	/**
 	 * The title is the user's own rename ([[Agent-Spawned Sessions]] §2
 	 * Label). Set by `SessionStore.renameSession`, cleared by nothing; an
 	 * engine title never replaces a marked title.
@@ -1114,7 +1122,8 @@ export interface SessionCapabilities {
 	/** session/close support (unstable) — used only inside `acp/` (F15) */
 	close?: Record<string, unknown>;
 	/** session/delete support — used only inside `acp/` (I259) */
-	delete?: Record<string, unknown>;	/**
+	delete?: Record<string, unknown>;
+	/**
 	 * I459 B1: the agent takes client system-level instructions
 	 * (`systemPrompt`) on session/new, load, resume and fork. Used only inside
 	 * `acp/`; the rest of the app asks `AcpClient.takesSystemPrompt()`.

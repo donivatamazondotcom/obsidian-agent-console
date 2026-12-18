@@ -1070,12 +1070,17 @@ export function useAgentSession(
 						getLogger().warn("[I459] Saving the systemPrompt failed:", e),
 					);
 			}
+			const record = settingsAccess
+				.getSnapshot()
+				.savedSessions?.find((s) => s.sessionId === args.result.sessionId);
 			return decideSystemPromptFlags({
 				kind: args.kind,
 				takesSystemPrompt: clientTakesSystemPrompt(agentClient),
 				offered: offered.kind !== "none",
 				sent,
 				hasAnyUserMessage: args.hasAnyUserMessage,
+				boundWithSystemPrompt:
+					record?.systemPromptSessionId === args.result.sessionId,
 			});
 		},
 		[agentClient, settingsAccess],

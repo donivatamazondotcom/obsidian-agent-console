@@ -810,7 +810,7 @@ export default class AgentClientPlugin extends Plugin {
 		this.settingsService = createSettingsService(this.settings, this);
 
 		// I459 B4: keep the systemPrompt entries of sessions a saved record or
-		// a restored tab still holds (cap 500); drop the rest and unused texts.
+		// a restored tab still holds; drop the rest and unused texts.
 		{
 			const kept = tabSessionIds(this.settings.perLeafTabStates);
 			for (const r of this.settings.savedSessions) kept.add(r.sessionId);

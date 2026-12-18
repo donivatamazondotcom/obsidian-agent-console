@@ -131,8 +131,8 @@ export class SessionStore {
 
 	/**
 	 * I459 B4 pruning at plugin start: keep entries for session ids still
-	 * held by a saved record or a restored tab (cap 500), then drop unused
-	 * texts. Writes only when something was dropped.
+	 * held by a saved record or a restored tab, then drop unused texts.
+	 * Writes only when something was dropped.
 	 */
 	pruneSystemPrompts(keptSessionIds: ReadonlySet<string>): Promise<void> {
 		return this.enqueue(async () => {
@@ -184,6 +184,8 @@ export class SessionStore {
 			turnEnded?: boolean;
 			/** b3: the `helperStale` value the tab noted at its replay's start. */
 			helperSyncedTo?: number;
+			/** I459 B4: this session got systemPrompt at bind. */
+			systemPromptAtBind?: boolean;
 			now?: string;
 		},
 	): Promise<string | null> {

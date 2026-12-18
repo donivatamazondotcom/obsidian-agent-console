@@ -64,7 +64,7 @@ describe("I459 B4: system prompt store", () => {
 		expect(lookupSystemPrompt(s, "old")?.text).toBe(TEXT);
 	});
 
-	it("Prune: drops entries no record or tab holds, caps at 500 newest, drops unused texts", () => {
+	it("Prune: drops entries no record or tab holds and unused texts; no count cap (review M2)", () => {
 		let s = EMPTY_SYSTEM_PROMPT_STORE;
 		for (let i = 0; i < 600; i++) {
 			s = bindSystemPrompt(s, `s${i}`, { ...V, text: `t${i % 3}` }, "claude", i);
@@ -72,9 +72,7 @@ describe("I459 B4: system prompt store", () => {
 		s = bindSystemPrompt(s, "gone", { ...V, text: "only-gone" }, "claude", 999);
 		const kept = new Set(Array.from({ length: 600 }, (_, i) => `s${i}`));
 		const p = pruneSystemPromptStore(s, kept);
-		expect(Object.keys(p.sessionSystemPrompts)).toHaveLength(500);
-		expect(p.sessionSystemPrompts.s599).toBeDefined();
-		expect(p.sessionSystemPrompts.s99).toBeUndefined();
+		expect(Object.keys(p.sessionSystemPrompts)).toHaveLength(600);
 		expect(p.sessionSystemPrompts.gone).toBeUndefined();
 		expect(Object.values(p.systemPromptTexts).map((t) => t.text)).not.toContain("only-gone");
 		// Nothing to drop → same object (no write).
@@ -138,5 +136,51 @@ describe("I459 B4: SessionStore writes through its port", () => {
 		const store = new SessionStore({ getSavedSessions: () => [], saveSession: async () => {} });
 		await store.bindSystemPrompt({ sessionId: "s", agentId: "claude", value: V });
 		expect(store.getSystemPrompt("s")).toBeUndefined();
+	});
+});
+
+describe("I459 B4 review L5: the real SettingsService port, through a data.json round trip", () => {
+	it("binds, survives a save and normalize, and prunes", async () => {
+		const { SettingsService } = await import("../settings-service");
+		const { DEFAULT_SETTINGS, normalizeRawSettings } = await import("../settings-normalizer");
+		const settings = { ...DEFAULT_SETTINGS };
+		let saved: unknown = null;
+		const plugin = {
+			settings,
+			saveSettings: async () => {
+				saved = JSON.parse(JSON.stringify(plugin.settings));
+			},
+			getLiveSessionIds: () => [],
+		};
+		const service = new SettingsService(
+			settings,
+			plugin as unknown as ConstructorParameters<typeof SettingsService>[1],
+		);
+		await service.sessionStore.bindSystemPrompt({ sessionId: "sess_1", agentId: "claude", value: V });
+		expect(service.sessionStore.getSystemPrompt("sess_1")).toEqual(V);
+		const reread = normalizeRawSettings(saved as Record<string, unknown>, DEFAULT_SETTINGS, (k) => k);
+		const again = new SettingsService(
+			reread,
+			{ ...plugin, settings: reread } as unknown as ConstructorParameters<typeof SettingsService>[1],
+		);
+		expect(again.sessionStore.getSystemPrompt("sess_1")).toEqual(V);
+		await again.sessionStore.pruneSystemPrompts(new Set());
+		expect(again.sessionStore.getSystemPrompt("sess_1")).toBeUndefined();
+	});
+});
+
+describe("I459 B4 review M2: the record marks a session that got systemPrompt", () => {
+	it("is set at bind, kept on later saves of that session, dropped when the record moves", async () => {
+		const { resolveSessionMetadataWrite } = await import("../session-metadata");
+		const messages = [
+			{ id: "m1", role: "user", content: [{ type: "text", text: "Hi" }], timestamp: new Date() },
+		] as unknown as Parameters<typeof resolveSessionMetadataWrite>[1]["messages"];
+		const common = { recordId: "r1", agentId: "claude", cwd: "/v", messages, now: "2026-12-17T00:00:00Z" };
+		const created = resolveSessionMetadataWrite(undefined, { ...common, sessionId: "s1", systemPromptAtBind: true });
+		expect(created?.systemPromptSessionId).toBe("s1");
+		const later = resolveSessionMetadataWrite(created ?? undefined, { ...common, sessionId: "s1" });
+		expect(later?.systemPromptSessionId).toBe("s1");
+		const moved = resolveSessionMetadataWrite(later ?? undefined, { ...common, sessionId: "s2" });
+		expect(moved?.systemPromptSessionId).toBeUndefined();
 	});
 });

@@ -64,10 +64,28 @@ describe("I459 B3: decideSystemPromptFlags", () => {
 		}
 	});
 
-	it("new and fork leave the in-prompt path to decideFirstMessage", () => {
+	it("review M2: no saved text, but the record says the session got systemPrompt at bind → in-prompt briefing", () => {
+		expect(
+			decideSystemPromptFlags({ ...base, boundWithSystemPrompt: true })
+				.needsInPromptInstruction,
+		).toBe(true);
+	});
+
+	it("review L2: a server fork that refused the source's text → in-prompt briefing", () => {
+		expect(
+			decideSystemPromptFlags({ ...base, kind: "fork", offered: true })
+				.needsInPromptInstruction,
+		).toBe(true);
+		expect(
+			decideSystemPromptFlags({ ...base, kind: "fork", offered: false })
+				.needsInPromptInstruction,
+		).toBe(false);
+	});
+
+	it("new leaves the in-prompt path to decideFirstMessage; a fork with nothing offered arms nothing", () => {
 		for (const kind of ["new", "fork"] as const) {
 			expect(
-				decideSystemPromptFlags({ ...base, kind, offered: true, hasAnyUserMessage: false })
+				decideSystemPromptFlags({ ...base, kind, offered: kind === "new", hasAnyUserMessage: false })
 					.needsInPromptInstruction,
 			).toBe(false);
 		}

@@ -33,9 +33,6 @@ export interface SystemPromptStore {
 	sessionSystemPrompts: Record<string, SessionSystemPromptEntry>;
 }
 
-/** Most entries kept after a prune, newest `savedAt` first. */
-export const SYSTEM_PROMPT_ENTRY_CAP = 500;
-
 export const EMPTY_SYSTEM_PROMPT_STORE: SystemPromptStore = {
 	systemPromptTexts: {},
 	sessionSystemPrompts: {},
@@ -80,19 +77,19 @@ export function lookupSystemPrompt(
 
 /**
  * B4 pruning at plugin start: drop entries whose session id is not kept by
- * any saved record or restored tab, keep at most `cap` by `savedAt`, then
- * drop texts no entry references. Returns the same object when nothing
- * changed, so the caller can skip the write.
+ * any saved record or restored tab, then drop texts no entry references.
+ * No count cap: records and tabs already bound the store, and a capped-out
+ * entry would leave a systemPrompt-born chat with no briefing (code review
+ * M2). Returns the same object when nothing changed, so the caller can skip
+ * the write.
  */
 export function pruneSystemPromptStore(
 	store: SystemPromptStore,
 	keptSessionIds: ReadonlySet<string>,
-	cap: number = SYSTEM_PROMPT_ENTRY_CAP,
 ): SystemPromptStore {
-	const kept = Object.entries(store.sessionSystemPrompts)
-		.filter(([id]) => keptSessionIds.has(id))
-		.sort((a, b) => b[1].savedAt - a[1].savedAt)
-		.slice(0, cap);
+	const kept = Object.entries(store.sessionSystemPrompts).filter(([id]) =>
+		keptSessionIds.has(id),
+	);
 	const used = new Set(kept.map(([, e]) => e.hash));
 	const texts = Object.entries(store.systemPromptTexts).filter(([h]) =>
 		used.has(h),

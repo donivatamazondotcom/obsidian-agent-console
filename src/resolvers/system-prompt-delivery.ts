@@ -18,6 +18,12 @@ export interface SystemPromptBindInput {
 	sent: boolean;
 	/** The tab's transcript holds any `role: "user"` message, with or without `sentAt`. */
 	hasAnyUserMessage: boolean;
+	/**
+	 * The chat's record says this session got systemPrompt at bind
+	 * (`SavedSessionInfo.systemPromptSessionId`), so its history holds no
+	 * in-prompt briefing even when it has user messages.
+	 */
+	boundWithSystemPrompt?: boolean;
 }
 
 export interface SystemPromptFlags {
@@ -28,22 +34,30 @@ export interface SystemPromptFlags {
 /**
  * - Delivered: the binding request carried the field and wasn't retried.
  * - Needs the in-prompt briefing: a load or resume on a capable agent that
- *   didn't deliver, when the saved text was refused, or when there was none
- *   and the chat has no user message at all (restart before any send). With
- *   a user message and no saved text, the history already has the in-prompt
- *   briefing. New and fork leave this to `decideFirstMessage`.
+ *   didn't deliver, when the saved text was refused, when there was none
+ *   and the chat has no user message at all (restart before any send), or
+ *   when the record says the session got systemPrompt at bind (its saved
+ *   text was lost). Otherwise, with a user message and no saved text, the
+ *   history already has the in-prompt briefing. A server fork arms it only
+ *   when it offered the source's text and the agent refused it. New leaves
+ *   this to `decideFirstMessage`.
  */
 export function decideSystemPromptFlags(
 	input: SystemPromptBindInput,
 ): SystemPromptFlags {
 	const reconnect = input.kind === "load" || input.kind === "resume";
+	const undelivered = !input.sent && input.takesSystemPrompt;
 	return {
 		systemPromptDelivered: input.sent,
 		needsInPromptInstruction:
-			reconnect &&
-			!input.sent &&
-			input.takesSystemPrompt &&
-			(input.offered || !input.hasAnyUserMessage),
+			undelivered &&
+			// A server fork of a systemPrompt-born source that refused the
+			// field: its copied history holds no in-prompt block (review L2).
+			((input.kind === "fork" && input.offered) ||
+				(reconnect &&
+					(input.offered ||
+						!input.hasAnyUserMessage ||
+						input.boundWithSystemPrompt === true))),
 	};
 }
 
