@@ -621,7 +621,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.menu.newChatWith": "新しいチャットを開始",
 	"chat.menu.opensNewTab": "新しいタブで開きます",
 	"chat.menu.openNewView": "新しいビューを開く",
-	"chat.menu.newChatInDirectory": "ディレクトリで新しいチャット...",
+	"chat.menu.newChatInDirectory": "ディレクトリで新しいチャット…",
 	"chat.menu.pluginSettings": "プラグイン設定",
 	"chat.tabBar.rename": "名前を変更",
 	"chat.tabBar.copyChatLink": "チャットのリンクをコピー",

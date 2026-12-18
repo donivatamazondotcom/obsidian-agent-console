@@ -705,7 +705,7 @@ export const en = {
 	"chat.menu.newChatWith": "New chat with",
 	"chat.menu.opensNewTab": "Opens a new tab",
 	"chat.menu.openNewView": "Open new view",
-	"chat.menu.newChatInDirectory": "New chat in directory...",
+	"chat.menu.newChatInDirectory": "New chat in directory…",
 	"chat.menu.pluginSettings": "Plugin settings",
 	"chat.tabBar.rename": "Rename",
 	"chat.tabBar.renameWithAi": "Rename with AI",

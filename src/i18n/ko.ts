@@ -583,7 +583,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	// ---- Phase 3: more-menu + tab bar ----
 	"chat.menu.switchAgent": "에이전트 전환",
 	"chat.menu.openNewView": "새 화면 열기",
-	"chat.menu.newChatInDirectory": "디렉터리에서 새 채팅...",
+	"chat.menu.newChatInDirectory": "디렉터리에서 새 채팅…",
 	"chat.menu.pluginSettings": "플러그인 설정",
 	"chat.tabBar.rename": "이름 바꾸기",
 	"chat.tabBar.copyChatLink": "채팅 링크 복사",

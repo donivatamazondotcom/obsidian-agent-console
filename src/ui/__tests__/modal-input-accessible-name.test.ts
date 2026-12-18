@@ -1,13 +1,14 @@
 /**
  * Modal text inputs must have an accessible name (I468).
  *
- * Four modals put a bare text input under a title. Without a label or
- * aria-label a screen reader announces it as "edit text" with no name. The
- * input's name must be the modal's visible title, so what is heard matches
- * what is seen. The path and folder inputs also turn off spellcheck and
+ * Four modals put a bare text input under a title. Without a label a screen
+ * reader announces it as "edit text" with no name. The input's name must be
+ * the modal's visible title, so what is heard matches what is seen. It is
+ * tied with aria-labelledby, because Obsidian shows an aria-label as a hover
+ * tooltip. The path and folder inputs also turn off spellcheck and
  * autocomplete, because a path is not prose.
  *
- * Reproduce-first: on 628c204d no input has an aria-label.
+ * Reproduce-first: on 628c204d no input has a name.
  */
 import { describe, it, expect, vi } from "vitest";
 
@@ -113,20 +114,33 @@ const cases: Array<[string, () => OpenedModal, boolean]> = [
 	],
 ];
 
+/** Resolve an id inside the modal (the fakes are not attached to document). */
+function findById(modal: OpenedModal, id: string): HTMLElement | null {
+	if (modal.titleEl.id === id) return modal.titleEl;
+	return modal.contentEl.querySelector<HTMLElement>(`[id="${id}"]`);
+}
+
 /** The title the user sees: the modal's titleEl, or the h2 in its content. */
-function visibleTitle(modal: OpenedModal): string {
-	const fromTitleEl = modal.titleEl.textContent ?? "";
-	if (fromTitleEl.trim()) return fromTitleEl.trim();
-	return modal.contentEl.querySelector("h2")?.textContent?.trim() ?? "";
+function visibleTitle(modal: OpenedModal): HTMLElement | null {
+	if (modal.titleEl.textContent?.trim()) return modal.titleEl;
+	return modal.contentEl.querySelector("h2");
 }
 
 describe.each(cases)("%s – accessible name (I468)", (_name, open, isPath) => {
-	it("names the text input with the modal's visible title", () => {
+	it("names the text input by the modal's visible title", () => {
 		const modal = open();
 		const input = modal.contentEl.querySelector("input")!;
 		const title = visibleTitle(modal);
-		expect(title).not.toBe("");
-		expect(input.getAttribute("aria-label")).toBe(title);
+		expect(title?.textContent?.trim()).toBeTruthy();
+		const id = input.getAttribute("aria-labelledby");
+		expect(id).toBeTruthy();
+		// The name a screen reader reads is the title the user sees.
+		expect(findById(modal, id!)).toBe(title);
+	});
+
+	it("does not use aria-label, which Obsidian shows as a hover tooltip", () => {
+		const input = open().contentEl.querySelector("input")!;
+		expect(input.hasAttribute("aria-label")).toBe(false);
 	});
 
 	it(
@@ -143,4 +157,13 @@ describe.each(cases)("%s – accessible name (I468)", (_name, open, isPath) => {
 			}
 		},
 	);
+});
+
+describe("heading ids (I468)", () => {
+	it("are unique across modals opened in one session", () => {
+		const ids = cases.flatMap(([, open]) => [open(), open()]).map((m) =>
+			m.contentEl.querySelector("input")!.getAttribute("aria-labelledby"),
+		);
+		expect(new Set(ids).size).toBe(ids.length);
+	});
 });

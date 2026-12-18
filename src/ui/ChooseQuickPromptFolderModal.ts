@@ -1,6 +1,7 @@
 import { AbstractInputSuggest, App, Modal, TFolder } from "obsidian";
 import { filterFolderSuggestions } from "../services/quick-prompts-logic";
 import { t } from "../i18n";
+import { labelInputByHeading } from "../utils/label-by-heading";
 
 /**
  * Vault-folder autocomplete for the folder-choice input. Built on Obsidian's
@@ -77,13 +78,10 @@ export class ChooseQuickPromptFolderModal extends Modal {
 			type: "text",
 			cls: "agent-client-qp-folder-input",
 			placeholder: this.defaultFolder,
-			// Name the input after the modal title (I468); a path isn't prose.
-			attr: {
-				"aria-label": t("modals.quickPromptFolder.title"),
-				spellcheck: "false",
-				autocomplete: "off",
-			},
+			// A path isn't prose (I468).
+			attr: { spellcheck: "false", autocomplete: "off" },
 		});
+		labelInputByHeading(this.inputEl, this.titleEl);
 		this.inputEl.value = this.defaultFolder;
 		new FolderInputSuggest(this.app, this.inputEl);
 
