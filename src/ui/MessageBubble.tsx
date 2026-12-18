@@ -13,7 +13,7 @@ import type AgentClientPlugin from "../plugin";
 import { deriveNewLeaf } from "../utils/link-leaf";
 import { MarkdownRenderer, type ResolveSessionName } from "./shared/MarkdownRenderer";
 import { deriveNotifyExcerpt } from "../resolvers/notify-row";
-import { revealSessionTab } from "./helper-link-ports";
+import { revealSessionTab, useSessionHeld } from "./helper-link-ports";
 import { localDayStore } from "../services/local-day-store";
 import { TerminalBlock } from "./TerminalBlock";
 import { HelperLinkContext, OpenHelperButton, ToolCallBlock } from "./ToolCallBlock";
@@ -610,8 +610,8 @@ function ContentBlock({
 	}
 }
 
-/** "Message from ‹sender›" with the sender in semibold (§4, I422 §1). */
-function NotifyFrom({ senderLabel }: { senderLabel: string }) {
+/** "Message from ‹sender›" around the sender node (§4, I422 §1, I433). */
+function NotifyFrom({ sender }: { sender: React.ReactNode }) {
 	const MARK = "\u0000";
 	const [before, after = ""] = t("chat.messages.messageFrom", {
 		sender: MARK,
@@ -619,9 +619,43 @@ function NotifyFrom({ senderLabel }: { senderLabel: string }) {
 	return (
 		<span className="agent-client-system-notify-from">
 			{before}
-			<span className="agent-client-system-notify-sender">{senderLabel}</span>
+			{sender}
 			{after}
 		</span>
+	);
+}
+
+/**
+ * I433: the sender's name. While a tab holds the sender it is a native
+ * button styled as a link that reveals that tab; otherwise plain semibold
+ * text. No aria-label, so the visible name stays the toggle's name too; the
+ * action is named through `aria-describedby`.
+ */
+function NotifySender({
+	plugin,
+	sessionId,
+	senderLabel,
+	linked,
+	describedById,
+}: {
+	plugin: AgentClientPlugin;
+	sessionId: string | null;
+	senderLabel: string;
+	linked: boolean;
+	describedById: string;
+}) {
+	if (!sessionId || !linked) {
+		return <span className="agent-client-system-notify-sender">{senderLabel}</span>;
+	}
+	return (
+		<button
+			type="button"
+			className="agent-client-notify-row-sender-link"
+			aria-describedby={describedById}
+			onClick={() => revealSessionTab(plugin, sessionId)}
+		>
+			{senderLabel}
+		</button>
 	);
 }
 
@@ -643,36 +677,14 @@ function NotifyTurnTime({ at }: { at: number }) {
 	);
 }
 
-/** I422 §1: the "go to the helper's tab" icon button. */
-function NotifyGoButton({
-	plugin,
-	sessionId,
-	senderLabel,
-}: {
-	plugin: AgentClientPlugin;
-	sessionId: string;
-	senderLabel: string;
-}) {
-	const ref = useCallback((el: HTMLButtonElement | null) => {
-		if (el) setIcon(el, "arrow-up-right");
-	}, []);
-	return (
-		<button
-			type="button"
-			ref={ref}
-			className="clickable-icon agent-client-notify-row-go"
-			aria-label={t("chat.messages.openHelperTab", { sender: senderLabel })}
-			onClick={() => revealSessionTab(plugin, sessionId)}
-		/>
-	);
-}
-
 /**
  * I422 §1: a message from another session, folded like the Thinking row.
  * A toggle (chevron, sender, one-line excerpt) opens the muted body under a
  * left rule; a one-paragraph message shows in full as a plain row. The time
- * of a turn that starts right after the message folds in at the right (§2), and a go button
- * reveals the sender's tab. Starts folded; nothing is saved.
+ * of a turn that starts right after the message folds in at the right (§2). The
+ * sender's name links to its tab while a tab holds it (I433). The toggle is a
+ * button stretched behind the text, because the link can't sit inside it.
+ * Starts folded; nothing is saved.
  */
 function NotifyRow({
 	plugin,
@@ -685,10 +697,15 @@ function NotifyRow({
 }) {
 	const [open, setOpen] = useState(false);
 	const bodyId = useId();
+	const textId = useId();
+	const describeId = useId();
 	const rowRef = useRef<HTMLDivElement>(null);
 	const scroll = React.useContext(NotifyRowScrollContext);
 	const { excerpt, hasMore } = deriveNotifyExcerpt(content.text);
 	const hasText = content.text.trim().length > 0;
+	const senderId = content.callerSessionId;
+	const held = useSessionHeld(plugin, senderId ?? "");
+	const linked = senderId !== null && senderId !== "" && held;
 	// Opening while pinned: hold the header in view instead of letting the
 	// pin push it off the top as the body renders in (read when it renders).
 	const onBodyRendered = useCallback(() => {
@@ -701,42 +718,57 @@ function NotifyRow({
 		},
 		[open],
 	);
+	const sender = (
+		<NotifySender
+			plugin={plugin}
+			sessionId={senderId}
+			senderLabel={content.senderLabel}
+			linked={linked}
+			describedById={describeId}
+		/>
+	);
+	const description = linked ? (
+		<span id={describeId} className="agent-client-visually-hidden">
+			{t("chat.messages.openSenderTab", { sender: content.senderLabel })}
+		</span>
+	) : null;
 	return (
 		<div ref={rowRef} className="agent-client-system-notify agent-client-notify-row">
 			<div className="agent-client-system-notify-head agent-client-notify-row-head">
 				{hasMore ? (
-					<button
-						type="button"
-						className="agent-client-notify-row-toggle"
-						aria-expanded={open}
-						aria-controls={open ? bodyId : undefined}
-						onClick={() => setOpen((v) => !v)}
-					>
-						<span
-							ref={chevronRef}
-							className="agent-client-notify-row-chevron"
-							aria-hidden="true"
+					<div className="agent-client-notify-row-main">
+						<button
+							type="button"
+							className="agent-client-notify-row-toggle"
+							aria-expanded={open}
+							aria-controls={open ? bodyId : undefined}
+							aria-labelledby={textId}
+							onClick={() => setOpen((v) => !v)}
 						/>
-						<span className="agent-client-notify-row-text">
-							<NotifyFrom senderLabel={content.senderLabel} />
-							{!open && excerpt && (
-								<span className="agent-client-notify-row-excerpt">{excerpt}</span>
-							)}
-						</span>
-					</button>
+						<div className="agent-client-notify-row-layer">
+							<span
+								ref={chevronRef}
+								className="agent-client-notify-row-chevron"
+								aria-hidden="true"
+							/>
+							<div id={textId} className="agent-client-notify-row-text">
+								<div>
+									<NotifyFrom sender={sender} />
+								</div>
+								{!open && excerpt && (
+									<div className="agent-client-notify-row-excerpt">{excerpt}</div>
+								)}
+							</div>
+						</div>
+						{description}
+					</div>
 				) : (
 					<span className="agent-client-notify-row-text">
-						<NotifyFrom senderLabel={content.senderLabel} />
+						<NotifyFrom sender={sender} />
+						{description}
 					</span>
 				)}
 				{foldedTurnAt !== null && <NotifyTurnTime at={foldedTurnAt} />}
-				{content.callerSessionId && (
-					<NotifyGoButton
-						plugin={plugin}
-						sessionId={content.callerSessionId}
-						senderLabel={content.senderLabel}
-					/>
-				)}
 			</div>
 			{hasMore && open && (
 				<div id={bodyId} className="agent-client-notify-row-body">

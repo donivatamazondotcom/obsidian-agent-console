@@ -72,6 +72,7 @@ import {
 	resolveCwdForAgent,
 	resolveSessionIdForSave,
 	keptIdForSave,
+	releaseSessionHoldOnReset,
 	findAgentSettings,
 	getCurrentAgent,
 } from "../services/session-helpers";
@@ -341,6 +342,11 @@ export interface ChatPanelProps {
 	onLabelChange?: (label: string) => void;
 	/** Called when the session ID changes (for tab rename persistence) */
 	onSessionIdChange?: (sessionId: string | null) => void;
+	/**
+	 * I433: a reset started a new chat in this tab; the view stops counting
+	 * the tab as holding its old session.
+	 */
+	onSessionReset?: () => void;
 	/**
 	 * Called when the tab's history record binding changes (I269). Persisted
 	 * with the tab state next to the session id.
@@ -911,6 +917,7 @@ export function ChatPanel({
 	onSessionStarted,
 	onLabelChange,
 	onSessionIdChange,
+	onSessionReset,
 	onRecordIdChange,
 	isActive,
 	isAiRenaming = false,
@@ -1309,6 +1316,9 @@ export function ChatPanel({
 	const helperIdRef = useRef<string | null>(null);
 	// §2: the tab leaves its helper. Assigned once the lazy owner exists.
 	const departHelperRef = useRef<(attached: boolean) => void>(() => {});
+	// I433: read at reset time, so the reset callback stays stable.
+	const onSessionResetRef = useRef(onSessionReset);
+	onSessionResetRef.current = onSessionReset;
 	// §2 epoch guard stop row, assigned once the carry-over setters exist.
 	const stopActionRef = useRef<
 		(kind: "started" | "stopped", action: HelperActionName) => void
@@ -2541,6 +2551,12 @@ export function ChatPanel({
 			if (!acpClient.isAttached()) departHelperRef.current(false);
 			clearFallbackCarryOver();
 			sessionHistory.resetRecordBinding();
+			// I433: the tab no longer holds its old chat, in the client (an
+			// agent switch keeps the old process) or in the view's maps.
+			releaseSessionHoldOnReset({
+				client: acpClient,
+				onSessionReset: onSessionResetRef.current,
+			});
 		}, [clearFallbackCarryOver, sessionHistory.resetRecordBinding, acpClient]),
 
 		// I282: an Agent-view row with no local record (the I269 binding)

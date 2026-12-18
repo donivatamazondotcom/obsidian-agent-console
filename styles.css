@@ -2209,9 +2209,11 @@ del.acp-header-branded-profile {
 	font-weight: var(--font-semibold);
 }
 
-/* A helper banner's open parent is a native button shown as an inline link
- * (Agent-Spawned Sessions §2). */
-button.agent-client-helper-banner-parent {
+/* A helper banner's open parent, and a notify row's sender while a tab holds
+ * it (I433), are native buttons shown as an inline link (Agent-Spawned
+ * Sessions §2). */
+button.agent-client-helper-banner-parent,
+button.agent-client-notify-row-sender-link {
 	display: inline;
 	height: auto;
 	padding: 0;
@@ -2228,11 +2230,13 @@ button.agent-client-helper-banner-parent {
 	text-underline-offset: 2px;
 }
 
-button.agent-client-helper-banner-parent:hover {
+button.agent-client-helper-banner-parent:hover,
+button.agent-client-notify-row-sender-link:hover {
 	text-decoration-style: solid;
 }
 
 button.agent-client-helper-banner-parent:focus-visible,
+button.agent-client-notify-row-sender-link:focus-visible,
 .agent-client-notify-row .agent-client-notify-row-toggle:focus-visible,
 a.agent-client-session-ref:focus-visible {
 	outline: 2px solid var(--interactive-accent);
@@ -2527,41 +2531,63 @@ button.agent-client-helper-tray-title:hover {
 	border-radius: var(--radius-s);
 }
 
-/* I422 §1: a helper's result folds to one row. The toggle is a native
- * button; two classes so the reset outranks Obsidian's
- * `button:not(.clickable-icon)` fill and shadow (0,1,1), as the rail keys do. */
+/* I422 §1: a helper's result folds to one row. I433: the toggle is a native
+ * button stretched over the row's text box (not the time), because the
+ * sender link can't sit inside it. The text layer above it lets clicks fall
+ * through to the toggle, except on the link. Two classes on the toggle so
+ * the reset outranks Obsidian's `button:not(.clickable-icon)` fill and
+ * shadow (0,1,1), as the rail keys do. */
 .agent-client-notify-row .agent-client-notify-row-head {
 	align-items: flex-start;
 	gap: 4px;
 }
 
-.agent-client-notify-row .agent-client-notify-row-toggle {
+.agent-client-notify-row-main {
+	position: relative;
 	display: flex;
 	flex: 1 1 auto;
-	align-items: flex-start;
-	gap: 4px;
 	min-width: 0;
+}
+
+.agent-client-notify-row .agent-client-notify-row-toggle {
+	position: absolute;
+	inset: 0;
+	width: auto;
 	height: auto;
-	padding: 2px 4px;
+	padding: 0;
 	margin: 0;
 	border: none;
 	border-radius: var(--radius-s);
 	box-shadow: none;
 	background-color: transparent;
-	color: inherit;
-	font: inherit;
-	text-align: left;
-	white-space: normal;
 	cursor: pointer;
 }
 
 .agent-client-notify-row .agent-client-notify-row-toggle:hover {
 	background-color: var(--background-modifier-hover);
+}
+
+.agent-client-notify-row-layer {
+	position: relative;
+	display: flex;
+	flex: 1 1 auto;
+	align-items: flex-start;
+	gap: 4px;
+	min-width: 0;
+	padding: 2px 4px;
+	pointer-events: none;
+}
+
+.agent-client-notify-row-layer button.agent-client-notify-row-sender-link {
+	pointer-events: auto;
+}
+
+.agent-client-notify-row-toggle:hover ~ .agent-client-notify-row-layer {
 	color: var(--text-normal);
 }
 
 /* The excerpt brightens one step on hover, staying quieter than the sender. */
-.agent-client-notify-row .agent-client-notify-row-toggle:hover .agent-client-notify-row-excerpt {
+.agent-client-notify-row-toggle:hover ~ .agent-client-notify-row-layer .agent-client-notify-row-excerpt {
 	color: var(--text-muted);
 }
 
@@ -2587,7 +2613,7 @@ button.agent-client-helper-tray-title:hover {
 	padding: 2px 0;
 }
 
-.agent-client-notify-row-toggle .agent-client-notify-row-text {
+.agent-client-notify-row-layer .agent-client-notify-row-text {
 	padding: 0;
 }
 
@@ -2606,10 +2632,6 @@ button.agent-client-helper-tray-title:hover {
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 	white-space: nowrap;
-}
-
-.agent-client-notify-row-go {
-	flex: none;
 }
 
 /* The opened body: indented under the chevron behind a 2 px left rule. */

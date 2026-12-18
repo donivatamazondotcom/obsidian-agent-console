@@ -1137,14 +1137,15 @@ export class AcpClient {
 	}
 
 	/**
-	 * [[Agent-Spawned Sessions]] §2 helper branch: the tab leaves the helper
-	 * (New chat, agent switch, a fresh fallback), so the kept ID must stop
-	 * matching the §1 holder lookup. Clears it only while it still names
-	 * `helperId` and the client isn't attached; a close and a detach keep it.
+	 * [[Agent-Spawned Sessions]] §2 helper branch, and (I433) any reset of an
+	 * unattached tab: the tab leaves the session (New chat, agent switch, a
+	 * fresh fallback), so the kept ID must stop matching the §1 holder
+	 * lookup. Clears it only while it still names `sessionId` and the client
+	 * isn't attached; a close and a detach keep it.
 	 */
-	forgetSessionId(helperId: string): void {
+	forgetSessionId(sessionId: string): void {
 		if (this.attachedTo) return;
-		if (this.currentSessionId === helperId) this.currentSessionId = null;
+		if (this.currentSessionId === sessionId) this.currentSessionId = null;
 	}
 
 	/**

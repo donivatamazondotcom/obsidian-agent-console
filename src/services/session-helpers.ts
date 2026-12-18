@@ -677,3 +677,42 @@ export function clearHelperSessionEntries(
 		else map.delete(tabId);
 	});
 }
+
+/**
+ * I433: a reset started a new chat in the tab, so the view drops the tab's
+ * session-map entries and the §1 lookup stops finding the old chat there.
+ * The live entry goes to null and the persisted one is deleted, as
+ * `clearHelperSessionEntries` does.
+ */
+export function clearTabSessionEntries(
+	live: Map<string, string | null>,
+	persisted: Map<string, string | null>,
+	tabId: string,
+): void {
+	live.set(tabId, null);
+	persisted.delete(tabId);
+}
+
+/** The client side of a reset (I433), the `AcpClient` methods it uses. */
+export interface ResetHoldClient {
+	isAttached(): boolean;
+	getSessionId(): string | null;
+	forgetSessionId(sessionId: string): void;
+}
+
+/**
+ * I433: ChatPanel's `onReset` steps. An unattached client forgets the session
+ * it held (an agent switch keeps the old process until the next initialize),
+ * then the view clears the tab's entries. An attached tab's departure runs
+ * its own branch, so its client keeps its session.
+ */
+export function releaseSessionHoldOnReset(ports: {
+	client: ResetHoldClient;
+	onSessionReset?: () => void;
+}): void {
+	if (!ports.client.isAttached()) {
+		const id = ports.client.getSessionId();
+		if (id !== null) ports.client.forgetSessionId(id);
+	}
+	ports.onSessionReset?.();
+}

@@ -131,6 +131,7 @@ import {
 	applyRecordIdReport,
 	buildTabIdentitySignature,
 	clearHelperSessionEntries,
+	clearTabSessionEntries,
 	getCurrentAgent,
 	resolveRecordIdForSave,
 } from "../services/session-helpers";
@@ -159,6 +160,7 @@ import {
 	waitForTabListAnchor,
 } from "./TabListModal";
 import { resolveCwdForAgent } from "../services/session-helpers";
+import { useHolderSignal } from "../hooks/useHolderSignal";
 import { isSameDirectory } from "../utils/platform";
 import { t } from "../i18n";
 import { useDayStoreRegistration } from "./TimeStamp";
@@ -1598,6 +1600,38 @@ function ChatComponent({
 		[],
 	);
 
+	// I433: a reset started a new chat in the tab (New chat, agent switch,
+	// same-agent pick, hard reload), so the tab stops holding its old
+	// session: the §1 lookup, a restart and a rename no longer use it.
+	const handleSessionReset = useCallback(
+		(tabId: string) => {
+			clearTabSessionEntries(
+				tabSessionIdsRef.current,
+				persistedSessionIdsRef.current,
+				tabId,
+			);
+			setSessionSignature(
+				buildTabIdentitySignature(
+					tabSessionIdsRef.current,
+					tabRecordIdsRef.current,
+				),
+			);
+			// A hold kept only by the client, or by the persisted map of a tab
+			// that hasn't reported yet, doesn't change the signature string, so
+			// notify directly.
+			plugin.viewRegistry.notifyHoldersChanged();
+		},
+		[plugin],
+	);
+
+	// I433: rows re-read whether a tab holds their sender when this view's
+	// tabs or sessions change, never on tab icon state.
+	useHolderSignal(
+		plugin.viewRegistry,
+		tabManager.tabs.map((t) => t.tabId),
+		sessionSignature,
+	);
+
 	// [[Agent-Spawned Sessions]] §2 The helper branch: the tab left its
 	// helper, so it loses the mark and banner and no map still names it.
 	const handleHelperDeparted = useCallback(
@@ -1658,6 +1692,12 @@ function ChatComponent({
 		[],
 	);
 
+	// I433: the holder source below reads the tab manager through a ref, so
+	// its effect runs only on mount and unmount instead of on every tab icon
+	// change (each one makes a new `tabManager`).
+	const tabManagerRef = useRef(tabManager);
+	tabManagerRef.current = tabManager;
+
 	const sessionHolderFor = useCallback(
 		(tabId: string): SessionHolder | null => {
 			const tab = tabsRef.current.find((t) => t.tabId === tabId);
@@ -1667,7 +1707,7 @@ function ChatComponent({
 				tabId,
 				label: tab.label,
 				reveal: () => {
-					tabManager.setActiveTab(tabId);
+					tabManagerRef.current.setActiveTab(tabId);
 					view.revealOwningLeaf();
 				},
 				attachHelper: (parent, helperId, spawnedBy, opts = {}) => {
@@ -1688,9 +1728,9 @@ function ChatComponent({
 							}
 							const current = tabsRef.current.find((t) => t.tabId === tabId);
 							if (!spawnedBy || !current || current.spawnedBy) return;
-							tabManager.setSpawnedBy(tabId, spawnedBy);
+							tabManagerRef.current.setSpawnedBy(tabId, spawnedBy);
 							if (opts.renamedTitle) {
-								tabManager.setTabLabel(tabId, opts.renamedTitle, true);
+								tabManagerRef.current.setTabLabel(tabId, opts.renamedTitle, true);
 							}
 						})
 						.catch((err: unknown) =>
@@ -1710,7 +1750,7 @@ function ChatComponent({
 					tabHandlesRef.current.get(tabId)?.reviewHelperRequest?.(helperId),
 			};
 		},
-		[view, tabManager, getOrCreateClient],
+		[view, getOrCreateClient],
 	);
 
 	useEffect(() => {
@@ -2686,6 +2726,7 @@ function ChatComponent({
 								onSessionIdChange={(sessionId) =>
 									handleSessionIdChange(tab.tabId, sessionId)
 								}
+								onSessionReset={() => handleSessionReset(tab.tabId)}
 								isAiRenaming={aiRenamingTabIds.has(tab.tabId)}
 								findTabBySessionId={findTabBySessionId}
 								onSwitchToTab={tabManager.setActiveTab}
@@ -2953,6 +2994,8 @@ export class ChatView extends ItemView implements IChatViewContainer {
 		fn: ((sessionId: string) => SessionHolder | null) | null,
 	): void {
 		this.sessionHolderSource = fn;
+		// I433: rows that rendered before this view's source existed re-read.
+		this.plugin.viewRegistry.notifyHoldersChanged();
 	}
 
 	findSessionHolder(sessionId: string): SessionHolder | null {
@@ -2965,6 +3008,7 @@ export class ChatView extends ItemView implements IChatViewContainer {
 	/** [[Agent-Spawned Sessions]] §2 Marking: registered by ChatComponent. */
 	setTabHolderSource(fn: ((tabId: string) => SessionHolder | null) | null): void {
 		this.tabHolderSource = fn;
+		this.plugin.viewRegistry.notifyHoldersChanged();
 	}
 
 	findTab(tabId: string): SessionHolder | null {

@@ -816,7 +816,7 @@ export const en = {
 	"chat.messages.unsupportedContent": "Unsupported content type",
 	"chat.messages.messageFrom": "Message from {sender}",
 	"chat.messages.engineTurnAt": "Kiro started a turn at {time}",
-	"chat.messages.openHelperTab": "Open the {sender} tab",
+	"chat.messages.openSenderTab": "Open the {sender} tab",
 	"chat.messages.engineTurnStarted": "Kiro started a turn",
 	"chat.messages.processEnded": "The Kiro process running this chat ended.",
 	"chat.messages.unknownSender": "another session",

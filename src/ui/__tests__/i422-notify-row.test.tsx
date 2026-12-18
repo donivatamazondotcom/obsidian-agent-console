@@ -147,9 +147,12 @@ describe("T3 the folded notify row", () => {
 		expect(toggle).not.toBeNull();
 		expect(toggle?.getAttribute("aria-expanded")).toBe("false");
 		expect(toggle?.hasAttribute("aria-controls")).toBe(false);
-		expect(toggle?.textContent).toContain("Message from Parser research: marked");
-		expect(toggle?.querySelector(".agent-client-notify-row-excerpt")?.textContent).toBe("marked v15");
-		expect(toggle?.querySelector(".agent-client-notify-row-chevron")?.getAttribute("aria-hidden")).toBe("true");
+		// I433: the toggle is stretched behind the text layer; it is named by it.
+		const textId = toggle?.getAttribute("aria-labelledby");
+		const text = textId ? container.ownerDocument.getElementById(textId) : null;
+		expect(text?.textContent).toContain("Message from Parser research: marked");
+		expect(text?.querySelector(".agent-client-notify-row-excerpt")?.textContent).toBe("marked v15");
+		expect(container.querySelector(".agent-client-notify-row-chevron")?.getAttribute("aria-hidden")).toBe("true");
 		expect(container.querySelector(".agent-client-notify-row-body")).toBeNull();
 		expect(container.textContent).not.toContain("Bottom line");
 	});
@@ -166,28 +169,27 @@ describe("T3 the folded notify row", () => {
 		expect(toggle.getAttribute("aria-controls")).toBe(body?.id);
 		expect(body?.querySelector("h2")?.textContent).toBe("marked v15");
 		expect(body?.querySelector(".agent-client-markdown-text-renderer")).not.toBeNull();
-		expect(toggle.querySelector(".agent-client-notify-row-excerpt")).toBeNull();
+		expect(container.querySelector(".agent-client-notify-row-excerpt")).toBeNull();
 		fireEvent.click(toggle);
 		await flush();
 		expect(container.querySelector(".agent-client-notify-row-body")).toBeNull();
 	});
 
-	it("the toggle and the go button are separate focus stops; the go button reveals the holder", async () => {
+	it("the toggle and the sender link are separate focus stops; the link reveals the holder (I433)", async () => {
 		holders.set(HELPER, { label: "marked", reveal });
 		const { container } = renderList([notify("n1", LONG)]);
-		const go = container.querySelector<HTMLButtonElement>("button.agent-client-notify-row-go");
-		expect(go).not.toBeNull();
-		expect(go?.classList.contains("clickable-icon")).toBe(true);
-		expect(go?.getAttribute("aria-label")).toBe("Open the Parser research: marked tab");
-		expect(toggleOf(container)?.contains(go!)).toBe(false);
-		fireEvent.click(go!);
+		const link = container.querySelector<HTMLButtonElement>("button.agent-client-notify-row-sender-link");
+		expect(link?.textContent).toBe("Parser research: marked");
+		expect(container.querySelector(".agent-client-notify-row-go")).toBeNull();
+		expect(toggleOf(container)?.contains(link!)).toBe(false);
+		fireEvent.click(link!);
 		expect(reveal).toHaveBeenCalledTimes(1);
 		expect(toggleOf(container)?.getAttribute("aria-expanded")).toBe("false");
 	});
 
-	it("no go button without a caller ID", () => {
+	it("no sender link without a caller ID", () => {
 		const { container } = renderList([notify("n1", LONG, null, "another session")]);
-		expect(container.querySelector(".agent-client-notify-row-go")).toBeNull();
+		expect(container.querySelector(".agent-client-notify-row-sender-link")).toBeNull();
 		expect(container.textContent).toContain("Message from another session");
 	});
 
@@ -241,6 +243,8 @@ describe("T4 the folded anchor", () => {
 		expect(container.querySelectorAll(".agent-client-stamp-prompt")).toHaveLength(0);
 		const time = container.querySelector('[data-message-id="n1"] .agent-client-notify-row-time');
 		expect(time?.getAttribute("aria-label")).toMatch(/^Kiro started a turn at /);
+		// I433: the time sits outside the toggle's positioning box.
+		expect(time?.closest(".agent-client-notify-row-main")).toBeNull();
 	});
 
 	it("an anchor not right after a notify stays its own row", () => {

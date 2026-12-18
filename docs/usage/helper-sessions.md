@@ -72,7 +72,7 @@ A helper can send its results back to the chat that started it, and Kiro may sta
 - The row shows the result's first line. Click it, or press Enter or Space, to open the full report under it in smaller, muted text. Click again to fold it. Rows start folded each time you open the chat.
 - A short result, one paragraph or less, shows in full with nothing to open.
 - When Kiro started a turn right after the result arrived, the time it started shows at the right of the row.
-- The arrow button at the right switches to the helper's tab, when it's open.
+- The sender's name is a link to its tab while that tab is open. Once no tab holds it, the name is plain text.
 
 When the agent names a helper by its session ID in a reply, the chat shows the helper's name instead, as a link to its tab. Hover the name to see the ID.
 
