@@ -577,7 +577,7 @@ export const en = {
 	"modals.changeDirectory.body":
 		"Start a new chat session with the agent working in the specified directory.",
 	"modals.changeDirectory.placeholder": "/path/to/directory",
-	"modals.changeDirectory.browse": "Browse...",
+	"modals.changeDirectory.browse": "Browse…",
 	"modals.changeDirectory.start": "Start",
 	"modals.corruptionRecovery.title": "Tab state corruption",
 	"modals.corruptionRecovery.body":

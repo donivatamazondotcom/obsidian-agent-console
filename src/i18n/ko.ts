@@ -459,7 +459,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.changeDirectory.title": "디렉터리에서 새 채팅",
 	"modals.changeDirectory.body":
 		"지정한 디렉터리에서 에이전트가 작업하는 새 채팅 세션을 시작합니다.",
-	"modals.changeDirectory.browse": "찾아보기...",
+	"modals.changeDirectory.browse": "찾아보기…",
 	"modals.changeDirectory.start": "시작",
 	"modals.corruptionRecovery.title": "탭 상태 손상",
 	"modals.corruptionRecovery.body":
