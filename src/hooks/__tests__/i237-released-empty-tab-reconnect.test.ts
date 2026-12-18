@@ -69,6 +69,6 @@ describe("I237 release without keeping the id", () => {
 			result.current.onSendClick("hi");
 			await Promise.resolve();
 		});
-		expect(o.loadExistingSession).toHaveBeenCalledWith("s1");
+		expect(o.loadExistingSession).toHaveBeenCalledWith("s1", expect.any(Function));
 	});
 });

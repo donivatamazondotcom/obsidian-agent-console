@@ -2782,7 +2782,11 @@ export class AcpClient {
 				replayedConversationUpdates,
 				systemPromptSent,
 			};
-			this.currentSessionId = result.sessionId;
+			// I470: only while nothing moved the client on during the load (a
+			// reset's forget, a disconnect, a close, a newer session/new).
+			if (this.currentSessionId === sessionId) {
+				this.currentSessionId = result.sessionId;
+			}
 			return result;
 		} catch (error) {
 			this.logger.error("Load Session Error:", error);
@@ -2890,7 +2894,10 @@ export class AcpClient {
 				...AcpTypeConverter.toSessionResult(sessionId, response),
 				systemPromptSent,
 			};
-			this.currentSessionId = result.sessionId;
+			// I470: as in loadSession, a stale answer doesn't rebind.
+			if (this.currentSessionId === sessionId) {
+				this.currentSessionId = result.sessionId;
+			}
 			return result;
 		} catch (error) {
 			this.logger.error("Resume Session Error:", error);

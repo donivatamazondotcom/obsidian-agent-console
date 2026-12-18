@@ -56,7 +56,8 @@ describe("decideSessionIntent — switch-agent", () => {
 				messageCount: 5,
 				closesSessions: false,
 			}),
-		).toEqual({ kind: "recreate-lazy", agentId: OTHER, retire: "none" });
+			// I470: the old session is retired on the old process.
+		).toEqual({ kind: "recreate-lazy", agentId: OTHER, retire: "respawn" });
 	});
 
 	it("different agent, messages but no session → recreate-lazy", () => {
@@ -332,10 +333,11 @@ describe("decideSessionIntent — retire (I210)", () => {
 		// Same-agent pick from the header menu: same process, so it retires too.
 		{ intent: "switch-agent", requestedAgentId: CUR, hasSession: true, closesSessions: true, expected: { kind: "recreate-lazy", agentId: CUR, retire: "close" } },
 		{ intent: "switch-agent", requestedAgentId: CUR, hasSession: true, closesSessions: false, expected: { kind: "recreate-lazy", agentId: CUR, retire: "respawn" } },
-		// Different agent: initialize() already replaces the process.
-		{ intent: "switch-agent", requestedAgentId: OTHER, hasSession: true, closesSessions: true, expected: { kind: "recreate-lazy", agentId: OTHER, retire: "none" } },
-		{ intent: "switch-agent", requestedAgentId: OTHER, hasSession: true, closesSessions: false, expected: { kind: "recreate-lazy", agentId: OTHER, retire: "none" } },
-		{ intent: "new-chat", requestedAgentId: OTHER, hasSession: true, closesSessions: false, expected: { kind: "recreate-eager", agentId: OTHER, retire: "none" } },
+		// Different agent (I470): the old process keeps running until the new
+		// agent's first send, so the old session is retired the same way.
+		{ intent: "switch-agent", requestedAgentId: OTHER, hasSession: true, closesSessions: true, expected: { kind: "recreate-lazy", agentId: OTHER, retire: "close" } },
+		{ intent: "switch-agent", requestedAgentId: OTHER, hasSession: true, closesSessions: false, expected: { kind: "recreate-lazy", agentId: OTHER, retire: "respawn" } },
+		{ intent: "new-chat", requestedAgentId: OTHER, hasSession: true, closesSessions: false, expected: { kind: "recreate-eager", agentId: OTHER, retire: "respawn" } },
 	];
 
 	it.each(rows)(
@@ -354,13 +356,12 @@ describe("decideSessionIntent — retire (I210)", () => {
 		},
 	);
 
-	it("property: a recreate on the SAME process with a live session never leaves it running", () => {
+	it("property: a recreate with a live session never leaves it running (I470: agent switch included)", () => {
 		fc.assert(
 			fc.property(paramsArb, (params) => {
 				const d = decideSessionIntent(params);
 				if (d.kind !== "recreate-lazy" && d.kind !== "recreate-eager") return;
-				const sameProcess = d.agentId === params.currentAgentId;
-				if (sameProcess && params.hasSession) {
+				if (params.hasSession) {
 					expect(d.retire).toBe(params.closesSessions ? "close" : "respawn");
 				} else {
 					expect(d.retire).toBe("none");

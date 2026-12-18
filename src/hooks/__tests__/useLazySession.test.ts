@@ -250,7 +250,7 @@ describe("useLazySession — restored tab", () => {
 
 		expect(options.loadExistingSession).toHaveBeenCalledTimes(1);
 		expect(options.loadExistingSession).toHaveBeenCalledWith(
-			"session-saved-42",
+			"session-saved-42", expect.any(Function),
 		);
 		expect(options.acquireNewSession).not.toHaveBeenCalled();
 		expect(result.current.state).toBe("ready");
@@ -286,7 +286,7 @@ describe("useLazySession — restored tab", () => {
 		// Both primitives were called — load first, then new on fallback.
 		expect(options.loadExistingSession).toHaveBeenCalledTimes(1);
 		expect(options.loadExistingSession).toHaveBeenCalledWith(
-			"session-stale-99",
+			"session-stale-99", expect.any(Function),
 		);
 		expect(options.acquireNewSession).toHaveBeenCalledTimes(1);
 
@@ -583,7 +583,7 @@ describe("useLazySession — recoverHistory (I72)", () => {
 
 		expect(options.loadExistingSession).toHaveBeenCalledTimes(1);
 		expect(options.loadExistingSession).toHaveBeenCalledWith(
-			"session-recover-1",
+			"session-recover-1", expect.any(Function),
 		);
 		expect(options.acquireNewSession).not.toHaveBeenCalled();
 		expect(result.current.state).toBe("ready");

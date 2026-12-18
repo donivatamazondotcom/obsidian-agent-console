@@ -65,7 +65,7 @@ describe("I388 closing a tab while it reconnects", () => {
 
 			// Wake with a send: the restored load is in flight.
 			act(() => hook.result.current.onSendClick("hello"));
-			expect(loadExistingSession).toHaveBeenCalledWith("kept-1");
+			expect(loadExistingSession).toHaveBeenCalledWith("kept-1", expect.any(Function));
 
 			// The user closes the tab, then the torn-down connection rejects.
 			hook.unmount();

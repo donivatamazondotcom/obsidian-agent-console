@@ -77,6 +77,7 @@ import {
 	findAgentSettings,
 	getCurrentAgent,
 } from "../services/session-helpers";
+import { clientHoldsSessionToRetire } from "../services/retire-live-session";
 import { deriveNewLeaf, shouldOpenFromActivation } from "../utils/link-leaf";
 import {
 	deriveSendAffordance,
@@ -1470,6 +1471,8 @@ export function ChatPanel({
 	// assigned each render right after useLazySession runs.
 	const lazyWakeNowRef = useRef<UseLazySessionApi["wakeNow"] | null>(null);
 	const lazyIsAcquisitionPendingRef = useRef<() => boolean>(() => false);
+	// I470: New chat on an empty tab whose kept-ID load is in flight resets.
+	const lazyIsReconnectingRef = useRef<() => boolean>(() => false);
 	const tabAgentIdRef = useRef<string>("");
 	// New-chat-in-directory sets this before eager acquisition so the existing
 	// createSession override is used even before agentCwd re-renders.
@@ -1576,6 +1579,11 @@ export function ChatPanel({
 					closesSessions: session.capabilities?.closesSessions ?? false,
 					attached,
 					hasLinkedHelpers: acpClient.hasLinkedHelpers(),
+					// I470: a load in flight (or failed) still has the old
+					// session on this process; a reconnect still starting
+					// must be superseded, not ignored.
+					clientHoldsSession: acpClient.getSessionId() !== null,
+					reconnectInFlight: lazyIsReconnectingRef.current(),
 				});
 
 				if (decision.kind === "noop") return;
@@ -1691,6 +1699,8 @@ export function ChatPanel({
 											parentHelpersRef.current?.reportStopped(count),
 										hasLinkedHelpers: () =>
 											parentHelpersRef.current?.hasLinkedHelpers() ?? false,
+										// I470: a load started during the confirm.
+										holdsSession: () => clientHoldsSessionToRetire(acpClient),
 									},
 									unsentDiscard,
 								);
@@ -1730,6 +1740,9 @@ export function ChatPanel({
 				// tick. The reset flushes the old chat's pending save, which
 				// reads the agent id from the last committed render.
 				const droppedMode = agent.setAgentWithoutSession(decision.agentId);
+				// I470: a stale start compares against the tab's agent now, not
+				// at the next render (initializeAgentForTab).
+				tabAgentIdRef.current = decision.agentId;
 				// I322: the quick prompt asked for a mode of the old agent. A held
 				// prompt goes back to the composer unsent, and the notice says why.
 				if (droppedMode) {
@@ -1872,6 +1885,7 @@ export function ChatPanel({
 					closesSessions: session.capabilities?.closesSessions ?? false,
 					attached,
 					hasLinkedHelpers: acpClient.hasLinkedHelpers(),
+					clientHoldsSession: acpClient.getSessionId() !== null,
 				});
 				// new-chat-in-directory always resolves to recreate-eager on the
 				// CURRENT agent. (Previously restartSession(undefined, dir) ran
@@ -1927,6 +1941,7 @@ export function ChatPanel({
 										parentHelpersRef.current?.reportStopped(count),
 									hasLinkedHelpers: () =>
 										parentHelpersRef.current?.hasLinkedHelpers() ?? false,
+									holdsSession: () => clientHoldsSessionToRetire(acpClient),
 								},
 								unsentDiscard,
 							);
@@ -2100,7 +2115,7 @@ export function ChatPanel({
 	// disconnected client before session/load. `cwd` is the config cwd: the
 	// vault for eager init (unchanged), the tab's cwd for a reconnect.
 	const initializeAgentForTab = useCallback(
-		async (cwd: string): Promise<boolean> => {
+		async (cwd: string, stillCurrent?: () => boolean): Promise<boolean> => {
 			// Live tab agent first (updated on switch), mount snapshot as fallback.
 			const agentId =
 				agent.session.agentId || config?.agent || initialAgentId;
@@ -2123,7 +2138,14 @@ export function ChatPanel({
 			await acpClient.initialize(agentConfig);
 			// I54: propagate the just-fetched capabilities into session
 			// state so image paste works on a fresh tab before connecting.
-			agent.applyInitCapabilities();
+			// I470: not from a superseded start of another agent (a switch
+			// cleared them for the new one).
+			if (
+				(stillCurrent?.() ?? true) ||
+				acpClient.getCurrentAgentId() === tabAgentIdRef.current
+			) {
+				agent.applyInitCapabilities();
+			}
 			logger.log("[ChatPanel] Initialize complete for:", agentId);
 			return true;
 		},
@@ -2339,7 +2361,7 @@ export function ChatPanel({
 		}, [agent.createSession, agent.session.agentId, logger]),
 
 		loadExistingSession: useCallback(
-			async (sessionId: string) => {
+			async (sessionId: string, stillCurrent: () => boolean) => {
 				logger.log("[Lazy] Loading existing session:", sessionId);
 				await releaseGateRef.current.wait();
 				// D2: the engine this chat last ran on — the session record
@@ -2358,6 +2380,14 @@ export function ChatPanel({
 				// replay and holds the record as the fallback.
 				const helperLoad = helperRecordLoadRef.current;
 				helperRecordLoadRef.current = null;
+				// I470: a reset while this waited at the release gate.
+				if (!stillCurrent()) {
+					return {
+						ok: false as const,
+						failure: "superseded" as const,
+						error: new Error(`Reconnect of ${sessionId} superseded by a reset`),
+					};
+				}
 				// I459 B4: the saved briefing (or this device's recompose).
 				const offeredSystemPrompt = agent.systemPromptForReconnect(
 					sessionId,
@@ -2372,13 +2402,14 @@ export function ChatPanel({
 					client: acpClient,
 					initialize: async () => {
 						try {
-							if (!(await initializeAgentForTab(agentCwd))) {
+							if (!(await initializeAgentForTab(agentCwd, stillCurrent))) {
 								throw new Error("No agent configured for this tab");
 							}
 						} catch (e) {
 							// I302: clear the old process's fallback (and show a
 							// startup error's reason, as eager init does).
-							agent.applyInitFailure(e);
+							// I470: not on a tab a reset already moved on.
+							if (stillCurrent()) agent.applyInitFailure(e);
 							throw e;
 						}
 					},
@@ -2422,6 +2453,7 @@ export function ChatPanel({
 							? undefined
 							: offeredSystemPrompt.value.text,
 					setIgnoreUpdates: agent.setIgnoreUpdates,
+					stillCurrent,
 					storedEngine,
 					helperRecordLoad: helperLoad
 						? {
@@ -2598,6 +2630,8 @@ export function ChatPanel({
 			// §2 detached rule: a detached helper tab moved on (New chat, agent
 			// switch, hard reload). An attached tab's branch runs its own.
 			if (!acpClient.isAttached()) departHelperRef.current(false);
+			// I470: a helper record armed at mount belongs to the old chat.
+			helperRecordLoadRef.current = null;
 			clearFallbackCarryOver();
 			sessionHistory.resetRecordBinding();
 			// I433: the tab no longer holds its old chat, in the client (an
@@ -2687,6 +2721,7 @@ export function ChatPanel({
 	lazyReloadNowRef.current = lazySession.reloadNow;
 	lazyWakeNowRef.current = lazySession.wakeNow;
 	lazyIsAcquisitionPendingRef.current = lazySession.isAcquisitionPending;
+	lazyIsReconnectingRef.current = lazySession.isReconnecting;
 	// Same fallback initializeAgentForTab uses (live tab agent, then mount).
 	tabAgentIdRef.current =
 		agent.session.agentId || config?.agent || initialAgentId || "";

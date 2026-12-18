@@ -148,7 +148,7 @@ describe("useLazySession.adoptNow (§2 Opening, Adopt)", () => {
 			outcome = await result.current.adoptNow("helper-1");
 		});
 		expect(outcome).toBe("bound");
-		expect(options.loadExistingSession).toHaveBeenCalledWith("helper-1");
+		expect(options.loadExistingSession).toHaveBeenCalledWith("helper-1", expect.any(Function));
 		expect(options.acquireNewSession).not.toHaveBeenCalled();
 		expect(result.current.state).toBe("ready");
 		expect(result.current.sessionId).toBe("helper-1");
@@ -324,7 +324,7 @@ describe("useLazySession.detach (§2 Detaching)", () => {
 			result.current.onSendClick("hi");
 			await Promise.resolve();
 		});
-		expect(options.loadExistingSession).toHaveBeenLastCalledWith("helper-1");
+		expect(options.loadExistingSession).toHaveBeenLastCalledWith("helper-1", expect.any(Function));
 		expect(result.current.sessionId).toBe("helper-1");
 	});
 

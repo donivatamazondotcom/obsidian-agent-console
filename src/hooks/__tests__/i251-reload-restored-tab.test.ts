@@ -317,9 +317,10 @@ describe("I251: Reload on a tab with no bound session", () => {
 			t.result.current.lazy.onSendClick("hi");
 			await settle();
 		});
-		expect(t.loadExistingSession.mock.calls).toEqual([
-			["launch-check"],
-			["launch-check"],
+		// I470: each call also gets the acquisition's stillCurrent.
+		expect(t.loadExistingSession.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+			"launch-check",
+			"launch-check",
 		]);
 		expect(t.result.current.lazy.sessionId).toBe("launch-check");
 		expect(t.result.current.lazy.state).toBe("ready");
@@ -341,7 +342,7 @@ describe("I251: Reload on a tab with no bound session", () => {
 			t.result.current.lazy.onSendClick("hi");
 			await settle();
 		});
-		expect(t.loadExistingSession.mock.calls).toEqual([["launch-check"]]);
+		expect(t.loadExistingSession.mock.calls.map((c: unknown[]) => c[0])).toEqual(["launch-check"]);
 		expect(t.result.current.lazy.state).toBe("ready");
 	});
 

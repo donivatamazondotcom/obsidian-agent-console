@@ -61,7 +61,7 @@ describe("origin-aware acquisition — useLazySession", () => {
 		});
 
 		expect(options.loadExistingSession).toHaveBeenCalledWith(
-			"saved-session",
+			"saved-session", expect.any(Function),
 		);
 		expect(options.acquireNewSession).not.toHaveBeenCalled();
 		expect(result.current.sessionId).toBe("restored-session");
@@ -239,7 +239,8 @@ describe("origin-aware acquisition — deliberate fresh intents", () => {
 				messageCount: 3,
 				closesSessions: true,
 			}),
-		).toEqual({ kind: "recreate-lazy", agentId: "claude-code", retire: "none" });
+			// I470: lazy still, but the old session is closed on the old process.
+		).toEqual({ kind: "recreate-lazy", agentId: "claude-code", retire: "close" });
 	});
 });
 

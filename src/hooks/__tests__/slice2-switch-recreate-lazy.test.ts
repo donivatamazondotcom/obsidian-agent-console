@@ -109,10 +109,11 @@ describe("Slice 2 — switch-then-send (recreate-lazy) drives the lazy machine",
 			messageCount: 3,
 			closesSessions: false,
 		});
+		// I470: the switch retires the old session (no close here → respawn).
 		expect(decision).toEqual({
 			kind: "recreate-lazy",
 			agentId: "claude-code",
-			retire: "none",
+			retire: "respawn",
 		});
 		act(() => {
 			h.setAgentWithoutSession(decision.kind === "recreate-lazy" ? decision.agentId : "test-agent");
