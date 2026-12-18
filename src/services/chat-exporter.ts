@@ -8,6 +8,7 @@ import type {
 import { isTurnPrompt } from "../resolvers/turn-prompt";
 import type { ChatId } from "../types/session";
 import { getLogger, Logger } from "../utils/logger";
+import { resultDisplayText } from "../utils/toolCallSummary";
 import { TFile } from "obsidian";
 
 /**
@@ -429,7 +430,9 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 	private convertToolResultToMarkdown(block: ToolResultBlock): string {
 		switch (block.type) {
 			case "text":
-				return block.text.length > 0 ? fencedText(block.text) : "";
+				return block.text.length > 0
+					? fencedText(resultDisplayText(block.text))
+					: "";
 			case "image":
 				return "[image]\n\n";
 			case "audio":

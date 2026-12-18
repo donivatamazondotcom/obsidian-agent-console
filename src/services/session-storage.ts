@@ -22,6 +22,7 @@ import type { SavedSessionInfo } from "../types/session";
 import type { PerLeafTabState, PersistedTabInfo } from "../types/tab";
 import { convertWindowsPathToWsl } from "../utils/platform";
 import { getLogger } from "../utils/logger";
+import { rawOutputRepeatsContent } from "../utils/toolCallSummary";
 import { validateMessageTimeFields } from "../utils/time-fields";
 import { findSessionRecord, validateSavedSession } from "./session-record";
 import {
@@ -107,20 +108,34 @@ export function capToolMediaForSave(messages: ChatMessage[]): ChatMessage[] {
 			}
 		}
 	}
-	if (omit.size === 0) return messages;
+	// I459 smoke P3: a rawOutput that only mirrors the row's media holds the
+	// same base64 again; it renders nowhere, so it isn't saved at all.
+	const mirrors = (c: ChatMessage["content"][number]): boolean =>
+		c.type === "tool_call" &&
+		c.rawOutput !== undefined &&
+		(c.content ?? []).some(
+			(i) =>
+				i.type === "content" &&
+				(i.content.type === "image" || i.content.type === "audio"),
+		) &&
+		rawOutputRepeatsContent(c);
+	const hasMirror = messages.some((m) => m.content.some(mirrors));
+	if (omit.size === 0 && !hasMirror) return messages;
 	return messages.map((msg) => {
 		const touches = msg.content.some(
 			(c) =>
-				c.type === "tool_call" &&
-				c.content?.some((i) => i.type === "content" && omit.has(i.content as MediaBlock)),
+				mirrors(c) ||
+				(c.type === "tool_call" &&
+					c.content?.some((i) => i.type === "content" && omit.has(i.content as MediaBlock))),
 		);
 		if (!touches) return msg;
 		return {
 			...msg,
 			content: msg.content.map((c) => {
 				if (c.type !== "tool_call" || !c.content) return c;
+				const { rawOutput, ...rest } = c;
 				return {
-					...c,
+					...(mirrors(c) ? rest : { ...rest, rawOutput }),
 					content: c.content.map((i) => {
 						if (i.type !== "content" || !omit.has(i.content as MediaBlock)) return i;
 						const block = i.content as MediaBlock;

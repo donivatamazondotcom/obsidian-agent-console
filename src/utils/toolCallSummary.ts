@@ -50,6 +50,18 @@ export function hasRenderableContent(content: ToolCallContent): boolean {
  * The tool-result blocks (standard ACP `content` items, I459 C3) of a row,
  * in order. Empty when the row has none.
  */
+/**
+ * The text a tool-result text block shows (I459 smoke P3). Claude Code wraps
+ * a command's output in one markdown code fence ("```console … ```"). Results
+ * render as plain text (Decision 5), so when the whole text is a single
+ * fence with nothing else, the inside is shown. Any other text is unchanged.
+ */
+export function resultDisplayText(text: string): string {
+	const m = /^```[^\n`]*\n([\s\S]*?)\n?```[ \t]*\n?$/.exec(text);
+	if (!m || m[1].includes("```")) return text;
+	return m[1];
+}
+
 export function resultBlocks(content: ToolCallContent): ToolResultBlock[] {
 	const out: ToolResultBlock[] = [];
 	for (const item of content.content ?? []) {
@@ -87,7 +99,7 @@ export function countResultBlockLines(block: ToolResultBlock): number {
 	let lines: number;
 	switch (block.type) {
 		case "text":
-			lines = textLineCount(block.text);
+			lines = textLineCount(resultDisplayText(block.text));
 			break;
 		case "resource":
 			lines =
@@ -112,28 +124,55 @@ export function countResultBlockLines(block: ToolResultBlock): number {
 export function rawOutputRepeatsContent(content: ToolCallContent): boolean {
 	const raw: unknown = content.rawOutput;
 	if (raw === undefined || raw === null) return false;
-	const texts = resultBlocks(content).flatMap((b) =>
-		b.type === "text" ? [b.text] : [],
+	const blocks = resultBlocks(content);
+	const texts = blocks.flatMap((b) =>
+		b.type === "text" ? [resultDisplayText(b.text)] : [],
 	);
-	if (texts.length === 0) return false;
 	const joined = texts.join("\n").trim();
-	if (typeof raw === "string") return raw.trim() === joined;
-	if (typeof raw !== "object" || Array.isArray(raw)) return false;
+	// I459 smoke P3 (review r2 L7): media the row already renders. Claude
+	// Code's Read mirrors an image into rawOutput as base64.
+	const media = new Set(
+		blocks.flatMap((b) =>
+			(b.type === "image" || b.type === "audio") && b.data !== undefined
+				? [b.data]
+				: [],
+		),
+	);
+	if (typeof raw === "string") return texts.length > 0 && raw.trim() === joined;
+	if (typeof raw !== "object") return false;
 	const obj = raw as { [k: string]: unknown };
-	const keys = Object.keys(obj);
-	if (keys.length === 1 && typeof obj[keys[0]] === "string") {
-		return (obj[keys[0]] as string).trim() === joined;
-	}
-	const inner = obj.content;
-	if (Array.isArray(inner) && inner.length > 0) {
-		const innerTexts: string[] = [];
-		for (const b of inner as Array<{ type?: unknown; text?: unknown }>) {
-			if (b?.type !== "text" || typeof b.text !== "string") return false;
-			innerTexts.push(b.text);
+	if (!Array.isArray(raw)) {
+		const keys = Object.keys(obj);
+		if (keys.length === 1 && typeof obj[keys[0]] === "string") {
+			return texts.length > 0 && (obj[keys[0]] as string).trim() === joined;
 		}
-		return innerTexts.join("\n").trim() === joined;
 	}
-	return false;
+	// An array of content items, bare or under `content` (MCP style).
+	const inner: unknown = Array.isArray(raw) ? raw : obj.content;
+	if (!Array.isArray(inner) || inner.length === 0) return false;
+	const innerTexts: string[] = [];
+	let mirroredMedia = 0;
+	for (const item of inner as Array<{
+		type?: unknown;
+		text?: unknown;
+		data?: unknown;
+		source?: { data?: unknown };
+	}>) {
+		if (item?.type === "text" && typeof item.text === "string") {
+			innerTexts.push(item.text);
+			continue;
+		}
+		if (item?.type === "image" || item?.type === "audio") {
+			const data =
+				typeof item.data === "string" ? item.data : item.source?.data;
+			if (typeof data !== "string" || !media.has(data)) return false;
+			mirroredMedia++;
+			continue;
+		}
+		return false;
+	}
+	if (innerTexts.length === 0) return mirroredMedia > 0;
+	return texts.length > 0 && innerTexts.join("\n").trim() === joined;
 }
 
 /**

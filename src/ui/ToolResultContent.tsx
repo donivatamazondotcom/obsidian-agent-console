@@ -27,6 +27,7 @@ import {
 	resolveResourceLink,
 	vaultRootOf,
 } from "../utils/resource-link";
+import { resultDisplayText } from "../utils/toolCallSummary";
 
 /** Image types rendered inline. SVG is left out on purpose. */
 const ALLOWED_IMAGE_MIME = new Set([
@@ -120,13 +121,16 @@ const ResultBlock = memo(function ResultBlock({
 	vaultPath,
 }: ResultBlockProps) {
 	switch (block.type) {
-		case "text":
+		case "text": {
 			if (block.text.length === 0) return null;
+			// One wrapping code fence shows as its inside (plain text).
+			const shown = resultDisplayText(block.text);
 			return (
 				<pre className="agent-client-tool-result-text" translate="no">
-					{block.text}
+					{shown}
 				</pre>
 			);
+		}
 		case "image":
 			return <ImageBlock block={block} />;
 		case "audio":
