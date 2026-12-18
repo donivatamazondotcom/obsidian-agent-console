@@ -494,6 +494,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.helperStop.closeTabLine_other": "도우미 세션 {count}개가 아직 작업 중입니다. 이 탭을 닫으면 중지됩니다.",
 	"modals.helperStop.closeChatsLine_one": "도우미 세션 1개가 아직 작업 중입니다. 이 채팅들을 닫으면 중지됩니다.",
 	"modals.helperStop.closeChatsLine_other": "도우미 세션 {count}개가 아직 작업 중입니다. 이 채팅들을 닫으면 중지됩니다.",
+	"chat.messages.chatQueueDropped": "이 턴의 이전 업데이트 {count}개는 보관되지 않았습니다.",
 	"chat.messages.sessionWorkingHere": "세션 {name}이(가) 이 탭의 Kiro 프로세스에서 작업 중입니다.",
 	"chat.messages.helperNoReply.endTurn": "{title}이(가) 메시지를 보내지 않고 턴을 끝냈습니다.",
 	"chat.messages.helperNoReply.cancelled": "{title}이(가) 메시지를 보내지 않고 중지되었습니다.",

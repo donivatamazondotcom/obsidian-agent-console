@@ -407,7 +407,18 @@ export const NotifyRowScrollContext = React.createContext<NotifyRowScrollPorts |
  */
 function WorkingHereText({ label, onOpen }: { label: string; onOpen: () => void }) {
 	const marker = "\u0000";
-	const [before, after = ""] = t("chat.messages.sessionWorkingHere", { name: marker }).split(marker);
+	const parts = t("chat.messages.sessionWorkingHere", { name: marker }).split(marker);
+	if (parts.length !== 2) {
+		return (
+			<span className="agent-client-system-row-text">
+				{t("chat.messages.sessionWorkingHere", { name: label })}{" "}
+				<button type="button" className="agent-client-system-row-link" onClick={onOpen}>
+					{label}
+				</button>
+			</span>
+		);
+	}
+	const [before, after] = parts;
 	return (
 		<span className="agent-client-system-row-text">
 			{before}

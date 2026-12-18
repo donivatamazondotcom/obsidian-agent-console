@@ -232,6 +232,17 @@ describe("pending queue (§1; T6)", () => {
 		expect(q.dropped.h).toBe(5);
 	});
 
+	it("a stale turn_end for an older turn queued after the open turn's start doesn't unpin it (I420 review L5)", () => {
+		const note = (n: number): PendingItem<number> => ({ kind: "notify", payload: n });
+		const ts = (n: number, turnId: string): PendingItem<number> => ({ kind: "update", payload: n, turnMarker: "start", turnId });
+		const te = (n: number, turnId: string): PendingItem<number> => ({ kind: "update", payload: n, turnMarker: "end", turnId });
+		const head = [note(-3), ts(-2, "new"), te(-1, "old")];
+		const tail = Array.from({ length: PENDING_QUEUE_MAX_ITEMS }, (_, i) => upd(i + 1));
+		const { q } = fill(EMPTY_PENDING_QUEUE as PendingQueue<number>, "h", [...head, ...tail]);
+		const list = q.items.h.map((i) => i.payload);
+		expect(list.slice(0, 2)).toEqual([-3, -2]);
+	});
+
 	it("when only approvals remain, the cap settles the oldest one instead of dropping it", () => {
 		const items = Array.from({ length: PENDING_QUEUE_MAX_ITEMS + 1 }, (_, i) => appr(i));
 		const { q, cancelled } = fill(EMPTY_PENDING_QUEUE as PendingQueue<number>, "h", items);

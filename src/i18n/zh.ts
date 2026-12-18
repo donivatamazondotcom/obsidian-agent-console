@@ -482,6 +482,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.helperStop.closeTabLine_other": "{count} 个辅助会话仍在工作。关闭此标签页会停止它们。",
 	"modals.helperStop.closeChatsLine_one": "1 个辅助会话仍在工作。关闭这些聊天会停止它。",
 	"modals.helperStop.closeChatsLine_other": "{count} 个辅助会话仍在工作。关闭这些聊天会停止它们。",
+	"chat.messages.chatQueueDropped": "此轮中有 {count} 条较早的更新未被保留。",
 	"chat.messages.sessionWorkingHere": "会话 {name} 正在此标签页的 Kiro 进程中工作。",
 	"chat.messages.helperNoReply.endTurn": "{title} 未给你发消息就结束了本轮。",
 	"chat.messages.helperNoReply.cancelled": "{title} 未给你发消息就已停止。",

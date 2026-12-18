@@ -574,6 +574,8 @@ export interface PendingItem<T = unknown> {
 	 * marker, tagged by the handler so the cap can keep the open turn's start.
 	 */
 	turnMarker?: "start" | "end";
+	/** The marker's `turnId`, so a stale end for an older turn can't unpin. */
+	turnId?: string;
 }
 
 /**
@@ -589,13 +591,16 @@ function pinnedIndexes<T>(list: readonly PendingItem<T>[]): Set<number> {
 			break;
 		}
 	}
+	// Newest start first; it's open unless an end for the same turn (or an
+	// end with no turn ID) comes after it.
 	for (let i = list.length - 1; i >= 0; i--) {
-		const m = list[i].turnMarker;
-		if (m === "end") break;
-		if (m === "start") {
-			pinned.add(i);
-			break;
-		}
+		if (list[i].turnMarker !== "start") continue;
+		const id = list[i].turnId;
+		const closed = list
+			.slice(i + 1)
+			.some((it) => it.turnMarker === "end" && (it.turnId === undefined || id === undefined || it.turnId === id));
+		if (!closed) pinned.add(i);
+		break;
 	}
 	return pinned;
 }

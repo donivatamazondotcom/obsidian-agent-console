@@ -599,6 +599,17 @@ export interface HelperDetachPorts {
 }
 
 /**
+ * I420 part 1 §5: the "weren't kept" row after an adopt whose queue dropped
+ * items. Only a helper tab says "helper"; a joined chat says "this turn".
+ */
+export function queueDroppedText(attachedAsHelper: boolean, count: number): string {
+	return t(
+		attachedAsHelper ? "chat.messages.helperQueueDropped" : "chat.messages.chatQueueDropped",
+		{ count },
+	);
+}
+
+/**
  * §2 Detaching, tab side, run inside the client's detach callback: the live
  * turn ends there (the old request's rejection comes a few microtasks
  * later and must find it ended), then the owner detaches, the cause's row is
@@ -2261,12 +2272,7 @@ export function ChatPanel({
 			agent.appendSystemNote(
 				"queue_dropped",
 				// I420 part 1: a reopened chat that joined isn't a helper.
-				t(
-					acpClient.isAttachedAsHelper()
-						? "chat.messages.helperQueueDropped"
-						: "chat.messages.chatQueueDropped",
-					{ count },
-				),
+				queueDroppedText(acpClient.isAttachedAsHelper(), count),
 			),
 		onAttachedFailure: () =>
 			agent.appendSystemNote(

@@ -2277,6 +2277,10 @@ button.agent-client-system-row-link {
 	text-decoration: underline;
 	cursor: pointer;
 	vertical-align: baseline;
+	/* A long chat name wraps with the sentence instead of overflowing. */
+	white-space: normal;
+	text-align: inherit;
+	overflow-wrap: anywhere;
 }
 button.agent-client-system-row-link:hover {
 	color: var(--text-accent-hover);

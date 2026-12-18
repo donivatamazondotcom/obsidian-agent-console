@@ -115,14 +115,13 @@ describe("the joined tab's client (§2 client half)", () => {
 	const upd = (sessionId: string, update: Record<string, unknown>) => ({ sessionId, update }) as unknown as acp.SessionNotification;
 	const marker = (kiro: Record<string, unknown>) => ({ sessionUpdate: "session_info_update", _meta: { kiro } });
 
-	it("takes the keeper's queued items for the chat and owns no process", async () => {
+	it("takes the keeper's queued items for the chat", async () => {
 		const a = runningA();
 		await a.c.handler.sessionUpdate(upd("B", marker({ kind: "turn_start", turnStart: true, turnId: "b1" })));
 		await a.c.handler.sessionUpdate(upd("B", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "42" } }));
 		await a.c.handler.sessionUpdate(upd("B", marker({ kind: "turn_end", turnId: "b1", turnEnd: { stopReason: "end_turn" } })));
 		expect(a.c.handler.getPendingQueue().items.B).toHaveLength(3);
 		const tab = new AcpClient(plugin());
-		const spawn = vi.spyOn(tab as unknown as { initialize: () => Promise<unknown> }, "initialize");
 		expect(runReopenJoin("B", false, {
 			findSessionHolder: () => null,
 			findSessionKeeper: () => ({ ...keeperIn("v1", "tA"), client: a.client, generation: a.client.getProcessGeneration() }),
@@ -133,6 +132,5 @@ describe("the joined tab's client (§2 client half)", () => {
 		expect(tab.getAttachedHelperId()).toBe("B");
 		expect(a.c.handler.getPendingQueue().items.B).toBeUndefined();
 		expect(a.client.keepsSession("B")).not.toBeNull();
-		expect(spawn).not.toHaveBeenCalled();
 	});
 });

@@ -1532,7 +1532,9 @@ export class AcpHandler {
 					this.enqueue(sessionId, {
 						kind: "update",
 						payload: { params, arrivedAt },
-						...(turnMarker ? { turnMarker } : {}),
+						...(turnMarker && m?.type === "engine_turn"
+							? { turnMarker, ...(m.turnId ? { turnId: m.turnId } : {}) }
+							: {}),
 					});
 				}
 				return Promise.resolve();

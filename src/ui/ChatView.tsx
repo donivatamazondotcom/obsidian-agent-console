@@ -503,6 +503,40 @@ export function planRestorePayload(input: {
 }
 
 /**
+ * I420 part 1 §2: the step both reopen paths run for their new tabs, in
+ * order: plan each restore payload once (outside any state updater), seed
+ * it, persist the tab's IDs, then join the process that keeps the chat,
+ * with that same plan's helper load deciding the join (D4).
+ */
+export function seedReopenedTabs(
+	tabs: ReadonlyArray<{
+		tabId: string;
+		sessionId: string;
+		recordId: string | null | undefined;
+		messages: ChatMessage[];
+		contextNotes: ContextNote[];
+		record: Pick<SavedSessionInfo, "helperOf" | "helperStale" | "helperSynced">;
+	}>,
+	ports: {
+		setPayload(tabId: string, plan: ReturnType<typeof planRestorePayload>): void;
+		persistIds(tabId: string, sessionId: string, recordId: string | null): void;
+		join(tabId: string, sessionId: string, payloadHasHelperLoad: boolean): void;
+	},
+): void {
+	const plans = tabs.map((t) =>
+		planRestorePayload({
+			sessionId: t.sessionId,
+			messages: t.messages,
+			contextNotes: t.contextNotes,
+			record: t.record,
+		}),
+	);
+	tabs.forEach((t, i) => ports.setPayload(t.tabId, plans[i]));
+	tabs.forEach((t) => ports.persistIds(t.tabId, t.sessionId, t.recordId ?? null));
+	tabs.forEach((t, i) => ports.join(t.tabId, t.sessionId, "helperLoad" in plans[i]));
+}
+
+/**
  * Build the quick-prompt match context from the workspace's active note, for
  * the zero-tab landing's quick-prompt chips. No active note → empty context
  * (only `always show` prompts surface). Read once at render — the landing is
@@ -1422,39 +1456,32 @@ function ChatComponent({
 			);
 			// Seed each new tab's restore payload so its ChatPanel rehydrates
 			// (idle-seed on arrival, I43/I61; reconnect on first keystroke).
-			// b3 §2: a stale helper record loads from the engine. Planned here,
-			// once per tab, so the I420 join below reads the same plan.
+			// b3 §2: a stale helper record loads from the engine. The IDs are
+			// persisted synchronously so the insert-driven save effect captures
+			// them (getSessionIdForTab reads this ref until the tab reports). I420 part 1 §2:
+			// each tab then joins the process that keeps its chat.
 			const saved = plugin.settingsService.getSavedSessions();
-			const plans = newIds.map((_, i) =>
-				planRestorePayload({
+			seedReopenedTabs(
+				newIds.map((id, i) => ({
+					tabId: id,
 					sessionId: records[i].sessionId,
+					recordId: records[i].recordId,
 					messages: loaded[i].messages ?? [],
 					contextNotes: loaded[i].contextNotes ?? [],
 					record:
-						findSessionRecord(saved, {
-							by: "sessionId",
-							id: records[i].sessionId,
-						}) ?? {},
-				}),
+						findSessionRecord(saved, { by: "sessionId", id: records[i].sessionId }) ??
+						{},
+				})),
+				{
+					setPayload: (tabId, plan) =>
+						setReopenPayload((prev) => ({ ...prev, [tabId]: plan })),
+					persistIds: (tabId, sessionId, recordId) => {
+						persistedSessionIdsRef.current.set(tabId, sessionId);
+						if (recordId) persistedRecordIdsRef.current.set(tabId, recordId);
+					},
+					join: joinKeeperOnReopen,
+				},
 			);
-			setReopenPayload((prev) => {
-				const next = { ...prev };
-				newIds.forEach((id, i) => {
-					next[id] = plans[i];
-				});
-				return next;
-			});
-			// Persist the ids synchronously so the insert-driven save effect
-			// captures them (getSessionIdForTab reads this ref until the tab reports).
-			newIds.forEach((id, i) => {
-				persistedSessionIdsRef.current.set(id, records[i].sessionId);
-				const recordId = records[i].recordId;
-				if (recordId) persistedRecordIdsRef.current.set(id, recordId);
-			});
-			// I420 part 1 §2: join the process that keeps the chat's woken turn.
-			newIds.forEach((id, i) => {
-				joinKeeperOnReopen(id, records[i].sessionId, "helperLoad" in plans[i]);
-			});
 		},
 		notifyEmpty: () => {
 			new Notice(t("notices.noRecentlyClosedSession"));
@@ -2247,33 +2274,38 @@ function ChatComponent({
 				}));
 			} else {
 				// Seed transcript + the session id so the tab loads it lazily on
-				// first send (and survives a later restart).
-				// b3 §2: a stale helper record loads from the engine. Planned once,
-				// outside the updater, so the I420 join below reads the same plan.
-				const restorePlan = planRestorePayload({
-					sessionId: plan.sessionId,
-					messages: messages ?? [],
-					contextNotes: contextNotes ?? [],
-					record: saved ?? {},
-				});
-				setReopenPayload((prev) => ({
-					...prev,
-					[newTabId]: {
-						...restorePlan,
-						// I223: only a session with no local record needs the
-						// agent's title; a local record already has its own.
-						agentTitle: saved ? undefined : opts.agentTitle,
+				// first send (and survives a later restart). b3 §2: a stale helper
+				// record loads from the engine. I420 part 1 §2: then join the
+				// process that keeps the chat.
+				seedReopenedTabs(
+					[
+						{
+							tabId: newTabId,
+							sessionId: plan.sessionId,
+							recordId: plan.persistedRecordId,
+							messages: messages ?? [],
+							contextNotes: contextNotes ?? [],
+							record: saved ?? {},
+						},
+					],
+					{
+						setPayload: (tabId, restorePlan) =>
+							setReopenPayload((prev) => ({
+								...prev,
+								[tabId]: {
+									...restorePlan,
+									// I223: only a session with no local record needs the
+									// agent's title; a local record already has its own.
+									agentTitle: saved ? undefined : opts.agentTitle,
+								},
+							})),
+						persistIds: (tabId, sessionId, recordId) => {
+							persistedSessionIdsRef.current.set(tabId, sessionId);
+							if (recordId) persistedRecordIdsRef.current.set(tabId, recordId);
+						},
+						join: joinKeeperOnReopen,
 					},
-				}));
-				persistedSessionIdsRef.current.set(newTabId, plan.sessionId);
-				if (plan.persistedRecordId) {
-					persistedRecordIdsRef.current.set(
-						newTabId,
-						plan.persistedRecordId,
-					);
-				}
-				// I420 part 1 §2: join the process that keeps the chat's woken turn.
-				joinKeeperOnReopen(newTabId, plan.sessionId, "helperLoad" in restorePlan);
+				);
 			}
 			return "opened";
 		},
