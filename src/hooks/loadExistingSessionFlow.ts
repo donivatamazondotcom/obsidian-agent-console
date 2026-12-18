@@ -68,6 +68,22 @@ export interface LoadExistingSessionFlowArgs {
 	stillCurrent?: () => boolean;
 }
 
+/**
+ * I470: whether a finished agent start may put its capabilities and agent
+ * info on the tab. A current start always may. A start a reset superseded
+ * may only when it started the agent the tab runs now (a same-agent pick
+ * cleared them and nothing else will re-apply them before a session);
+ * never for another agent (a switch cleared them for the new one).
+ */
+export function appliesInitCapabilities(input: {
+	stillCurrent?: () => boolean;
+	startedAgentId: string | null;
+	tabAgentId: string;
+}): boolean {
+	if (input.stillCurrent?.() ?? true) return true;
+	return input.startedAgentId !== null && input.startedAgentId === input.tabAgentId;
+}
+
 /** I470: the result of an acquisition a reset replaced. */
 function supersededResult(sessionId: string): SessionAcquisitionResult {
 	return {

@@ -80,6 +80,16 @@ describe("I470 a stale load or resume can't rebind the client", () => {
 			expect(client.getSessionId()).toBe("sess_new_1");
 		});
 
+		it(`${kind}: answers after disconnect → the client names nothing`, async () => {
+			const { client, openGate } = makeClient();
+			const pending = start(client);
+			await flush();
+			await client.disconnect();
+			await openGate();
+			await pending.catch(() => undefined);
+			expect(client.getSessionId()).toBeNull();
+		});
+
 		it(`${kind}: a normal answer still names the session`, async () => {
 			const { client, openGate } = makeClient();
 			const pending = start(client);

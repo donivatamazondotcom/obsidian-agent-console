@@ -14,6 +14,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import {
+	appliesInitCapabilities,
 	reconnectExistingSession,
 	type ReconnectClientPort,
 } from "../loadExistingSessionFlow";
@@ -184,6 +185,19 @@ describe("I470 a superseded reconnect sends and binds nothing", () => {
 		expect(result).toMatchObject({ ok: false, failure: "superseded" });
 	});
 
+	it("an attached (§2 Adopt) load that answers after the supersession → onLoaded not called", async () => {
+		const c = gatedClient({ initialized: true });
+		c.client.isAttached = () => true;
+		const r = start(c);
+		await flush();
+		expect(c.log).toEqual(["session/load sess_B"]);
+		r.supersede();
+		c.load.resolve({ sessionId: "sess_B" });
+		const result = await r.result;
+		expect(r.onLoaded).not.toHaveBeenCalled();
+		expect(result).toMatchObject({ ok: false, failure: "superseded" });
+	});
+
 	it("without stillCurrent the flow loads and binds as before", async () => {
 		const c = gatedClient({ initialized: true });
 		const r = start(c, { stillCurrent: undefined });
@@ -193,6 +207,23 @@ describe("I470 a superseded reconnect sends and binds nothing", () => {
 		expect(r.onLoaded).toHaveBeenCalledTimes(1);
 		expect(r.setIgnoreUpdates).toHaveBeenLastCalledWith(false);
 		expect(result).toEqual({ ok: true, sessionId: "sess_B" });
+	});
+});
+
+describe("I470 appliesInitCapabilities: a superseded start of another agent applies nothing", () => {
+	it.each([
+		["current start", true, "kiro", "claude", true],
+		["superseded, same agent (same-agent pick)", false, "kiro", "kiro", true],
+		["superseded, another agent (switch)", false, "kiro", "claude", false],
+		["superseded, nothing started", false, null, "kiro", false],
+	] as const)("%s → %s", (_label, current, startedAgentId, tabAgentId, expected) => {
+		expect(
+			appliesInitCapabilities({ stillCurrent: () => current, startedAgentId, tabAgentId }),
+		).toBe(expected);
+	});
+
+	it("missing stillCurrent → applies (fork's start and eager init)", () => {
+		expect(appliesInitCapabilities({ startedAgentId: "kiro", tabAgentId: "claude" })).toBe(true);
 	});
 });
 
@@ -242,6 +273,68 @@ describe("I470 useLazySession: a reset supersedes the kept-ID load", () => {
 		expect(m.acquireNewSession).not.toHaveBeenCalled();
 	});
 
+	it("a superseded load that answers late leaves a newer kept-ID load's isReconnecting true", async () => {
+		const loads: Array<ReturnType<typeof deferred<SessionAcquisitionResult>>> = [];
+		const options = {
+			restoredSessionId: "sess_B",
+			acquireNewSession: vi.fn(async () => ({ ok: true as const, sessionId: "sess_C" })),
+			loadExistingSession: vi.fn(() => {
+				const d = deferred<SessionAcquisitionResult>();
+				loads.push(d);
+				return d.promise;
+			}),
+			sendPrompt: vi.fn().mockResolvedValue(undefined),
+		} as unknown as UseLazySessionOptions;
+		const { result } = renderHook(() => useLazySession(options));
+		const reconnecting = () => (result.current as unknown as { isReconnecting: () => boolean }).isReconnecting();
+		act(() => {
+			result.current.recoverHistory();
+		});
+		await act(flush);
+		expect(loads).toHaveLength(1);
+		// New chat: reset, then a fresh session; then it goes to sleep.
+		await act(async () => {
+			await result.current.acquireNow();
+		});
+		expect(result.current.sessionId).toBe("sess_C");
+		act(() => {
+			expect(result.current.release()).toBe(true);
+		});
+		// The next send reconnects on the kept ID.
+		act(() => {
+			result.current.onSendClick("hi");
+		});
+		await act(flush);
+		expect(loads).toHaveLength(2);
+		expect(reconnecting()).toBe(true);
+		// The first, superseded load answers now.
+		await act(async () => {
+			loads[0].resolve({ ok: false, error: new Error("closed"), failure: "superseded" });
+			await flush();
+		});
+		expect(reconnecting()).toBe(true);
+	});
+
+	it("isReconnecting is false during the typing debounce and during a fork", async () => {
+		const typing = mount({ restoredSessionId: null } as Partial<UseLazySessionOptions>);
+		act(() => {
+			typing.hook.result.current.onComposerChange("h");
+		});
+		expect((typing.hook.result.current as unknown as { isReconnecting: () => boolean }).isReconnecting()).toBe(false);
+
+		const fork = deferred<SessionAcquisitionResult>();
+		const f = mount({
+			restoredSessionId: null,
+			forkFromSessionId: "sess_F",
+			forkExistingSession: vi.fn(() => fork.promise),
+		} as Partial<UseLazySessionOptions>);
+		act(() => {
+			f.hook.result.current.recoverHistory();
+		});
+		await act(flush);
+		expect((f.hook.result.current as unknown as { isReconnecting: () => boolean }).isReconnecting()).toBe(false);
+	});
+
 	it("reset with nothing in flight → onAcquisitionSuperseded not called", () => {
 		const m = mount();
 		act(() => {
@@ -263,7 +356,8 @@ describe("I470 useLazySession: a reset supersedes the kept-ID load", () => {
 		expect((m.hook.result.current as unknown as { isReconnecting: () => boolean }).isReconnecting()).toBe(false);
 
 		const fallbackNew = deferred<SessionAcquisitionResult>();
-		const f = mount({ acquireNewSession: vi.fn(() => fallbackNew.promise) } as Partial<UseLazySessionOptions>);
+		const fallbackAcquire = vi.fn(() => fallbackNew.promise);
+		const f = mount({ acquireNewSession: fallbackAcquire } as Partial<UseLazySessionOptions>);
 		act(() => {
 			f.hook.result.current.recoverHistory();
 		});
@@ -272,6 +366,7 @@ describe("I470 useLazySession: a reset supersedes the kept-ID load", () => {
 			f.pending.resolve({ ok: false, error: new Error("gone"), failure: "rejected" });
 			await flush();
 		});
+		expect(fallbackAcquire).toHaveBeenCalledTimes(1);
 		expect((f.hook.result.current as unknown as { isReconnecting: () => boolean }).isReconnecting()).toBe(false);
 	});
 });

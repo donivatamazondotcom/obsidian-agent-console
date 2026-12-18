@@ -156,7 +156,10 @@ import {
 import { decideGrabToggle } from "../utils/activeNoteGrabToggle";
 import { useRestoredMessages } from "../hooks/useRestoredMessages";
 import { prepareForkAcquisition } from "../hooks/forkSessionFlow";
-import { reconnectExistingSession } from "../hooks/loadExistingSessionFlow";
+import {
+	appliesInitCapabilities,
+	reconnectExistingSession,
+} from "../hooks/loadExistingSessionFlow";
 
 // Adapter imports
 import type { AcpClient } from "../acp/acp-client";
@@ -2141,8 +2144,11 @@ export function ChatPanel({
 			// I470: not from a superseded start of another agent (a switch
 			// cleared them for the new one).
 			if (
-				(stillCurrent?.() ?? true) ||
-				acpClient.getCurrentAgentId() === tabAgentIdRef.current
+				appliesInitCapabilities({
+					stillCurrent,
+					startedAgentId: acpClient.getCurrentAgentId(),
+					tabAgentId: tabAgentIdRef.current,
+				})
 			) {
 				agent.applyInitCapabilities();
 			}
@@ -2467,7 +2473,9 @@ export function ChatPanel({
 							}
 						: undefined,
 				});
-				if (!result.ok) {
+				if (!result.ok && result.failure === "superseded") {
+					logger.log("[Lazy] reconnect superseded by a reset:", sessionId);
+				} else if (!result.ok) {
 					logger.log(
 						"[Lazy] loadSession failed, falling through to new session:",
 						result.error,

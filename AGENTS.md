@@ -99,7 +99,7 @@ src/
 │   ├── carried-over-preview.ts  # Cross-agent carry-over preview builder (pure)
 │   ├── carry-over-builder.ts    # Carry-over transcript + content blocks for an agent switch or a fallback to a new session (pure)
 │   ├── ai-title-service.ts      # F15 Rename with AI: local-transcript excerpt, title-only prompt, tolerant reply parse, requestAiTitle over the side-title port; I387: buildAiRenameDeps (ChatPanel's ref-read wiring) + runAiRename (decide → wake → decide → ask)
-│   ├── retire-live-session.ts   # I210 executor for decideSessionIntent's `retire`: session/close the old session, or respawn (also the close-failed fallback). I259: first deletes a never-sent session (discardUnsentSession, ≤ 1 s, never throws); retireClosedTabClient for tab close
+│   ├── retire-live-session.ts   # I210 executor for decideSessionIntent's `retire`: session/close the old session, or respawn (also the close-failed fallback). I259: first deletes a never-sent session (discardUnsentSession, ≤ 1 s, never throws); I470: a `none` respawns when `holdsSession()` (clientHoldsSessionToRetire) reads true at the retire step; retireClosedTabClient for tab close
 │   ├── chat-exporter.ts         # Markdown export with frontmatter
 │   ├── view-registry.ts         # Multi-view management, focus, broadcast
 │   ├── register-chat-view.ts    # I157: guarded chat-view registration — a duplicate-view-type collision degrades to a notice, not an onload crash
@@ -273,7 +273,7 @@ src/
 │   ├── closes-sessions.ts          # resolveClosesSessions — I387: can the launch this tab would use close a side session (running process, else agentCapabilityCache by next launch key, else unknown)
 │   ├── agent-picker-options.ts     # deriveAgentPickerOptions — pure landing agent-picker resolver (detection-gated, default-first, shown only on a real choice)
 │   ├── attach-intake.ts            # deriveAttachIntake — may the composer take files now (hidden / open / locked while queued / full); one decision for the attach button, drop, file paste and remove × (I319); returns the tooltip halves
-│   ├── agent-switch.ts             # Switch a lazy tab's agent so the first message connects to the switched agent; decideSessionIntent's `retire` closes or respawns the old session on a same-process New chat (I210)
+│   ├── agent-switch.ts             # Switch a lazy tab's agent so the first message connects to the switched agent; decideSessionIntent's `retire` closes or respawns the old session on New chat and on an agent switch (I210, I470); respawns when the client still holds a loading or failed session (`clientHoldsSession`)
 │   ├── composer-affordances.ts     # deriveComposerAffordances — pure composer send-target + control-composition resolver (surface × composer-caps × hasQuickPrompts → sendMode/quickPromptFire/context/showAttachments (images inline)/showAttachButton/showConfigSelectors); connection-state-independent (does NOT read lazyState); shared by the landing + in-tab composer so they can't drift; layers with deriveSendAffordance (enablement) — no overlap
 │   ├── composer-focus.ts           # Focus composer textarea + caret at end (restored-draft mount, TP-I03); send→refocus timing seam (I173)
 │   ├── deriveTabLabel.ts           # Derive tab label from session / first message
