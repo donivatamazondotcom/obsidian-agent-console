@@ -119,6 +119,8 @@ obsidian://agent-console?vault=My%20Vault&prompt=draft-a-reply&selection=…&url
 
 Agent Console started as a fork of [Agent Client](https://github.com/RAIT-09/obsidian-agent-client), and it keeps most of what Agent Client does. Run **Import settings from another agent plugin** to bring your agent definitions, defaults, and (usually) API keys over in one click.
 
+Each feature below has its own page in the [comparison on the docs site](https://donivatamazondotcom.github.io/obsidian-agent-console/reference/comparison).
+
 ### Kept from Agent Client
 
 Named the way Agent Client names them:
@@ -129,16 +131,16 @@ Named the way Agent Client names them:
 * **Slash Commands** – your agent’s `/` commands, with argument hints
 * **Images & Files** – paste them, drag and drop them, or use the attach button
 * **Modes, Models & Config** – switch mid-chat, with a context-usage indicator
-* **Visible Edits** – file edits show as word-level diffs
+* **Visible Edits** – file edits show as diffs in the chat, with changed words highlighted on one-line changes
 * **Permission Prompts** – Allow or Reject each action from the chat or a hotkey; auto-allow is off by default
-* **Session History** – resume or fork past chats, where your agent supports it
+* **Session History** – resume or fork past chats, and search what was said
 * **Chat Export** – save a chat as a Markdown note with frontmatter, by hand or automatically
 * **Terminal Integration** – commands the agent runs show in the chat with their output
 * **WSL Mode** – run agents inside WSL on Windows
 * **Broadcast** – copy one prompt to every open chat and send it to all of them
 * **New chat in directory** – start a chat in any folder, not just your vault
 
-Not carried over: floating chat windows, chats in the editor area, live chats embedded in a note, prompt buttons in a note (prompt links cover part of this), the Session Manager view, and listing the links inside a mentioned note for the agent.
+Not carried over: Floating Chat windows, chats in the editor area, live chats embedded in a note, prompt buttons in a note (prompt links cover part of this), the Session Manager view, and Wikilink Context (listing the links inside a mentioned note for the agent).
 
 ### Feature comparison
 
@@ -146,11 +148,11 @@ Agent Console beside Agent Client and Claudian, checked against each project’s
 
 | Capability | Agent Console | Agent Client | Claudian |
 |---|---|---|---|
-| Kiro CLI built in | Yes, on its V3 engine | Yes | No |
+| Kiro CLI built in | Yes, V3 engine by default (V2 too) | Yes | No |
 | Built-in agents | 6 | 11 | 7 |
 | Add any ACP agent yourself | Yes | Yes | No |
 | Tab strip inside one chat view | Yes | No (each chat is its own Obsidian tab, in a sidebar or the editor) | Yes |
-| Chats in the editor area | No (left or right sidebar) | Yes | Yes |
+| Chats in the editor area | No setting for it (opens in the left or right sidebar) | Yes | Yes |
 | Floating chat windows | No | Yes | Not as a window (Zen Mode’s composer can float over notes) |
 | Live chat embedded in a note | No | Yes (`agent` code block) | No |
 | Send one prompt to every chat | Yes (Broadcast) | Yes (Broadcast) | Not found |
@@ -170,7 +172,7 @@ Agent Console beside Agent Client and Claudian, checked against each project’s
 | WSL mode | Yes | Yes | Yes |
 | Import settings from Agent Client | Yes | – | No |
 
-**Looking for a session manager?** Agent Console’s tab list does that job: open it from the `˅` chevron on the tab strip or the **Show tab list** command. It lists every tab in that chat view with its status icon and last activity, filters as you type (name, title, folder, or agent), and sorts by activity, tab order, status, or title. Past chats live in **Session History**, which also searches what was said. Unlike the session managers in Agent Client and Claudian, the tab list opens when you need it instead of staying open as a pane, and it has none of Claudian’s pin, archive, or mark-unread actions.
+**Looking for a session manager?** Agent Console’s tab list does that job: open it from the `˅` chevron at the top of the tabs or the **Show tab list** command. It lists every tab in that chat view with its status icon and last activity, filters as you type (name, title, folder, or agent), and sorts by activity, tab order, status, or title. Past chats live in **Session History**, which also searches what was said. Unlike the session managers in Agent Client and Claudian, the tab list opens when you need it instead of staying open as a pane, and it has none of Claudian’s pin, archive, or mark-unread actions.
 
 ## Install
 
