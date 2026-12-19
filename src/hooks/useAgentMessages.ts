@@ -718,6 +718,17 @@ export function useAgentMessages(
 		[flushPendingUpdates, settleSyntheticSlot],
 	);
 
+	/** I478: the one `process_ended` row, for both synthetic-turn writers. */
+	const appendProcessEndedRow = useCallback((): void => {
+		const row = createSystemNote(
+			crypto.randomUUID(),
+			"process_ended",
+			t("chat.messages.processEnded", { agent: session.agentDisplayName }),
+			Date.now(),
+		);
+		setMessages((prev) => [...prev, row]);
+	}, [session.agentDisplayName]);
+
 	/** End the synthetic turn's UI per the end table. A no-op once ended. */
 	const endSyntheticTurn = useCallback(
 		(slot: SyntheticTurn, end: SyntheticEnd): void => {
@@ -728,15 +739,7 @@ export function useAgentMessages(
 			slot.uiEnded = true;
 			slot.endReason = end.reason;
 			writeTurnEndAt(slot.promptId, end.kind);
-			if (end.processEnded) {
-				const row = createSystemNote(
-					crypto.randomUUID(),
-					"process_ended",
-					t("chat.messages.processEnded", { agent: session.agentDisplayName }),
-					Date.now(),
-				);
-				setMessages((prev) => [...prev, row]);
-			}
+			if (end.processEnded) appendProcessEndedRow();
 			setSyntheticLive(false);
 			// Only the engine's own turn_end is reported; Stop and the process
 			// going aren't.
@@ -744,7 +747,7 @@ export function useAgentMessages(
 			recordTurnEnd(end.outcome, undefined, true);
 			slot.resolveUiEnded(end.reason);
 		},
-		[flushPendingUpdates, resetTurnClocks, writeTurnEndAt, recordTurnEnd, closeTurn, session.agentDisplayName],
+		[flushPendingUpdates, resetTurnClocks, writeTurnEndAt, recordTurnEnd, closeTurn, appendProcessEndedRow],
 	);
 
 	/** Drop the synthetic slot and any held start (New chat, local restore). */
@@ -789,13 +792,7 @@ export function useAgentMessages(
 					!agentClient.isAttached()
 				) {
 					flushPendingUpdates();
-					const row = createSystemNote(
-						crypto.randomUUID(),
-						"process_ended",
-						t("chat.messages.processEnded", { agent: session.agentDisplayName }),
-						Date.now(),
-					);
-					setMessages((prev) => [...prev, row]);
+					appendProcessEndedRow();
 				}
 				return;
 			}
@@ -806,7 +803,7 @@ export function useAgentMessages(
 			}
 			settleSyntheticSlot(slot, slot.endReason);
 		},
-		[agentClient, startSyntheticTurn, endSyntheticTurn, settleSyntheticSlot, flushPendingUpdates, session.agentDisplayName],
+		[agentClient, startSyntheticTurn, endSyntheticTurn, settleSyntheticSlot, flushPendingUpdates, appendProcessEndedRow],
 	);
 
 	const senderLabelResolverRef = useRef<SenderLabelLookups | null>(null);
