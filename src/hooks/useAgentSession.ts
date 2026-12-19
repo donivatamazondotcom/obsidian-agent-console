@@ -123,6 +123,14 @@ export interface UseAgentSessionReturn {
 	/** §2 Detaching: `disconnected`, no bound ID (the attachment is gone). */
 	markDetached: () => void;
 	/**
+	 * I478: the tab's process ended (its own, or a helper parent's). Re-arm
+	 * the picks the tab runs with (I325), so the reconnect or its fallback
+	 * re-applies them, not the agent's saved picks. While a pick re-apply is
+	 * in flight, the picks it is sending win. Leaves a restored tab's own
+	 * mode in place (its consumers clear it).
+	 */
+	rearmPicks: () => void;
+	/**
 	 * [[Agent-Spawned Sessions]] §2 helper branch: drop the bound session ID
 	 * in state and for callbacks at once (the report effect and the shared
 	 * path's cancel read it), changing nothing else.
@@ -270,6 +278,12 @@ export function useAgentSession(
 	 * chat, an agent switch, a hard reload and Restart agent (closeSession).
 	 */
 	const releasedPicksRef = useRef<SavedConfigPicks | undefined>(undefined);
+	/**
+	 * I478: the picks a pick re-apply (createSession, updateSessionFromLoad)
+	 * is sending, set before its restore await and cleared by identity after.
+	 * `rearmPicks` overlays them on the live picks. Cleared with the I325 refs.
+	 */
+	const inFlightPicksRef = useRef<SavedConfigPicks | undefined>(undefined);
 	// ============================================================
 	// Session State
 	// ============================================================
@@ -616,6 +630,7 @@ export function useAgentSession(
 				const picks: SavedConfigPicks = mode
 					? { ...savedPicks, mode }
 					: savedPicks;
+				inFlightPicksRef.current = picks;
 
 				if (baseConfigOptions && sessionResult.sessionId) {
 					const restoredOptions = await restoreConfigOptions(
@@ -654,6 +669,9 @@ export function useAgentSession(
 					finalModels = restored.models;
 				}
 
+				if (inFlightPicksRef.current === picks) {
+					inFlightPicksRef.current = undefined;
+				}
 				if (releasedPicksRef.current === releasedPicks) {
 					releasedPicksRef.current = undefined;
 				}
@@ -713,6 +731,8 @@ export function useAgentSession(
 
 				return sessionResult.sessionId;
 			} catch (error) {
+				// I478: a failed start sends nothing more.
+				inFlightPicksRef.current = undefined;
 				// I270: a disconnect or another initialize replaced this one;
 				// that call owns the tab's state, so leave it alone.
 				if (isInitializeSuperseded(error)) return null;
@@ -745,6 +765,7 @@ export function useAgentSession(
 			// I325: a new chat starts from the agent's saved picks.
 			releasedPicksRef.current = undefined;
 			pendingRestoredModeRef.current = undefined;
+			inFlightPicksRef.current = undefined;
 			await createSession(newAgentId, overrideCwd);
 		},
 		[createSession],
@@ -755,6 +776,7 @@ export function useAgentSession(
 		// which starts from the agent's saved picks, as on a live tab.
 		releasedPicksRef.current = undefined;
 		pendingRestoredModeRef.current = undefined;
+		inFlightPicksRef.current = undefined;
 		// I259: a tab close's session/delete may still be in flight (the tab's
 		// unmount cleanup lands here); don't kill the process under it.
 		await agentClient.whenDeletesSettled();
@@ -806,6 +828,13 @@ export function useAgentSession(
 
 	// [[Agent-Spawned Sessions]] §2 Detaching: the attached client already
 	// dropped its attachment; there is no process of this tab's to stop.
+	const rearmPicks = useCallback(() => {
+		const live = livePicksOf(sessionRef.current);
+		const intent = inFlightPicksRef.current;
+		// A new object, so a re-apply's late identity clear can't erase it.
+		releasedPicksRef.current = intent ? { ...overlayPicks(live, intent) } : live;
+	}, []);
+
 	const markDetached = useCallback(() => {
 		setSession((prev) => ({
 			...prev,
@@ -869,6 +898,7 @@ export function useAgentSession(
 			// picks, as on a tab that was never released.
 			releasedPicksRef.current = undefined;
 			pendingRestoredModeRef.current = undefined;
+			inFlightPicksRef.current = undefined;
 			// I322: a quick prompt's mode belongs to the agent it was asked of.
 			// Dropped here, so a start still connecting for the old agent can't
 			// use it up and leave the next agent's start to send the prompt in
@@ -961,6 +991,7 @@ export function useAgentSession(
 					}).modeId
 				: undefined;
 			const picks = tabMode ? { ...savedPicks, mode: tabMode } : savedPicks;
+			inFlightPicksRef.current = picks;
 
 			// Kiro CLI V3 stores model, effort and mode per session, so a
 			// loaded or forked session keeps its own (S3 decision a1).
@@ -988,6 +1019,9 @@ export function useAgentSession(
 				finalModels = restored.models;
 			}
 
+			if (inFlightPicksRef.current === picks) {
+				inFlightPicksRef.current = undefined;
+			}
 			if (releasedPicksRef.current === releasedPicks) {
 				releasedPicksRef.current = undefined;
 			}
@@ -1527,5 +1561,6 @@ export function useAgentSession(
 		setModel,
 		setConfigOption,
 		handleSessionUpdate,
+		rearmPicks,
 	};
 }
