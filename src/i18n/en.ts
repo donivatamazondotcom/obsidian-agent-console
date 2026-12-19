@@ -982,6 +982,8 @@ export const en = {
 		"Links are opening too fast. Wait a moment and try again.",
 	"chat.quickPrompts.uriDuplicate":
 		"That link just opened. Ignored the repeat.",
+	"chat.quickPrompts.uriNotReady":
+		"Agent Console wasn't ready, so the link opened nothing. Try the link again.",
 	"chat.quickPrompts.linkOrigin": "Opened by link",
 	"chat.quickPrompts.linkOriginAgent": "Agent: {agent}",
 	"chat.quickPrompts.linkOriginMode": "Mode: {mode}",

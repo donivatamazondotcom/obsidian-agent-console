@@ -17,6 +17,11 @@ export const QUICK_PROMPT_URI_ACTION = "agent-console";
 export const URI_RATE_LIMIT_MS = 2_000;
 /** An exact repeat of the last fire within this many ms is dropped. */
 export const URI_DUPLICATE_WINDOW_MS = 10_000;
+/**
+ * How long a link waits for the first quick-prompt scan when it starts the
+ * vault (I494). After that it gets the not-ready notice.
+ */
+export const URI_PROMPTS_WAIT_MS = 10_000;
 
 /** Optional outside-context params, in contract order. */
 export const URI_CONTEXT_FIELDS = [
@@ -149,6 +154,20 @@ export function checkUriRateLimit(
 }
 
 /** A stable identity for "the same fire": sorted params, JSON-encoded. */
+/**
+ * A fire that opened nothing because Agent Console wasn't ready (I494, and
+ * I342 on the handoff branch) gives its repeat key back, so the same link
+ * works again once the 2 s flood limit passes. The key is cleared only while
+ * it still belongs to that fire; a newer fire's state is returned unchanged.
+ */
+export function releaseUriRepeatKey(
+	state: UriRateLimitState,
+	key: string,
+): UriRateLimitState {
+	if (state.lastKey !== key) return state;
+	return { lastAt: state.lastAt };
+}
+
 export function uriFireKey(
 	params: Readonly<Record<string, string | undefined>>,
 ): string {

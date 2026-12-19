@@ -46,8 +46,9 @@ export const TITLE_TOKEN = "{{title}}";
 /**
  * Strip a leading YAML frontmatter block (`---\n…\n---`) from raw note text,
  * returning the body. Notes without frontmatter are returned unchanged. The
- * real adapter reads frontmatter *fields* from Obsidian's metadata cache; this
- * only removes the fenced block so the body is clean prompt text.
+ * vault adapter uses `promptFrontmatter` instead (I494), which takes the
+ * fields and the body from the note text with Obsidian's own fence rule; this
+ * stays for callers that only need the body.
  */
 export function stripFrontmatter(raw: string): string {
 	// Frontmatter must start at the very first line.
@@ -55,6 +56,49 @@ export function stripFrontmatter(raw: string): string {
 	const match = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(raw);
 	if (!match) return raw;
 	return raw.slice(match[0].length);
+}
+
+/**
+ * The two Obsidian functions `promptFrontmatter` needs, injected so this
+ * module stays free of `obsidian` imports: `getFrontMatterInfo` and
+ * `parseYaml`.
+ */
+export interface FrontmatterParse {
+	info: (raw: string) => {
+		exists: boolean;
+		frontmatter: string;
+		contentStart: number;
+	};
+	yaml: (text: string) => unknown;
+}
+
+/**
+ * Frontmatter and body of a prompt note, both from its text (I494). The
+ * metadata cache isn't used: at startup it hasn't re-indexed notes that are
+ * new or changed since the vault last ran, so it can return missing or stale
+ * fields (a removed `uri send: true`, a missing `uri override: false`). No
+ * block, a YAML error, or anything but a non-array object gives `null`, the
+ * same result Obsidian's cache gives once it has indexed the note. The body
+ * starts where the same fence rule ends the block.
+ */
+export function promptFrontmatter(
+	raw: string,
+	parse: FrontmatterParse,
+): { frontmatter: Record<string, unknown> | null; body: string } {
+	const info = parse.info(raw);
+	if (!info.exists) return { frontmatter: null, body: raw };
+	const body = raw.slice(info.contentStart);
+	let parsed: unknown;
+	try {
+		parsed = parse.yaml(info.frontmatter);
+	} catch {
+		return { frontmatter: null, body };
+	}
+	const frontmatter =
+		parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+			? (parsed as Record<string, unknown>)
+			: null;
+	return { frontmatter, body };
 }
 
 /** First non-empty string value among the given keys, else null. */
@@ -818,6 +862,9 @@ export function uriHiddenRemovedNotice(count: number): string {
 }
 export function uriUnknownPromptNotice(id: string): string {
 	return t("chat.quickPrompts.uriUnknownPrompt", { id });
+}
+export function uriNotReadyNotice(): string {
+	return t("chat.quickPrompts.uriNotReady");
 }
 export function uriBadParamNotice(field: string): string {
 	return t("chat.quickPrompts.uriBadParam", { field });

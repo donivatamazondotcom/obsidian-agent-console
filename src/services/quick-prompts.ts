@@ -12,7 +12,13 @@
  * See [[Agent Console Quick Prompts and Workflows]] § Storage / § Architecture.
  */
 
-import { TFile, normalizePath, type EventRef } from "obsidian";
+import {
+	TFile,
+	getFrontMatterInfo,
+	normalizePath,
+	parseYaml,
+	type EventRef,
+} from "obsidian";
 import type AgentClientPlugin from "../plugin";
 import {
 	buildNewPromptNote,
@@ -21,11 +27,15 @@ import {
 	disambiguateFilename,
 	isQuickPromptFile,
 	normalizeRenameLabel,
+	promptFrontmatter,
 	sortQuickPrompts,
-	stripFrontmatter,
 } from "./quick-prompts-logic";
 import type { QuickPrompt, QuickPromptFileInput } from "../types/quick-prompt";
 import { getLogger } from "../utils/logger";
+import {
+	parseQuickPromptUri,
+	type QuickPromptUriParse,
+} from "../utils/quick-prompt-uri";
 
 /**
  * Source of quick-prompt files. The adapter is responsible for folder scoping,
@@ -48,20 +58,58 @@ export class QuickPromptLibrary {
 	private unsubscribeSource: (() => void) | null = null;
 	/** Guards against an older slow refresh clobbering a newer one. */
 	private refreshSeq = 0;
+	/** Set once any refresh has assigned `prompts` (I494). */
+	private hasLoaded = false;
+	private destroyed = false;
+	/**
+	 * Settles once, on the first scan's outcome, to wake links waiting in
+	 * `whenReady` (I494). Created here, not in `init()`, because Obsidian can
+	 * dispatch a startup link before the `onLayoutReady` callback that calls
+	 * `init()` has run.
+	 */
+	private firstScan: Promise<FirstScanState>;
+	private settleFirstScan!: (state: FirstScanState) => void;
 
-	constructor(private source: QuickPromptSource) {}
+	constructor(private source: QuickPromptSource) {
+		this.firstScan = new Promise<FirstScanState>((resolve) => {
+			let settled = false;
+			this.settleFirstScan = (state) => {
+				if (settled) return;
+				settled = true;
+				resolve(state);
+			};
+		});
+	}
+
+	/**
+	 * Wait, at most `timeoutMs`, for the first scan (I494). Returns at once
+	 * when a scan has already loaded or the library was destroyed. Never
+	 * rejects.
+	 */
+	async whenReady(
+		timeoutMs: number,
+		sleep: (ms: number) => Promise<void>,
+	): Promise<WhenReadyState> {
+		if (this.destroyed) return "destroyed";
+		if (this.hasLoaded) return "loaded";
+		const state = await Promise.race<WhenReadyState>([
+			this.firstScan,
+			sleep(timeoutMs).then(() => "timeout" as const),
+		]);
+		if (this.destroyed) return "destroyed";
+		// A failed first scan followed by a good one (or a timeout that a scan
+		// beat by a tick) counts as loaded.
+		return this.hasLoaded ? "loaded" : state;
+	}
 
 	/** Initial scan + start watching. Idempotent re-entrancy is guarded by seq. */
 	async init(): Promise<void> {
-		// Subscribe BEFORE the initial scan so a metadataCache "changed" event
-		// that fires while the first scan is in flight is not dropped (QP-I26).
-		// On a cold start a prompt's frontmatter may not be cached yet, so the
-		// initial scan falls back to the filename label (and loses
-		// `open in new tab`); the "changed" event that lands when the cache
-		// resolves is what reconciles it. If we subscribed only after the scan,
-		// an event in that window would be lost and the fallback entry would
-		// stick until a manual rescan. The refreshSeq guard makes the reconcile
-		// scan win over the stale initial scan regardless of resolution order.
+		// Subscribe BEFORE the initial scan so a change event that fires while
+		// the first scan is in flight is not dropped (QP-I26). Frontmatter comes
+		// from each note's text (I494), so the first scan no longer depends on
+		// the metadata cache; the subscriptions only trigger rescans. The
+		// refreshSeq guard makes the newest scan win regardless of resolution
+		// order.
 		this.unsubscribeSource = this.source.onChange(() => {
 			void this.refresh();
 		});
@@ -75,11 +123,15 @@ export class QuickPromptLibrary {
 			files = await this.source.load();
 		} catch (error) {
 			getLogger().error("[QuickPrompts] load failed", error);
+			// Only the newest refresh may end a link's wait as failed.
+			if (seq === this.refreshSeq) this.settleFirstScan("failed");
 			return;
 		}
 		// A newer refresh started while we awaited — discard this stale result.
 		if (seq !== this.refreshSeq) return;
 		this.prompts = sortQuickPrompts(files.map(buildQuickPrompt));
+		this.hasLoaded = true;
+		this.settleFirstScan("loaded");
 		this.notify();
 	}
 
@@ -112,17 +164,50 @@ export class QuickPromptLibrary {
 	}
 
 	destroy(): void {
+		this.destroyed = true;
+		this.settleFirstScan("destroyed");
 		this.unsubscribeSource?.();
 		this.unsubscribeSource = null;
 		this.listeners.clear();
 	}
 }
 
+type FirstScanState = "loaded" | "failed" | "destroyed";
+export type WhenReadyState = FirstScanState | "timeout";
+
+export type ResolvedUriPrompt =
+	| QuickPromptUriParse<QuickPrompt>
+	/** The library hasn't read the prompts (scan failed or outlasted the wait). */
+	| { kind: "not-ready" }
+	/** The plugin unloaded while the link waited. */
+	| { kind: "gone" };
+
 /**
- * Real adapter: scans the configured folder via the Vault API, reads
- * frontmatter from the metadata cache and the body via `cachedRead`, and
- * emits a change on any create/modify/delete/rename within the folder (plus
- * metadata-cache changes so frontmatter edits reconcile promptly).
+ * Parse a quick-prompt link once the library has read the vault's prompts
+ * (I494). A link that starts a vault arrives before the first scan finishes;
+ * it waits up to `timeoutMs` for that scan. When the scan failed or didn't
+ * finish, a link whose prompt isn't found gets `not-ready` rather than
+ * `unknown-prompt`, because the plugin can't tell that the id is wrong.
+ */
+export async function resolveUriPrompt(
+	params: Record<string, string | undefined>,
+	library: QuickPromptLibrary,
+	opts: { timeoutMs: number; sleep: (ms: number) => Promise<void> },
+): Promise<ResolvedUriPrompt> {
+	const state = await library.whenReady(opts.timeoutMs, opts.sleep);
+	if (state === "destroyed") return { kind: "gone" };
+	const parsed = parseQuickPromptUri(params, library.getPrompts());
+	if (state !== "loaded" && parsed.kind === "unknown-prompt") {
+		return { kind: "not-ready" };
+	}
+	return parsed;
+}
+
+/**
+ * Real adapter: scans the configured folder via the Vault API, reads each
+ * note with `cachedRead` and takes its frontmatter and body from that text
+ * (I494), and emits a change on any create/modify/delete/rename within the
+ * folder (plus metadata-cache changes, which now only trigger rescans).
  *
  * `folder` is read lazily so a settings change to the folder takes effect on
  * the next scan without re-instantiating the source.
@@ -140,9 +225,6 @@ export class VaultQuickPromptSource implements QuickPromptSource {
 			.filter((file) => isQuickPromptFile(file.path, folder));
 		const out: QuickPromptFileInput[] = [];
 		for (const file of files) {
-			const frontmatter =
-				this.plugin.app.metadataCache.getFileCache(file)?.frontmatter ??
-				null;
 			let raw = "";
 			try {
 				raw = await this.plugin.app.vault.cachedRead(file);
@@ -153,11 +235,18 @@ export class VaultQuickPromptSource implements QuickPromptSource {
 				);
 				continue;
 			}
+			// Frontmatter from the note's text, not the metadata cache: at
+			// startup the cache hasn't re-indexed notes changed while the vault
+			// was closed (I494).
+			const { frontmatter, body } = promptFrontmatter(raw, {
+				info: getFrontMatterInfo,
+				yaml: parseYaml,
+			});
 			out.push({
 				path: file.path,
 				basename: file.basename,
 				frontmatter,
-				body: stripFrontmatter(raw),
+				body,
 			});
 		}
 		return out;
@@ -199,14 +288,11 @@ export class VaultQuickPromptSource implements QuickPromptSource {
 				if (file instanceof TFile && inFolder(file.path)) cb();
 			}),
 		);
-		// Cold-start reconcile (QP-I27, residual of QP-I26): the initial scan
-		// can read a not-yet-cached file's frontmatter as null → filename-
-		// fallback label + lost `open in new tab`, and "changed" never fires for
-		// that (unchanged) file. "resolved" fires once the whole metadata cache
-		// has loaded — the same signal the Tasks plugin loads its vault from —
-		// so a single reconcile then reads the real frontmatter. One-shot: after
-		// the first "resolved", the folder-scoped "changed" handler owns live
-		// edits, so we do not rescan on every subsequent vault-wide "resolved".
+		// One-shot rescan on the first "resolved" (QP-I27). Since I494 the scan
+		// reads frontmatter from each note's text, so this no longer corrects
+		// anything the first scan missed; it stays as a cheap extra rescan.
+		// After the first "resolved", the folder-scoped "changed" handler owns
+		// live edits, so we do not rescan on every vault-wide "resolved".
 		let reconciledOnResolved = false;
 		metaRefs.push(
 			metadataCache.on("resolved", () => {
@@ -349,3 +435,4 @@ export class VaultQuickPromptWriter implements QuickPromptWriter {
 		}
 	}
 }
+

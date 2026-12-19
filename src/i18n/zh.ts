@@ -824,6 +824,8 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.quickPrompts.uriUnknownAgent": "没有与“{agent}”匹配的智能体。请检查链接或提示笔记。",
 	"chat.quickPrompts.uriRateLimited": "链接打开过快。请稍后再试。",
 	"chat.quickPrompts.uriDuplicate": "该链接刚刚已打开，已忽略重复。",
+	"chat.quickPrompts.uriNotReady":
+		"Agent Console 尚未就绪，因此该链接未打开任何内容。请再次尝试该链接。",
 	"chat.quickPrompts.linkOrigin": "由链接打开",
 	"chat.quickPrompts.linkOriginAgent": "智能体：{agent}",
 	"chat.quickPrompts.linkOriginMode": "模式：{mode}",
