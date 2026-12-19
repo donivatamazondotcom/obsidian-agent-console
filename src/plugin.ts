@@ -850,13 +850,12 @@ export default class AgentClientPlugin extends Plugin {
 			),
 		);
 		// QP-I27: defer the initial scan + watcher subscription to
-		// onLayoutReady so the metadata cache is populated before the first
-		// scan (a scan at onload reads not-yet-cached frontmatter as null →
-		// filename-fallback labels + lost `open in new tab`) and to skip the
+		// onLayoutReady to skip the
 		// create-on-load event storm (vault "create" fires for every existing
-		// file during load — see docs.obsidian.md .../Vault/on('create')). The
-		// source additionally reconciles on the first metadataCache "resolved"
-		// as a safety net if the cache resolves after layout-ready. Runs
+		// file during load — see docs.obsidian.md .../Vault/on('create')).
+		// Frontmatter comes from each note's text (I494), so the scan no longer
+		// needs the metadata cache; a link that arrives first waits in
+		// resolveUriPrompt. Runs
 		// immediately if layout is already ready (warm plugin enable).
 		this.app.workspace.onLayoutReady(() => {
 			void this.quickPromptLibrary.init();

@@ -153,7 +153,6 @@ export function checkUriRateLimit(
 	return { ok: true, state: { lastAt: now, lastKey: key } };
 }
 
-/** A stable identity for "the same fire": sorted params, JSON-encoded. */
 /**
  * A fire that opened nothing because Agent Console wasn't ready (I494, and
  * I342 on the handoff branch) gives its repeat key back, so the same link
@@ -168,6 +167,7 @@ export function releaseUriRepeatKey(
 	return { lastAt: state.lastAt };
 }
 
+/** A stable identity for "the same fire": sorted params, JSON-encoded. */
 export function uriFireKey(
 	params: Readonly<Record<string, string | undefined>>,
 ): string {
