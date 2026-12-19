@@ -1843,6 +1843,7 @@ export class AcpClient {
 		method: string,
 		text: string | undefined,
 		send: (extra: { systemPrompt?: acp.SystemPrompt }) => Promise<T>,
+		stillWanted?: () => boolean,
 	): Promise<{ response: T; systemPromptSent: boolean }> {
 		const offer =
 			!!text && this.takesSystemPrompt() && !this.systemPromptRejected;
@@ -1858,6 +1859,8 @@ export class AcpClient {
 		} catch (error) {
 			if (!isSystemPromptRejection(error)) throw error;
 			this.systemPromptRejected = true;
+			// I470: a load or resume the client moved on from sends nothing more.
+			if (stillWanted && !stillWanted()) throw error;
 			this.logger.warn(
 				`[I459] ${method} refused systemPrompt; retrying without it for this connection:`,
 				error,
@@ -2769,6 +2772,7 @@ export class AcpClient {
 						mcpServers: [],
 						...extra,
 					}),
+				() => this.currentSessionId === sessionId,
 			).finally(() => {
 				replayedConversationUpdates =
 					this.handler.endReplayCount(sessionId, replayGeneration);
@@ -2887,6 +2891,7 @@ export class AcpClient {
 						mcpServers: [],
 						...extra,
 					}),
+				() => this.currentSessionId === sessionId,
 			);
 
 			this.logger.log(`Session resumed: ${sessionId}`);

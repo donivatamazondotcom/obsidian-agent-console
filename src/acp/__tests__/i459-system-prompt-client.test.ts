@@ -152,6 +152,34 @@ describe("I459 B6: a refused systemPrompt", () => {
 		expect(r.systemPromptSent).toBe(false);
 	});
 
+	it.each([
+		["load", acp.methods.agent.session.load],
+		["resume", acp.methods.agent.session.resume],
+	] as const)("I470: a %s the client moved on from isn't retried after a refusal", async (kind, method) => {
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const { client, calls } = makeClient({
+			capable: true,
+			refuse: { [method]: { code: -32602, message: "Invalid params" } },
+		});
+		const seams = client as unknown as { connection: { agent: { request: (m: string, p: Record<string, unknown>) => Promise<unknown> } } };
+		const inner = seams.connection.agent.request;
+		seams.connection.agent.request = async (m, p) => {
+			if (m === method) await gate;
+			return inner(m, p);
+		};
+		const pending =
+			kind === "load"
+				? client.loadSession("sess_B", "/v", { systemPrompt: BRIEFING })
+				: client.resumeSession("sess_B", "/v", { systemPrompt: BRIEFING });
+		await new Promise((r) => setTimeout(r, 0));
+		client.forgetSessionId("sess_B");
+		release();
+		await expect(pending).rejects.toThrow("Invalid params");
+		expect(calls.filter((c) => c.method === method)).toHaveLength(1);
+		expect(client.getSessionId()).toBeNull();
+	});
+
 	it("T11c: a refusal on resume is retried as a resume; the flow never falls back to load, and the first send gets the in-prompt briefing", async () => {
 		const { client, calls } = makeClient({
 			capable: true,
