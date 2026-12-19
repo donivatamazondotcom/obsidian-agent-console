@@ -271,7 +271,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 		"引导代理给出明确的可点击选项，但会使每条消息的 token 用量增加约 3-6%。",
 	"settings.obsidianPrompt.helperSessions.name": "指导辅助会话",
 	"settings.obsidianPrompt.helperSessions.desc":
-		"告诉智能体何时值得启动辅助会话，以及如何给它们布置任务。仅发送给开启“启动辅助会话”后开始的聊天（Kiro CLI，V3 引擎）。",
+		"告诉智能体何时值得启动辅助会话，以及如何给它们布置任务。当“Local sessions”开启时随 Kiro 聊天的第一条消息发送，除非提供了 Conductor 技能。不会发送给辅助会话标签页。",
 	"settings.obsidianPrompt.respondInLanguage.name": "用我的语言回复",
 	"settings.obsidianPrompt.respondInLanguage.desc":
 		"当 Agent Console 不是英文时，请代理用你的语言回复，并用你的语言命名新标签页。如果你用其他语言书写或要求切换，它仍会照做。",
@@ -495,12 +495,6 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 		"{parent} 的标签页停止了此聊天运行所在的 Kiro 进程。发送消息即可在这里继续。",
 	"chat.messages.runsInExited":
 		"此聊天运行所在的 {parent} 的 Kiro 进程已结束。发送消息即可在这里继续。",
-	"settings.kiroSessionTools.local.name": "启动辅助会话",
-	"settings.kiroSessionTools.local.desc":
-		"允许智能体启动辅助会话。每个辅助会话显示在聊天上方的辅助列表中，你可以查看它在做什么、停止它或在标签页中打开它。在你打开它的标签页之前，它的批准请求会出现在此聊天中。除非开启自动允许，Kiro 每次启动前都会询问。辅助会话在同一文件夹中工作，可以编辑相同的文件，你在此聊天中做出的“始终允许”选择也适用于它们。更改将应用于新聊天。",
-	"settings.kiroSessionTools.messaging.name": "向其他会话发送消息",
-	"settings.kiroSessionTools.messaging.desc":
-		"允许此会话向不是它启动的会话发送消息，也允许其他会话向它发送消息。双方都需要开启此设置，但辅助会话向启动它的聊天发送消息时除外。它可以联系同一 Kiro 进程中的会话（目前即一个标签页及其辅助会话），以及未在运行的会话，例如已关闭的标签页或为节省内存而休眠的标签页。它无法联系另一个处于唤醒状态的标签页。未在运行的会话收到消息后会被唤醒，并在发送方的 Kiro 进程中运行一轮，这一轮会消耗额度。休眠的标签页会加入发送方的进程并显示这一轮。如果在发送消息的聊天仍在运行时重新打开已关闭的标签页，它会显示这一轮。该聊天的 Kiro 进程结束后（关闭该聊天或重启其代理、进入休眠，或重新加载插件、重启 Obsidian），重新打开的标签页不会显示它，但其代理仍记得它。更改将应用于新聊天。",
 	"settings.helperTabLimit.name": "同时工作的辅助会话上限",
 	"settings.helperTabLimit.desc":
 		"一个 Kiro 进程中可同时工作或启动的辅助会话数量。达到上限时，Agent Console 会拒绝 Kiro 再启动一个的请求，并在聊天中说明。",
@@ -628,6 +622,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.composer.queuedLocked": "已排队的消息（锁定）— 使用「编辑」修改",
 	"chat.composer.sendNow": "立即发送",
 	"chat.composer.sendNowReason": "停止当前回复并发送这条消息（{key}）",
+	"chat.composer.configOptionReason": "{name}：{description}",
 	"chat.composer.edit": "编辑",
 	"chat.composer.delete": "删除",
 	"chat.composer.mode": "模式",

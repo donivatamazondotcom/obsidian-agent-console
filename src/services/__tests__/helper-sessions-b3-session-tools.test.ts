@@ -165,20 +165,20 @@ describe("kiroV3SessionMeta with the three switches", () => {
 });
 
 describe("buildAgentConfigWithApiKey's message cap", () => {
-	it("sets kiroDeliveryLimit 200 when local is on", () => {
+	it("I480 D6: every V3 launch sets kiroDeliveryLimit 200", () => {
 		const s = v3Settings();
 		const agent = findAgentSettings(s, s.kiro.id)!;
-		const config = buildAgentConfigWithApiKey(s, agent, s.kiro.id, "/vault", { local: true });
+		const config = buildAgentConfigWithApiKey(s, agent, s.kiro.id, "/vault");
 		expect(config).toMatchObject({ kiroEngine: "v3", kiroDeliveryLimit: KIRO_HELPER_DELIVERY_LIMIT });
 		expect(KIRO_HELPER_DELIVERY_LIMIT).toBe(200);
 	});
 
-	it("sets nothing without local", () => {
-		const s = v3Settings();
+	it("a V2 launch sets no cap", () => {
+		const s = v3Settings({ kiro: { engine: "v2" } });
 		const agent = findAgentSettings(s, s.kiro.id)!;
-		expect(
-			buildAgentConfigWithApiKey(s, agent, s.kiro.id, "/vault", { awareness: true, messaging: true }),
-		).not.toHaveProperty("kiroDeliveryLimit");
+		expect(buildAgentConfigWithApiKey(s, agent, s.kiro.id, "/vault")).not.toHaveProperty(
+			"kiroDeliveryLimit",
+		);
 	});
 });
 
@@ -239,19 +239,23 @@ describe("useAgentSession launches with the saved tools (live wiring)", () => {
 		expect(newSession).toHaveBeenCalledWith("/vault", expect.anything(), { local: true });
 	});
 
-	it("I419: with local stored off, nothing is stated and there is no cap", async () => {
+	it("I419: with local stored off, nothing is stated; the cap stays (I480 D6)", async () => {
 		const { initialize, newSession } = await launch({ local: false });
-		expect(initialize).toHaveBeenCalledWith(
-			expect.not.objectContaining({ kiroDeliveryLimit: expect.anything() }),
-		);
+		expect(initialize).toHaveBeenCalledWith(expect.objectContaining({ kiroDeliveryLimit: 200 }));
 		expect((newSession.mock.calls[0] as unknown[]).length).toBe(2);
 	});
 
-	it("messaging alone (local off) is passed to session/new, with no cap", async () => {
+	it("I479 T2: a remembered Conductor pick is stated on session/new", async () => {
+		const { newSession } = await launch({ conductor: true });
+		expect(newSession).toHaveBeenCalledWith("/vault", expect.anything(), {
+			local: true,
+			conductor: true,
+		});
+	});
+
+	it("messaging alone (local off) is passed to session/new, with the cap (I480 D6)", async () => {
 		const { initialize, newSession } = await launch({ local: false, messaging: true });
-		expect(initialize).toHaveBeenCalledWith(
-			expect.not.objectContaining({ kiroDeliveryLimit: expect.anything() }),
-		);
+		expect(initialize).toHaveBeenCalledWith(expect.objectContaining({ kiroDeliveryLimit: 200 }));
 		expect(newSession).toHaveBeenCalledWith("/vault", expect.anything(), { messaging: true });
 	});
 });

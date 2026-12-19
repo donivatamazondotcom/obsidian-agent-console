@@ -241,20 +241,10 @@ export const en = {
 	"settings.kiroEngine.default": "Default (V3)",
 	"settings.kiroEngine.v2": "V2 (legacy)",
 	"settings.kiroEngine.v3": "V3",
-	"settings.kiroSessionTools.awareness.name": "Find other sessions",
-	"settings.kiroSessionTools.awareness.desc":
-		"Lets the agent list and search your other Kiro sessions, read their saved summaries, and keep this chat's own title, summary, status and decisions up to date so your other sessions can find it. It can't change or run other sessions. Changes apply to new chats.",
-	"settings.kiroSessionTools.local.name": "Start helper sessions",
-	"settings.kiroSessionTools.local.desc":
-		"Lets the agent start helper sessions. Each one shows in a Helpers list above the chat, where you can see what it's doing, stop it or open it as a tab. Its approval requests appear in this chat until you open its tab. Kiro asks before each one unless Auto-allow is on. Helpers work in the same folder and can edit the same files, and 'Always allow' choices you make in this chat also apply to them. Changes apply to new chats.",
-	"settings.kiroSessionTools.messaging.name": "Message other sessions",
-	"settings.kiroSessionTools.messaging.desc":
-		"Lets this session message sessions it didn't start, and lets other sessions message it. Both sessions need this setting on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a tab and its helpers. It also reaches sessions that aren't running, such as a closed tab or one asleep to save memory. It can't reach another tab that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process, and that turn uses credits. A tab that was asleep joins the sender's process and shows the turn. A closed tab shows it when you reopen it while the chat that messaged it is still running. After that chat's Kiro process ends (you close that chat or restart its agent, it goes to sleep, or you reload the plugin or restart Obsidian), a reopened tab doesn't show it, though its agent remembers it. Changes apply to new chats.",
 	"settings.helperTabLimit.name": "Most helpers working at once",
 	"settings.helperTabLimit.desc":
 		"How many helper sessions can be working or starting at once in one Kiro process. At the limit, Agent Console declines Kiro's request to start another and says so in the chat.",
 	"settings.helperTabLimit.unlimited": "Unlimited",
-	"settings.kiroSessionTools.needsV3": "Needs the V3 engine.",
 	"settings.arguments.desc2":
 		'Enter arguments separated by spaces or new lines. Quote an argument that contains spaces. Kiro CLI requires the "acp" subcommand.',
 	"settings.setup.desc8":
@@ -332,7 +322,7 @@ export const en = {
 		"Steers the agent towards unambiguous clickable choices, but increases per-message token use by roughly 3-6%.",
 	"settings.obsidianPrompt.helperSessions.name": "Guide helper sessions",
 	"settings.obsidianPrompt.helperSessions.desc":
-		"Tells the agent when helper sessions are worth starting and how to brief them. Sent only to chats started with Start helper sessions on (Kiro CLI, V3 engine).",
+		"Tells the agent when helper sessions are worth starting and how to brief them. Sent with a Kiro chat's first message when Local sessions is on, unless the Conductor skill is offered. Not sent to helper tabs.",
 	"settings.obsidianPrompt.respondInLanguage.name": "Reply in my language",
 	"settings.obsidianPrompt.respondInLanguage.desc":
 		"When Agent Console is not in English, ask the agent to reply — and name new tabs — in your language. It still follows along if you write in another language or ask it to switch.",
@@ -768,6 +758,7 @@ export const en = {
 	"chat.composer.sendNow": "Send now",
 	"chat.composer.sendNowReason":
 		"stops the current reply and sends this message ({key})",
+	"chat.composer.configOptionReason": "{name}: {description}",
 	"chat.composer.edit": "Edit",
 	"chat.composer.attachFiles": "Attach files",
 	"chat.composer.attachLockedReason": "Wait for the queued message to send",

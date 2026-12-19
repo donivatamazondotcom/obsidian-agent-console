@@ -56,6 +56,7 @@ export interface KiroV3SessionMeta {
 			awareness?: { enabled: true };
 			local?: { enabled: true };
 			messaging?: { enabled: true };
+			conductor?: { enabled: true };
 		};
 	};
 }
@@ -63,10 +64,12 @@ export interface KiroV3SessionMeta {
 /** Session tools to state on `session/new` (only `true` values). */
 export interface InitialSessionTools {
 	awareness?: boolean;
-	/** "Start helper sessions" (`sessionTools.local`). */
+	/** Kiro's "Local sessions" (`sessionTools.local`): start helpers. */
 	local?: boolean;
-	/** "Message other sessions" (`sessionTools.messaging`). */
+	/** Kiro's "Session messaging" (`sessionTools.messaging`). */
 	messaging?: boolean;
+	/** Kiro's "Conductor skill" (`sessionTools.conductor`). */
+	conductor?: boolean;
 }
 
 export interface KiroV3Launch {
@@ -254,9 +257,10 @@ export function relaunchConfig(config: AgentConfig): AgentConfig {
 }
 
 /**
- * The message cap slice (b) states when "Start helper sessions" is on
- * ([[Agent-Spawned Sessions]] §4): long unattended runs stall at the engine's
- * default of 50; the engine allows up to 500.
+ * The message cap every Kiro V3 launch states ([[Agent-Spawned Sessions]]
+ * §4; on every V3 launch since I480, so a chat that turns Local sessions or
+ * Session messaging on mid-chat has the same cap): long unattended runs
+ * stall at the engine's default of 50; the engine allows up to 500.
  */
 export const KIRO_HELPER_DELIVERY_LIMIT = 200;
 
@@ -339,6 +343,7 @@ export function kiroV3SessionMeta(
 	if (sessionTools.awareness === true) tools.awareness = { enabled: true };
 	if (sessionTools.local === true) tools.local = { enabled: true };
 	if (sessionTools.messaging === true) tools.messaging = { enabled: true };
+	if (sessionTools.conductor === true) tools.conductor = { enabled: true };
 	if (Object.keys(tools).length > 0) sessionMeta.settings = { sessionTools: tools };
 	return Object.keys(sessionMeta).length > 0
 		? { _meta: { kiro: sessionMeta } }

@@ -8,7 +8,7 @@ By default the agent is told six things:
 - **How your replies are shown** — your messages render as Obsidian-flavored Markdown, so the agent uses clickable `[[links]]`, math, callouts, and Mermaid diagrams. It's also told the conventions to use when it writes notes: callouts, task lists, tags, and frontmatter.
 - **Its working folder** — the folder this chat is working in.
 - **It can offer clickable choices** — when the agent has a small set of options for you, it can show them as buttons in its reply. See [Clickable choices](/usage/interactive-buttons).
-- **When to use helper sessions** — the agent is told when helpers are worth starting, how to brief them and how to handle their results. This one is only sent when the chat was started with **Start helper sessions** on (Kiro CLI, V3 engine). See [Helper sessions](/usage/helper-sessions).
+- **When to use helper sessions** — the agent is told when helpers are worth starting, how to brief them and how to handle their results. This one is sent only with a Kiro chat's first message when **Local sessions** is on (V3 engine), unless Kiro offers its Conductor skill, and never to helper tabs. See [Helper sessions](/usage/helper-sessions).
 - **It can work with your notes** — the agent is told it can read and edit your notes to build things with you. This one is only sent when the chat is running inside your vault, so the agent is never told it can touch notes it can't actually reach.
 
 This happens once per chat. Agents that take a system prompt from the app (today, Claude Code) get the note when the chat starts, as part of their own instructions. Other agents get it with your first message, as before. Later messages don't repeat it.

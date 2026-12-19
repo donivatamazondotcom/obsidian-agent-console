@@ -1064,6 +1064,8 @@ export function ChatPanel({
 		initialModeRequest,
 		restoredModeId,
 		vaultRoot,
+		// I479: read at call time; helperTabRef is filled after mount.
+		() => helperTabRef.current?.isHelperTab() ?? false,
 	);
 
 	const {
@@ -2126,7 +2128,6 @@ export function ChatPanel({
 			const {
 				findAgentSettings,
 				buildAgentConfigWithApiKey,
-				resolveAgentSessionTools,
 			} = await import("../services/session-helpers");
 			const agentSettings = findAgentSettings(plugin.settings, agentId);
 			if (!agentSettings) return false;
@@ -2135,8 +2136,6 @@ export function ChatPanel({
 				agentSettings,
 				agentId,
 				cwd,
-				// §4 Message cap, from the same tools a new session states.
-				resolveAgentSessionTools(plugin.settings, agentId),
 			);
 			await acpClient.initialize(agentConfig);
 			// I54: propagate the just-fetched capabilities into session

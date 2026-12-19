@@ -292,7 +292,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 		"エージェントを明確なクリックできる選択肢へ誘導しますが、メッセージごとのトークン使用量が約 3〜6% 増加します。",
 	"settings.obsidianPrompt.helperSessions.name": "ヘルパーセッションの使い方を伝える",
 	"settings.obsidianPrompt.helperSessions.desc":
-		"ヘルパーセッションを開始する価値があるのはどんなときか、どう指示するかをエージェントに伝えます。「ヘルパーセッションを開始」をオンにして始めたチャットにだけ送られます（Kiro CLI、V3 エンジン）。",
+		"ヘルパーセッションを開始する価値があるのはどんなときか、どう指示するかをエージェントに伝えます。「Local sessions」がオンのとき、Kiro チャットの最初のメッセージと一緒に送られます（Conductor スキルが提供される場合を除く）。ヘルパーのタブには送られません。",
 	"settings.obsidianPrompt.respondInLanguage.name": "自分の言語で返信",
 	"settings.obsidianPrompt.respondInLanguage.desc":
 		"Agent Console が英語以外のとき、エージェントにあなたの言語で返信し、新しいタブもあなたの言語で名付けるよう求めます。別の言語で書いたり切り替えを頼んだりすれば、それに従います。",
@@ -542,12 +542,6 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 		"{parent} のタブが、このチャットが実行されていた Kiro プロセスを停止しました。メッセージを送るとここで続けられます。",
 	"chat.messages.runsInExited":
 		"このチャットが実行されていた {parent} の Kiro プロセスが終了しました。メッセージを送るとここで続けられます。",
-	"settings.kiroSessionTools.local.name": "ヘルパーセッションを開始",
-	"settings.kiroSessionTools.local.desc":
-		"エージェントがヘルパーセッションを開始できるようにします。各ヘルパーはチャット上部のヘルパー一覧に表示され、作業内容の確認、停止、タブで開くことができます。承認リクエストは、そのタブを開くまでこのチャットに表示されます。自動許可がオフの場合、Kiro は開始ごとに確認します。ヘルパーは同じフォルダで作業し、同じファイルを編集できます。このチャットで選んだ「常に許可」はヘルパーにも適用されます。変更は新しいチャットに適用されます。",
-	"settings.kiroSessionTools.messaging.name": "他のセッションにメッセージ",
-	"settings.kiroSessionTools.messaging.desc":
-		"このセッションが開始していないセッションにメッセージを送れるようにし、他のセッションからこのセッションにも送れるようにします。両方のセッションでこの設定がオンである必要があります。ただし、ヘルパーが自分を開始したチャットにメッセージを送る場合は例外です。送れる相手は、同じ Kiro プロセス内のセッション（現在はタブとそのヘルパー）と、実行中でないセッション（閉じたタブや、メモリ節約のためスリープ中のタブなど）です。起きている別のタブには送れません。実行中でなかったセッションはメッセージを受けると起こされ、送信側の Kiro プロセスで 1 ターン実行します。このターンはクレジットを消費します。スリープ中のタブは送信側のプロセスに加わり、そのターンを表示します。閉じたタブは、メッセージを送ったチャットがまだ実行中のうちに開き直すと、そのターンを表示します。そのチャットの Kiro プロセスが終了した後（そのチャットを閉じた、エージェントを再起動した、スリープした、プラグインを再読み込みした、Obsidian を再起動した場合）は、開き直したタブにそのターンは表示されませんが、エージェントは覚えています。変更は新しいチャットに適用されます。",
 	"settings.helperTabLimit.name": "同時に作業できるヘルパーの最大数",
 	"settings.helperTabLimit.desc":
 		"1 つの Kiro プロセスで同時に作業中または開始中にできるヘルパーセッションの数。上限に達すると、Agent Console は追加の開始リクエストを拒否し、チャットにその旨を表示します。",
@@ -680,6 +674,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 		"待機中のメッセージ（ロック中）— 変更するには「編集」を使ってください",
 	"chat.composer.sendNow": "今すぐ送信",
 	"chat.composer.sendNowReason": "現在の返信を止めて、このメッセージを送信します（{key}）",
+	"chat.composer.configOptionReason": "{name}：{description}",
 	"chat.composer.edit": "編集",
 	"chat.composer.delete": "削除",
 	"chat.composer.mode": "モード",

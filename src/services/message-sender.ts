@@ -151,9 +151,9 @@ export interface PreparePromptInput {
 	replyLanguageName?: string | null;
 
 	/**
-	 * The receiving session was created with "Start helper sessions" stated on
-	 * its session/new (`ChatSession.helperSessionsOn`). Turns on the
-	 * helper-sessions block ([[Obsidian System Prompt – helper sessions block]]).
+	 * Send the helper-sessions block with this system instruction
+	 * (`sendsHelperBlock` on the receiving session, I480, I481;
+	 * [[Obsidian System Prompt – helper sessions block]]).
 	 */
 	helperSessionsOn?: boolean;
 

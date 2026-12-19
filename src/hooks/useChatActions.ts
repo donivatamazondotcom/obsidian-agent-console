@@ -534,6 +534,8 @@ export function useChatActions(
 						resourceLinks.length > 0 ? resourceLinks : undefined,
 					isFirstMessage,
 					sendsSystemInstruction,
+					// I480 D7: a helper tab never gets the helper block.
+					isHelperTab: helperTabRef?.current?.isHelperTab() ?? false,
 					carryOverBlocks: carryOverForThisSend,
 					helperStatus: helperStatusRef?.current ?? undefined,
 				});

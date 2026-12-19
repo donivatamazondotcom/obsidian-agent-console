@@ -10,7 +10,7 @@
  * unchanged after it.
  */
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { render, cleanup } from "@testing-library/react";
+import { render, cleanup, fireEvent } from "@testing-library/react";
 import * as React from "react";
 
 import { InputToolbar } from "../InputToolbar";
@@ -32,9 +32,30 @@ vi.mock("obsidian", () => ({
 		el.setAttribute("aria-label", text);
 	}),
 	Menu: class {
-		addItem() {
+		// I479 T3b: run each item callback and record its title, so the
+		// menu's header row can be checked.
+		addItem(cb?: (item: unknown) => void) {
+			const rec: { title?: string; isLabel?: boolean } = {};
+			const item: unknown = new Proxy(
+				{},
+				{
+					get: (_t, p) => (...args: unknown[]) => {
+						if (p === "setTitle") rec.title = args[0] as string;
+						if (p === "setIsLabel") rec.isLabel = args[0] as boolean;
+						return item;
+					},
+				},
+			);
+			cb?.(item);
+			const g = globalThis as { __menuItems?: Array<typeof rec> };
+			(g.__menuItems ??= []).push(rec);
 			return this;
 		}
+		addSeparator() {
+			return this;
+		}
+		onHide() {}
+		hide() {}
 		showAtMouseEvent() {}
 		showAtPosition() {}
 	},
@@ -257,3 +278,60 @@ describe("composer picker set (characterization)", () => {
 		).toEqual([]);
 	});
 });
+
+describe("I479 T3b: options outside mode, model and effort name themselves", () => {
+	afterEach(cleanup);
+
+	const LOCAL_OPTION: SessionConfigOption = {
+		id: "sessionToolsLocal",
+		name: "Local sessions",
+		description: "Let this session create sessions on this machine and message them",
+		type: "select",
+		currentValue: "on",
+		options: [
+			{ value: "on", name: "On" },
+			{ value: "off", name: "Off" },
+		],
+	} as SessionConfigOption;
+
+	function open(option: SessionConfigOption) {
+		(globalThis as { __menuItems?: unknown[] }).__menuItems = [];
+		const { container } = render(
+			<InputToolbar
+				isSending={false}
+				isButtonDisabled={false}
+				hasContent={true}
+				onSendOrStop={vi.fn()}
+				lazyState={{ kind: "ready" } as never}
+				configOptions={[option]}
+				onConfigOptionChange={vi.fn()}
+			/>,
+		);
+		const button = container.querySelector<HTMLElement>(".agent-client-toolbar-dropdown")!;
+		fireEvent.click(button);
+		const items = (globalThis as { __menuItems?: Array<{ title?: string; isLabel?: boolean }> })
+			.__menuItems!;
+		return {
+			chip: button.querySelector(".agent-client-toolbar-dropdown-label")?.textContent,
+			ariaLabel: button.getAttribute("aria-label"),
+			header: items.find((i) => i.isLabel === true)?.title,
+		};
+	}
+
+	it("a session tool's chip shows the value; its header and tooltip name it", () => {
+		expect(open(LOCAL_OPTION)).toEqual({
+			chip: "On",
+			ariaLabel: "On — Local sessions: Let this session create sessions on this machine and message them",
+			header: "Local sessions",
+		});
+	});
+
+	it("mode keeps today's header and tooltip (description, else name)", () => {
+		expect(open(MODE_OPTION)).toEqual({
+			chip: "team-agent",
+			ariaLabel: "team-agent — Agent",
+			header: "Agent",
+		});
+	});
+});
+
