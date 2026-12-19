@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatMessage, MessageContent, SystemNoteKind } from "../../types/chat";
 import { findStreamingMessageIndex, isPassThroughRow } from "../notify-row";
+import { createWorkingHereNote } from "../../services/message-state";
 import { findOpenBlockBehindRows } from "../../services/message-state";
 
 const at = new Date(0);
@@ -77,4 +78,8 @@ describe("findStreamingMessageIndex", () => {
 	it("a user message last: -1", () => expect(findStreamingMessageIndex([assistant(text("a")), user])).toBe(-1));
 	it("an anchor last: -1", () => expect(findStreamingMessageIndex([assistant(text("a")), note("engine_turn")])).toBe(-1));
 	it("empty: -1", () => expect(findStreamingMessageIndex([])).toBe(-1));
+
+	it("the I420 working row (with its session ID and label) passes through", () => {
+		expect(isPassThroughRow(createWorkingHereNote("w1", "sess_0123abcd", "Notes", 1))).toBe(true);
+	});
 });
