@@ -323,4 +323,13 @@ describe("I492: closing a §8-joined tab mid-command", () => {
 		await parent.client.cancel("P");
 		expect(child.kill).not.toHaveBeenCalled();
 	});
+
+	it("T13: Stop in the joined tab after its load kills the session's command", async () => {
+		const { parent, tab } = await section8Tab();
+		await parent.c.handler.sessionUpdate(upd("U", tstart("t1")));
+		await tab.loadSession("U", "/vault");
+		const { child } = await command(parent.c.handler, "U");
+		await tab.cancel("U");
+		expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+	});
 });
