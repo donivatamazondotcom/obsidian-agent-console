@@ -809,7 +809,7 @@ export const en = {
 	"chat.messages.engineTurnAt": "Kiro started a turn at {time}",
 	"chat.messages.openSenderTab": "Open the {sender} tab",
 	"chat.messages.engineTurnStarted": "Kiro started a turn",
-	"chat.messages.processEnded": "The Kiro process running this chat ended.",
+	"chat.messages.processEnded": "{agent} stopped running in this chat. Send a message to restart it.",
 	"chat.messages.unknownSender": "another session",
 	// First-run card (design C)
 	"firstRun.notSetUp.title": "{target} isn't set up",

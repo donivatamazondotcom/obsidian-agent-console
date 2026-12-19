@@ -50,6 +50,7 @@ import {
 import type { HelperStatusPort } from "../services/helper-status-port";
 import { sendsHelperBlock } from "../services/session-helpers";
 import { extractErrorMessage } from "../utils/error-utils";
+import { classifyPromptError, type PromptErrorKind } from "../acp/load-error";
 import { Platform } from "obsidian";
 import {
 	rebuildToolCallIndex,
@@ -294,6 +295,8 @@ export interface UseAgentMessagesReturn {
 	resetSendAttempt: () => void;
 	setMessagesFromLocal: (localMessages: ChatMessage[]) => void;
 	clearError: () => void;
+	/** I478: clear a banner the own-process exit caused (connection-closed rejection only). */
+	clearTurnFailureBanner: () => void;
 	setIgnoreUpdates: (ignore: boolean) => void;
 	/** Discard any pending RAF updates and reset streaming state (call after stop/cancel). */
 	clearPendingUpdates: () => void;
@@ -402,7 +405,7 @@ export function useAgentMessages(
 	settingsAccess: ISettingsAccess,
 	vaultAccess: IVaultAccess & IMentionService,
 	session: ChatSession,
-	setErrorInfo: (error: ErrorInfo | null) => void,
+	setErrorInfo: React.Dispatch<React.SetStateAction<ErrorInfo | null>>,
 ): UseAgentMessagesReturn {
 	// ============================================================
 	// Message State
@@ -413,6 +416,9 @@ export function useAgentMessages(
 	// §3 One slot per kind of turn: the engine-started turn's own flag.
 	const [syntheticLive, setSyntheticLive] = useState(false);
 	const [lastTurnEnd, setLastTurnEnd] = useState<TurnEnd | null>(null);
+	// I478: the last failed prompted turn's banner and why it failed, written
+	// with the banner. Read by clearTurnFailureBanner without render state.
+	const failedBannerRef = useRef<{ info: ErrorInfo; kind: PromptErrorKind } | null>(null);
 	const recordTurnEnd = useCallback(
 		(outcome: TurnEnd["outcome"], errorInfo?: ErrorInfo, synthetic = false) =>
 			setLastTurnEnd((prev) => {
@@ -726,7 +732,7 @@ export function useAgentMessages(
 				const row = createSystemNote(
 					crypto.randomUUID(),
 					"process_ended",
-					t("chat.messages.processEnded"),
+					t("chat.messages.processEnded", { agent: session.agentDisplayName }),
 					Date.now(),
 				);
 				setMessages((prev) => [...prev, row]);
@@ -738,7 +744,7 @@ export function useAgentMessages(
 			recordTurnEnd(end.outcome, undefined, true);
 			slot.resolveUiEnded(end.reason);
 		},
-		[flushPendingUpdates, resetTurnClocks, writeTurnEndAt, recordTurnEnd, closeTurn],
+		[flushPendingUpdates, resetTurnClocks, writeTurnEndAt, recordTurnEnd, closeTurn, session.agentDisplayName],
 	);
 
 	/** Drop the synthetic slot and any held start (New chat, local restore). */
@@ -1237,6 +1243,7 @@ export function useAgentMessages(
 		setLastUserMessage(null);
 		setIsSending(false);
 		setErrorInfo(null);
+		failedBannerRef.current = null;
 		// F03: drop any in-flight title head buffer and clear the suggestion
 		// so a new chat starts without a stale title.
 		titleBufferRef.current = null;
@@ -1273,12 +1280,25 @@ export function useAgentMessages(
 			streamContinuityRef.current = createStreamContinuity();
 			setIsSending(false);
 			setErrorInfo(null);
+			failedBannerRef.current = null;
 		},
 		[setErrorInfo, clearSyntheticSlot, closeTurn],
 	);
 
 	const clearError = useCallback((): void => {
 		setErrorInfo(null);
+		failedBannerRef.current = null;
+	}, [setErrorInfo]);
+
+	// I478: the agent process ended. A banner raised because the same exit
+	// closed the connection under the prompt is cleared (the row says what
+	// happened); any other banner, or one that replaced it, stays. Reads refs
+	// and the updater's latest state only.
+	const clearTurnFailureBanner = useCallback((): void => {
+		const failed = failedBannerRef.current;
+		if (!failed || failed.kind !== "connectionClosed") return;
+		failedBannerRef.current = null;
+		setErrorInfo((prev) => (prev === failed.info ? null : prev));
 	}, [setErrorInfo]);
 
 	const shouldConvertToWsl = useMemo(() => {
@@ -1606,6 +1626,10 @@ export function useAgentMessages(
 									message: t("chat.acpErrors.sendFailed"),
 								};
 						recordTurnEnd("failed", info);
+						failedBannerRef.current = {
+							info,
+							kind: classifyPromptError(result.error?.originalError ?? result.error),
+						};
 						setErrorInfo(info);
 					}
 				} catch (error) {
@@ -1620,6 +1644,7 @@ export function useAgentMessages(
 						message: `Failed to send message: ${extractErrorMessage(error)}`,
 					};
 					recordTurnEnd("failed", info);
+					failedBannerRef.current = { info, kind: classifyPromptError(error) };
 					setErrorInfo(info);
 				}
 			})();
@@ -1811,6 +1836,7 @@ export function useAgentMessages(
 		resetSendAttempt,
 		setMessagesFromLocal,
 		clearError,
+		clearTurnFailureBanner,
 		setIgnoreUpdates,
 		clearPendingUpdates,
 		discardPendingTurn,

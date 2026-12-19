@@ -78,6 +78,7 @@ import { filterUpdateKinds } from "./update-kinds";
 import { t } from "../i18n";
 import { toEngineStopKind, toTurnStopKind } from "./stop-kind";
 import type { TeardownCause, TurnStopKind } from "../types/session";
+import { PromptConnectionClosedError } from "./load-error";
 import type AgentClientPlugin from "../plugin";
 import {
 	countWorkingHelpers,
@@ -2141,6 +2142,9 @@ export class AcpClient {
 			if (isUserAbortedError(error)) return { stopKind: "cancelled" };
 			if (isEmptyResponseError(error)) return { stopKind: "unknown" };
 			this.logger.error("Prompt Error:", error);
+			// I478: the SDK closed the connection (its signal aborts before it
+			// rejects pending requests), so the process or transport ended.
+			if (connection.signal?.aborted) throw new PromptConnectionClosedError(error);
 			throw error;
 		}
 	}

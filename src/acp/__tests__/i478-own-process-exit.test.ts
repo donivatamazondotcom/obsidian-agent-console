@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChildProcess } from "child_process";
 import { AcpClient, type OwnProcessExit } from "../acp-client";
 import { AcpHandler } from "../acp-handler";
+import { PromptConnectionClosedError } from "../load-error";
 import { PermissionManager } from "../permission-handler";
 import type AgentClientPlugin from "../../plugin";
 import type { SessionUpdate } from "../../types/session";
@@ -246,5 +247,40 @@ describe("I478 AcpClient.onOwnProcessExited", () => {
 		makeLive(c, proc);
 		c.reconcileProcessGone(proc);
 		expect(seen).toEqual([]);
+	});
+});
+
+describe("I478 AcpClient.sendPrompt classifies a closed connection at the acp/ edge", () => {
+	function promptClient(aborted: boolean) {
+		const plugin = {
+			settings: { autoAllowPermissions: false, windowsWslMode: false },
+			manifest: { version: "0.0.0-test" },
+		} as unknown as AgentClientPlugin;
+		const client = new AcpClient(plugin);
+		const controller = new AbortController();
+		if (aborted) controller.abort(new Error("ACP connection closed"));
+		const request = vi.fn(async () => {
+			throw new Error("ACP connection closed");
+		});
+		(client as unknown as { connection: unknown }).connection = {
+			agent: { request, notify: vi.fn() },
+			signal: controller.signal,
+		};
+		return client;
+	}
+
+	it("a rejection after the SDK closed the connection is a PromptConnectionClosedError", async () => {
+		const error = await promptClient(true)
+			.sendPrompt("s1", [{ type: "text", text: "hi" }])
+			.catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(PromptConnectionClosedError);
+		expect((error as Error).message).toBe("ACP connection closed");
+	});
+
+	it("a rejection on an open connection is passed through", async () => {
+		const error = await promptClient(false)
+			.sendPrompt("s1", [{ type: "text", text: "hi" }])
+			.catch((e: unknown) => e);
+		expect(error).not.toBeInstanceOf(PromptConnectionClosedError);
 	});
 });

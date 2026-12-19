@@ -28,3 +28,26 @@ export function classifyLoadError(error: unknown): LoadErrorKind {
 	}
 	return "transport";
 }
+
+/**
+ * I478: a `session/prompt` rejected because the SDK closed the connection
+ * (its signal had aborted when the rejection arrived): the agent process
+ * ended or the transport failed, not an answer from the agent. The message
+ * is the cause's, so any banner reads as before.
+ */
+export class PromptConnectionClosedError extends Error {
+	constructor(readonly cause: unknown) {
+		super(cause instanceof Error ? cause.message : String(cause));
+		this.name = "PromptConnectionClosedError";
+	}
+}
+
+export type PromptErrorKind = "connectionClosed" | "other";
+
+/** I478: classify a prompt failure (the error, or an AcpError's `originalError`). */
+export function classifyPromptError(error: unknown): PromptErrorKind {
+	if (error instanceof PromptConnectionClosedError) return "connectionClosed";
+	const original = (error as { originalError?: unknown } | null | undefined)?.originalError;
+	if (original instanceof PromptConnectionClosedError) return "connectionClosed";
+	return "other";
+}
