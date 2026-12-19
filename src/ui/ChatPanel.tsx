@@ -705,6 +705,42 @@ export function runOwnProcessExit(
 	return step;
 }
 
+/**
+ * I478: the ports ChatPanel wires for {@link runOwnProcessExit}, from the
+ * panel's hooks. Exported so a test drives the same wiring.
+ */
+export function buildOwnProcessExitPorts(deps: {
+	acpClient: Pick<AcpClient, "isRetired" | "whenTornDown">;
+	lazy: { isAcquiring: () => boolean; detach: (cause?: ReleaseCause) => void };
+	agent: {
+		rearmPicks: () => void;
+		endTurnForDetach: (cause: TeardownCause) => boolean;
+		clearTurnFailureBanner: () => void;
+		appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
+		session: { agentDisplayName: string };
+	};
+	/** The queue's dispatch: `respawn` makes a held message a draft. */
+	queueRespawn: () => void;
+	/** The I209 reconnect gate. */
+	holdGate: (until: Promise<void>) => void;
+	/** Bump the detach-commit seq (flush the save, then go disconnected). */
+	commitAfterRender: () => void;
+}): OwnProcessExitPorts {
+	return {
+		retired: () => deps.acpClient.isRetired(),
+		acquiring: deps.lazy.isAcquiring,
+		rearmPicks: deps.agent.rearmPicks,
+		endTurn: deps.agent.endTurnForDetach,
+		clearTurnFailureBanner: deps.agent.clearTurnFailureBanner,
+		lazyDetach: deps.lazy.detach,
+		appendRow: deps.agent.appendSystemNote,
+		releaseHeldMessage: deps.queueRespawn,
+		holdReconnect: () => deps.holdGate(deps.acpClient.whenTornDown()),
+		commitAfterRender: deps.commitAfterRender,
+		agentName: () => deps.agent.session.agentDisplayName,
+	};
+}
+
 /** The detach row's words: a helper's, or (§8, I431) a joined chat's. */
 function helperDetachRowText(
 	change: { cause: DetachCause; asHelper: boolean; parentSessionId: string | null },
@@ -3430,20 +3466,17 @@ export function ChatPanel({
 	// I478: this tab's own agent process ended on its own.
 	const ownProcessExitRef = useRef<(exit: OwnProcessExit) => void>(() => {});
 	ownProcessExitRef.current = (exit) => {
-		runOwnProcessExit(exit, {
-			retired: () => acpClient.isRetired(),
-			acquiring: lazySession.isAcquiring,
-			rearmPicks: agent.rearmPicks,
-			endTurn: agent.endTurnForDetach,
-			clearTurnFailureBanner: agent.clearTurnFailureBanner,
-			lazyDetach: lazySession.detach,
-			appendRow: agent.appendSystemNote,
-			releaseHeldMessage: () => queue.dispatch({ type: "respawn" }),
-			holdReconnect: () =>
-				releaseGateRef.current.hold(acpClient.whenTornDown()),
-			commitAfterRender: () => setDetachCommitSeq((n) => n + 1),
-			agentName: () => agent.session.agentDisplayName,
-		});
+		runOwnProcessExit(
+			exit,
+			buildOwnProcessExitPorts({
+				acpClient,
+				lazy: lazySession,
+				agent,
+				queueRespawn: () => queue.dispatch({ type: "respawn" }),
+				holdGate: (until) => releaseGateRef.current.hold(until),
+				commitAfterRender: () => setDetachCommitSeq((n) => n + 1),
+			}),
+		);
 	};
 	useEffect(() => {
 		if (typeof acpClient.onOwnProcessExited !== "function") return;

@@ -308,7 +308,7 @@ A tab never goes to sleep while it's the tab you're looking at, or while somethi
 
 **Pick up where you left off after an agent crashes.** If a tab's agent stops on its own – it crashed, ran out of memory, or you ended its process – the tab says so in the chat: "‹agent› stopped running in this chat. Send a message to restart it." Its icon changes to the empty circle, and hovering it shows "Not connected". A reply that was streaming ends as failed, and a message waiting in the queue goes back into the message box so you can send it again.
 
-Your next message restarts the agent in the same conversation, with the model, effort and mode the tab had. If the agent no longer has the conversation, the tab starts a new session and brings the earlier conversation along, as it does for a restored tab.
+Your next message restarts the agent in the same conversation, with the model, effort and mode the tab had. If you restart Obsidian before sending, the tab keeps its mode, and the model and effort are the agent's last-used ones. If the agent no longer has the conversation, the tab starts a new session and brings the earlier conversation along, as it does for a restored tab.
 
 ## See also
 

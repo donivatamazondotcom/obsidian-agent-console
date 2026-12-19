@@ -198,3 +198,48 @@ describe("I478 U13: the process_ended row names the agent", () => {
 		]);
 	});
 });
+
+describe("I478 U14 Kiro V3: an engine start held behind a live prompt at exit", () => {
+	it("writes the one process_ended row the handler counted", async () => {
+		const { result } = setup();
+		await sendAndStream(result);
+		const effect = (u: Record<string, unknown>) =>
+			({ type: "engine_turn_effect", sessionId: "s1", ...u }) as SessionUpdate;
+		// The engine starts a turn while the prompted one is live: held.
+		act(() => result.current.m.enqueueUpdate(effect({ effect: "start", turnId: "t1" })));
+		await flushBatch();
+		act(() => {
+			result.current.m.enqueueUpdate(
+				effect({ effect: "end", turnId: "t1", cause: "teardown", teardownCause: "exited" }),
+			);
+			result.current.m.endTurnForDetach("exited");
+		});
+		await flushBatch();
+		const rows = result.current.m.messages
+			.filter((x) => x.role === "system")
+			.map((x) => x.content[0] as { noteKind: string; text: string })
+			.filter((c) => c.noteKind === "process_ended")
+			.map((c) => c.text);
+		expect(rows).toEqual(["Kiro CLI stopped running in this chat. Send a message to restart it."]);
+		expect(userOf(result.current.m.messages)[0].turnEndKind).toBe("failed");
+	});
+
+	it("a held start ended by the plugin writes no row", async () => {
+		const { result } = setup();
+		await sendAndStream(result);
+		const effect = (u: Record<string, unknown>) =>
+			({ type: "engine_turn_effect", sessionId: "s1", ...u }) as SessionUpdate;
+		act(() => result.current.m.enqueueUpdate(effect({ effect: "start", turnId: "t1" })));
+		await flushBatch();
+		act(() =>
+			result.current.m.enqueueUpdate(
+				effect({ effect: "end", turnId: "t1", cause: "teardown", teardownCause: "ended-by-plugin" }),
+			),
+		);
+		await flushBatch();
+		const rows = result.current.m.messages.filter(
+			(x) => x.role === "system" && (x.content[0] as { noteKind: string }).noteKind === "process_ended",
+		);
+		expect(rows).toHaveLength(0);
+	});
+});

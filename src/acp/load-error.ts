@@ -36,9 +36,17 @@ export function classifyLoadError(error: unknown): LoadErrorKind {
  * is the cause's, so any banner reads as before.
  */
 export class PromptConnectionClosedError extends Error {
+	readonly code?: unknown;
+	readonly data?: unknown;
 	constructor(readonly cause: unknown) {
 		super(cause instanceof Error ? cause.message : String(cause));
 		this.name = "PromptConnectionClosedError";
+		// The banner's title and suggestion read these (toAcpError).
+		const c = cause as { code?: unknown; data?: unknown } | null;
+		if (c && typeof c === "object") {
+			this.code = c.code;
+			this.data = c.data;
+		}
 	}
 }
 

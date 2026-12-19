@@ -75,7 +75,7 @@ export interface TabStateInput {
 	 * I478: why the lazy session is `released`. `ended` (its process ended,
 	 * not an idle release) shows "Not connected" instead of the moon.
 	 */
-	releaseCause?: ReleaseCause | null;
+	releaseCause: ReleaseCause | null;
 }
 
 /**

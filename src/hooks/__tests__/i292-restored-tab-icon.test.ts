@@ -41,6 +41,7 @@ function makeOptions(
 /** The tab icon for the hook's current output, wired as ChatPanel wires it. */
 function iconFor(lazy: ReturnType<typeof useLazySession>): TabState {
 	return deriveTabState({
+		releaseCause: null,
 		lifecycle: lazy.state,
 		isSending: false,
 		hasActivePermission: false,

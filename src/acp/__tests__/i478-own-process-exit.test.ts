@@ -284,3 +284,33 @@ describe("I478 AcpClient.sendPrompt classifies a closed connection at the acp/ e
 		expect(error).not.toBeInstanceOf(PromptConnectionClosedError);
 	});
 });
+
+describe("I478 SDK contract: the connection's signal aborts before a pending request rejects (L5)", () => {
+	it("a peer closing its stream rejects the pending prompt with the signal already aborted", async () => {
+		// The agent side: a readable we close (its stdout ending) and a
+		// writable that swallows requests and never answers.
+		let closeAgentOut!: () => void;
+		const readable = new ReadableStream<acp.AnyMessage>({
+			start(controller) {
+				closeAgentOut = () => controller.close();
+			},
+		});
+		const writable = new WritableStream<acp.AnyMessage>({ write() {} });
+		const connection = acp.client({ name: "i478-test" }).connect({ readable, writable });
+		const pending = connection.agent.request(acp.methods.agent.session.prompt, {
+			sessionId: "s1",
+			prompt: [{ type: "text", text: "hi" }],
+		});
+		let abortedAtReject: boolean | null = null;
+		const settled = pending.then(
+			() => "resolved",
+			() => {
+				abortedAtReject = connection.signal.aborted;
+				return "rejected";
+			},
+		);
+		closeAgentOut();
+		expect(await settled).toBe("rejected");
+		expect(abortedAtReject).toBe(true);
+	});
+});

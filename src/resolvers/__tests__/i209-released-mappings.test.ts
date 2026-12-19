@@ -37,6 +37,7 @@ describe("I209 released mappings", () => {
 		(isSending, hasActivePermission) => {
 			expect(
 				deriveTabState({
+					releaseCause: null,
 					lifecycle: "released",
 					isSending,
 					hasActivePermission,

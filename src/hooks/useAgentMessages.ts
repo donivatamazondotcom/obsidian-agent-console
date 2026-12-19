@@ -780,6 +780,23 @@ export function useAgentMessages(
 			if (held?.turnId === u.turnId) {
 				// An end for a held start drops it (a wake a send cut short).
 				heldStartRef.current = null;
+				// I478: the handler counts this end as this tab's process_ended
+				// row (a live own turn ended with `exited`), so write it here.
+				if (
+					u.effect === "end" &&
+					u.cause === "teardown" &&
+					u.teardownCause === "exited" &&
+					!agentClient.isAttached()
+				) {
+					flushPendingUpdates();
+					const row = createSystemNote(
+						crypto.randomUUID(),
+						"process_ended",
+						t("chat.messages.processEnded", { agent: session.agentDisplayName }),
+						Date.now(),
+					);
+					setMessages((prev) => [...prev, row]);
+				}
 				return;
 			}
 			if (!slot || slot.turnId !== u.turnId) return;
@@ -789,7 +806,7 @@ export function useAgentMessages(
 			}
 			settleSyntheticSlot(slot, slot.endReason);
 		},
-		[agentClient, startSyntheticTurn, endSyntheticTurn, settleSyntheticSlot],
+		[agentClient, startSyntheticTurn, endSyntheticTurn, settleSyntheticSlot, flushPendingUpdates, session.agentDisplayName],
 	);
 
 	const senderLabelResolverRef = useRef<SenderLabelLookups | null>(null);

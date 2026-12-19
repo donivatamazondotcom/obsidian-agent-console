@@ -85,6 +85,7 @@ function Panel(props: {
 	});
 	// A restored tab that hasn't woken, as ChatPanel derives it (I292).
 	const state = deriveTabState({
+		releaseCause: null,
 		lifecycle: "idle",
 		isSending: false,
 		hasActivePermission: false,
