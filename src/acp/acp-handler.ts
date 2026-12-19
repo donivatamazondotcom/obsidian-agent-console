@@ -202,8 +202,10 @@ export class AcpHandler {
 	 */
 	private expectedRoutes = new Set<string>();
 	/**
-	 * b3 §1 Terminals: each linked helper's own terminal manager, created at
-	 * link and killed on its Stop and when the process ends.
+	 * b3 §1 Terminals: the own terminal manager of every non-current session
+	 * on this process (linked helpers and §8 sessions, I492), created at
+	 * link, at the session's first `terminal/create` or at its first §8
+	 * attach, and killed on its Stop and when the process ends.
 	 */
 	private helperTerminals = new Map<string, TerminalManager>();
 	private helperRowsListeners = new Set<() => void>();
@@ -629,12 +631,22 @@ export class AcpHandler {
 		};
 	}
 
-	/** b3 §1 Terminals: the helper's own terminal manager, if it has one. */
+	/**
+	 * I492: give a non-current session (a §8 session) its own manager here,
+	 * so its commands belong to this process, not to a tab that joins it.
+	 * Does nothing without a factory or when it already has one.
+	 */
+	ensureSessionTerminals(sessionId: string): void {
+		if (!this.createHelperTerminals || this.helperTerminals.has(sessionId)) return;
+		this.helperTerminals.set(sessionId, this.createHelperTerminals());
+	}
+
+	/** b3 §1 Terminals: the session's own terminal manager, if it has one. */
 	getHelperTerminals(helperId: string): TerminalManager | undefined {
 		return this.helperTerminals.get(helperId);
 	}
 
-	/** True when any linked helper's manager has a live terminal (I209). */
+	/** True when any non-current session's manager has a live terminal (I209). */
 	hasLiveHelperTerminals(): boolean {
 		for (const m of this.helperTerminals.values()) {
 			if (m.hasLiveTerminals()) return true;
@@ -642,7 +654,7 @@ export class AcpHandler {
 		return false;
 	}
 
-	/** The helper was stopped: kill its terminals (§1 Terminals). */
+	/** The helper or §8 session was stopped: kill its terminals (§1 Terminals). */
 	killHelperTerminals(helperId: string): void {
 		this.helperTerminals.get(helperId)?.killAllTerminals();
 	}
@@ -1859,14 +1871,15 @@ export class AcpHandler {
 		if (!this.isKiroV3() || sessionId === this.getCurrentSessionId()) {
 			return undefined;
 		}
-		// b3 §1 Terminals: a linked helper's own manager, tab or not.
+		// b3 §1 Terminals: a non-current session's own manager, tab or not
+		// (I492). Without a manager factory, a route still takes it.
 		if (this.helperTerminals.has(sessionId)) return undefined;
 		return this.routes.get(sessionId);
 	}
 
 	/**
-	 * The manager a non-routed terminal request uses: a linked helper's own
-	 * (b3 §1 Terminals), else this client's.
+	 * The manager a non-routed terminal request uses: a non-current
+	 * session's own (b3 §1 Terminals, I492), else this client's.
 	 */
 	private terminalsFor(sessionId: string): TerminalManager {
 		if (sessionId !== this.getCurrentSessionId()) {
@@ -1984,6 +1997,14 @@ export class AcpHandler {
 	createTerminal(
 		params: acp.CreateTerminalRequest,
 	): Promise<acp.CreateTerminalResponse> {
+		// I492: a non-current session's command belongs to this process.
+		if (
+			this.isKiroV3() &&
+			params.sessionId !== this.getCurrentSessionId() &&
+			!this.sideSessions.has(params.sessionId)
+		) {
+			this.ensureSessionTerminals(params.sessionId);
+		}
 		const route = this.terminalRoute(params.sessionId);
 		if (route) return route.createTerminal(params);
 		this.logger.log(
