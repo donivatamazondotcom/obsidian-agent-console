@@ -1297,6 +1297,8 @@ export class AcpClient {
 				return { turnId: s.currentTurnId, startedAt: s.turnStartedAt };
 			});
 			this.handler.beginAdoptQueue(helperId, { attaching });
+			// I492: the session's commands stay with the parent's process.
+			parent.handler.ensureSessionTerminals(helperId);
 			parent.handler.addRoute(helperId, this.handler);
 		}
 		// b3 (round-6 Low): the helper turn's wait also counts a request for
@@ -1432,6 +1434,8 @@ export class AcpClient {
 				);
 		}
 		this.cancelAllOperations();
+		// I492: kill the session's commands before its load lent them too.
+		parent.handler.killHelperTerminals(helperId);
 		parent.handler.removeRoute(helperId, this.handler);
 		// §8: a stopped session gets no working row; an idle one is forgotten.
 		if (working) parent.handler.routeDropped(helperId);
@@ -1508,7 +1512,7 @@ export class AcpClient {
 		if (parentWait && this.currentSessionId) this.emitWait(this.currentSessionId);
 	}
 
-	/** b3 §1 Terminals: use the helper's manager while its tab is open. */
+	/** b3 §1 Terminals: use the session's manager (helper or §8) while its tab is open. */
 	private lendTerminals(parent: AcpClient, helperId: string): void {
 		const lent = parent.handler.getHelperTerminals(helperId);
 		if (!lent) return;
@@ -1549,6 +1553,8 @@ export class AcpClient {
 		if (!this.handler.isWorkingHereStoppable(sessionId)) return;
 		const connection = this.conn();
 		if (!connection) return;
+		// I492: its commands are this process's; stop them as a helper's Stop does.
+		this.handler.killHelperTerminals(sessionId);
 		try {
 			await connection.agent.notify(acp.methods.agent.session.cancel, { sessionId });
 		} catch (error) {
@@ -2375,7 +2381,7 @@ export class AcpClient {
 	 * signal). The terminal map itself stays inside `acp/`.
 	 */
 	hasLiveTerminals(): boolean {
-		// b3 §1 Terminals: a linked helper's command keeps the process too.
+		// b3 §1 Terminals: a linked helper's or §8 session's command keeps the process too.
 		return (
 			this.terminalManager.hasLiveTerminals() ||
 			this.handler.hasLiveHelperTerminals()
