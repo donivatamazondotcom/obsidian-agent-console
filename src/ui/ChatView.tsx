@@ -1251,7 +1251,7 @@ function ChatComponent({
 						),
 						recordId: getRecordIdForTab(tabId),
 						position: idx,
-						attached: skipsClosedCapture(tabId),
+						skipsCapture: skipsClosedCapture(tabId),
 					}),
 				);
 			}
@@ -1315,7 +1315,7 @@ function ChatComponent({
 					position,
 					afterTabId,
 					// b3 §5: an attached helper tab isn't captured.
-					attached: skipsClosedCapture(tab.tabId),
+					skipsCapture: skipsClosedCapture(tab.tabId),
 				});
 				if (record) records.push(record);
 				void removeClient(tab.tabId, unsentDiscard);
