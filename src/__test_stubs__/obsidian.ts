@@ -489,3 +489,52 @@ export class FileSystemAdapter {
 export function getLanguage(): string {
 	return "en";
 }
+
+/**
+ * Minimal `getFrontMatterInfo` (I494): a leading `---` line, then the block up
+ * to the next line that is exactly `---`. Tests that pin the fence rule inject
+ * their own.
+ */
+export function getFrontMatterInfo(content: string): {
+	exists: boolean;
+	frontmatter: string;
+	from: number;
+	to: number;
+	contentStart: number;
+} {
+	const none = { exists: false, frontmatter: "", from: 0, to: 0, contentStart: 0 };
+	const open = /^---\r?\n/.exec(content);
+	if (!open) return none;
+	const from = open[0].length;
+	const close = /(^|\r?\n)---(\r?\n|$)/.exec(content.slice(from));
+	if (!close) return none;
+	const to = from + close.index + close[1].length;
+	return {
+		exists: true,
+		frontmatter: content.slice(from, to),
+		from,
+		to,
+		contentStart: from + close.index + close[0].length,
+	};
+}
+
+/**
+ * Minimal `parseYaml` (I494): flat `key: value` lines, with `true`/`false` as
+ * booleans, numbers as numbers and `[]` as an empty list. Enough for prompt
+ * frontmatter in unit tests; not a YAML parser.
+ */
+export function parseYaml(text: string): unknown {
+	const out: Record<string, unknown> = {};
+	for (const line of text.split(/\r?\n/)) {
+		const m = /^([^:#][^:]*):\s*(.*)$/.exec(line);
+		if (!m) continue;
+		const raw = m[2].trim();
+		let value: unknown = raw;
+		if (raw === "true") value = true;
+		else if (raw === "false") value = false;
+		else if (raw === "[]") value = [];
+		else if (raw !== "" && !Number.isNaN(Number(raw))) value = Number(raw);
+		out[m[1].trim()] = value;
+	}
+	return out;
+}

@@ -131,7 +131,7 @@ The quickest way to get a prompt's link is to right-click its chip and pick **Co
 
 | Part | Needed | What it does |
 |---|---|---|
-| `vault` | no | Which vault to open (Obsidian handles this part) |
+| `vault` | no | Which vault to open (Obsidian handles this part). If that vault isn't open, Obsidian opens it and the prompt opens once Agent Console has read your quick prompts. Send one link at a time to a vault that isn't open: Obsidian keeps only the last link that arrives while the vault is loading. |
 | `prompt` | yes | The prompt's id: its filename in lowercase, with dashes for spaces |
 | `selection` | no | Text to fill `{{selection}}` with, instead of what's selected in a note |
 | `url` | no | Fills `{{url}}` |
@@ -148,7 +148,7 @@ The quickest way to get a prompt's link is to right-click its chip and pick **Co
 - **You see who you're talking to.** When a link picks the agent or mode, the new tab shows "Opened by link · Agent: … · Mode: …" until you send or close the banner.
 - **Your open note stays out of it.** A link-opened tab doesn't offer the note you happen to have open as context, or attach the lines you had selected in it – they have nothing to do with the email you clicked from. Select different lines after the tab opens and they're attached as usual.
 - **Links can't flood you.** Only one link opens every 2 seconds, and the same link clicked again within 10 seconds is ignored.
-- **Mistakes do nothing.** An unknown prompt id, an unknown agent, or an empty value shows a notice and opens nothing.
+- **Mistakes do nothing.** An unknown prompt id, an unknown agent, or an empty value shows a notice and opens nothing. If Agent Console hasn't finished reading your quick prompts, the notice says it wasn't ready, and the same link works again a couple of seconds later.
 
 <p align="center">
   <img src="/images/quick-prompt-uri-banner.webp" alt="Agent Console tab opened by a link, with the Opened by link banner naming the agent and mode, and the prompt staged" />

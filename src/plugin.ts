@@ -150,6 +150,7 @@ import {
 	VaultQuickPromptWriter,
 	createQuickPrompt,
 	renamePromptLabel,
+	resolveUriPrompt,
 } from "./services/quick-prompts";
 import {
 	buildChipMenuItems,
@@ -157,15 +158,17 @@ import {
 	planUriFire,
 	runCreateWithFolderGate,
 	uriBadParamNotice,
+	uriNotReadyNotice,
 	uriRateLimitedNotice,
 	uriUnknownPromptNotice,
 	type QuickPromptMenuAction,
 } from "./services/quick-prompts-logic";
 import {
 	checkUriRateLimit,
-	parseQuickPromptUri,
 	QUICK_PROMPT_URI_ACTION,
+	releaseUriRepeatKey,
 	uriFireKey,
+	URI_PROMPTS_WAIT_MS,
 	type UriRateLimitState,
 } from "./utils/quick-prompt-uri";
 import { CHAT_LINK_ACTION } from "./utils/chat-uri";
@@ -628,21 +631,34 @@ export default class AgentClientPlugin extends Plugin {
 		const notify = (message: string) =>
 			new Notice(t("notices.prefixed", { message }));
 
-		const gate = checkUriRateLimit(
-			this.uriRateLimit,
-			uriFireKey(params),
-			Date.now(),
-		);
+		const fireKey = uriFireKey(params);
+		const gate = checkUriRateLimit(this.uriRateLimit, fireKey, Date.now());
 		if (!gate.ok) {
 			notify(uriRateLimitedNotice(gate.reason));
 			return;
 		}
 		this.uriRateLimit = gate.state;
+		// The link opened nothing because Agent Console wasn't ready: say so,
+		// and give the repeat key back so the same link works again after 2 s.
+		const notReady = () => {
+			this.uriRateLimit = releaseUriRepeatKey(this.uriRateLimit, fireKey);
+			notify(uriNotReadyNotice());
+		};
 
-		const parsed = parseQuickPromptUri(
-			params,
-			this.quickPromptLibrary.getPrompts(),
-		);
+		// I494: a link that starts the vault arrives before the first
+		// quick-prompt scan has finished; wait for it (bounded).
+		const parsed = await resolveUriPrompt(params, this.quickPromptLibrary, {
+			timeoutMs: URI_PROMPTS_WAIT_MS,
+			// A main-window timer, like the chat-link handler's, so the wait's
+			// deadline holds when a popout closes or a window stops drawing.
+			sleep: (ms) =>
+				new Promise<void>((resolve) => window.setTimeout(resolve, ms)),
+		});
+		if (parsed.kind === "gone") return;
+		if (parsed.kind === "not-ready") {
+			notReady();
+			return;
+		}
 		if (parsed.kind === "unknown-prompt") {
 			notify(uriUnknownPromptNotice(parsed.promptId));
 			return;
@@ -671,6 +687,7 @@ export default class AgentClientPlugin extends Plugin {
 		const view = await this.waitForChatViewOpener();
 		if (!view) {
 			getLogger().error("[QuickPrompts] URI: chat view never mounted");
+			notReady();
 			return;
 		}
 		executeUriPrompt(parsed.prompt, plan, {

@@ -113,7 +113,7 @@ src/
 │   ├── queue-orchestration-reducer.ts # #82 dispatch-owning single-slot reducer: (state,event)->{state,effects}; flush is raw-by-construction (closes Q4)
 │   ├── quick-prompts-logic.ts   # Quick Prompts pure logic: parse/label/slug-id/folder-scope/{{selection}}-resolve + the browser-true 2×2 action decision (where × commitment: fire/queue/insert/disabled/new-tab + foreground) + tag matching + launcher helpers (capRestingChips / parseQuickPromptTrigger / stripQuickPromptTrigger / rankLauncherPrompts)
 │   ├── picker-source-configs.ts # The three PickerSource configs (mention/slash/quick-prompt) that drive usePicker — all variance as pure, dependency-injected config (moved from utils/: it wires domain services, so it lives in the services layer; utils is a shared leaf)
-│   ├── quick-prompts.ts         # QuickPromptLibrary (scan/watch/reconcile) + VaultQuickPromptSource adapter
+│   ├── quick-prompts.ts         # QuickPromptLibrary (scan/watch/reconcile, first-scan wait) + VaultQuickPromptSource adapter (frontmatter from note text) + resolveUriPrompt
 │   ├── quick-prompt-chip-copy.ts # Chip menu Copy prompt / Copy link: clipboard write + notice, then return focus to the active composer (I234)
 │   ├── update-checker.ts        # Agent version checking (npm)
 │   ├── plugin-update-check.ts   # Plugin self-update check — once per load, shared by all tabs; result cached in data.json across loads
@@ -358,7 +358,7 @@ src/
 │   ├── slash-command-logic.ts   # Pure / trigger detection (start-of-line only) + command filtering (Unified Picker Control Tier 3)
 │   ├── link-leaf.ts             # Resolve click modifiers → Obsidian leaf/pane (Keymap.isModEvent) for internal links
 │   ├── quick-prompt-gesture.ts  # Map a click/keypress → the Quick Prompts 2×2 gesture (openElsewhere/foreground/insert) via Keymap.isModEvent + shift/alt
-│   ├── quick-prompt-uri.ts      # obsidian://agent-console links: parse params (tagged union), strip invisible chars, rate limit + duplicate drop, quote outside text, build a prompt's base link
+│   ├── quick-prompt-uri.ts      # obsidian://agent-console links: parse params (tagged union), strip invisible chars, rate limit + duplicate drop + repeat-key release, quote outside text, build a prompt's base link
 │   ├── chat-uri.ts              # obsidian://agent-console-chat links: build/parse, encode vault + id, escape the link title, checkChatLinkRateLimit (2 s only, D14), releaseChatLinkRepeat
 │   ├── session-record-key.ts    # findSessionRecord + SessionRecordKey (moved from services/session-record so resolvers can use it; re-exported there)
 │   ├── link-extract.ts          # Derive per-tab shared-link set from messages (Shared Links Bubble) + new/old classification
