@@ -827,6 +827,19 @@ export class AcpHandler {
 					break;
 			}
 		}
+		// I491: after the queue (an adopt fed before an older turn's queued
+		// turn_start would be superseded by it), adopt the turn the parent's
+		// registry still shows open. A no-op when the queue started it.
+		if (q.helperId === this.getCurrentSessionId()) {
+			const open = this.openTurnSource?.() ?? null;
+			if (open) {
+				this.feedEngineTurn(q.helperId, {
+					kind: "adopt_open",
+					turnId: open.turnId,
+					startedAt: open.startedAt,
+				});
+			}
+		}
 		return { dropped: q.dropped };
 	}
 

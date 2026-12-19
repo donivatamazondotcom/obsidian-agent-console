@@ -1264,6 +1264,15 @@ export class AcpClient {
 		this.permissionManager.setAutoAllow(parent.permissionManager.getAutoAllow());
 		parent.attachedClients.add(this);
 		if (mode === "adopt") {
+			// I491: a turn already open on the parent's process whose
+			// turn_start went to an earlier route reaches this tab when its
+			// queue is delivered. Both fields are recorded together from the
+			// turn marker; without them there is no turn to show.
+			this.handler.setOpenTurnSource(() => {
+				const s = parent.handler.getHelperRegistry().sessions[helperId];
+				if (!s?.currentTurnId || s.turnStartedAt === undefined) return null;
+				return { turnId: s.currentTurnId, startedAt: s.turnStartedAt };
+			});
 			this.handler.beginAdoptQueue(helperId, { attaching });
 			parent.handler.addRoute(helperId, this.handler);
 		}
