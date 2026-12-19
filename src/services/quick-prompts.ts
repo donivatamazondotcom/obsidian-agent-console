@@ -273,14 +273,10 @@ export class VaultQuickPromptSource implements QuickPromptSource {
 				}
 			}),
 		);
-		// Frontmatter edits during the session land in the metadata cache as a
-		// per-file "changed" event; reconcile so label/tags stay current even
-		// when the body did not change. NOTE: "changed" does NOT fire on cold
-		// start for files loaded from the persisted cache (obsidian.d.ts:
-		// "changed" fires when a file is *indexed*; the Tasks plugin's Cache.ts
-		// documents "Does not fire when starting up obsidian and only works for
-		// changes"), so it cannot correct a startup filename-fallback entry on
-		// its own — see the "resolved" handler below (QP-I27).
+		// Frontmatter edits during the session fire a per-file "changed" event;
+		// rescan so label/tags stay current even when only frontmatter changed.
+		// The scan reads frontmatter from the note text (I494), so this only
+		// triggers the rescan.
 		const metadataCache = this.plugin.app.metadataCache;
 		const metaRefs: EventRef[] = [];
 		metaRefs.push(
@@ -435,4 +431,3 @@ export class VaultQuickPromptWriter implements QuickPromptWriter {
 		}
 	}
 }
-
