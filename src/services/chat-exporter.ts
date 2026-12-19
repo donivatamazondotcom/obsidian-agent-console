@@ -1,9 +1,30 @@
 import type AgentClientPlugin from "../plugin";
-import type { ChatMessage, MessageContent, TurnEndKind } from "../types/chat";
+import type {
+	ChatMessage,
+	MessageContent,
+	ToolResultBlock,
+	TurnEndKind,
+} from "../types/chat";
 import { isTurnPrompt } from "../resolvers/turn-prompt";
 import type { ChatId } from "../types/session";
 import { getLogger, Logger } from "../utils/logger";
+import { resultDisplayText } from "../utils/toolCallSummary";
 import { TFile } from "obsidian";
+
+/**
+ * Plain text as a fenced `text` block. The fence is one backtick longer
+ * than the longest run inside, so a tool result holding a fence can't
+ * close it early.
+ */
+function fencedText(text: string): string {
+	const longest = Math.max(
+		0,
+		...(text.match(/`+/g) ?? []).map((run) => run.length),
+	);
+	const fence = "`".repeat(Math.max(3, longest + 1));
+	const body = text.endsWith("\n") ? text : `${text}\n`;
+	return `${fence}text\n${body}${fence}\n\n`;
+}
 
 /**
  * Context for content conversion, tracking state across messages.
@@ -390,16 +411,50 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 				: content.status;
 		md += `**Status**: ${status}\n\n`;
 
-		// Only export diffs
+		// Export diffs, and (I459 C5) the tool's standard content result:
+		// text and embedded text as fenced text, images and audio as
+		// one-line markers (their data never goes into the note).
 		if (content.content && content.content.length > 0) {
 			for (const item of content.content) {
 				if (item.type === "diff") {
 					md += this.convertDiffToMarkdown(item);
+				} else if (item.type === "content") {
+					md += this.convertToolResultToMarkdown(
+						item.content,
+						content.rawOutput,
+					);
 				}
 			}
 		}
 
 		return md;
+	}
+
+	private convertToolResultToMarkdown(
+		block: ToolResultBlock,
+		rawOutput: unknown,
+	): string {
+		switch (block.type) {
+			case "text": {
+				const shown = resultDisplayText(block.text, rawOutput);
+				return shown.length > 0 ? fencedText(shown) : "";
+			}
+			case "image":
+				return "[image]\n\n";
+			case "audio":
+				return "[audio]\n\n";
+			case "resource_link": {
+				const label = (block.title || block.name).replace(/[[\]\\]/g, "\\$&");
+				const dest = block.uri.replace(/[<>]/g, encodeURIComponent);
+				return `[${label}](<${dest}>)\n\n`;
+			}
+			case "resource":
+				return block.resource.kind === "text"
+					? `\`${block.resource.uri}\`\n\n${fencedText(block.resource.text)}`
+					: `\`${block.resource.uri}\`\n\n`;
+			default:
+				return "";
+		}
 	}
 
 	private convertDiffToMarkdown(diff: {

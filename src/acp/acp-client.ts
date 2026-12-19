@@ -1,5 +1,6 @@
 import { spawn, ChildProcess } from "child_process";
 import * as acp from "@agentclientprotocol/sdk";
+import type * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import { agentLaunchKey } from "../utils/agent-launch-key";
 import {
 	A2UI_CAPABILITY_META_KEY,
@@ -73,6 +74,8 @@ import {
 } from "./kiro-startup-failure";
 import type { McpAuthEvent } from "../types/mcp-auth";
 import { getLogger, Logger } from "../utils/logger";
+import { filterUpdateKinds } from "./update-kinds";
+import { t } from "../i18n";
 import { toEngineStopKind, toTurnStopKind } from "./stop-kind";
 import type { TeardownCause, TurnStopKind } from "../types/session";
 import type AgentClientPlugin from "../plugin";
@@ -113,6 +116,43 @@ import {
  * Runtime configuration for launching an AI agent process.
  * Converted from BaseAgentSettings by toAgentConfig() in settings-service.
  */
+
+/** `session/fork` (unstable ACP; not in the SDK's stable `methods`). */
+export const FORK_SESSION_METHOD = "session/fork";
+
+/** What stdoutStream needs of the agent's stdout (a Node.js Readable). */
+export interface DataEvents {
+	on(event: string, listener: (chunk: Uint8Array) => void): unknown;
+	off(event: string, listener: (chunk: Uint8Array) => void): unknown;
+}
+
+/**
+ * The agent's stdout as a web stream for the SDK (I459 A3). The SDK cancels
+ * it when it gives up on the connection, e.g. on a message over its 32 MiB
+ * limit; the stream then stops reading stdout, since enqueueing on a
+ * cancelled controller throws.
+ */
+export function stdoutStream(
+	stdout: DataEvents,
+	onCancel: (reason: unknown) => void,
+): ReadableStream<Uint8Array> {
+	let onData: ((chunk: Uint8Array) => void) | undefined;
+	let onEnd: (() => void) | undefined;
+	return new ReadableStream<Uint8Array>({
+		start(controller) {
+			onData = (chunk) => controller.enqueue(chunk);
+			onEnd = () => controller.close();
+			stdout.on("data", onData);
+			stdout.on("end", onEnd);
+		},
+		cancel(reason) {
+			if (onData) stdout.off("data", onData);
+			if (onEnd) stdout.off("end", onEnd);
+			onCancel(reason);
+		},
+	});
+}
+
 export interface AgentConfig {
 	id: string;
 	displayName: string;
@@ -245,6 +285,27 @@ export type AttachChange =
 /** How long a never-sent session's `session/delete` may take (I259). */
 export const UNSENT_DELETE_DEADLINE_MS = 1000;
 
+/** I459 B1: per-request options for the session lifecycle methods. */
+export interface LifecycleOptions {
+	/**
+	 * The Obsidian briefing to send as `systemPrompt`. Sent only when the
+	 * agent advertises `sessionCapabilities.systemPrompt`; empty means none.
+	 */
+	systemPrompt?: string;
+}
+
+/**
+ * I459 B6: whether a lifecycle request failed because the agent refused the
+ * `systemPrompt` field: invalid params (`-32602`), or an error message that
+ * names it.
+ */
+export function isSystemPromptRejection(error: unknown): boolean {
+	if (!error || typeof error !== "object") return false;
+	const e = error as { code?: unknown; message?: unknown };
+	if (e.code === -32602) return true;
+	return typeof e.message === "string" && /systemPrompt/i.test(e.message);
+}
+
 export class AcpClient {
 	// Connection & process
 	private connection: acp.ClientConnection | null = null;
@@ -263,6 +324,11 @@ export class AcpClient {
 	 */
 	private retired = false;
 	private isInitializedFlag = false;
+	/**
+	 * I459 B6: this connection refused `systemPrompt` once; later lifecycle
+	 * requests leave it out. Cleared when a new initialize result lands.
+	 */
+	private systemPromptRejected = false;
 	private currentAgentId: string | null = null;
 	private currentSessionId: string | null = null;
 	/**
@@ -412,6 +478,7 @@ export class AcpClient {
 		try {
 			const result = await promise;
 			this.cachedInitResult = result;
+			this.systemPromptRejected = false;
 			return result;
 		} finally {
 			// Only clear if a newer initialize() hasn't superseded this one.
@@ -741,15 +808,18 @@ export class AcpClient {
 				stdin.end();
 			},
 		});
-		const output = new ReadableStream<Uint8Array>({
-			start(controller) {
-				stdout.on("data", (chunk: Uint8Array) => {
-					controller.enqueue(chunk);
-				});
-				stdout.on("end", () => {
-					controller.close();
-				});
-			},
+		const output = stdoutStream(stdout, (reason) => {
+			this.logger.error(`${agentLabel}: stopped reading the agent:`, reason);
+			// I459 A3/A5: record why only. The SDK still dispatches the
+			// messages it parsed before the bad line and then settles
+			// connection.closed, whose watcher takes the one teardown path
+			// (#286, I211). Reaping here would retire this connection's
+			// callbacks first and drop those messages.
+			this.recordConnectionLoss(
+				agentProcess,
+				{ id: config.id, name: config.displayName },
+				reason,
+			);
 		});
 
 		this.logger.log(
@@ -757,7 +827,12 @@ export class AcpClient {
 			config.workingDirectory,
 		);
 
-		const stream = acp.ndJsonStream(input, output);
+		const raw = acp.ndJsonStream(input, output);
+		// I459 A7: drop update kinds the stable schema rejects.
+		const stream = {
+			writable: raw.writable,
+			readable: filterUpdateKinds(raw.readable),
+		};
 		// b1 review N4: every teardown path retires this connection's
 		// callbacks, so a killed process's late items never reach the handler.
 		const connectionGeneration = ++this.connectionGeneration;
@@ -1695,6 +1770,7 @@ export class AcpClient {
 		workingDirectory: string,
 		initialPicks?: InitialConfigPicks,
 		sessionTools?: InitialSessionTools,
+		options?: LifecycleOptions,
 	): Promise<SessionResult> {
 		if (this.attachedTo) throw new AttachedSessionError("newSession");
 		const connection = this.requireConnection();
@@ -1702,26 +1778,82 @@ export class AcpClient {
 		try {
 			this.logger.log("Creating new session...");
 
-			const response = await connection.agent.request(acp.methods.agent.session.new, {
-				cwd: this.toSessionCwd(workingDirectory),
-				mcpServers: [],
-				// Kiro V3 selects the agent (and model/effort) per session.
-				...kiroV3SessionMeta(this.launch().currentConfig, initialPicks, sessionTools),
-			});
+			const { response, systemPromptSent } = await this.withSystemPrompt(
+				"session/new",
+				options?.systemPrompt,
+				(extra) =>
+					connection.agent.request(acp.methods.agent.session.new, {
+						cwd: this.toSessionCwd(workingDirectory),
+						mcpServers: [],
+						// Kiro V3 selects the agent (and model/effort) per session.
+						...kiroV3SessionMeta(
+							this.launch().currentConfig,
+							initialPicks,
+							sessionTools,
+						),
+						...extra,
+					}),
+			);
 
 			this.logger.log(
 				`Created session: ${response.sessionId}`,
 			);
-			const result = AcpTypeConverter.toSessionResult(
-				response.sessionId,
-				response,
-			);
+			const result: SessionResult = {
+				...AcpTypeConverter.toSessionResult(response.sessionId, response),
+				systemPromptSent,
+			};
 			this.currentSessionId = result.sessionId;
 			this.unsentSessionIds.add(result.sessionId);
 			return result;
 		} catch (error) {
 			this.logger.error("New Session Error:", error);
 			throw error;
+		}
+	}
+
+	/**
+	 * I459 B1: the agent advertised `sessionCapabilities.systemPrompt` (any
+	 * object) at initialize. An attached client never creates sessions.
+	 */
+	takesSystemPrompt(): boolean {
+		if (this.attachedTo) return false;
+		return (
+			this.cachedInitResult?.agentCapabilities?.sessionCapabilities
+				?.systemPrompt !== undefined
+		);
+	}
+
+	/**
+	 * I459 B1, B6: send a lifecycle request with `systemPrompt` (mode
+	 * `append`, one text block) when the agent takes it, text was offered and
+	 * this connection hasn't refused it. A refusal (`-32602`, or an error that
+	 * names `systemPrompt`) is retried once without the field, marks the
+	 * connection and is logged once. Any other error propagates.
+	 */
+	private async withSystemPrompt<T>(
+		method: string,
+		text: string | undefined,
+		send: (extra: { systemPrompt?: acp.SystemPrompt }) => Promise<T>,
+	): Promise<{ response: T; systemPromptSent: boolean }> {
+		const offer =
+			!!text && this.takesSystemPrompt() && !this.systemPromptRejected;
+		if (!offer) return { response: await send({}), systemPromptSent: false };
+		try {
+			const response = await send({
+				systemPrompt: {
+					mode: "append",
+					content: [{ type: "text", text }],
+				},
+			});
+			return { response, systemPromptSent: true };
+		} catch (error) {
+			if (!isSystemPromptRejection(error)) throw error;
+			this.systemPromptRejected = true;
+			this.logger.warn(
+				`[I459] ${method} refused systemPrompt; retrying without it for this connection:`,
+				error,
+			);
+			return { response: await send({}), systemPromptSent: false };
 		}
 	}
 
@@ -2036,6 +2168,18 @@ export class AcpClient {
 			`Reaping agent process (PID ${agentProcess.pid}) after connection/process end`,
 		);
 
+		// I459 A5: the SDK gave up on this connection. Say why, once, before
+		// the session id is cleared.
+		const loss = this.connectionLoss;
+		this.connectionLoss = null;
+		if (loss && loss.process === agentProcess) {
+			this.handler.emitSessionUpdate({
+				type: "process_error",
+				sessionId: this.currentSessionId ?? "",
+				error: connectionLossError(loss.agent, loss.reason),
+			});
+		}
+
 		// I213: nobody can answer a dead process's permission requests or read
 		// its terminals. Settle them so the dialog doesn't outlive the agent.
 		this.cancelAllOperations();
@@ -2050,6 +2194,21 @@ export class AcpClient {
 		this.isInitializedFlag = false;
 		this.currentSessionId = null;
 		this.unsentSessionIds.clear();
+	}
+
+	/** Why the SDK gave up on a connection (I459 A5); read once by reconcileProcessGone. */
+	private connectionLoss: {
+		process: ChildProcess;
+		agent: { id: string; name: string };
+		reason: unknown;
+	} | null = null;
+
+	private recordConnectionLoss(
+		process: ChildProcess,
+		agent: { id: string; name: string },
+		reason: unknown,
+	): void {
+		this.connectionLoss = { process, agent, reason };
 	}
 
 	/** OS boundary for process teardown; overridden in tests. */
@@ -2555,7 +2714,11 @@ export class AcpClient {
 	 * @param cwd - Working directory
 	 * @returns Promise resolving to session result with modes and models
 	 */
-	async loadSession(sessionId: string, cwd: string): Promise<SessionResult> {
+	async loadSession(
+		sessionId: string,
+		cwd: string,
+		options?: LifecycleOptions,
+	): Promise<SessionResult> {
 		// §2 Adopt: the helper is already live on the parent's process; the
 		// load sends nothing and replays nothing.
 		if (this.attachedTo) {
@@ -2587,16 +2750,20 @@ export class AcpClient {
 			// Count the replay while the request is in flight: agents send the
 			// conversation before the response (I264).
 			const replayGeneration = this.handler.beginReplayCount(sessionId);
-			const response = await connection.agent
-				.request(acp.methods.agent.session.load, {
-					sessionId,
-					cwd: this.toSessionCwd(cwd),
-					mcpServers: [],
-				})
-				.finally(() => {
-					replayedConversationUpdates =
-						this.handler.endReplayCount(sessionId, replayGeneration);
-				});
+			const { response, systemPromptSent } = await this.withSystemPrompt(
+				"session/load",
+				options?.systemPrompt,
+				(extra) =>
+					connection.agent.request(acp.methods.agent.session.load, {
+						sessionId,
+						cwd: this.toSessionCwd(cwd),
+						mcpServers: [],
+						...extra,
+					}),
+			).finally(() => {
+				replayedConversationUpdates =
+					this.handler.endReplayCount(sessionId, replayGeneration);
+			});
 
 			this.logger.log(
 				`Session loaded: ${sessionId} (${replayedConversationUpdates} conversation updates replayed)`,
@@ -2604,6 +2771,7 @@ export class AcpClient {
 			const result = {
 				...AcpTypeConverter.toSessionResult(sessionId, response),
 				replayedConversationUpdates,
+				systemPromptSent,
 			};
 			this.currentSessionId = result.sessionId;
 			return result;
@@ -2682,6 +2850,7 @@ export class AcpClient {
 	async resumeSession(
 		sessionId: string,
 		cwd: string,
+		options?: LifecycleOptions,
 	): Promise<SessionResult> {
 		if (this.attachedTo) throw new AttachedSessionError("resumeSession");
 		const connection = this.requireConnection();
@@ -2693,17 +2862,25 @@ export class AcpClient {
 		try {
 			this.logger.log(`Resuming session: ${sessionId}...`);
 
-			const response = await connection.agent.request(acp.methods.agent.session.resume, {
-				sessionId,
-				cwd: this.toSessionCwd(cwd),
-				mcpServers: [],
-			});
+			// B6: a refused systemPrompt is retried here, as a resume, so the
+			// caller never falls through to load for it.
+			const { response, systemPromptSent } = await this.withSystemPrompt(
+				"session/resume",
+				options?.systemPrompt,
+				(extra) =>
+					connection.agent.request(acp.methods.agent.session.resume, {
+						sessionId,
+						cwd: this.toSessionCwd(cwd),
+						mcpServers: [],
+						...extra,
+					}),
+			);
 
 			this.logger.log(`Session resumed: ${sessionId}`);
-			const result = AcpTypeConverter.toSessionResult(
-				sessionId,
-				response,
-			);
+			const result: SessionResult = {
+				...AcpTypeConverter.toSessionResult(sessionId, response),
+				systemPromptSent,
+			};
 			this.currentSessionId = result.sessionId;
 			return result;
 		} catch (error) {
@@ -2721,26 +2898,41 @@ export class AcpClient {
 	 * @param cwd - Working directory
 	 * @returns Promise resolving to session result with new sessionId
 	 */
-	async forkSession(sessionId: string, cwd: string): Promise<SessionResult> {
+	async forkSession(
+		sessionId: string,
+		cwd: string,
+		options?: LifecycleOptions,
+	): Promise<SessionResult> {
 		if (this.attachedTo) throw new AttachedSessionError("forkSession");
 		const connection = this.requireConnection();
 
 		try {
 			this.logger.log(`Forking session: ${sessionId}...`);
 
-			const response = await connection.agent.request(acp.methods.agent.session.fork, {
-				sessionId,
-				cwd: this.toSessionCwd(cwd),
-				mcpServers: [],
-			});
+			// session/fork is unstable in ACP, so the SDK's stable entry point
+			// leaves it untyped; the response passes through as the agent sent it.
+			const { response, systemPromptSent } = await this.withSystemPrompt(
+				"session/fork",
+				options?.systemPrompt,
+				(extra) =>
+					connection.agent.request<
+						acpUnstable.ForkSessionResponse,
+						acpUnstable.ForkSessionRequest
+					>(FORK_SESSION_METHOD, {
+						sessionId,
+						cwd: this.toSessionCwd(cwd),
+						mcpServers: [],
+						...extra,
+					}),
+			);
 
 			this.logger.log(
 				`Session forked: ${sessionId} -> ${response.sessionId}`,
 			);
-			const result = AcpTypeConverter.toSessionResult(
-				response.sessionId,
-				response,
-			);
+			const result: SessionResult = {
+				...AcpTypeConverter.toSessionResult(response.sessionId, response),
+				systemPromptSent,
+			};
 			this.currentSessionId = result.sessionId;
 			return result;
 		} catch (error) {
@@ -2868,4 +3060,31 @@ export function gateClientCallbacks(
 			};
 		},
 	});
+}
+
+/**
+ * The banner for a connection the SDK closed (I459 A5). States only what the
+ * SDK reported: the size limit from MessageTooLargeError, or the reason.
+ */
+export function connectionLossError(
+	agent: { id: string; name: string },
+	reason: unknown,
+): ProcessError {
+	const message =
+		reason instanceof acp.MessageTooLargeError
+			? t("acp.connectionLost.tooLarge", {
+					agent: agent.name,
+					size: `${Math.round(reason.maxMessageBytes / (1024 * 1024))} MiB`,
+				})
+			: t("acp.connectionLost.other", {
+					agent: agent.name,
+					reason: reason instanceof Error ? reason.message : String(reason),
+				});
+	return {
+		type: "process_crashed",
+		agentId: agent.id,
+		title: t("acp.connectionLost.title"),
+		message,
+		originalError: reason,
+	};
 }

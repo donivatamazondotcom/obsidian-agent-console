@@ -22,7 +22,7 @@
  *     line count rather than rendered.
  */
 
-import type { MessageContent } from "../types/chat";
+import type { MessageContent, ToolResultBlock } from "../types/chat";
 import { computeDiffLines } from "./toolCallDiff";
 
 type ToolCallContent = Extract<MessageContent, { type: "tool_call" }>;
@@ -44,6 +44,154 @@ export function hasRenderableContent(content: ToolCallContent): boolean {
 			(block) => block.type === "diff" || block.type === "terminal",
 		)
 	);
+}
+
+/**
+ * The text a tool-result text block shows (I459 smoke P3, code review r4 M1).
+ * Results render as plain text (Decision 5). Claude Code's Bash wraps the
+ * output in one markdown fence ("```console … ```") and puts the unwrapped
+ * output in `rawOutput`. So the fence counts as the agent's wrapper, and the
+ * inside is shown, only when the whole text is one fence (three or more
+ * backticks, matching close) and `rawOutput` is a string equal to the
+ * inside. Any other text, including a tool's own fenced output, is shown
+ * as it came.
+ */
+const SINGLE_FENCE = /^(`{3,})[^\n`]*\n([\s\S]*?)\n?\1[ \t]*\n?$/;
+
+export function resultDisplayText(text: string, rawOutput: unknown): string {
+	if (typeof rawOutput !== "string") return text;
+	const m = SINGLE_FENCE.exec(text);
+	if (!m) return text;
+	return rawOutput.trim() === m[2].trim() ? m[2] : text;
+}
+
+/**
+ * The tool-result blocks (standard ACP `content` items, I459 C3) of a row,
+ * in order. Empty when the row has none.
+ */
+export function resultBlocks(content: ToolCallContent): ToolResultBlock[] {
+	const out: ToolResultBlock[] = [];
+	for (const item of content.content ?? []) {
+		if (item.type === "content") out.push(item.content);
+	}
+	return out;
+}
+
+/**
+ * Lines a block of plain text renders as in a `<pre>`: one per line, with a
+ * single trailing newline not adding an empty line. Empty text renders
+ * nothing (0).
+ */
+export function textLineCount(text: string): number {
+	if (text.length === 0) return 0;
+	let lines = 1;
+	for (let i = 0; i < text.length; i++) {
+		if (text.charCodeAt(i) === 10) lines++;
+	}
+	return text.charCodeAt(text.length - 1) === 10 ? lines - 1 : lines;
+}
+
+/**
+ * Line counts per block, cached on the block object. Blocks are immutable:
+ * a merge replaces them with new objects (C2) and keeps unchanged ones by
+ * reference, so a streaming row re-counts only what changed (Performance:
+ * ≤ 1 ms per flush for a 1,000-line result).
+ */
+const blockLineCache = new WeakMap<ToolResultBlock, number>();
+/** Text blocks, keyed by the text actually shown (r4 M1: it can depend on rawOutput). */
+const textLineCache = new WeakMap<ToolResultBlock, { shown: string; lines: number }>();
+
+/** Lines `ToolResultContent` renders for one block of a row with this `rawOutput`. */
+export function countResultBlockLines(
+	block: ToolResultBlock,
+	rawOutput?: unknown,
+): number {
+	if (block.type === "text") {
+		const shown = resultDisplayText(block.text, rawOutput);
+		const hit = textLineCache.get(block);
+		if (hit && hit.shown === shown) return hit.lines;
+		const lines = textLineCount(shown);
+		textLineCache.set(block, { shown, lines });
+		return lines;
+	}
+	const cached = blockLineCache.get(block);
+	if (cached !== undefined) return cached;
+	let lines: number;
+	switch (block.type) {
+		case "resource":
+			lines =
+				block.resource.kind === "text"
+					? 1 + textLineCount(block.resource.text)
+					: 1;
+			break;
+		default:
+			// image, audio, resource_link, and every placeholder: one line.
+			lines = 1;
+	}
+	blockLineCache.set(block, lines);
+	return lines;
+}
+
+/**
+ * Does `rawOutput` only repeat what the row's result blocks already render?
+ * Then the body leaves it out (C3) and a saved transcript drops it when the
+ * row has media. It is a repeat when rawOutput is the shown text, an object
+ * whose one field is that text, or an array of content items (bare or under
+ * `content`) whose texts equal the shown text and whose image/audio items
+ * carry the same `data` as a rendered block.
+ */
+export function rawOutputRepeatsContent(content: ToolCallContent): boolean {
+	const raw: unknown = content.rawOutput;
+	if (raw === undefined || raw === null) return false;
+	const blocks = resultBlocks(content);
+	const texts = blocks.flatMap((b) =>
+		b.type === "text" ? [resultDisplayText(b.text, raw)] : [],
+	);
+	const joined = texts.join("\n").trim();
+	// I459 smoke P3 (review r2 L7): media the row already renders. Claude
+	// Code's Read mirrors an image into rawOutput as base64.
+	const media = new Set(
+		blocks.flatMap((b) =>
+			(b.type === "image" || b.type === "audio") && b.data !== undefined
+				? [b.data]
+				: [],
+		),
+	);
+	if (typeof raw === "string") return texts.length > 0 && raw.trim() === joined;
+	if (typeof raw !== "object") return false;
+	const obj = raw as { [k: string]: unknown };
+	if (!Array.isArray(raw)) {
+		const keys = Object.keys(obj);
+		if (keys.length === 1 && typeof obj[keys[0]] === "string") {
+			return texts.length > 0 && (obj[keys[0]] as string).trim() === joined;
+		}
+	}
+	// An array of content items, bare or under `content` (MCP style).
+	const inner: unknown = Array.isArray(raw) ? raw : obj.content;
+	if (!Array.isArray(inner) || inner.length === 0) return false;
+	const innerTexts: string[] = [];
+	let mirroredMedia = 0;
+	for (const item of inner as Array<{
+		type?: unknown;
+		text?: unknown;
+		data?: unknown;
+		source?: { data?: unknown };
+	}>) {
+		if (item?.type === "text" && typeof item.text === "string") {
+			innerTexts.push(item.text);
+			continue;
+		}
+		if (item?.type === "image" || item?.type === "audio") {
+			const data =
+				typeof item.data === "string" ? item.data : item.source?.data;
+			if (typeof data !== "string" || !media.has(data)) return false;
+			mirroredMedia++;
+			continue;
+		}
+		return false;
+	}
+	if (innerTexts.length === 0) return mirroredMedia > 0;
+	return texts.length > 0 && innerTexts.join("\n").trim() === joined;
 }
 
 /**
@@ -119,8 +267,10 @@ export function countJsonLines(value: unknown): number {
  *   - terminal blocks → 1 (the placeholder; the live stream length is not
  *     known statically)
  *   - `execute` command strip → 1 when a command is present
+ *   - tool-result blocks (I459 C3) → `countResultBlockLines`, cached per block
  *   - generic tool calls with no diff/terminal block → the rendered
- *     `rawInput` + `rawOutput` payload (via `formatRawPayload`)
+ *     `rawInput` + `rawOutput` payload (via `formatRawPayload`); rawOutput
+ *     is left out when it only repeats the text result
  *
  * `rawInput` / `rawOutput` are NOT counted when a diff or terminal renders,
  * because the body does not show them in that case.
@@ -135,6 +285,11 @@ export function countLines(content: ToolCallContent): number {
 		typeof content.rawInput.command === "string"
 	) {
 		total += 1;
+	}
+
+	// I459 C3: tool-result blocks render after any diff or terminal.
+	for (const block of resultBlocks(content)) {
+		total += countResultBlockLines(block, content.rawOutput);
 	}
 
 	if (hasRenderableContent(content)) {
@@ -156,7 +311,11 @@ export function countLines(content: ToolCallContent): number {
 		if (content.rawInput && Object.keys(content.rawInput).length > 0) {
 			total += countJsonLines(content.rawInput);
 		}
-		if (content.rawOutput && Object.keys(content.rawOutput).length > 0) {
+		if (
+			content.rawOutput &&
+			Object.keys(content.rawOutput).length > 0 &&
+			!rawOutputRepeatsContent(content)
+		) {
 			total += countJsonLines(content.rawOutput);
 		}
 	}

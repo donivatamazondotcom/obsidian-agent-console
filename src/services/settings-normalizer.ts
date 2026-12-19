@@ -50,6 +50,7 @@ import {
 	type SavedSessionsCap,
 } from "../resolvers/session-retention";
 import { getLogger } from "../utils/logger";
+import { normalizeSystemPromptStore } from "./system-prompt-store";
 import { releaseCore } from "../resolvers/whats-new";
 import {
 	DEFAULT_OBSIDIAN_SYSTEM_PROMPT_SETTINGS,
@@ -679,6 +680,8 @@ export const DEFAULT_SETTINGS: AgentClientPluginSettings = {
 		fontSize: null,
 	},
 	savedSessions: [],
+	systemPromptTexts: {},
+	sessionSystemPrompts: {},
 	maxSavedSessions: DEFAULT_MAX_SAVED_SESSIONS,
 	sessionHistorySource: "local",
 	serverSessionCache: {},
@@ -981,6 +984,12 @@ export function normalizeRawSettings(
 		savedSessions: Array.isArray(raw.savedSessions)
 			? normalizeSavedSessions(raw.savedSessions, warnSession)
 			: D.savedSessions,
+		// I459 B4: validated at the edge; a bad entry is dropped, not coerced.
+		...normalizeSystemPromptStore(
+			raw.systemPromptTexts,
+			raw.sessionSystemPrompts,
+			(m) => getLogger().warn(m),
+		),
 		maxSavedSessions: readMaxSavedSessions(raw.maxSavedSessions),
 		sessionHistorySource:
 			raw.sessionHistorySource === "agent" ||

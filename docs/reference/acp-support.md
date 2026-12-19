@@ -18,19 +18,23 @@ Methods the plugin can call on agents.
 |--------|--------|-------|
 | `initialize` | ✅ Supported | |
 | `authenticate` | ✅ Supported | |
-| `session/new` | ✅ Supported | |
+| `session/new` | ✅ Supported | Sends the Obsidian system prompt as `systemPrompt` (mode `append`) to agents that advertise `sessionCapabilities.systemPrompt` (Claude Code today); retried once without it if the agent refuses |
 | `session/prompt` | ✅ Supported | |
 | `session/cancel` | ✅ Supported | |
 | `session/set_mode` | ✅ Supported | |
-| `session/load` | ✅ Supported | |
-| `session/set_model` | ✅ Supported | Unstable API |
-| `session/list` | ✅ Supported | Unstable API |
-| `session/resume` | ✅ Supported | Unstable API |
-| `session/fork` | ✅ Supported | Unstable API |
+| `session/load` | ✅ Supported | Resends the `systemPrompt` the session was created with |
+| `session/set_model` | ✅ Supported | Not in the ACP schema; sent raw to agents that report legacy models (Kiro CLI V2) |
+| `session/list` | ✅ Supported | |
+| `session/resume` | ✅ Supported | Resends the `systemPrompt` the session was created with |
+| `session/fork` | ✅ Supported | Unstable API; carries the source session's `systemPrompt` |
 | `session/set_config_option` | ✅ Supported | |
 
 ::: tip
-Methods marked "Unstable API" may change in future ACP versions. They are prefixed with `unstable_` in the SDK.
+Methods marked "Unstable API" may change in future ACP versions.
+:::
+
+::: info
+Update kinds outside the stable ACP schema (for example `prompt_suggestions_update`) are ignored. An incoming message over 32 MiB closes the connection; the chat shows why.
 :::
 
 ### Agent → Client (Notifications)
@@ -88,7 +92,7 @@ Content types the plugin can display in tool calls.
 |------|--------|-------|
 | `diff` | ✅ Supported | |
 | `terminal` | ✅ Supported | |
-| `content` | ❌ Not supported | |
+| `content` | ✅ Supported | Text, images (PNG, JPEG, GIF, WebP), audio, resource links and embedded resources, shown in the expanded tool call. Text shows as plain text. Links to vault notes open the note; web links open in your browser. Nothing is downloaded. Images and audio over 2 MB, or past 10 MB per chat, aren’t kept in saved chat history |
 
 ## Client Capabilities
 

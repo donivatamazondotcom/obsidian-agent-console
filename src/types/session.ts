@@ -295,6 +295,23 @@ export interface ChatSession {
 	helperSessionsOn?: boolean;
 
 	/**
+	 * I459 B3: the request that bound this `sessionId` (new, load, resume or
+	 * server fork) carried `systemPrompt` and wasn't retried without it, so
+	 * the agent already has the Obsidian briefing and the first send leaves
+	 * out `<obsidian_system_instruction>`. Written with `sessionId`; reset at
+	 * every session start and agent switch, like `helperSessionsOn`.
+	 */
+	systemPromptDelivered?: boolean;
+
+	/**
+	 * I459 B3: a load or resume bound a session that has no briefing yet (its
+	 * saved systemPrompt was refused, or a capable agent's session has no user
+	 * message at all). The next send carries the in-prompt briefing without a
+	 * new title or record; consumed at that send decision (B7).
+	 */
+	needsInPromptInstruction?: boolean;
+
+	/**
 	 * DEPRECATED: Use configOptions instead. Kept for backward compatibility
 	 * with agents that don't support configOptions.
 	 */
@@ -903,6 +920,16 @@ export interface AgentCapabilityCacheEntry {
  * They are kept for backward compatibility with agents that don't
  * support configOptions yet.
  */
+/**
+ * I459 B4: an Obsidian briefing as sent to an agent session as
+ * `systemPrompt`, with the paths it was composed for.
+ */
+export interface SystemPromptText {
+	text: string;
+	cwd: string;
+	vaultRoot: string;
+}
+
 export interface SessionResult {
 	/** Unique session identifier */
 	sessionId: string;
@@ -930,6 +957,13 @@ export interface SessionResult {
 	 * last replayed `turn_end`. The open turn takes it as its prompt.
 	 */
 	openTurnPromptId?: string;
+
+	/**
+	 * I459 B6: the request that succeeded carried `systemPrompt`. False when
+	 * the agent doesn't advertise it, no text was offered, the connection had
+	 * a rejection on record, or the request was retried without the field.
+	 */
+	systemPromptSent?: boolean;
 }
 
 /**
@@ -973,6 +1007,14 @@ export interface SavedSessionInfo {
 	 * records saved before it existed (readers fall back to `updatedAt`).
 	 */
 	lastTurnAt?: string;
+	/**
+	 * I459 B4: the agent session id this record's chat got the Obsidian
+	 * briefing as ACP `systemPrompt` at bind. A reconnect of that session
+	 * that finds no saved text arms the in-prompt briefing instead of reading
+	 * its history as already holding it. Written by `recordTurnSave`; dropped
+	 * when the record moves to another session that didn't get it.
+	 */
+	systemPromptSessionId?: string;
 	/**
 	 * The title is the user's own rename ([[Agent-Spawned Sessions]] §2
 	 * Label). Set by `SessionStore.renameSession`, cleared by nothing; an
@@ -1081,6 +1123,12 @@ export interface SessionCapabilities {
 	close?: Record<string, unknown>;
 	/** session/delete support — used only inside `acp/` (I259) */
 	delete?: Record<string, unknown>;
+	/**
+	 * I459 B1: the agent takes client system-level instructions
+	 * (`systemPrompt`) on session/new, load, resume and fork. Used only inside
+	 * `acp/`; the rest of the app asks `AcpClient.takesSystemPrompt()`.
+	 */
+	systemPrompt?: Record<string, unknown>;
 }
 
 /**

@@ -17,7 +17,10 @@ import type { IVaultAccess } from "../services/vault-service";
 import type { ISettingsAccess } from "../services/settings-service";
 import type { ErrorInfo } from "../types/errors";
 import type { IMentionService } from "../utils/mention-parser";
-import { useAgentSession } from "./useAgentSession";
+import {
+	useAgentSession,
+	type UseAgentSessionReturn,
+} from "./useAgentSession";
 import { useAgentMessages, type SendMessageOptions } from "./useAgentMessages";
 import type { TurnClose, TurnEnd } from "../types/session";
 
@@ -32,12 +35,7 @@ export type { AgentDisplayInfo } from "../services/session-helpers";
 import type { ChatMessage, ActivePermission } from "../types/chat";
 import { hasConversation } from "../resolvers/turn-prompt";
 
-import type {
-	ChatSession,
-	SessionModeState,
-	SessionModelState,
-	SessionConfigOption,
-} from "../types/session";
+import type { ChatSession } from "../types/session";
 import type { AgentDisplayInfo } from "../services/session-helpers";
 import type { ReloadSessionFlowResult } from "./reloadSessionFlow";
 
@@ -102,12 +100,13 @@ export interface UseAgentReturn {
 	cancelOperation: () => Promise<void>;
 	getAvailableAgents: () => AgentDisplayInfo[];
 	setAgentWithoutSession: (agentId: string) => string | undefined;
-	updateSessionFromLoad: (
-		sessionId: string,
-		modes?: SessionModeState,
-		models?: SessionModelState,
-		configOptions?: SessionConfigOption[],
-	) => Promise<void>;
+	updateSessionFromLoad: UseAgentSessionReturn["updateSessionFromLoad"];
+	/** I459 B4: see `useAgentSession.systemPromptForReconnect`. */
+	systemPromptForReconnect: UseAgentSessionReturn["systemPromptForReconnect"];
+	/** I459 B3, B4: see `useAgentSession.settleSystemPrompt`. */
+	settleSystemPrompt: UseAgentSessionReturn["settleSystemPrompt"];
+	/** I459 B7: see `useAgentSession.takeInPromptInstruction`. */
+	takeInPromptInstruction: () => boolean;
 
 	applyInitCapabilities: () => void;
 	/** D3: apply an eager-initialize failure with a known reason. */
@@ -174,6 +173,8 @@ export function useAgent(
 	initialModeRequest?: string,
 	/** A restored tab's own mode, re-applied on its first load (I231). */
 	restoredModeId?: string,
+	/** I459 B2: the vault root, for the briefing sent as systemPrompt. */
+	vaultRoot?: string,
 ): UseAgentReturn {
 	// ============================================================
 	// Shared Error State
@@ -193,6 +194,7 @@ export function useAgent(
 		initialAgentId,
 		initialModeRequest,
 		restoredModeId,
+		vaultRoot,
 	);
 
 	const agentMessages = useAgentMessages(
@@ -244,12 +246,18 @@ export function useAgent(
 	// §11: system rows alone are not a transcript on screen (hasConversation).
 	const hasConversationRef = useRef(hasConversation(agentMessages.messages));
 	hasConversationRef.current = hasConversation(agentMessages.messages);
+	// I459 B3: any user message, with or without sentAt.
+	const hasAnyUserMessageRef = useRef(false);
+	hasAnyUserMessageRef.current = agentMessages.messages.some(
+		(m) => m.role === "user",
+	);
 	const reloadSession = useCallback(
 		(stillCurrent?: () => boolean) =>
 			agentSession.reloadSession(
 				agentMessages.setIgnoreUpdates,
 				() => hasConversationRef.current,
 				stillCurrent,
+				() => hasAnyUserMessageRef.current,
 			),
 		[agentSession.reloadSession, agentMessages.setIgnoreUpdates],
 	);
@@ -298,6 +306,9 @@ export function useAgent(
 			getAvailableAgents: agentSession.getAvailableAgents,
 			setAgentWithoutSession: agentSession.setAgentWithoutSession,
 			updateSessionFromLoad: agentSession.updateSessionFromLoad,
+			systemPromptForReconnect: agentSession.systemPromptForReconnect,
+			settleSystemPrompt: agentSession.settleSystemPrompt,
+			takeInPromptInstruction: agentSession.takeInPromptInstruction,
 			applyInitCapabilities: agentSession.applyInitCapabilities,
 			applyInitFailure: agentSession.applyInitFailure,
 
@@ -353,6 +364,9 @@ export function useAgent(
 			agentSession.getAvailableAgents,
 			agentSession.setAgentWithoutSession,
 			agentSession.updateSessionFromLoad,
+			agentSession.systemPromptForReconnect,
+			agentSession.settleSystemPrompt,
+			agentSession.takeInPromptInstruction,
 			agentSession.applyInitCapabilities,
 			agentSession.applyInitFailure,
 			agentSession.setMode,

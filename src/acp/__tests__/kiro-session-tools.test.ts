@@ -227,7 +227,7 @@ describe("T3a: all three switches (b3 commit 14 replaces the slice (a) cut)", ()
 		expect(others.map((c) => (c as unknown[])[0])).toEqual([
 			acp.methods.agent.session.load,
 			acp.methods.agent.session.resume,
-			acp.methods.agent.session.fork,
+			"session/fork",
 		]);
 		for (const c of others) {
 			expect(JSON.stringify((c as unknown[])[1])).not.toContain("sessionTools");

@@ -48,6 +48,7 @@ src/
 │   ├── kiro-startup-failure.ts  # D3: an older kiro-cli rejecting --agent-engine=v3 (exit code + stderr, never the version) → "Kiro CLI needs an update"
 │   ├── kiro-v3.ts               # Kiro CLI V3 adapter: launch-arg rewrite, initialize capabilities (hooks opt-in), per-session mode/model/effort and session tools (`sessionTools.awareness` on `session/new`, [[Agent-Spawned Sessions]]), resource-link adapter + its `<attached_file>` replay inverse (I220/I222)
 │   ├── type-converter.ts        # ACP SDK ↔ internal type conversion; capability normalizer (toAgentCapabilities)
+│   ├── update-kinds.ts          # Stable session/update kinds; drops other kinds from the incoming stream (I459)
 │   ├── permission-handler.ts    # Permission queue, auto-approve, Promise resolution
 │   ├── engine-turn.ts           # Agent-Spawned Sessions §3: pure reducer for engine-started turns from Kiro V3 turn markers (turn_start/turn_end by turnId), prompt and load windows, Stop vs settle
 │   ├── helper-sessions.ts       # Agent-Spawned Sessions §1/§8: pure helper registry (current turn, interactions, spawns, links, isWorking, owed replies for I415's no-reply row and the agent's no-reply count), bounded pending queue, decideUnownedTurnStart
@@ -70,12 +71,13 @@ src/
 │   ├── session-search.ts        # Pure full-text search engine over saved sessions (extract/index/match/snippet)
 │   ├── settings-migration.ts    # One-time settings migration (autoMentionActiveNote → activeNoteAsDefaultContext)
 │   ├── settings-service.ts      # Reactive settings store (observer pattern only)
-│   ├── session-storage.ts       # Session metadata + message file I/O (sessions/*.json); the only evictor (saveSession, applyMaxSavedSessions) — evicted/deleted transcripts go to the trash (I202)
+│   ├── session-storage.ts       # Session metadata + message file I/O (sessions/*.json); the only evictor (saveSession, applyMaxSavedSessions) — evicted/deleted transcripts go to the trash (I202); capToolMediaForSave caps tool-result image/audio data at 2 MB per item and 10 MB per transcript, newest first (I459 C4)
 │   ├── session-record.ts        # Record identity (I269): the savedSessions validator, the one-time recordId migration; re-exports findSessionRecord from utils/session-record-key
 │   ├── chat-link-handler.ts     # createChatLinkHandler — the obsidian://agent-console-chat handler: 2 s rate limit + parse at fire time, runs one at a time, layout-ready wait, resolve across leaves/saved tab state/history, reveal + bridge wait, resolve again once, settle wait; every wait bounded by frames and 2 s of now() time, closed-leaf check, could-not-open releases the repeat (Chat ID D12, D14, D15)
 │   ├── chat-link-copy.ts        # runChatLinkCopy — Copy link to chat: copy the link or the send-first notice, report a failed write, refocus through copy-chat-link (Chat ID D16)
 │   ├── server-session-cache.ts  # The only reader/writer of serverSessionCache (last session/list per launch, keyed by agentLaunchKey, never agent id) + its settings-edge validation (I270)
 │   ├── session-store.ts         # Single serialized writer of record for savedSessions metadata/title (I114), keyed by recordId (I269)
+│   ├── system-prompt-store.ts   # The briefing each agent session got as ACP systemPrompt, deduplicated by content; bind, lookup, prune, validate (I459)
 │   ├── helper-link-record.ts    # Agent-Spawned Sessions b3 delta-3: writeHelperLinkRecord, the one record write per `linked` event on either branch (recordHelperLink, or noteHelperLinked for an attach in place)
 │   ├── helper-status-port.ts    # Agent-Spawned Sessions b3 delta-3 §14: createHelperStatusPort, the list/markNoted ports sendMessage uses for the helper status block, plus noReplies/markNoRepliesNoted (I415 a §3)
 │   ├── paste-and-send.ts        # Paste and send's clipboard step: runPasteAndSend (read → deliver or a no-text / couldn't-read notice) + createClipboardReader (Electron system clipboard, navigator fallback)
@@ -220,6 +222,7 @@ src/
 │   ├── a2ui-turn-context.ts     # I376: React binding for the A2UI turn store (context + useA2uiTurnSlice selector); the default store outside a provider refuses every click
 │   ├── TimeStamp.tsx            # Chat Timestamps: memoized stamp leaf (prompt/end/gap/hover-row times, static aria-label + data-stamp-label), delegated hover ages (useStampHoverAges), day-store registration per view (useDayStoreRegistration); formatStampRange (a tool row's start-to-end label)
 │   ├── ToolCallBlock.tsx        # Tool call + diff display (word-level highlighting); Chat Timestamps PR 3: row time (duration, RunningToolTime leaf, Stopped / Open at turn end) and its start/end in the row label, refreshed through a date-form day-store selector
+│   ├── ToolResultContent.tsx    # Tool-result content blocks (text, image, audio, links, embedded resources) in an expanded tool call; image MIME allowlist (no SVG), memoized data: URIs, no fetch (I459 C3)
 │   ├── TerminalBlock.tsx        # Terminal output polling
 │   ├── InputArea.tsx            # Textarea, attachments, mentions, history
 │   ├── composer-focus-tracker.ts # Pure composer-cluster focus reducer + classifier (focus-return guardrail)
@@ -278,6 +281,7 @@ src/
 │   ├── first-run-card.ts           # resolveFirstRunCard — the first-run card (design C): one step per facts × target × setup entry × view, rows 2 > 6a > 3 > 3′ > 6b > 4 > 5; settlePending (a probe older than the setup's epoch never settles it); install command and first-run priority
 │   ├── mention-attachments.ts      # decideMentionAttachments — which referenced notes attach on a send: one budget for pills and inlining, pinned refs free, auto-default slot reserved
 │   ├── detached-send.ts            # heldSendMessage / flushSendOptions — button (A2UI) sends stay detached when held, so they attach no notes and keep the composer draft
+│   ├── system-prompt-delivery.ts   # How a session bind leaves the briefing: systemPromptDelivered / needsInPromptInstruction, and the text a reconnect offers (I459)
 │   ├── first-message.ts            # isFirstMessageOfSession — a send is a first message only on an empty transcript of a session that does not already exist (restored/forked tabs never are; I241)
 │   ├── image-intake-notice.ts      # deriveImageIntakeNotice — which notice when an image arrives before image support is known (paste vs attach wording; "agent didn't start" on error)
 │   ├── header-agent.ts             # deriveHeaderAgent / deriveHeaderModelName / deriveConfirmedModelDiffers / deriveHeaderEngine — which agent, model and engine the header names; reads modes via session-modes (I207)
@@ -342,7 +346,8 @@ src/
 │   ├── injected-blocks.ts       # Primitives that take one complete injected block off the head of replayed user text (I222; each builder exports its own stripper)
 │   ├── host-context-briefing.ts # Compose the Obsidian host-context briefing (per-block selection + cwd-in-vault gate) injected on first message; folds in the system-instruction hints
 │   ├── obsidian-system-prompt.ts # Pure composer of the Obsidian system-prompt briefing (host identity / rendering / cwd / vault-collab / buttons / helper-sessions / language blocks) injected on first message
-│   ├── toolCallSummary.ts       # One-row tool-call summary derivation
+│   ├── toolCallSummary.ts       # One-row tool-call summary derivation; countLines counts tool-result blocks (cached per block) so the badge equals the rendered lines
+│   ├── resource-link.ts         # resolveResourceLink / openResourceLink — a tool result's resource_link: vault path → note, http(s) → browser, else text (I459 C3)
 │   ├── toolCallDiff.ts          # Pure unified-diff computation shared by ToolCallBlock + the line-count badge
 │   ├── args.ts                  # Forgiving Arguments-field parse/format (shell-tokenize spaces+newlines, round-trip quoting) — I162
 │   ├── paths.ts                 # Path resolution, file:// URI; buildAgentSearchPath / withSearchPath / readEnvPath — the PATH the spawn builds, shared by the spawn, the installer and detection; resolveCommandPath(command, { searchPath, nodeDir })

@@ -983,6 +983,13 @@ export function useSessionHistory(
 						seedTitle: restoredAgentTitle ?? null,
 						// D2: the engine this turn ran on (launched engine, I235).
 						kiroEngine: session.kiroEngine,
+						// I459 B4: marks the record so a lost saved text isn't
+						// read as "the history has the briefing".
+						// Only for the session this tab is bound to: a fork's first
+						// save runs before the tab re-renders with the fork's flags.
+						systemPromptAtBind:
+							session.sessionId === sessionId &&
+							session.systemPromptDelivered === true,
 						// Only the turn-end save stamps the last-turn time.
 						turnEnded: options?.turnEnded === true,
 						helperSyncedTo:
@@ -1053,6 +1060,8 @@ export function useSessionHistory(
 		[
 			session.agentId,
 			session.kiroEngine,
+			session.sessionId,
+			session.systemPromptDelivered,
 			agentCwd,
 			settingsAccess,
 			sessionStore,

@@ -34,6 +34,11 @@ export interface FirstMessageInput {
 	 * ([[Agent-Spawned Sessions]] §2 First send by the user).
 	 */
 	helperTabUnsent?: boolean;
+	/**
+	 * I459 B3: a load or resume bound a session that has no briefing yet
+	 * (`ChatSession.needsInPromptInstruction`).
+	 */
+	needsInPromptInstruction?: boolean;
 }
 
 export type FirstMessageKind = "new-chat" | "new-agent-session" | "continuing";
@@ -42,15 +47,26 @@ export function decideFirstMessage(input: FirstMessageInput): FirstMessageKind {
 	if (input.transcriptLength === 0 && !input.continuesExistingSession) {
 		return "new-chat";
 	}
-	if (input.freshSessionAfterFallback || input.helperTabUnsent) {
+	if (
+		input.freshSessionAfterFallback ||
+		input.helperTabUnsent ||
+		input.needsInPromptInstruction
+	) {
 		return "new-agent-session";
 	}
 	return "continuing";
 }
 
-/** The system instruction goes on the first message of every agent session. */
-export function sendsSystemInstruction(kind: FirstMessageKind): boolean {
-	return kind !== "continuing";
+/**
+ * The system instruction goes on the first message of every agent session,
+ * unless the session already got it as ACP `systemPrompt` when it was bound
+ * (I459 B3, `ChatSession.systemPromptDelivered`).
+ */
+export function sendsSystemInstruction(
+	kind: FirstMessageKind,
+	systemPromptDelivered = false,
+): boolean {
+	return kind !== "continuing" && !systemPromptDelivered;
 }
 
 /** Title rubric, auto-default note and first-message save: a new chat only. */

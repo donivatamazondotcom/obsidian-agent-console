@@ -1,6 +1,11 @@
 import * as acp from "@agentclientprotocol/sdk";
+import type * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import { isKiroCliCommand } from "./kiro-v3";
-import type { ToolCallContent, PromptContent } from "../types/chat";
+import type {
+	ToolCallContent,
+	ToolResultBlock,
+	PromptContent,
+} from "../types/chat";
 import type {
 	InitializeResult,
 	SessionConfigOption,
@@ -11,6 +16,17 @@ import type {
 	RawAgentCapabilities,
 	AgentCapabilities,
 } from "../types/session";
+
+/**
+ * Decoded byte size of a base64 string, without decoding it. An embedded
+ * blob keeps only this (I459 C1), so its bytes never reach the transcript.
+ */
+function base64DecodedSize(b64: string): number {
+	const len = b64.replace(/\s/g, "").length;
+	if (len === 0) return 0;
+	const padding = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+	return Math.floor((len * 3) / 4) - padding;
+}
 
 /**
  * Common shape of ACP session responses.
@@ -98,11 +114,72 @@ export class AcpTypeConverter {
 					type: "terminal",
 					terminalId: item.terminalId,
 				});
+			} else if (item.type === "content") {
+				// I459 C1 (#386): standard content blocks. A block type this
+				// build doesn't know is dropped.
+				const block = this.toToolResultBlock(item.content);
+				if (block) converted.push({ type: "content", content: block });
 			}
-			// "content" type is intentionally ignored (not implemented in UI)
+			// "session" items have no rendering here and are dropped.
 		}
 
+		// An array that converts to nothing (all items unknown, or `[]` after
+		// the SDK skipped items it couldn't parse) is "no content", so a
+		// tool_call_update never clears a row by accident (T17d).
 		return converted.length > 0 ? converted : undefined;
+	}
+
+	/** One ACP content block → domain tool-result block, or null if unknown. */
+	private static toToolResultBlock(
+		block: acp.ContentBlock,
+	): ToolResultBlock | null {
+		switch (block.type) {
+			case "text":
+				return { type: "text", text: block.text };
+			case "image":
+				return { type: "image", data: block.data, mimeType: block.mimeType };
+			case "audio":
+				return { type: "audio", data: block.data, mimeType: block.mimeType };
+			case "resource_link": {
+				const link: Extract<ToolResultBlock, { type: "resource_link" }> = {
+					type: "resource_link",
+					uri: block.uri,
+					name: block.name,
+				};
+				if (block.title) link.title = block.title;
+				if (block.mimeType) link.mimeType = block.mimeType;
+				if (typeof block.size === "number") link.size = block.size;
+				return link;
+			}
+			case "resource": {
+				const res = block.resource;
+				if ("text" in res && typeof res.text === "string") {
+					return {
+						type: "resource",
+						resource: {
+							kind: "text",
+							uri: res.uri,
+							text: res.text,
+							...(res.mimeType ? { mimeType: res.mimeType } : {}),
+						},
+					};
+				}
+				if ("blob" in res && typeof res.blob === "string") {
+					return {
+						type: "resource",
+						resource: {
+							kind: "blob",
+							uri: res.uri,
+							...(res.mimeType ? { mimeType: res.mimeType } : {}),
+							size: base64DecodedSize(res.blob),
+						},
+					};
+				}
+				return null;
+			}
+			default:
+				return null;
+		}
 	}
 
 	/**
@@ -298,7 +375,9 @@ export class AcpTypeConverter {
 	 * Convert ACP InitializeResponse to domain InitializeResult.
 	 */
 	static toInitializeResult(
-		initResult: acp.InitializeResponse,
+		// Unstable type: it also has `sessionCapabilities.fork`; the SDK passes
+		// the response through as the agent sent it.
+		initResult: acpUnstable.InitializeResponse,
 		launch: {
 			kiroEngine?: "v2" | "v3";
 			command?: string;
@@ -319,6 +398,7 @@ export class AcpTypeConverter {
 						close: sessionCaps.close ?? undefined,
 						// SDK: null means "not supported" (I259).
 						delete: sessionCaps.delete ?? undefined,
+						systemPrompt: sessionCaps.systemPrompt ?? undefined,
 					}
 				: undefined,
 			mcpCapabilities: mcpCaps

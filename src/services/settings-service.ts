@@ -20,6 +20,7 @@ import type {
 } from "../resolvers/session-retention";
 import { SessionStorage } from "./session-storage";
 import { SessionStore } from "./session-store";
+import type { SystemPromptStore } from "./system-prompt-store";
 import type { ContextNote } from "../types/context";
 
 // ============================================================================
@@ -364,6 +365,21 @@ export class SettingsService implements ISettingsAccess {
 
 	getSavedSessions(agentId?: string, cwd?: string): SavedSessionInfo[] {
 		return this.sessionStorage.getSavedSessions(agentId, cwd);
+	}
+
+	/** I459 B4: SessionStorePort, backed by two plugin-data maps. */
+	getSystemPromptStore(): SystemPromptStore {
+		return {
+			systemPromptTexts: this.state.systemPromptTexts ?? {},
+			sessionSystemPrompts: this.state.sessionSystemPrompts ?? {},
+		};
+	}
+
+	saveSystemPromptStore(store: SystemPromptStore): Promise<void> {
+		return this.updateSettings({
+			systemPromptTexts: store.systemPromptTexts,
+			sessionSystemPrompts: store.sessionSystemPrompts,
+		});
 	}
 
 	async deleteSession(

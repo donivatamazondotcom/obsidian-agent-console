@@ -1047,6 +1047,7 @@ export function ChatPanel({
 		initialAgentId,
 		initialModeRequest,
 		restoredModeId,
+		vaultRoot,
 	);
 
 	const {
@@ -2133,6 +2134,9 @@ export function ChatPanel({
 	// the idle-release keep rule and retirement keep counting every message.
 	const hasConversationRef = useRef(hasConversation(messages));
 	hasConversationRef.current = hasConversation(messages);
+	// I459 B3: any user message, with or without sentAt.
+	const hasAnyUserMessageRef = useRef(false);
+	hasAnyUserMessageRef.current = messages.some((m) => m.role === "user");
 
 	// I209: a reconnect that starts while an idle release is in flight waits
 	// for the old tree to exit (Kiro V2 rejects session/load until then).
@@ -2341,6 +2345,11 @@ export function ChatPanel({
 				// replay and holds the record as the fallback.
 				const helperLoad = helperRecordLoadRef.current;
 				helperRecordLoadRef.current = null;
+				// I459 B4: the saved briefing (or this device's recompose).
+				const offeredSystemPrompt = agent.systemPromptForReconnect(
+					sessionId,
+					agentCwd,
+				);
 				// I209: one seam for every kept-id reconnect (restored tab or
 				// released tab): initialize a disconnected client first, prefer
 				// resume where advertised, then load.
@@ -2388,7 +2397,17 @@ export function ChatPanel({
 							r.modes,
 							r.models,
 							r.configOptions,
+							agent.settleSystemPrompt({
+								kind: "load",
+								offered: offeredSystemPrompt,
+								result: r,
+								hasAnyUserMessage: hasAnyUserMessageRef.current,
+							}),
 						),
+					systemPrompt:
+						offeredSystemPrompt.kind === "none"
+							? undefined
+							: offeredSystemPrompt.value.text,
 					setIgnoreUpdates: agent.setIgnoreUpdates,
 					storedEngine,
 					helperRecordLoad: helperLoad
@@ -2420,6 +2439,8 @@ export function ChatPanel({
 				plugin.settingsService,
 				restoredKiroEngine,
 				agent.updateSessionFromLoad,
+				agent.systemPromptForReconnect,
+				agent.settleSystemPrompt,
 				agent.setIgnoreUpdates,
 				agent.setMessagesFromLocal,
 				sessionHistory.getRecordId,
@@ -2450,15 +2471,28 @@ export function ChatPanel({
 						knownCapabilities: session.capabilities,
 					});
 					if (serverForks) {
-						const result = await acpClient.forkSession(
+						// I459 B4: the fork carries the source session's briefing.
+						const offered = agent.systemPromptForReconnect(
 							originalSessionId,
 							agentCwd,
 						);
+						const result =
+							offered.kind === "none"
+								? await acpClient.forkSession(originalSessionId, agentCwd)
+								: await acpClient.forkSession(originalSessionId, agentCwd, {
+										systemPrompt: offered.value.text,
+									});
 						void agent.updateSessionFromLoad(
 							result.sessionId,
 							result.modes,
 							result.models,
 							result.configOptions,
+							agent.settleSystemPrompt({
+								kind: "fork",
+								offered,
+								result,
+								hasAnyUserMessage: hasAnyUserMessageRef.current,
+							}),
 						);
 						newId = result.sessionId;
 					} else {
@@ -2517,6 +2551,8 @@ export function ChatPanel({
 				agent.applyInitFailure,
 				agent.createSession,
 				agent.updateSessionFromLoad,
+				agent.systemPromptForReconnect,
+				agent.settleSystemPrompt,
 				sessionHistory.saveSessionMessages,
 				sessionHistory.invalidateCache,
 				restoredMessages,

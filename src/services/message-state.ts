@@ -137,6 +137,17 @@ export function mergeToolCallContent(
 			);
 		}
 
+		// I459 C2: content items are the tool's latest result, not a log.
+		// An update with at least one content item replaces the row's
+		// content items; diffs and terminals keep their own rules, and an
+		// update with none keeps the row's (spec Decision 6).
+		const hasResultItem = newContent.some((item) => item.type === "content");
+		if (hasResultItem) {
+			mergedContent = mergedContent.filter(
+				(item) => item.type !== "content",
+			);
+		}
+
 		// I255: a terminal is identified by its terminalId. Agents (Kiro V3)
 		// re-send the same terminal item on each tool_call_update; appending
 		// it again rendered the output twice. Keep the first occurrence.

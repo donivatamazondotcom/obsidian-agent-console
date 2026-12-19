@@ -45,7 +45,7 @@ function makeClient(opts: { rejectPrompt?: boolean; rejectDelete?: boolean } = {
 					return {};
 				case acp.methods.agent.session.load:
 					return {};
-				case acp.methods.agent.session.fork:
+				case "session/fork":
 					counter += 1;
 					return { sessionId: `sess_${counter}` };
 				default:

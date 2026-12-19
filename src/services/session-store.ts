@@ -31,6 +31,14 @@
 import type { ChatMessage } from "../types/chat";
 import type { SavedSessionInfo } from "../types/session";
 import {
+	bindSystemPrompt,
+	EMPTY_SYSTEM_PROMPT_STORE,
+	lookupSystemPrompt,
+	pruneSystemPromptStore,
+	type SystemPromptStore,
+	type SystemPromptText,
+} from "./system-prompt-store";
+import {
 	deriveSessionRecordTitle,
 	resolveSessionMetadataWrite,
 } from "./session-metadata";
@@ -53,6 +61,13 @@ import {
 export interface SessionStorePort {
 	getSavedSessions(): SavedSessionInfo[];
 	saveSession(info: SavedSessionInfo): Promise<void>;
+	/**
+	 * I459 B4: the per-session systemPrompt store (plugin data). Optional so
+	 * a port without it (older fakes) reads as an empty store and writes
+	 * nothing.
+	 */
+	getSystemPromptStore?(): SystemPromptStore;
+	saveSystemPromptStore?(store: SystemPromptStore): Promise<void>;
 }
 
 /**
@@ -83,6 +98,52 @@ export class SessionStore {
 		const run = this.queue.then(task, task);
 		this.queue = run.catch(() => {});
 		return run;
+	}
+
+	/**
+	 * I459 B4: save the briefing `sessionId` was bound with, in the write
+	 * queue, at bind (create ready, server fork, fallback rebind, a reconnect
+	 * that recomposed for this device). Never touched by the turn-end save.
+	 */
+	bindSystemPrompt(params: {
+		sessionId: string;
+		agentId: string;
+		value: SystemPromptText;
+		now?: number;
+	}): Promise<void> {
+		return this.enqueue(async () => {
+			await this.port.saveSystemPromptStore?.(
+				bindSystemPrompt(
+					this.readSystemPromptStore(),
+					params.sessionId,
+					params.value,
+					params.agentId,
+					params.now ?? Date.now(),
+				),
+			);
+		});
+	}
+
+	/** I459 B4: the briefing saved for `sessionId`, if any. */
+	getSystemPrompt(sessionId: string): SystemPromptText | undefined {
+		return lookupSystemPrompt(this.readSystemPromptStore(), sessionId);
+	}
+
+	/**
+	 * I459 B4 pruning at plugin start: keep entries for session ids still
+	 * held by a saved record or a restored tab, then drop unused texts.
+	 * Writes only when something was dropped.
+	 */
+	pruneSystemPrompts(keptSessionIds: ReadonlySet<string>): Promise<void> {
+		return this.enqueue(async () => {
+			const store = this.readSystemPromptStore();
+			const next = pruneSystemPromptStore(store, keptSessionIds);
+			if (next !== store) await this.port.saveSystemPromptStore?.(next);
+		});
+	}
+
+	private readSystemPromptStore(): SystemPromptStore {
+		return this.port.getSystemPromptStore?.() ?? EMPTY_SYSTEM_PROMPT_STORE;
 	}
 
 	/** The record a write targets, read inside the critical section. */
@@ -123,6 +184,8 @@ export class SessionStore {
 			turnEnded?: boolean;
 			/** b3: the `helperStale` value the tab noted at its replay's start. */
 			helperSyncedTo?: number;
+			/** I459 B4: this session got systemPrompt at bind. */
+			systemPromptAtBind?: boolean;
 			now?: string;
 		},
 	): Promise<string | null> {
@@ -149,6 +212,7 @@ export class SessionStore {
 				kiroEngine: params.kiroEngine,
 				turnEnded: params.turnEnded === true,
 				helperSyncedTo: params.helperSyncedTo,
+				systemPromptAtBind: params.systemPromptAtBind === true,
 			});
 			if (write) await this.port.saveSession(write);
 			return recordId;

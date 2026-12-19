@@ -1,13 +1,16 @@
 {
 	"compilerOptions": {
 		"baseUrl": ".",
+		"paths": {
+			"dom-accessibility-api": ["node_modules/dom-accessibility-api/dist/index.d.ts"]
+		},
 		"inlineSourceMap": true,
 		"inlineSources": true,
 		"module": "ESNext",
 		"target": "ES6",
 		"allowJs": true,
 		"noImplicitAny": true,
-		"moduleResolution": "node",
+		"moduleResolution": "bundler",
 		"noEmit": true,
 		"allowImportingTsExtensions": true,
 		"importHelpers": true,

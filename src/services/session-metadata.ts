@@ -139,6 +139,8 @@ export function resolveSessionMetadataWrite(
 		 * falls; ignored when the save moves the record to another session.
 		 */
 		helperSyncedTo?: number;
+		/** I459 B4: this turn's session got systemPrompt at bind. */
+		systemPromptAtBind?: boolean;
 	},
 ): SavedSessionInfo | null {
 	const title = deriveSessionRecordTitle({
@@ -170,10 +172,19 @@ export function resolveSessionMetadataWrite(
 							),
 						}
 					: existing;
+		// I459 B4: kept while the session stays; set when this session got
+		// systemPrompt; dropped when the record moves to one that didn't.
+		const { systemPromptSessionId: priorMarker, ...rest } = base;
+		const systemPromptSessionId = params.systemPromptAtBind
+			? params.sessionId
+			: priorMarker === params.sessionId
+				? priorMarker
+				: undefined;
 		// I269: the turn save moves the record to the tab's current agent
 		// session; the record id never changes.
 		return {
-			...base,
+			...rest,
+			...(systemPromptSessionId ? { systemPromptSessionId } : {}),
 			sessionId: params.sessionId,
 			agentId: params.agentId,
 			title,
@@ -192,5 +203,8 @@ export function resolveSessionMetadataWrite(
 		updatedAt: params.now,
 		...(params.turnEnded ? { lastTurnAt: params.now } : {}),
 		...(kiroEngine ? { kiroEngine } : {}),
+		...(params.systemPromptAtBind
+			? { systemPromptSessionId: params.sessionId }
+			: {}),
 	};
 }

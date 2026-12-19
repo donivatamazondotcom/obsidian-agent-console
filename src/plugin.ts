@@ -188,6 +188,7 @@ import {
 import type { ImportSource } from "./services/import/ImportSource";
 import { localDayStore } from "./services/local-day-store";
 import { getFullWindowsPath } from "./utils/platform";
+import type { SystemPromptStore } from "./services/system-prompt-store";
 
 // Re-export for backward compatibility
 export type { AgentEnvVar, CustomAgentSettings };
@@ -268,6 +269,12 @@ export interface AgentClientPluginSettings {
 	};
 	// Locally saved session metadata (for agents without session/list support)
 	savedSessions: SavedSessionInfo[];
+	/**
+	 * I459 B4: the briefing each agent session got as ACP `systemPrompt`,
+	 * deduplicated by content. See `services/system-prompt-store.ts`.
+	 */
+	systemPromptTexts: SystemPromptStore["systemPromptTexts"];
+	sessionSystemPrompts: SystemPromptStore["sessionSystemPrompts"];
 	/**
 	 * Max saved chats (I202). One of 25, 50, 100, 250, 500, or `null` for
 	 * unlimited. Read through `parseMaxSavedSessions`; written only by
@@ -801,6 +808,18 @@ export default class AgentClientPlugin extends Plugin {
 
 		// Initialize settings store
 		this.settingsService = createSettingsService(this.settings, this);
+
+		// I459 B4: keep the systemPrompt entries of sessions a saved record or
+		// a restored tab still holds; drop the rest and unused texts.
+		{
+			const kept = tabSessionIds(this.settings.perLeafTabStates);
+			for (const r of this.settings.savedSessions) kept.add(r.sessionId);
+			void this.settingsService.sessionStore
+				.pruneSystemPrompts(kept)
+				.catch((e: unknown) =>
+					getLogger().warn("[I459] systemPrompt prune failed:", e),
+				);
+		}
 		this.firstRunStore = this.createFirstRunStore();
 
 		// Quick Prompts library — scan + watch the configured folder. Created
