@@ -307,7 +307,7 @@ describe("skipsRecentlyClosed (I484)", () => {
 			tab: { agentId: "kiro", label: "Joined" },
 			sessionId: "s-joined",
 			position: 0,
-			attached: skipsRecentlyClosed(client(true, false)),
+			skipsCapture: skipsRecentlyClosed(client(true, false)),
 		});
 		expect(record?.sessionId).toBe("s-joined");
 	});
@@ -319,7 +319,7 @@ describe("skipsRecentlyClosed (I484)", () => {
 				tab: { agentId: "kiro", label: "Helper" },
 				sessionId: "s-helper",
 				position: 0,
-				attached: skipsRecentlyClosed(client(true, true)),
+				skipsCapture: skipsRecentlyClosed(client(true, true)),
 			}),
 		).toBeNull();
 	});

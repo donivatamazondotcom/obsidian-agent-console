@@ -200,9 +200,9 @@ export function buildClosedTabRecord(args: {
 	 * (see skipsRecentlyClosed). Its tray row and "Open helper" reopen it,
 	 * so it isn't captured.
 	 */
-	attached?: boolean;
+	skipsCapture?: boolean;
 }): ClosedTabRecord | null {
-	if (args.sessionId === null || args.attached === true) return null;
+	if (args.sessionId === null || args.skipsCapture === true) return null;
 	return {
 		sessionId: args.sessionId,
 		...(args.recordId ? { recordId: args.recordId } : {}),

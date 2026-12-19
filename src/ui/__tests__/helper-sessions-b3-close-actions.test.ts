@@ -44,7 +44,10 @@ import {
 } from "../ChatPanel";
 import { createGroupReopener, type GroupReopenDeps } from "../../services/group-reopen";
 import { makeEpochGuard } from "../../resolvers/helper-tab";
-import { buildClosedTabRecord } from "../../services/recently-closed-stack";
+import {
+	buildClosedTabRecord,
+	skipsRecentlyClosed,
+} from "../../services/recently-closed-stack";
 
 type Internals = {
 	agentProcess: ChildProcess | null;
@@ -369,11 +372,34 @@ describe("T29b: Recently closed", () => {
 	const tab = { agentId: "kiro-cli", label: "Helper" };
 
 	it("an attached helper tab is not captured", () => {
-		expect(buildClosedTabRecord({ tab, sessionId: "H", position: 1, attached: true })).toBeNull();
+		expect(buildClosedTabRecord({ tab, sessionId: "H", position: 1, skipsCapture: true })).toBeNull();
+	});
+
+	it("I484: a real §8-joined tab is captured; a real attached helper tab is not", async () => {
+		const { tab: s8 } = await section8Tab();
+		expect(s8.isAttached()).toBe(true);
+		expect(
+			buildClosedTabRecord({
+				tab,
+				sessionId: "U",
+				position: 0,
+				skipsCapture: skipsRecentlyClosed(s8),
+			}),
+		).toMatchObject({ sessionId: "U" });
+		const { tab: helper } = await helperTab();
+		expect(helper.isAttached()).toBe(true);
+		expect(
+			buildClosedTabRecord({
+				tab,
+				sessionId: "H",
+				position: 1,
+				skipsCapture: skipsRecentlyClosed(helper),
+			}),
+		).toBeNull();
 	});
 
 	it("a detached helper tab is captured as today", () => {
-		expect(buildClosedTabRecord({ tab, sessionId: "H", position: 1, attached: false })).toEqual({
+		expect(buildClosedTabRecord({ tab, sessionId: "H", position: 1, skipsCapture: false })).toEqual({
 			sessionId: "H",
 			label: "Helper",
 			labelIsCustom: false,
