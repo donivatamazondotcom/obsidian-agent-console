@@ -255,8 +255,9 @@ export class AcpHandler {
 	/** The prompt the last load gave an open turn, per session. */
 	private openTurnPrompts = new Map<string, string>();
 	/**
-	 * b3, on an attached helper's handler: the parent registry's open turn
-	 * for the helper, read when its load settles.
+	 * b3 and I491, on an attached client's handler: the parent registry's
+	 * open turn for the attached session, read when a load-mode load
+	 * settles or when an adopt-mode queue is delivered.
 	 */
 	private openTurnSource:
 		| (() => { turnId: string; startedAt: number } | null)
@@ -654,7 +655,7 @@ export class AcpHandler {
 		this.terminalManager = manager;
 	}
 
-	/** b3 §2 step 5: where an attached helper's load reads its open turn. */
+	/** b3 §2 step 5 and I491: where an attached load, or an adopt delivery, reads its open turn. */
 	setOpenTurnSource(
 		source: (() => { turnId: string; startedAt: number } | null) | null,
 	): void {
