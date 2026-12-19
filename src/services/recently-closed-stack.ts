@@ -161,6 +161,24 @@ export function popClosedTab<T>(stack: readonly T[]): {
 	return { record, stack: stack.slice(0, stack.length - 1) };
 }
 
+/** The client surface the Recently closed capture reads. */
+export interface RecentlyClosedClient {
+	isAttached: () => boolean;
+	isAttachedAsHelper: () => boolean;
+}
+
+/**
+ * Whether closing this tab skips Recently closed: only an attached helper
+ * tab (b3 §5), whose tray row and "Open helper" reopen it. A tab that
+ * joined another chat's process under §8 (an asleep chat, or a reopened
+ * closed chat) is attached but not a helper, so it is captured (I484).
+ */
+export function skipsRecentlyClosed(
+	client: RecentlyClosedClient | undefined,
+): boolean {
+	return client?.isAttached() === true && client.isAttachedAsHelper();
+}
+
 /**
  * Build a ClosedTabRecord from a tab being closed, or return null when the
  * tab never acquired a session (sessionId === null) — a never-used blank
@@ -178,8 +196,9 @@ export function buildClosedTabRecord(args: {
 	position: number;
 	afterTabId?: string | null;
 	/**
-	 * b3 §5: the tab is still attached to its parent's process. Its tray
-	 * row and "Open helper" reopen it, so it isn't captured.
+	 * b3 §5: the tab is a helper still attached to its parent's process
+	 * (see skipsRecentlyClosed). Its tray row and "Open helper" reopen it,
+	 * so it isn't captured.
 	 */
 	attached?: boolean;
 }): ClosedTabRecord | null {
