@@ -15,6 +15,7 @@ import {
 	pushClosedTab,
 	resolveMountRestore,
 	resolveRestoredLeaf,
+	skipsRecentlyClosed,
 } from "../recently-closed-stack";
 import type { PerLeafTabState, PersistedTabInfo } from "../../types/tab";
 
@@ -288,5 +289,43 @@ describe("resolveMountRestore — mount-time restore order (I400)", () => {
 		const s = sources({ restoreEnabled: false, adoptClosed: vi.fn(() => state("closed")) });
 		expect(resolveMountRestore(s)).toBeNull();
 		expect(s.adoptClosed).not.toHaveBeenCalled();
+	});
+});
+
+// I484: only an attached helper tab is skipped. A §8 join (an asleep chat,
+// or a reopened closed chat that joined another chat's process) is attached
+// but not a helper, so closing it is captured like any other tab.
+describe("skipsRecentlyClosed (I484)", () => {
+	const client = (attached: boolean, helper: boolean) => ({
+		isAttached: () => attached,
+		isAttachedAsHelper: () => helper,
+	});
+
+	it("captures a §8-joined tab that isn't a helper", () => {
+		expect(skipsRecentlyClosed(client(true, false))).toBe(false);
+		const record = buildClosedTabRecord({
+			tab: { agentId: "kiro", label: "Joined" },
+			sessionId: "s-joined",
+			position: 0,
+			attached: skipsRecentlyClosed(client(true, false)),
+		});
+		expect(record?.sessionId).toBe("s-joined");
+	});
+
+	it("still skips an attached helper tab", () => {
+		expect(skipsRecentlyClosed(client(true, true))).toBe(true);
+		expect(
+			buildClosedTabRecord({
+				tab: { agentId: "kiro", label: "Helper" },
+				sessionId: "s-helper",
+				position: 0,
+				attached: skipsRecentlyClosed(client(true, true)),
+			}),
+		).toBeNull();
+	});
+
+	it("captures a process-owning tab and tolerates a missing client", () => {
+		expect(skipsRecentlyClosed(client(false, false))).toBe(false);
+		expect(skipsRecentlyClosed(undefined)).toBe(false);
 	});
 });

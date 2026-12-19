@@ -143,6 +143,7 @@ import { decideAiTitleApply } from "../resolvers/ai-title-apply";
 import {
 	buildClosedLeafRecord,
 	buildClosedTabRecord,
+	skipsRecentlyClosed,
 	resolveMountRestore,
 } from "../services/recently-closed-stack";
 import {
@@ -1212,11 +1213,12 @@ function ChatComponent({
 		[],
 	);
 
-	// b3 §5: a tab still attached to its parent's process isn't captured in
-	// Recently closed; its tray row and "Open helper" reopen it.
-	const isTabAttached = useCallback(
+	// b3 §5: a helper tab still attached to its parent's process isn't
+	// captured in Recently closed; its tray row and "Open helper" reopen it.
+	// A §8 join is attached but not a helper, so it is captured (I484).
+	const skipsClosedCapture = useCallback(
 		(tabId: string): boolean =>
-			acpClientsRef.current.get(tabId)?.isAttached() === true,
+			skipsRecentlyClosed(acpClientsRef.current.get(tabId)),
 		[],
 	);
 
@@ -1249,7 +1251,7 @@ function ChatComponent({
 						),
 						recordId: getRecordIdForTab(tabId),
 						position: idx,
-						attached: isTabAttached(tabId),
+						attached: skipsClosedCapture(tabId),
 					}),
 				);
 			}
@@ -1263,7 +1265,7 @@ function ChatComponent({
 			getSessionIdForTab,
 			getRecordIdForTab,
 			snapshotUnsentDiscard,
-			isTabAttached,
+			skipsClosedCapture,
 		],
 	);
 
@@ -1313,7 +1315,7 @@ function ChatComponent({
 					position,
 					afterTabId,
 					// b3 §5: an attached helper tab isn't captured.
-					attached: isTabAttached(tab.tabId),
+					attached: skipsClosedCapture(tab.tabId),
 				});
 				if (record) records.push(record);
 				void removeClient(tab.tabId, unsentDiscard);
@@ -1331,7 +1333,7 @@ function ChatComponent({
 			getSessionIdForTab,
 			getRecordIdForTab,
 			snapshotUnsentDiscard,
-			isTabAttached,
+			skipsClosedCapture,
 		],
 	);
 
@@ -1353,7 +1355,7 @@ function ChatComponent({
 					closedTabSessionId(
 						snapshotUnsentDiscard(id),
 						getSessionIdForTab(id),
-					) !== null && !isTabAttached(id),
+					) !== null && !skipsClosedCapture(id),
 			).length;
 			const label = current.find((t) => t.tabId === tabId)?.label ?? "";
 			requestBulkClose({
@@ -1389,7 +1391,7 @@ function ChatComponent({
 			closeTabsById,
 			getSessionIdForTab,
 			snapshotUnsentDiscard,
-			isTabAttached,
+			skipsClosedCapture,
 		],
 	);
 
