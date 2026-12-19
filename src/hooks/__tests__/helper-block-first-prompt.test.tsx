@@ -220,7 +220,7 @@ function msg(role: "user" | "assistant", text: string, id: string): ChatMessage 
 }
 
 describe("helper-sessions block on the first prompt (T7)", () => {
-	it("(1) a fresh tab whose session stated Start helper sessions gets the block", async () => {
+	it("(1) a fresh tab whose session has Local sessions on gets the block", async () => {
 		const tab = mountTab({ statesHelpers: true });
 		await tab.send("hi");
 		expect(tab.sent(0)).toContain(INSTRUCTION);

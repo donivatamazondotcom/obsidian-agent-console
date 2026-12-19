@@ -70,7 +70,7 @@ function mount(local: boolean | undefined, picksAsInputs = true) {
 }
 
 describe("statedTools session fact (T3, I480)", () => {
-	it("is true for a V3 session created with Start helper sessions stated", async () => {
+	it("is true for a V3 session created with Local sessions stated", async () => {
 		const { hook, newSession } = mount(true);
 		await act(async () => {
 			await hook.result.current.createSession();

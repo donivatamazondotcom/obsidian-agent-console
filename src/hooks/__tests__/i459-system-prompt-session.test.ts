@@ -188,7 +188,7 @@ describe("I459 B3, B4, B7 on load, resume and fork", () => {
 		expect(hook.result.current.session.needsInPromptInstruction).toBe(false);
 	});
 
-	it("a later load without flags clears both, like helperSessionsOn", async () => {
+	it("a later load without flags clears both, like statedTools", async () => {
 		const { hook } = mount(true);
 		await act(async () => {
 			await hook.result.current.createSession();
