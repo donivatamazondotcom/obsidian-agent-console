@@ -40,7 +40,7 @@
 import { describe, expect, it } from "vitest";
 import { deriveTabState, hasFailedTurnBanner } from "../tab-state";
 import type { ErrorInfo } from "../../types/errors";
-import type { TabSessionState, TabState, TabUnseen } from "../../types/tab";
+import type { ReleaseCause, TabSessionState, TabState, TabUnseen } from "../../types/tab";
 
 const LIFECYCLES: TabSessionState[] = [
 	"idle",
@@ -53,6 +53,8 @@ const LIFECYCLES: TabSessionState[] = [
 ];
 const BOOLS = [true, false];
 const UNSEEN: TabUnseen[] = [null, { kind: "done" }, { kind: "stopped" }];
+// I478: why the tab is released (idle release vs its process ended).
+const CAUSES: (ReleaseCause | null)[] = [null, "idle", "ended"];
 
 /**
  * Reference spec ([[Tab Attention States]] § Resolver), written as a priority
@@ -65,6 +67,7 @@ function expected(
 	unseen: TabUnseen,
 	hasHeldSession: boolean,
 	failedBanner: boolean,
+	releaseCause: ReleaseCause | null,
 ): TabState {
 	if (lifecycle === "error") return "error";
 	if (lifecycle === "connecting") return "connecting";
@@ -88,7 +91,11 @@ function expected(
 	}
 	// Asleep: the process is gone, so stale sending/permission flags are
 	// ignored, but an unread result still outranks the moon.
-	if (lifecycle === "released") return unseenState ?? "released";
+	// I478: released because its own process ended → "Not connected", not
+	// the moon (the plugin didn't put it to sleep).
+	if (lifecycle === "released") {
+		return unseenState ?? (releaseCause === "ended" ? "disconnected" : "released");
+	}
 	if (hasActivePermission) return "permission";
 	if (isSending) return "busy";
 	return unseenState ?? "ready";
@@ -101,21 +108,24 @@ describe("deriveTabState — exhaustive truth table", () => {
 				for (const unseen of UNSEEN) {
 					for (const hasHeldSession of BOOLS) {
 						for (const failedBanner of BOOLS) {
-							const label = `${lifecycle}/sending=${isSending}/perm=${hasActivePermission}/unseen=${unseen?.kind ?? "none"}/held=${hasHeldSession}/failed=${failedBanner}`;
-							it(label, () => {
-								expect(
-									deriveTabState({
-										lifecycle,
-										isSending,
-										hasActivePermission,
-										unseen,
-										hasHeldSession,
-										hasFailedTurnBanner: failedBanner,
-									}),
-								).toBe(
-									expected(lifecycle, isSending, hasActivePermission, unseen, hasHeldSession, failedBanner),
-								);
-							});
+							for (const releaseCause of CAUSES) {
+								const label = `${lifecycle}/sending=${isSending}/perm=${hasActivePermission}/unseen=${unseen?.kind ?? "none"}/held=${hasHeldSession}/failed=${failedBanner}/cause=${releaseCause ?? "none"}`;
+								it(label, () => {
+									expect(
+										deriveTabState({
+											lifecycle,
+											isSending,
+											hasActivePermission,
+											unseen,
+											hasHeldSession,
+											hasFailedTurnBanner: failedBanner,
+											releaseCause,
+										}),
+									).toBe(
+										expected(lifecycle, isSending, hasActivePermission, unseen, hasHeldSession, failedBanner, releaseCause),
+									);
+								});
+							}
 						}
 					}
 				}

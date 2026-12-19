@@ -20,12 +20,19 @@ export type TabState =
 	| "busy" // loader-circle, blue, spinning — agent processing
 	| "permission" // triangle-alert, orange, pulsing — awaiting user approval
 	| "error" // circle-x, red — session error
-	| "disconnected" // circle, gray — placeholder before the panel reports
+	| "disconnected" // circle, gray — not connected: placeholder before the panel reports, or a tab whose own agent process ended (I478)
 	| "released" // moon, muted — asleep to save memory; wakes on typing (I209)
 	| "connecting" // circle-dashed, muted, slow spin — agent starting
 	| "doneUnseen" // check, accent — finished, not viewed yet
 	| "stoppedUnseen" // circle-alert, yellow — stopped early, not viewed yet
 	| "failed"; // message-circle-warning, yellow — last message failed, its error banner is still up (I316)
+
+/**
+ * Why a tab's lazy session went `released` (I478): `idle` = idle release
+ * (I209, the moon), `ended` = its agent process ended (own exit or a helper
+ * parent's), shown as "Not connected".
+ */
+export type ReleaseCause = "idle" | "ended";
 
 /**
  * Unseen-result flag for a tab ([[Tab Attention States]] § Unseen flag).
