@@ -181,7 +181,7 @@ describe("I479 T1: composer session-tool picks are remembered for the agent", ()
 			setSessionMode: vi.fn(async () => {}),
 		} as unknown as AcpClient;
 		const hook = renderHook(() =>
-			useAgentSession(client, settings, "/cwd", () => {}, AGENT, undefined, undefined, () =>
+			useAgentSession(client, settings, "/cwd", () => {}, AGENT, undefined, undefined, undefined, () =>
 				opts.helper === true,
 			),
 		);
