@@ -91,6 +91,8 @@ export interface UseAgentReturn {
 	 * with no bound ID; the lazy owner keeps the ID for the next send.
 	 */
 	markDetached: () => void;
+	/** I478: re-arm the tab's picks for the reconnect (see useAgentSession). */
+	rearmPicks: () => void;
 	/** §2 helper branch: see `useAgentSession.unbindSessionId`. */
 	unbindSessionId: () => void;
 	/** `stillCurrent` is false once the tab was attached mid-reload (§2). */
@@ -132,6 +134,8 @@ export interface UseAgentReturn {
 	setIgnoreUpdates: (ignore: boolean) => void;
 	/** §2 Detach: end the tab's own live prompted turn (see useAgentMessages). */
 	endTurnForDetach: (cause: TeardownCause) => boolean;
+	/** I478: clear a banner the own-process exit caused (see useAgentMessages). */
+	clearTurnFailureBanner: () => void;
 	/** §11 Writing a row: one system row after the pending batch. */
 	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
 	/** §4: the notify sender lookup (see useAgentMessages). */
@@ -303,6 +307,7 @@ export function useAgent(
 			releaseSession: agentSession.releaseSession,
 			restartForReload: agentSession.restartForReload,
 			markDetached: agentSession.markDetached,
+			rearmPicks: agentSession.rearmPicks,
 			unbindSessionId: agentSession.unbindSessionId,
 			reloadSession,
 			cancelOperation,
@@ -329,6 +334,7 @@ export function useAgent(
 			clearError: agentMessages.clearError,
 			setIgnoreUpdates: agentMessages.setIgnoreUpdates,
 			endTurnForDetach: agentMessages.endTurnForDetach,
+			clearTurnFailureBanner: agentMessages.clearTurnFailureBanner,
 			appendSystemNote: agentMessages.appendSystemNote,
 			setSenderLabelResolver: agentMessages.setSenderLabelResolver,
 			setHelperTitleResolver: agentMessages.setHelperTitleResolver,
@@ -361,6 +367,7 @@ export function useAgent(
 			agentSession.releaseSession,
 			agentSession.restartForReload,
 			agentSession.markDetached,
+			agentSession.rearmPicks,
 			agentSession.unbindSessionId,
 			reloadSession,
 			cancelOperation,
@@ -383,6 +390,7 @@ export function useAgent(
 			agentMessages.clearError,
 			agentMessages.setIgnoreUpdates,
 			agentMessages.endTurnForDetach,
+			agentMessages.clearTurnFailureBanner,
 			agentMessages.appendSystemNote,
 			agentMessages.setSenderLabelResolver,
 			agentMessages.setHelperTitleResolver,

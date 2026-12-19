@@ -1,5 +1,5 @@
 import { findSessionRecord } from "../utils/session-record-key";
-import type { SpawnedBy } from "../types/tab";
+import type { ReleaseCause, SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
 import { HelperTray } from "./HelperTray";
 import { resolveHelperChatSessionId } from "../resolvers/helper-tray";
@@ -231,7 +231,8 @@ import {
 	type SlashCommand,
 	type TeardownCause,
 } from "../types/session";
-import type { AttachChange, DetachCause } from "../acp/acp-client";
+import type { AttachChange, DetachCause, OwnProcessExit } from "../acp/acp-client";
+import { decideOwnExitStep, type OwnExitStep } from "../resolvers/own-process-exit";
 import type { SystemNoteKind } from "../types/chat";
 import { checkAgentUpdate } from "../services/update-checker";
 
@@ -586,8 +587,10 @@ export interface HelperDetachPorts {
 	retired: () => boolean;
 	/** End the tab's own live prompted turn; true when one was live. */
 	endTurn: (cause: TeardownCause) => boolean;
-	/** `useLazySession.detach()`. */
-	lazyDetach: () => void;
+	/** `useLazySession.detach(cause)`. */
+	lazyDetach: (cause?: ReleaseCause) => void;
+	/** I478: `useAgentSession.rearmPicks()`, so the reconnect keeps the tab's picks. */
+	rearmPicks: () => void;
 	appendRow: (noteKind: SystemNoteKind, text: string) => void;
 	/** The queue's `respawn` event: a held message becomes an editable draft. */
 	releaseHeldMessage: () => void;
@@ -631,15 +634,75 @@ export function runHelperDetach(
 ): void {
 	if (change.cause === "dropped") return;
 	if (ports.retired()) {
-		ports.lazyDetach();
+		ports.lazyDetach("ended");
 		return;
 	}
+	// I478: the reconnect comes back in the tab's own picks (I325).
+	ports.rearmPicks();
 	ports.endTurn(change.cause);
-	ports.lazyDetach();
+	ports.lazyDetach("ended");
 	ports.appendRow("detached", helperDetachRowText(change, ports.chatName));
 	ports.releaseHeldMessage();
 	ports.holdReconnect();
 	ports.commitAfterRender();
+}
+
+/** What the panel's own-process-exit step drives (I478). Ports, so the order is testable. */
+export interface OwnProcessExitPorts {
+	/** The client belongs to a closed tab or an unloaded plugin. */
+	retired: () => boolean;
+	/** `useLazySession.isAcquiring()`. */
+	acquiring: () => boolean;
+	rearmPicks: () => void;
+	/** End the tab's own live prompted turn; true when one was live. */
+	endTurn: (cause: TeardownCause) => boolean;
+	/** `useAgentMessages.clearTurnFailureBanner()`. */
+	clearTurnFailureBanner: () => void;
+	lazyDetach: (cause?: ReleaseCause) => void;
+	appendRow: (noteKind: SystemNoteKind, text: string) => void;
+	releaseHeldMessage: () => void;
+	holdReconnect: () => void;
+	commitAfterRender: () => void;
+	/** The tab's current agent name, for the row. */
+	agentName: () => string;
+}
+
+/**
+ * I478: the tab's own agent process ended on its own. Mirrors the helper
+ * detach (§2 Detaching): the picks are re-armed, the live turn ends as
+ * failed, a banner the same exit caused is cleared, the lazy owner keeps the
+ * session ID (`released`, cause `ended`), one `process_ended` row is written
+ * unless the handler already wrote it, a held message becomes a draft and
+ * the next reconnect waits for the teardown. An exit during an acquisition
+ * is left to that acquisition ([[I478 fix plan – slice 1 spec]] §3–4).
+ */
+export function runOwnProcessExit(
+	exit: OwnProcessExit,
+	ports: OwnProcessExitPorts,
+): OwnExitStep {
+	const step = decideOwnExitStep({
+		retired: ports.retired(),
+		acquiring: ports.acquiring(),
+	});
+	if (step === "retiredDetach") {
+		ports.lazyDetach("ended");
+		return step;
+	}
+	if (step === "ignore") return step;
+	ports.rearmPicks();
+	ports.endTurn("exited");
+	ports.clearTurnFailureBanner();
+	ports.lazyDetach("ended");
+	if (!exit.ownProcessEndedRowWritten) {
+		ports.appendRow(
+			"process_ended",
+			t("chat.messages.processEnded", { agent: ports.agentName() }),
+		);
+	}
+	ports.releaseHeldMessage();
+	ports.holdReconnect();
+	ports.commitAfterRender();
+	return step;
 }
 
 /** The detach row's words: a helper's, or (§8, I431) a joined chat's. */
@@ -3355,6 +3418,7 @@ export function ChatPanel({
 			retired: () => acpClient.isRetired(),
 			endTurn: agent.endTurnForDetach,
 			lazyDetach: lazySession.detach,
+			rearmPicks: agent.rearmPicks,
 			appendRow: agent.appendSystemNote,
 			releaseHeldMessage: () => queue.dispatch({ type: "respawn" }),
 			holdReconnect: () =>
@@ -3363,6 +3427,28 @@ export function ChatPanel({
 			chatName: chatNames.nameOf,
 		});
 	};
+	// I478: this tab's own agent process ended on its own.
+	const ownProcessExitRef = useRef<(exit: OwnProcessExit) => void>(() => {});
+	ownProcessExitRef.current = (exit) => {
+		runOwnProcessExit(exit, {
+			retired: () => acpClient.isRetired(),
+			acquiring: lazySession.isAcquiring,
+			rearmPicks: agent.rearmPicks,
+			endTurn: agent.endTurnForDetach,
+			clearTurnFailureBanner: agent.clearTurnFailureBanner,
+			lazyDetach: lazySession.detach,
+			appendRow: agent.appendSystemNote,
+			releaseHeldMessage: () => queue.dispatch({ type: "respawn" }),
+			holdReconnect: () =>
+				releaseGateRef.current.hold(acpClient.whenTornDown()),
+			commitAfterRender: () => setDetachCommitSeq((n) => n + 1),
+			agentName: () => agent.session.agentDisplayName,
+		});
+	};
+	useEffect(() => {
+		if (typeof acpClient.onOwnProcessExited !== "function") return;
+		return acpClient.onOwnProcessExited((exit) => ownProcessExitRef.current(exit));
+	}, [acpClient]);
 	// b3 §2 step 6: a request for this helper waits in the parent's area.
 	const [helperWaitsInParent, setHelperWaitsInParent] = useState(false);
 	useEffect(() => {
@@ -3620,6 +3706,8 @@ export function ChatPanel({
 		// I316: a failed turn whose banner is still up reads "Last message
 		// failed", not "Ready".
 		hasFailedTurnBanner: hasFailedTurnBanner(agent.lastTurnEnd, errorInfo),
+		// I478: a tab released because its process ended reads "Not connected".
+		releaseCause: lazySession.releaseCause,
 	});
 	useEffect(() => {
 		onStateChangeRef.current?.(tabState);
