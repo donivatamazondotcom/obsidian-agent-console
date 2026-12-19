@@ -73,7 +73,7 @@ describe("I209 useLazySession.release", () => {
 			result.current.onSendClick("hello");
 			await Promise.resolve();
 		});
-		expect(options.loadExistingSession).toHaveBeenCalledWith("s1");
+		expect(options.loadExistingSession).toHaveBeenCalledWith("s1", expect.any(Function));
 		expect(options.acquireNewSession).toHaveBeenCalledTimes(1); // mount only
 		expect(result.current.state).toBe("ready");
 		expect(result.current.sessionId).toBe("s1");
@@ -94,7 +94,7 @@ describe("I209 useLazySession.release", () => {
 				vi.advanceTimersByTime(200);
 				await Promise.resolve();
 			});
-			expect(options.loadExistingSession).toHaveBeenCalledWith("s1");
+			expect(options.loadExistingSession).toHaveBeenCalledWith("s1", expect.any(Function));
 			expect(result.current.state).toBe("ready");
 		} finally {
 			vi.useRealTimers();
@@ -214,7 +214,7 @@ describe("I209 released id survives a restart (mount → persist → remount)", 
 			second.result.current.onSendClick("back again");
 			await Promise.resolve();
 		});
-		expect(options.loadExistingSession).toHaveBeenCalledWith("s1");
+		expect(options.loadExistingSession).toHaveBeenCalledWith("s1", expect.any(Function));
 		expect(options.acquireNewSession).not.toHaveBeenCalled();
 		expect(second.result.current.sessionId).toBe("s1");
 	});
@@ -249,7 +249,7 @@ describe("I209 × I229: reload on a released tab", () => {
 			await result.current.reloadNow(run);
 		});
 		expect(run).not.toHaveBeenCalled();
-		expect(options.loadExistingSession).toHaveBeenCalledWith("s1");
+		expect(options.loadExistingSession).toHaveBeenCalledWith("s1", expect.any(Function));
 		expect(result.current.state).toBe("ready");
 		expect(result.current.sessionId).toBe("s1");
 	});

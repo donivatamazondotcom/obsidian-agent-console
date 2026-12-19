@@ -154,7 +154,7 @@ describe("I387 Rename with AI wakes an asleep tab", () => {
 			result = await runAiRename(deps);
 		});
 
-		expect(options.loadExistingSession).toHaveBeenCalledWith("s1");
+		expect(options.loadExistingSession).toHaveBeenCalledWith("s1", expect.any(Function));
 		expect(client.requestSideTitle).toHaveBeenCalledTimes(1);
 		expect(client.requestSideTitle).toHaveBeenCalledWith(
 			expect.stringContaining(buildTitleExcerpt(TRANSCRIPT) ?? "<none>"),
@@ -180,7 +180,7 @@ describe("I387 Rename with AI wakes an asleep tab", () => {
 			result = await runAiRename(deps);
 		});
 
-		expect(options.loadExistingSession).toHaveBeenCalledWith("restored-7");
+		expect(options.loadExistingSession).toHaveBeenCalledWith("restored-7", expect.any(Function));
 		expect(options.acquireNewSession).not.toHaveBeenCalled();
 		expect(client.requestSideTitle).toHaveBeenCalledTimes(1);
 		expect(result?.kind).toBe("title");
@@ -270,7 +270,7 @@ describe("I387 capabilities and content checks (no wasted wake)", () => {
 			result = await runAiRename(deps);
 		});
 
-		expect(options.loadExistingSession).toHaveBeenCalledWith("r1");
+		expect(options.loadExistingSession).toHaveBeenCalledWith("r1", expect.any(Function));
 		expect(result?.kind).toBe("title");
 	});
 

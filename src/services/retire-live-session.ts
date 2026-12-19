@@ -43,6 +43,28 @@ export interface SessionRetirementPort {
 	 * respawn the decision would have chosen.
 	 */
 	hasLinkedHelpers?: () => boolean;
+	/**
+	 * I470: the tab's client holds a session now (`clientHoldsSessionToRetire`).
+	 * Read at the retire step, so a load started or a session bound while a
+	 * confirm was open turns a `none` into a respawn.
+	 */
+	holdsSession?: () => boolean;
+}
+
+/** The AcpClient surface `clientHoldsSessionToRetire` reads. */
+export interface HoldsSessionClient {
+	isAttached: () => boolean;
+	getSessionId: () => string | null;
+}
+
+/**
+ * I470: an unattached client that names a session (bound, loading, or left
+ * by a failed load) still has it on its process. An attached tab's helper
+ * branch has dropped the attachment and forgotten the helper ID by the
+ * retire step, so it reads false.
+ */
+export function clientHoldsSessionToRetire(client: HoldsSessionClient): boolean {
+	return !client.isAttached() && client.getSessionId() !== null;
 }
 
 export type SessionRetirementOutcome =
@@ -63,6 +85,11 @@ export async function retireLiveSession(
 	}
 	switch (retire) {
 		case "none":
+			// I470: decided with nothing held; something got loaded since.
+			if (port.holdsSession?.() === true) {
+				await respawnCountingHelpers(port);
+				return "respawned";
+			}
 			return "none";
 		case "respawn":
 			await respawnCountingHelpers(port);

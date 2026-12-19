@@ -182,12 +182,12 @@ describe("I259 — New chat and agent switch on an empty tab", () => {
 		expect(log).toContain("session/delete sess_1");
 	});
 
-	it("agent switch (retire none) deletes on the old process before the switch", async () => {
+	it("agent switch deletes on the old process, then closes there (I470)", async () => {
 		const { client, log } = makeAgent("v3");
 		const { sessionId } = await client.newSession("/tmp");
 		const tab = mountTab(client, { sessionId });
 		await act(() => newChat(tab, client, "claude-code-acp"));
-		expect(log).toEqual(["session/new", "session/delete sess_1"]);
+		expect(log).toEqual(["session/new", "session/delete sess_1", "session/close sess_1"]);
 	});
 
 	it("Kiro V2 (no delete): New chat never sends session/delete", async () => {

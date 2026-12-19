@@ -136,7 +136,7 @@ describe("useLazySession: a keystroke retries a failed attached load (T28e)", ()
 				await vi.runAllTimersAsync();
 			});
 			expect(loadExistingSession).toHaveBeenCalledTimes(2);
-			expect(loadExistingSession).toHaveBeenLastCalledWith("H");
+			expect(loadExistingSession).toHaveBeenLastCalledWith("H", expect.any(Function));
 			expect(options.acquireNewSession).not.toHaveBeenCalled();
 			expect(result.current.sessionId).toBe("H");
 		} finally {

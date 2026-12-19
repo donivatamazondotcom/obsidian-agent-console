@@ -15,6 +15,8 @@ import type { SessionFallbackReason } from "./session-engine";
  * - `attached`: a helper tab's attached client refused the load
  *   (`AttachedSessionError`, [[Agent-Spawned Sessions]] §2 Failed
  *   acquisition). The parent's process still runs the helper.
+ * - `superseded`: a reset replaced the acquisition before it finished
+ *   (I470). It sent or bound nothing more; never fall back.
  */
 export type RestoreFailureKind =
 	| "initialize"
@@ -23,7 +25,8 @@ export type RestoreFailureKind =
 	| "engine-changed"
 	| "engine-changed-old-cli"
 	| "transport"
-	| "attached";
+	| "attached"
+	| "superseded";
 
 export type RestoreFailureDecision =
 	/** Nothing local to carry over and the agent doesn't have it. */
@@ -62,6 +65,10 @@ export function decideRestoreFailure(input: {
 	switch (input.failure) {
 		case "attached":
 			return { kind: "attached" };
+		case "superseded":
+			// I470: the owner decides only while current, so this is a
+			// backstop; a superseded acquisition never falls back.
+			return { kind: "connect-failed" };
 		case "engine-changed":
 		case "engine-changed-old-cli":
 			// The session still exists on the other engine: always fall back.

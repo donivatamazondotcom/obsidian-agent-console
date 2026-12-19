@@ -197,10 +197,11 @@ describe("T9c §7: forced respawn while any helper is linked", () => {
 		expect(
 			decideSessionIntent({ ...base, intent: "switch-agent", requestedAgentId: "claude", hasLinkedHelpers: true }),
 		).toEqual({ kind: "recreate-lazy", agentId: "claude", retire: "respawn" });
+		// I470: without helpers a switch retires like New chat.
 		expect(decideSessionIntent({ ...base, intent: "switch-agent", requestedAgentId: "claude" })).toEqual({
 			kind: "recreate-lazy",
 			agentId: "claude",
-			retire: "none",
+			retire: "close",
 		});
 	});
 

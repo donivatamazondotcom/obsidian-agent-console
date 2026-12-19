@@ -96,7 +96,7 @@ describe("I292 restored tab icon", () => {
 				resolveLoad({ ok: true, sessionId: "restored-1" });
 				await Promise.resolve();
 			});
-			expect(options.loadExistingSession).toHaveBeenCalledWith("restored-1");
+			expect(options.loadExistingSession).toHaveBeenCalledWith("restored-1", expect.any(Function));
 			expect(options.acquireNewSession).not.toHaveBeenCalled();
 			expect(result.current.state).toBe("ready");
 			expect(result.current.sessionId).toBe("restored-1");

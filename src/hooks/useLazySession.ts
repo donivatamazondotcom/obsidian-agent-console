@@ -130,9 +130,15 @@ export interface UseLazySessionOptions {
 	/** Acquire a brand-new session. Wraps `acpClient.newSession(cwd)`. */
 	acquireNewSession: () => Promise<SessionAcquisitionResult>;
 
-	/** Resume an existing session. Wraps `acpClient.loadSession(id, cwd)`. */
+	/**
+	 * Resume an existing session. Wraps `acpClient.loadSession(id, cwd)`.
+	 * I470: `stillCurrent()` turns false once a reset (or a detach)
+	 * superseded this acquisition; the consumer then sends, binds and shows
+	 * nothing more and returns `superseded`.
+	 */
 	loadExistingSession: (
 		sessionId: string,
+		stillCurrent: () => boolean,
 	) => Promise<SessionAcquisitionResult>;
 
 	/**
@@ -436,6 +442,13 @@ export interface UseLazySessionApi {
 	 */
 	isAcquisitionPending: () => boolean;
 	/**
+	 * I470: the kept-ID load is in flight (still at the release gate, in
+	 * `initialize()`, or loading). False during the typing debounce, a fresh
+	 * tab's first `session/new`, a fork, and a restore's fallback
+	 * `session/new`. Read by New chat's dispatcher (`reconnectInFlight`).
+	 */
+	isReconnecting: () => boolean;
+	/**
 	 * D3: the agent can't start (an eager initialize failed for a known
 	 * reason). Moves a tab with no session and no acquisition in flight to
 	 * `error`, so it stops reading as "Send a message to connect". A send
@@ -566,6 +579,8 @@ export function useLazySession(
 	// Imperative state (read inside async callbacks; refs avoid stale closures).
 	const debounceTimerRef = useRef<number | null>(null);
 	const isAcquiringRef = useRef(false);
+	// I470: true only around the kept-ID load (`isReconnecting`).
+	const keptLoadInFlightRef = useRef(false);
 	// The in-flight acquisition's own outcome (I387), set with isAcquiringRef
 	// by fireAcquisition and reloadNow's bound path, cleared when that same
 	// promise settles. The promise always settles (`superseded` on a reset),
@@ -729,7 +744,14 @@ export function useLazySession(
 				if (result.lossy) fallback = "unavailable";
 			}
 		} else if (restoredId) {
-			result = await loadExistingSessionRef.current(restoredId);
+			keptLoadInFlightRef.current = true;
+			try {
+				result = await loadExistingSessionRef.current(restoredId, stillCurrent);
+			} finally {
+				// I470: a superseded load that answers late must not clear a
+				// newer load's flag; reset and detach cleared it already.
+				if (stillCurrent()) keptLoadInFlightRef.current = false;
+			}
 			const decision =
 				!result.ok && stillCurrent()
 					? decideRestoreFailure({
@@ -950,7 +972,11 @@ export function useLazySession(
 			window.clearTimeout(debounceTimerRef.current);
 			debounceTimerRef.current = null;
 		}
+		// I470: a superseded load's own cleanup can come seconds late (its
+		// process is ending), so release its replay suppression now.
+		const wasAcquiring = isAcquiringRef.current;
 		isAcquiringRef.current = false;
+		keptLoadInFlightRef.current = false;
 		inFlightRef.current = null;
 		// Supersede any in-flight acquisition so its resolve is discarded
 		// instead of binding a session from before this reset (I175).
@@ -965,6 +991,7 @@ export function useLazySession(
 		setFallbackReason(null);
 		setSessionGone(false);
 		tabStateRef.current.reset();
+		if (wasAcquiring) onAcquisitionSupersededRef.current?.();
 		onResetRef.current?.();
 	}, []);
 
@@ -999,6 +1026,11 @@ export function useLazySession(
 
 	const isAcquisitionPending = useCallback(
 		() => isAcquiringRef.current || debounceTimerRef.current !== null,
+		[],
+	);
+
+	const isReconnecting = useCallback(
+		() => isAcquiringRef.current && keptLoadInFlightRef.current,
 		[],
 	);
 
@@ -1046,6 +1078,7 @@ export function useLazySession(
 		}
 		const wasAcquiring = isAcquiringRef.current;
 		isAcquiringRef.current = false;
+		keptLoadInFlightRef.current = false;
 		inFlightRef.current = null;
 		adoptInFlightRef.current = null;
 		acquisitionGenerationRef.current += 1;
@@ -1323,6 +1356,7 @@ export function useLazySession(
 		detach,
 		wakeNow,
 		isAcquisitionPending,
+		isReconnecting,
 		markConnectFailed,
 		// Expose state machine transitions for busy/permission — driven
 		// by ChatPanel in response to agent events (isSending,

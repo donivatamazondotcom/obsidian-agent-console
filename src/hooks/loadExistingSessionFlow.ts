@@ -60,6 +60,37 @@ export interface LoadExistingSessionFlowArgs {
 	loadSession: (sessionId: string, cwd: string) => Promise<SessionResult>;
 	onLoaded: (result: SessionResult) => void;
 	setIgnoreUpdates: (ignore: boolean) => void;
+	/**
+	 * I470: false once a reset superseded this acquisition. The flow then
+	 * binds nothing, returns `superseded`, and leaves replay suppression to
+	 * the lazy owner (which releases it at the reset). Missing → current.
+	 */
+	stillCurrent?: () => boolean;
+}
+
+/**
+ * I470: whether a finished agent start may put its capabilities and agent
+ * info on the tab. A current start always may. A start a reset superseded
+ * may only when it started the agent the tab runs now (a same-agent pick
+ * cleared them and nothing else will re-apply them before a session);
+ * never for another agent (a switch cleared them for the new one).
+ */
+export function appliesInitCapabilities(input: {
+	stillCurrent?: () => boolean;
+	startedAgentId: string | null;
+	tabAgentId: string;
+}): boolean {
+	if (input.stillCurrent?.() ?? true) return true;
+	return input.startedAgentId !== null && input.startedAgentId === input.tabAgentId;
+}
+
+/** I470: the result of an acquisition a reset replaced. */
+function supersededResult(sessionId: string): SessionAcquisitionResult {
+	return {
+		ok: false,
+		failure: "superseded",
+		error: new Error(`Reconnect of ${sessionId} superseded by a reset`),
+	};
 }
 
 /**
@@ -76,9 +107,11 @@ export async function loadExistingSessionFlow(
 	const { sessionId, cwd, haveLocalHistory, loadSession, onLoaded, setIgnoreUpdates } =
 		args;
 	const hasLocalRecord = args.hasLocalRecord ?? true;
+	const current = () => args.stillCurrent?.() ?? true;
 	if (haveLocalHistory) setIgnoreUpdates(true);
 	try {
 		const result = await loadSession(sessionId, cwd);
+		if (!current()) return supersededResult(sessionId);
 		// I264: Kiro V3 "loads" an id it never had as an empty session. With a
 		// transcript on screen, no replay means the agent doesn't have this
 		// chat: fail, so the owner starts a new session with the transcript.
@@ -99,13 +132,16 @@ export async function loadExistingSessionFlow(
 		onLoaded(result);
 		return { ok: true, sessionId: result.sessionId };
 	} catch (err) {
+		if (!current()) return supersededResult(sessionId);
 		return {
 			ok: false,
 			error: err instanceof Error ? err : new Error(String(err)),
 			failure: classifyRestoreError(err),
 		};
 	} finally {
-		if (haveLocalHistory) setIgnoreUpdates(false);
+		// I470: a superseded load's late cleanup must not end a newer load's
+		// suppression; the owner released it at the reset.
+		if (haveLocalHistory && current()) setIgnoreUpdates(false);
 	}
 }
 
@@ -194,6 +230,13 @@ export interface ReconnectExistingSessionArgs {
 	 * it only to agents that take it; an attached helper's load never does.
 	 */
 	systemPrompt?: string;
+	/**
+	 * I470: false once a reset superseded this reconnect. Checked after every
+	 * await: a superseded reconnect sends no load or resume, calls no
+	 * `onLoaded`, shows no helper record, and returns `superseded`.
+	 * Missing → current.
+	 */
+	stillCurrent?: () => boolean;
 }
 
 /** b3 §2: a not-live helper's record, loaded from the engine. */
@@ -236,7 +279,11 @@ export async function reconnectExistingSession(
 		haveLocalHistory: () => false,
 		expectsConversation: helper.held.length > 0,
 	});
-	if (!result.ok && helper.held.length > 0) helper.showRecord(helper.held);
+	// I470: after a reset the screen is the new chat's.
+	const current = args.stillCurrent?.() ?? true;
+	if (!result.ok && result.failure !== "superseded" && current && helper.held.length > 0) {
+		helper.showRecord(helper.held);
+	}
 	return result;
 }
 
@@ -244,11 +291,13 @@ async function reconnectInner(
 	args: ReconnectExistingSessionArgs & { expectsConversation?: boolean },
 ): Promise<SessionAcquisitionResult> {
 	const { sessionId, cwd, client } = args;
+	const current = () => args.stillCurrent?.() ?? true;
 	args.onAttemptStart?.();
 	if (!client.isInitialized()) {
 		try {
 			await args.initialize();
 		} catch (err) {
+			if (!current()) return supersededResult(sessionId);
 			return {
 				ok: false,
 				error: err instanceof Error ? err : new Error(String(err)),
@@ -256,6 +305,8 @@ async function reconnectInner(
 			};
 		}
 	}
+	// I470: a reset while the agent started: send nothing.
+	if (!current()) return supersededResult(sessionId);
 	// §2 Adopt: the helper is already live on the parent's process. Its load
 	// sends nothing and replays nothing, so there is no replay to suppress,
 	// no resume, and no engine to compare (the parent's engine runs it).
@@ -266,9 +317,11 @@ async function reconnectInner(
 		if (forLoad) args.onAttachedReplay?.();
 		try {
 			const result = await client.loadSession(sessionId, cwd);
+			if (!current()) return supersededResult(sessionId);
 			args.onLoaded(result);
 			return { ok: true, sessionId: result.sessionId };
 		} catch (err) {
+			if (!current()) return supersededResult(sessionId);
 			return {
 				ok: false,
 				error: err instanceof Error ? err : new Error(String(err)),
@@ -308,9 +361,12 @@ async function reconnectInner(
 			const result = lifecycle
 				? await client.resumeSession(sessionId, cwd, lifecycle)
 				: await client.resumeSession(sessionId, cwd);
+			if (!current()) return supersededResult(sessionId);
 			args.onLoaded(result);
 			return { ok: true, sessionId: result.sessionId };
 		} catch (err) {
+			// I470: no fallback load once a reset replaced this reconnect.
+			if (!current()) return supersededResult(sessionId);
 			args.onResumeError?.(err);
 		}
 	}
@@ -325,5 +381,6 @@ async function reconnectInner(
 			lifecycle ? client.loadSession(id, c, lifecycle) : client.loadSession(id, c),
 		onLoaded: args.onLoaded,
 		setIgnoreUpdates: args.setIgnoreUpdates,
+		stillCurrent: args.stillCurrent,
 	});
 }

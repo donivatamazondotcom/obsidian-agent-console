@@ -171,6 +171,24 @@ export interface DecideSessionIntentParams {
 	 * for a helper's reply to wake unseen. Missing means none.
 	 */
 	hasLinkedHelpers?: boolean;
+	/**
+	 * I470: the tab's client names a session (`AcpClient.getSessionId() !==
+	 * null`) though none may be bound: true while a load or resume is in
+	 * flight, and after one failed (the ID is pre-assigned before the
+	 * request). Such a tab still has that session loaded on its process, so
+	 * a reset retires it, and it is never an idle empty no-op. Missing means
+	 * false.
+	 */
+	clientHoldsSession?: boolean;
+	/**
+	 * I470: the tab's kept-ID load is in flight, still at the release gate
+	 * or in `initialize()` (`useLazySession.isReconnecting()`). New chat
+	 * and a same-agent pick then reset instead of a no-op, so the reconnect
+	 * is superseded before it loads. Not part of the retire rule: nothing
+	 * is loaded yet. Only New chat's dispatcher passes it. Missing means
+	 * false.
+	 */
+	reconnectInFlight?: boolean;
 }
 
 /**
@@ -193,23 +211,36 @@ export function decideSessionIntent(
 		closesSessions,
 		attached = false,
 		hasLinkedHelpers = false,
+		clientHoldsSession = false,
+		reconnectInFlight = false,
 	} = params;
 
 	const targetAgent = requestedAgentId || currentAgentId;
 	const isSwitch = targetAgent !== currentAgentId;
 	// An attached tab with an adopt in flight has no session yet, but it is
 	// not an idle tab: it runs the helper.
-	const isIdleEmpty = !attached && !hasSession && messageCount === 0;
-	// I210: a recreate on the SAME process must not leave the old session
-	// running. A different agent needs nothing here — initialize() replaces
-	// the process when the agent id changes.
-	// §7: with a linked helper, end the process whatever the agent can do.
+	// I470: a tab whose client holds a session, or whose kept-ID load is
+	// still starting, is not idle: a reset must supersede it.
+	const isIdleEmpty =
+		!attached &&
+		!hasSession &&
+		messageCount === 0 &&
+		!clientHoldsSession &&
+		!reconnectInFlight;
+	// I210: a recreate must not leave the old session loaded on the old
+	// process. I470: an agent switch retires it the same way (close, else
+	// respawn), because the old process runs until the new agent's first
+	// send and would keep it loaded there. With no bound session but one
+	// held by the client (a load in flight or failed), only a respawn ends
+	// it. §7: with a linked helper, end the process whatever the agent can do.
 	const retire: SessionRetirement = attached
 		? "none"
 		: hasLinkedHelpers
 			? "respawn"
-			: !hasSession || isSwitch
-				? "none"
+			: !hasSession
+				? clientHoldsSession
+					? "respawn"
+					: "none"
 				: closesSessions
 					? "close"
 					: "respawn";

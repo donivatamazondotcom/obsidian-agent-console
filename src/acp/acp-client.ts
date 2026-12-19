@@ -1843,6 +1843,7 @@ export class AcpClient {
 		method: string,
 		text: string | undefined,
 		send: (extra: { systemPrompt?: acp.SystemPrompt }) => Promise<T>,
+		stillWanted?: () => boolean,
 	): Promise<{ response: T; systemPromptSent: boolean }> {
 		const offer =
 			!!text && this.takesSystemPrompt() && !this.systemPromptRejected;
@@ -1858,6 +1859,8 @@ export class AcpClient {
 		} catch (error) {
 			if (!isSystemPromptRejection(error)) throw error;
 			this.systemPromptRejected = true;
+			// I470: a load or resume the client moved on from sends nothing more.
+			if (stillWanted && !stillWanted()) throw error;
 			this.logger.warn(
 				`[I459] ${method} refused systemPrompt; retrying without it for this connection:`,
 				error,
@@ -2769,6 +2772,7 @@ export class AcpClient {
 						mcpServers: [],
 						...extra,
 					}),
+				() => this.currentSessionId === sessionId,
 			).finally(() => {
 				replayedConversationUpdates =
 					this.handler.endReplayCount(sessionId, replayGeneration);
@@ -2782,7 +2786,11 @@ export class AcpClient {
 				replayedConversationUpdates,
 				systemPromptSent,
 			};
-			this.currentSessionId = result.sessionId;
+			// I470: only while nothing moved the client on during the load (a
+			// reset's forget, a disconnect, a close, a newer session/new).
+			if (this.currentSessionId === sessionId) {
+				this.currentSessionId = result.sessionId;
+			}
 			return result;
 		} catch (error) {
 			this.logger.error("Load Session Error:", error);
@@ -2883,6 +2891,7 @@ export class AcpClient {
 						mcpServers: [],
 						...extra,
 					}),
+				() => this.currentSessionId === sessionId,
 			);
 
 			this.logger.log(`Session resumed: ${sessionId}`);
@@ -2890,7 +2899,10 @@ export class AcpClient {
 				...AcpTypeConverter.toSessionResult(sessionId, response),
 				systemPromptSent,
 			};
-			this.currentSessionId = result.sessionId;
+			// I470: as in loadSession, a stale answer doesn't rebind.
+			if (this.currentSessionId === sessionId) {
+				this.currentSessionId = result.sessionId;
+			}
 			return result;
 		} catch (error) {
 			this.logger.error("Resume Session Error:", error);
