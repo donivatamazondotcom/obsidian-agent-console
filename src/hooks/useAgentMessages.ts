@@ -60,6 +60,7 @@ import {
 	applyTurnEnd,
 	appendNotifyRow,
 	createSystemNote,
+	createWorkingHereNote,
 } from "../services/message-state";
 import { TitleHeadBuffer } from "../utils/titleMarker";
 import { GAP_STAMP_THRESHOLD_MS } from "../utils/time-fields";
@@ -869,10 +870,10 @@ export function useAgentMessages(
 				const name = lookups
 					? deriveSenderLabel(update.workingSessionId, lookups, "")
 					: (update.title ?? shortSessionId(update.workingSessionId));
-				const row = createSystemNote(
+				const row = createWorkingHereNote(
 					update.rowId,
-					"session_working_here",
-					t("chat.messages.sessionWorkingHere", { name }),
+					update.workingSessionId,
+					name,
 					update.arrivedAt ?? Date.now(),
 				);
 				setMessages((prev) => [...prev, row]);

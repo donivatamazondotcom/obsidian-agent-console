@@ -137,6 +137,36 @@ export function useSessionHeld(plugin: SessionHolderLookup, sessionId: string): 
 	return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
+/** I420 part 1 §4: a saved record can open `sessionId`, re-read on settings changes. */
+export function useSessionSaved(ports: HelperLinkPorts | null, sessionId: string): boolean {
+	const subscribe = ports?.subscribe ?? NO_SUBSCRIBE;
+	const snapshot = useCallback(
+		() => sessionId !== "" && ports?.canOpenSession?.(sessionId) === true,
+		[ports, sessionId],
+	);
+	return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+/**
+ * I420 part 1 §4: reveal the tab that holds `sessionId` anywhere, else open
+ * its saved record in the clicking tab's view (which joins the process that
+ * keeps it, §2), else say the chat isn't open in a tab.
+ */
+export function revealOrOpenSession(
+	sessionId: string,
+	deps: {
+		findSessionHolder(id: string): { reveal(): void } | null;
+		hasRecord(id: string): boolean;
+		open(id: string): void;
+		notice(): void;
+	},
+): void {
+	const holder = deps.findSessionHolder(sessionId);
+	if (holder) holder.reveal();
+	else if (deps.hasRecord(sessionId)) deps.open(sessionId);
+	else deps.notice();
+}
+
 /**
  * I422: reveal the tab holding `sessionId` (the §1 holder lookup, read on
  * click), or say the chat isn't open in a tab.

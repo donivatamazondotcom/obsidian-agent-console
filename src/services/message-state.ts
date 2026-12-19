@@ -20,6 +20,7 @@ import type { SessionUpdate } from "../types/session";
 import { stripInjectedPromptText } from "./message-sender";
 import { GAP_STAMP_THRESHOLD_MS } from "../utils/time-fields";
 import { isPassThroughRow } from "../resolvers/notify-row";
+import { t } from "../i18n";
 
 // ============================================================================
 // Types
@@ -845,6 +846,35 @@ export function createSystemNote(
 		id,
 		role: "system",
 		content: [{ type: "system_note", noteKind, text }],
+		timestamp: new Date(at),
+		sentAt: at,
+	};
+}
+
+/**
+ * b3 §8 working row ("Session ‹name› is working in this tab's Kiro
+ * process."). I420 part 1 §4: `text` keeps the full sentence (export and
+ * older builds read it); the session's ID and the name written into it are
+ * stored too, so the row can make the name a link.
+ */
+export function createWorkingHereNote(
+	id: string,
+	workingSessionId: string,
+	label: string,
+	at: number,
+): ChatMessage {
+	return {
+		id,
+		role: "system",
+		content: [
+			{
+				type: "system_note",
+				noteKind: "session_working_here",
+				text: t("chat.messages.sessionWorkingHere", { name: label }),
+				helperSessionId: workingSessionId,
+				helperLabel: label,
+			},
+		],
 		timestamp: new Date(at),
 		sentAt: at,
 	};

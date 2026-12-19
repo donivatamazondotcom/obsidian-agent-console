@@ -43,7 +43,10 @@ import type {
 	ChatViewType,
 	SessionHolder,
 	HelperParent,
+	SessionKeeper,
 } from "../services/view-registry";
+import { decideReopenJoin } from "../resolvers/reopen-join";
+import type { KeptFacts } from "../resolvers/reopen-join";
 import * as React from "react";
 const { useEffect, useMemo, useCallback, useRef, useState } = React;
 import { createRoot, Root } from "react-dom/client";
@@ -438,6 +441,32 @@ export function runLiveHelperOpen(
 }
 
 /**
+ * I420 part 1 §2: a tab just reopened for `sessionId` joins the Kiro
+ * process that keeps the chat's woken turn ([[I420 closed-chat woken turn –
+ * spec]]). Both reopen paths run it right after creating the tab, before
+ * its panel mounts. Returns whether it attached.
+ */
+export function runReopenJoin(
+	sessionId: string,
+	payloadHasHelperLoad: boolean,
+	ports: {
+		findSessionHolder: (id: string) => { tabId: string } | null;
+		findSessionKeeper: (id: string) => SessionKeeper | null;
+		attach: (keeper: SessionKeeper) => void;
+	},
+): boolean {
+	const decision = decideReopenJoin({
+		mode: "restore",
+		holderTabId: ports.findSessionHolder(sessionId)?.tabId ?? null,
+		keeper: ports.findSessionKeeper(sessionId),
+		payloadHasHelperLoad,
+	});
+	if (decision.kind !== "join") return false;
+	ports.attach(decision.keeper);
+	return true;
+}
+
+/**
  * b3 §2 "Opening a helper that isn't live": the restore payload for a
  * record. A stale helper record mounts with an empty transcript and its
  * messages held as the fallback (`helperLoad`), so the tab acquires at once
@@ -471,6 +500,42 @@ export function planRestorePayload(input: {
 		messages: input.messages,
 		contextNotes: input.contextNotes,
 	};
+}
+
+/**
+ * I420 part 1 §2: the step both reopen paths run for their new tabs, in
+ * order: plan each restore payload once (outside any state updater), seed
+ * it, join the process that keeps the chat, then persist the tab's IDs,
+ * with that same plan's helper load deciding the join (D4).
+ */
+export function seedReopenedTabs(
+	tabs: ReadonlyArray<{
+		tabId: string;
+		sessionId: string;
+		recordId: string | null | undefined;
+		messages: ChatMessage[];
+		contextNotes: ContextNote[];
+		record: Pick<SavedSessionInfo, "helperOf" | "helperStale" | "helperSynced">;
+	}>,
+	ports: {
+		setPayload(tabId: string, plan: ReturnType<typeof planRestorePayload>): void;
+		persistIds(tabId: string, sessionId: string, recordId: string | null): void;
+		join(tabId: string, sessionId: string, payloadHasHelperLoad: boolean): void;
+	},
+): void {
+	const plans = tabs.map((t) =>
+		planRestorePayload({
+			sessionId: t.sessionId,
+			messages: t.messages,
+			contextNotes: t.contextNotes,
+			record: t.record,
+		}),
+	);
+	tabs.forEach((t, i) => ports.setPayload(t.tabId, plans[i]));
+	// The join comes before the IDs are persisted, so the holder check it
+	// makes can never count the new tab as already holding the chat.
+	tabs.forEach((t, i) => ports.join(t.tabId, t.sessionId, "helperLoad" in plans[i]));
+	tabs.forEach((t) => ports.persistIds(t.tabId, t.sessionId, t.recordId ?? null));
 }
 
 /**
@@ -847,6 +912,32 @@ function ChatComponent({
 			return client;
 		},
 		[plugin],
+	);
+
+	/**
+	 * I420 part 1 §2: a tab just reopened for `sessionId` joins the Kiro
+	 * process that keeps the chat's woken turn, before its panel mounts (as
+	 * `openHelperTab` attaches), so it shows the turn and starts no process
+	 * of its own. A stale helper record (`helperLoad`) never joins (D4).
+	 */
+	const joinKeeperOnReopen = useCallback(
+		(newTabId: string, sessionId: string, payloadHasHelperLoad: boolean) => {
+			runReopenJoin(sessionId, payloadHasHelperLoad, {
+				findSessionHolder: (id) => plugin.viewRegistry.findSessionHolder(id),
+				findSessionKeeper: (id) => plugin.viewRegistry.findSessionKeeper(id),
+				attach: (keeper) => {
+					void getOrCreateClient(newTabId)
+						.attach(keeper.client, sessionId, {
+							tabId: newTabId,
+							parentGeneration: keeper.generation,
+						})
+						.catch((err: unknown) =>
+							getLogger().warn("[ChatView] Reopen join failed:", err),
+						);
+				},
+			});
+		},
+		[plugin, getOrCreateClient],
 	);
 
 	const removeClient = useCallback(
@@ -1367,31 +1458,32 @@ function ChatComponent({
 			);
 			// Seed each new tab's restore payload so its ChatPanel rehydrates
 			// (idle-seed on arrival, I43/I61; reconnect on first keystroke).
-			setReopenPayload((prev) => {
-				const next = { ...prev };
-				// b3 §2: a stale helper record loads from the engine.
-				const saved = plugin.settingsService.getSavedSessions();
-				newIds.forEach((id, i) => {
-					next[id] = planRestorePayload({
-						sessionId: records[i].sessionId,
-						messages: loaded[i].messages ?? [],
-						contextNotes: loaded[i].contextNotes ?? [],
-						record:
-							findSessionRecord(saved, {
-								by: "sessionId",
-								id: records[i].sessionId,
-							}) ?? {},
-					});
-				});
-				return next;
-			});
-			// Persist the ids synchronously so the insert-driven save effect
+			// b3 §2: a stale helper record loads from the engine. I420 part 1
+			// §2: each tab joins the process that keeps its chat, and then its
+			// IDs are persisted synchronously so the insert-driven save effect
 			// captures them (getSessionIdForTab reads this ref until the tab reports).
-			newIds.forEach((id, i) => {
-				persistedSessionIdsRef.current.set(id, records[i].sessionId);
-				const recordId = records[i].recordId;
-				if (recordId) persistedRecordIdsRef.current.set(id, recordId);
-			});
+			const saved = plugin.settingsService.getSavedSessions();
+			seedReopenedTabs(
+				newIds.map((id, i) => ({
+					tabId: id,
+					sessionId: records[i].sessionId,
+					recordId: records[i].recordId,
+					messages: loaded[i].messages ?? [],
+					contextNotes: loaded[i].contextNotes ?? [],
+					record:
+						findSessionRecord(saved, { by: "sessionId", id: records[i].sessionId }) ??
+						{},
+				})),
+				{
+					setPayload: (tabId, plan) =>
+						setReopenPayload((prev) => ({ ...prev, [tabId]: plan })),
+					persistIds: (tabId, sessionId, recordId) => {
+						persistedSessionIdsRef.current.set(tabId, sessionId);
+						if (recordId) persistedRecordIdsRef.current.set(tabId, recordId);
+					},
+					join: joinKeeperOnReopen,
+				},
+			);
 		},
 		notifyEmpty: () => {
 			new Notice(t("notices.noRecentlyClosedSession"));
@@ -1981,6 +2073,31 @@ function ChatComponent({
 		return () => view.setHelperParentSource(null);
 	}, [view, openHelperTab]);
 
+	// I420 part 1 §1: this view's tabs whose own process keeps a closed chat.
+	useEffect(() => {
+		view.setSessionKeeperSource((sessionId) => {
+			const out: Array<{ keeper: SessionKeeper; kept: KeptFacts }> = [];
+			for (const tab of tabsRef.current) {
+				const client = acpClientsRef.current.get(tab.tabId);
+				const kept = client?.keepsSession(sessionId) ?? null;
+				if (!client || !kept) continue;
+				out.push({
+					keeper: {
+						viewId: view.viewId,
+						tabId: tab.tabId,
+						label: tab.label,
+						sessionId: client.getSessionId() ?? "",
+						generation: client.getProcessGeneration(),
+						client,
+					},
+					kept,
+				});
+			}
+			return out;
+		});
+		return () => view.setSessionKeeperSource(null);
+	}, [view]);
+
 	// b3 §1 (T34): a later engine title for a tab-less helper reaches its
 	// record from the view that owns the parent tab, keeping a rename and
 	// the record's place in Session History.
@@ -2159,29 +2276,38 @@ function ChatComponent({
 				}));
 			} else {
 				// Seed transcript + the session id so the tab loads it lazily on
-				// first send (and survives a later restart).
-				setReopenPayload((prev) => ({
-					...prev,
-					[newTabId]: {
-						// b3 §2: a stale helper record loads from the engine.
-						...planRestorePayload({
+				// first send (and survives a later restart). b3 §2: a stale helper
+				// record loads from the engine. I420 part 1 §2: then join the
+				// process that keeps the chat.
+				seedReopenedTabs(
+					[
+						{
+							tabId: newTabId,
 							sessionId: plan.sessionId,
+							recordId: plan.persistedRecordId,
 							messages: messages ?? [],
 							contextNotes: contextNotes ?? [],
 							record: saved ?? {},
-						}),
-						// I223: only a session with no local record needs the
-						// agent's title; a local record already has its own.
-						agentTitle: saved ? undefined : opts.agentTitle,
+						},
+					],
+					{
+						setPayload: (tabId, restorePlan) =>
+							setReopenPayload((prev) => ({
+								...prev,
+								[tabId]: {
+									...restorePlan,
+									// I223: only a session with no local record needs the
+									// agent's title; a local record already has its own.
+									agentTitle: saved ? undefined : opts.agentTitle,
+								},
+							})),
+						persistIds: (tabId, sessionId, recordId) => {
+							persistedSessionIdsRef.current.set(tabId, sessionId);
+							if (recordId) persistedRecordIdsRef.current.set(tabId, recordId);
+						},
+						join: joinKeeperOnReopen,
 					},
-				}));
-				persistedSessionIdsRef.current.set(newTabId, plan.sessionId);
-				if (plan.persistedRecordId) {
-					persistedRecordIdsRef.current.set(
-						newTabId,
-						plan.persistedRecordId,
-					);
-				}
+				);
 			}
 			return "opened";
 		},
@@ -2193,6 +2319,7 @@ function ChatComponent({
 			activeTab?.agentId,
 			plugin.settings.defaultAgentId,
 			persistenceStorage,
+			joinKeeperOnReopen,
 		],
 	);
 
@@ -3027,6 +3154,21 @@ export class ChatView extends ItemView implements IChatViewContainer {
 
 	findHelperParent(sessionId: string): HelperParent | null {
 		return this.helperParentSource?.(sessionId) ?? null;
+	}
+
+	private sessionKeeperSource:
+		| ((sessionId: string) => Array<{ keeper: SessionKeeper; kept: KeptFacts }>)
+		| null = null;
+
+	/** I420 part 1 §1 `findSessionKeepers`: registered by ChatComponent. */
+	setSessionKeeperSource(
+		fn: ((sessionId: string) => Array<{ keeper: SessionKeeper; kept: KeptFacts }>) | null,
+	): void {
+		this.sessionKeeperSource = fn;
+	}
+
+	findSessionKeepers(sessionId: string): Array<{ keeper: SessionKeeper; kept: KeptFacts }> {
+		return this.sessionKeeperSource?.(sessionId) ?? [];
 	}
 
 	private liveSessionIdsSource: (() => string[]) | null = null;

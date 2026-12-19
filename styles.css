@@ -2262,6 +2262,35 @@ button.agent-client-system-row-stop {
 	vertical-align: baseline;
 }
 
+/* I420 part 1 §4: the working session's name in the row opens that chat.
+ * A native button that reads as an inline link. */
+button.agent-client-system-row-link {
+	display: inline;
+	margin: 0;
+	padding: 0;
+	height: auto;
+	border: none;
+	background: none;
+	box-shadow: none;
+	font: inherit;
+	color: var(--text-accent);
+	text-decoration: underline;
+	cursor: pointer;
+	vertical-align: baseline;
+	/* A long chat name wraps with the sentence instead of overflowing. */
+	white-space: normal;
+	text-align: inherit;
+	overflow-wrap: anywhere;
+}
+button.agent-client-system-row-link:hover {
+	color: var(--text-accent-hover);
+}
+button.agent-client-system-row-link:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+	border-radius: var(--radius-s);
+}
+
 /* A blocked fork (helper tab) stays focusable but reads as inert. */
 .agent-client-session-history-fork-icon[aria-disabled="true"] {
 	opacity: 0.4;

@@ -162,6 +162,14 @@ export interface HelperLinkPorts {
 	helperTitle(sessionId: string): string;
 	/** The saved records' change subscription that `helperTitle` reads (b3 delta-2). */
 	subscribe: (listener: () => void) => () => void;
+	/**
+	 * I420 part 1 §4: reveal the tab holding a chat, else open its saved
+	 * record (joining the process that keeps it), else say it isn't open.
+	 * Optional: without it, rows fall back to `revealSessionTab`.
+	 */
+	revealOrOpenSession?: (sessionId: string) => void;
+	/** I420 part 1 §4: a saved record exists, so `revealOrOpenSession` can open it. */
+	canOpenSession?: (sessionId: string) => boolean;
 }
 
 export const HelperLinkContext = React.createContext<HelperLinkPorts | null>(null);

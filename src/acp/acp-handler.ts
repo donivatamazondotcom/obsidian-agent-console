@@ -346,6 +346,26 @@ export class AcpHandler {
 		return this.pendingQueue;
 	}
 
+	/**
+	 * I420 part 1 §1: this process keeps session `sessionId` for a closed
+	 * chat: a §8 working entry or queued items for it, and it isn't a linked
+	 * helper. `lastArrivedAt` is the newest queued item's arrival, else the
+	 * open turn's start, else 0.
+	 */
+	keepsSession(sessionId: string): { openTurn: boolean; lastArrivedAt: number } | null {
+		if (isLinked(this.helperRegistry, sessionId)) return null;
+		const queued = this.pendingQueue.items[sessionId] ?? [];
+		if (!this.workingHere.has(sessionId) && queued.length === 0) return null;
+		const tracked = this.helperRegistry.sessions[sessionId];
+		let lastArrivedAt = 0;
+		for (const it of queued) {
+			const at = (it.payload as { arrivedAt?: number }).arrivedAt ?? 0;
+			if (at > lastArrivedAt) lastArrivedAt = at;
+		}
+		if (lastArrivedAt === 0) lastArrivedAt = tracked?.turnStartedAt ?? 0;
+		return { openTurn: tracked?.currentTurnId != null, lastArrivedAt };
+	}
+
 	/** Register a listener for helper-session events. Returns an unsubscribe fn. */
 	onHelperEvent(callback: (event: HelperEvent) => void): () => void {
 		this.helperListeners.add(callback);
@@ -422,6 +442,19 @@ export class AcpHandler {
 	 */
 	routeReleased(sessionId: string): void {
 		if (isLinked(this.helperRegistry, sessionId) || this.routes.has(sessionId)) return;
+		// I420 part 1 §3: a row the joined tab took the Stop from gets it back
+		// while the turn still runs here.
+		const entry = this.workingHere.get(sessionId);
+		if (
+			entry &&
+			entry.rowId !== null &&
+			!entry.stoppable &&
+			this.helperRegistry.sessions[sessionId]?.currentTurnId != null
+		) {
+			entry.stoppable = true;
+			this.emitWorkingHere();
+			return;
+		}
 		this.settleUnshown(sessionId);
 	}
 
@@ -680,6 +713,31 @@ export class AcpHandler {
 		const taken = takePending(this.pendingQueue, sessionId);
 		this.pendingQueue = taken.queue;
 		route.acceptQueued(taken.items, taken.dropped);
+		this.workingRowRouted(sessionId);
+	}
+
+	/**
+	 * I420 part 1 §3: an unlinked session gained a route (a reopened chat
+	 * joined). Its working row loses its Stop, which the joined tab now
+	 * shows; a session with no entry gets an empty one, as a §8 holder
+	 * attach has, so a release mid-turn later writes a row.
+	 */
+	private workingRowRouted(sessionId: string): void {
+		if (isLinked(this.helperRegistry, sessionId)) return;
+		const entry = this.workingHere.get(sessionId);
+		if (!entry) {
+			const title = this.helperRegistry.sessions[sessionId]?.title?.trim() || null;
+			this.workingHere.set(sessionId, {
+				rowId: null,
+				stoppable: false,
+				label: title ?? shortSessionId(sessionId),
+			});
+			return;
+		}
+		if (entry.stoppable) {
+			entry.stoppable = false;
+			this.emitWorkingHere();
+		}
 	}
 
 	/** Remove a route, only when it belongs to the given handler. */
@@ -1221,7 +1279,12 @@ export class AcpHandler {
 					shown.stoppable = false;
 					this.emitWorkingHere();
 				}
-				if (shown.rowId !== null) this.workingHere.delete(sessionId);
+				// I420 part 1 §3: while a joined tab routes it, keep the entry
+				// (its row done) so a later release mid-turn writes a new row.
+				if (shown.rowId !== null) {
+					if (this.routes.has(sessionId)) shown.rowId = null;
+					else this.workingHere.delete(sessionId);
+				}
 			}
 			// A turn_end or a new turn_start can close spawns (§1 Working).
 			if (marker.type === "engine_turn") this.releaseHeld();
@@ -1462,9 +1525,16 @@ export class AcpHandler {
 						);
 					}
 				} else {
+					// I420 part 1 §1: tag turn markers for the cap's pinning.
+					const m = readEngineMarker(update);
+					const turnMarker =
+						m?.type === "engine_turn" ? (m.phase === "start" ? "start" : "end") : undefined;
 					this.enqueue(sessionId, {
 						kind: "update",
 						payload: { params, arrivedAt },
+						...(turnMarker && m?.type === "engine_turn"
+							? { turnMarker, ...(m.turnId ? { turnId: m.turnId } : {}) }
+							: {}),
 					});
 				}
 				return Promise.resolve();

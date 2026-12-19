@@ -11,6 +11,7 @@ import {
 	createHelperLinkPorts,
 	createHelperTitleRule,
 	createPanelChatNames,
+	revealOrOpenSession,
 } from "./helper-link-ports";
 import { HelperLinkContext, type HelperLinkPorts } from "./ToolCallBlock";
 import {
@@ -595,6 +596,17 @@ export interface HelperDetachPorts {
 	commitAfterRender: () => void;
 	/** I431: how this panel names another chat (`createPanelChatNames().nameOf`). */
 	chatName: (sessionId: string) => string;
+}
+
+/**
+ * I420 part 1 §5: the "weren't kept" row after an adopt whose queue dropped
+ * items. Only a helper tab says "helper"; a joined chat says "this turn".
+ */
+export function queueDroppedText(attachedAsHelper: boolean, count: number): string {
+	return t(
+		attachedAsHelper ? "chat.messages.helperQueueDropped" : "chat.messages.chatQueueDropped",
+		{ count },
+	);
 }
 
 /**
@@ -2259,7 +2271,8 @@ export function ChatPanel({
 		onQueueDropped: (count: number) =>
 			agent.appendSystemNote(
 				"queue_dropped",
-				t("chat.messages.helperQueueDropped", { count }),
+				// I420 part 1: a reopened chat that joined isn't a helper.
+				queueDroppedText(acpClient.isAttachedAsHelper(), count),
 			),
 		onAttachedFailure: () =>
 			agent.appendSystemNote(
@@ -4397,6 +4410,32 @@ export function ChatPanel({
 			}),
 		[plugin, acpClient],
 	);
+	// I420 part 1 §4: a session name in a working row, a "Message from" row
+	// or a reply reveals that chat, else opens its saved record in this view
+	// (joining the process that keeps it), else says it isn't open.
+	const linkPorts = useMemo<HelperLinkPorts>(
+		() => ({
+			...helperLinkPorts,
+			revealOrOpenSession: (id) =>
+				revealOrOpenSession(id, {
+					findSessionHolder: (sid) => plugin.viewRegistry.findSessionHolder(sid),
+					hasRecord: (sid) =>
+						!!findSessionRecord(plugin.settingsService.getSavedSessions(), {
+							by: "sessionId",
+							id: sid,
+						}),
+					open: (sid) =>
+						void onOpenSessionInTabRef.current?.(sid, agentCwdRef.current, "restore"),
+					notice: () => new Notice(t("notices.chatNotOpenInTab")),
+				}),
+			canOpenSession: (id) =>
+				!!findSessionRecord(plugin.settingsService.getSavedSessions(), {
+					by: "sessionId",
+					id,
+				}),
+		}),
+		[helperLinkPorts, plugin],
+	);
 	// I415 fix (a): a helper_no_reply row names its helper by the title rule.
 	const setHelperTitleResolver = agent.setHelperTitleResolver;
 	useEffect(() => {
@@ -4716,7 +4755,7 @@ export function ChatPanel({
 	);
 
 	return (
-		<HelperLinkContext.Provider value={helperLinkPorts}>
+		<HelperLinkContext.Provider value={linkPorts}>
 		<WorkingHereContext.Provider value={workingHerePorts}>
 		<SessionNameContext.Provider value={resolveSessionName}>
 		<TurnActivityStoreContext.Provider value={turnActivityStore}>
