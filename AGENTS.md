@@ -44,7 +44,7 @@ src/
 │   ├── acp-handler.ts           # SDK event handler + sessionId filter + listener broadcast; flags tool output updates (carriesOutput) from _meta
 │   ├── mcp-auth-parsers.ts      # Params parsers for _kiro.dev/mcp/* extension notifications (validate at edge)
 │   ├── claude-code-replay.ts    # Claude Code replay shape: `[@name](uri)` mention text back to a resource_link chip (I242)
-│   ├── load-error.ts            # classifyLoadError: a session/load JSON-RPC rejection ("no such session") vs a transport failure, so SDK errors stay in acp/ (I282)
+│   ├── load-error.ts            # classifyLoadError: a session/load JSON-RPC rejection ("no such session") vs a transport failure, so SDK errors stay in acp/ (I282); classifyPromptError + PromptConnectionClosedError: a prompt rejected because the SDK closed the connection (I478)
 │   ├── kiro-startup-failure.ts  # D3: an older kiro-cli rejecting --agent-engine=v3 (exit code + stderr, never the version) → "Kiro CLI needs an update"
 │   ├── kiro-v3.ts               # Kiro CLI V3 adapter: launch-arg rewrite, initialize capabilities (hooks opt-in), per-session mode/model/effort and session tools (`sessionTools.awareness` on `session/new`, [[Agent-Spawned Sessions]]), resource-link adapter + its `<attached_file>` replay inverse (I220/I222)
 │   ├── type-converter.ts        # ACP SDK ↔ internal type conversion; capability normalizer (toAgentCapabilities)
@@ -306,6 +306,7 @@ src/
 │   ├── history-capabilities.ts     # resolveHistoryCapabilities(live, cached) → { kind: live | cached | unknown, capabilities } — what the history view gates on before a tab connects (I260)
 │   ├── unsent-discard.ts           # decideUnsentDiscard — pure resolver: does retiring this tab delete its agent session (created here with session/new, never sent to, nothing on screen, no record, agent advertises delete; I259)
 │   ├── kiro-update-tip.ts          # deriveKiroUpdateTip — show the update tip only on a V2-fallback tab that hasn't dismissed it (I302)
+│   ├── own-process-exit.ts         # decideOwnExitStep — a tab's own agent process ended on its own: retiredDetach (closed tab / unload), ignore (an acquisition owns it), or detach (row, released with the kept id; I478)
 │   ├── reload-path.ts              # decideReloadPath — soft reload: busy (acquisition in flight), reload (session bound; I229 resume), or connect (no bound session: restart, then the first-send acquisition; I251)
 │   ├── keep-session-id.ts          # decideKeepSessionId — whether a tab losing its live session keeps the id for its next connect (messages on screen, or a held kept id); idle release (I237) and a failed bound reload (I318)
 │   ├── load-replay.ts              # decideLoadReplay — did a successful session/load replay the conversation (loaded) or come back empty (Kiro V3 answers an unknown id with an empty session; I264)
