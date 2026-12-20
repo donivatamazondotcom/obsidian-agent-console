@@ -35,6 +35,7 @@ import {
 	DEFAULT_SETTINGS,
 } from "../settings-normalizer";
 import AgentClientPlugin from "../../plugin";
+import { createSettingsService } from "../settings-service";
 import { Notice } from "obsidian";
 
 type Written = {
@@ -65,6 +66,10 @@ async function runLoad(
 	plugin.loadData = async () => raw;
 	plugin.saveData = saveData;
 	await plugin.loadSettings();
+	// onload builds the settings service right after loadSettings; onboarding
+	// and the import write through it (I495).
+	(plugin as unknown as { settingsService: unknown }).settingsService =
+		createSettingsService(plugin.settings, plugin);
 	return { plugin, saveData, writes };
 }
 
@@ -303,5 +308,93 @@ describe("I300 the plugin side of the What's new card", () => {
 		await Promise.resolve();
 		expect(p.whatsNewForced.get()).toBe(true);
 		expect(activateView).toHaveBeenCalledTimes(1);
+	});
+});
+
+/**
+ * I495 (spec 2c): a settings import that lands while first-run agent detection
+ * is still running keeps the default it wrote; onboarding writes the detected
+ * default only when no import wrote one meanwhile, and never over a stale
+ * settings object.
+ */
+describe("I495 first-run onboarding vs an import during detection", () => {
+	type OnboardingPlugin = {
+		detectAgents: () => Promise<Set<string>>;
+		activateView: () => Promise<void>;
+		maybeFirstRunOnboarding: () => Promise<void>;
+		applyImportedSettings: (slice: Record<string, unknown>) => Promise<void>;
+		settingsService: {
+			getSnapshot: () => { defaultAgentId: string };
+			updateSettings: (u: Record<string, unknown>) => Promise<void>;
+		};
+	};
+
+	function deferred<T>() {
+		let resolve!: (v: T) => void;
+		const promise = new Promise<T>((r) => (resolve = r));
+		return { promise, resolve };
+	}
+
+	async function start() {
+		const loaded = await runLoad(null);
+		const p = loaded.plugin as unknown as OnboardingPlugin;
+		const detection = deferred<Set<string>>();
+		p.detectAgents = () => detection.promise;
+		p.activateView = vi.fn(async () => {});
+		const onboarding = p.maybeFirstRunOnboarding();
+		return { ...loaded, p, detection, onboarding };
+	}
+
+	it("an import's default written during detection is kept", async () => {
+		const { p, detection, onboarding, writes } = await start();
+		await p.applyImportedSettings({ defaultAgentId: "opencode-acp" });
+		detection.resolve(new Set(["kiro-cli"]));
+		await onboarding;
+		expect(p.settingsService.getSnapshot().defaultAgentId).toBe("opencode-acp");
+		expect(writes[writes.length - 1].defaultAgentId).toBe("opencode-acp");
+		expect(p.activateView).toHaveBeenCalledTimes(1);
+	});
+
+	it("detection that resolves while the import's save is still pending keeps the import's default", async () => {
+		const { p, detection, onboarding, writes, saveData } = await start();
+		const held = deferred<void>();
+		saveData.mockImplementationOnce(async (d: unknown) => {
+			await held.promise;
+			writes.push(structuredClone(d) as Written);
+		});
+		const importing = p.applyImportedSettings({ defaultAgentId: "opencode-acp" });
+		detection.resolve(new Set(["kiro-cli"]));
+		await onboarding;
+		held.resolve();
+		await importing;
+		await p.settingsService.updateSettings({});
+		expect(p.settingsService.getSnapshot().defaultAgentId).toBe("opencode-acp");
+		expect(writes[writes.length - 1].defaultAgentId).toBe("opencode-acp");
+	});
+
+	it("with no import, the detected default is saved", async () => {
+		const { p, detection, onboarding, writes } = await start();
+		detection.resolve(new Set(["kiro-cli"]));
+		await onboarding;
+		expect(p.settingsService.getSnapshot().defaultAgentId).toBe("kiro-cli");
+		expect(writes[writes.length - 1].defaultAgentId).toBe("kiro-cli");
+	});
+
+	it("an unrelated settings update during detection doesn't drop the detected default", async () => {
+		const { p, detection, onboarding, writes } = await start();
+		await p.settingsService.updateSettings({ debugMode: true });
+		detection.resolve(new Set(["kiro-cli"]));
+		await onboarding;
+		expect(p.settingsService.getSnapshot().defaultAgentId).toBe("kiro-cli");
+		expect(writes[writes.length - 1].defaultAgentId).toBe("kiro-cli");
+	});
+
+	it("an import that wrote no default leaves detection to set it", async () => {
+		const { p, detection, onboarding, writes } = await start();
+		await p.applyImportedSettings({ debugMode: true });
+		detection.resolve(new Set(["kiro-cli"]));
+		await onboarding;
+		expect(p.settingsService.getSnapshot().defaultAgentId).toBe("kiro-cli");
+		expect(writes[writes.length - 1].defaultAgentId).toBe("kiro-cli");
 	});
 });

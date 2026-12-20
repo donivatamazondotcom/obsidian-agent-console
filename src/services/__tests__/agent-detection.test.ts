@@ -140,6 +140,20 @@ describe("maybeFirstRunOnboarding wiring: resolveFirstRunDefaultAgent", () => {
 		expect(chosen).toBe("kiro-cli");
 	});
 
+	it("returns null when a default was settled while detection ran (I495)", async () => {
+		let settled = false;
+		const detect = vi.fn(async () => {
+			settled = true;
+			return new Set(["kiro-cli"]);
+		});
+		const chosen = await resolveFirstRunDefaultAgent(
+			detect,
+			"claude-code-acp",
+			() => settled,
+		);
+		expect(chosen).toBeNull();
+	});
+
 	it("keeps the current default when detection finds nothing (Flow #2)", async () => {
 		const detect = vi.fn(async () => new Set<string>());
 		const chosen = await resolveFirstRunDefaultAgent(detect, "claude-code-acp");

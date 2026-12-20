@@ -1,0 +1,97 @@
+{
+  "claude": {
+    "id": "claude-code-acp",
+    "displayName": "Claude Code (work)",
+    "apiKeySecretId": "claude-api-key",
+    "command": "/opt/homebrew/bin/claude-agent-acp",
+    "args": [
+      "--verbose"
+    ],
+    "env": [
+      {
+        "key": "CLAUDE_CONFIG_DIR",
+        "value": "/Users/example/.claude-work"
+      }
+    ]
+  },
+  "codex": {
+    "id": "codex-acp",
+    "displayName": "Codex",
+    "apiKeySecretId": "",
+    "command": "codex-acp",
+    "args": [],
+    "env": []
+  },
+  "gemini": {
+    "id": "gemini-cli",
+    "displayName": "Gemini CLI",
+    "apiKeySecretId": "gemini-api-key",
+    "command": "/usr/local/bin/gemini",
+    "args": [
+      "--experimental-acp"
+    ],
+    "env": []
+  },
+  "customAgents": [
+    {
+      "id": "my-llm",
+      "displayName": "My LLM",
+      "command": "/usr/local/bin/my-llm-acp",
+      "args": [
+        "--acp"
+      ],
+      "env": [
+        {
+          "key": "MY_LLM_HOME",
+          "value": "/tmp/my-llm"
+        }
+      ]
+    }
+  ],
+  "defaultAgentId": "gemini-cli",
+  "autoAllowPermissions": true,
+  "autoMentionActiveNote": false,
+  "enableSystemNotifications": false,
+  "promptInjection": {
+    "enabled": true,
+    "latex": true,
+    "wikiLinks": true,
+    "tables": true
+  },
+  "debugMode": false,
+  "nodePath": "",
+  "exportSettings": {
+    "defaultFolder": "AC Exports",
+    "filenameTemplate": "agent_client_{date}_{time}",
+    "autoExportOnNewChat": false,
+    "autoExportOnCloseChat": false,
+    "openFileAfterExport": true,
+    "includeImages": true,
+    "imageLocation": "obsidian",
+    "imageCustomFolder": "Agent Client",
+    "frontmatterTag": "ac-export"
+  },
+  "windowsWslMode": false,
+  "sendMessageShortcut": "cmd-enter",
+  "chatViewLocation": "editor-tab",
+  "displaySettings": {
+    "autoCollapseDiffs": false,
+    "diffCollapseThreshold": 10,
+    "maxNoteLength": 10000,
+    "maxSelectionLength": 10000,
+    "showEmojis": false,
+    "fontSize": 14
+  },
+  "savedSessions": [],
+  "lastUsedModels": {},
+  "lastUsedModes": {},
+  "lastUsedConfigOptions": {},
+  "enableFloatingChat": false,
+  "floatingButtonImage": "",
+  "floatingWindowSize": {
+    "width": 400,
+    "height": 500
+  },
+  "floatingWindowPosition": null,
+  "floatingButtonPosition": null
+}

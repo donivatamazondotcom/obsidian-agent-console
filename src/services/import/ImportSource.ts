@@ -10,8 +10,11 @@ import type { AgentClientPluginSettings } from "../../plugin";
 
 /** Per-agent summary shown in the import preview dialog. */
 export interface ImportAgentPreview {
-	/** Built-in agent slot this row describes. */
-	key: "claude" | "codex" | "gemini";
+	/**
+	 * Built-in agent slot this row describes. Only agents the source set
+	 * something for are listed (I495). OpenCode rows never carry a key status.
+	 */
+	key: "claude" | "codex" | "gemini" | "opencode";
 	displayName: string;
 	command: string;
 	/**

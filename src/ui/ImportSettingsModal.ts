@@ -85,12 +85,18 @@ export class ImportSettingsModal extends Modal {
 			text: t("modals.importSettings.found", { source: source.displayName }),
 		});
 
-		const list = this.contentEl.createEl("ul", {
-			cls: "agent-client-import-agents",
-		});
+		// I495: only agents the source set something for are listed; with none,
+		// render no list rather than an empty one.
 		let relinkCount = 0;
+		const list =
+			preview.agents.length > 0
+				? this.contentEl.createEl("ul", {
+						cls: "agent-client-import-agents",
+					})
+				: null;
 		for (const agent of preview.agents) {
 			if (agent.keyStatus === "needs-relink") relinkCount += 1;
+			if (!list) continue;
 			const li = list.createEl("li");
 			li.createSpan({
 				text: agent.displayName,

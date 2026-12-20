@@ -1,0 +1,151 @@
+{
+  "presetAgents": {
+    "claude-code-acp": {
+      "id": "claude-code-acp",
+      "displayName": "Claude Code (work)",
+      "apiKeySecretId": "claude-api-key",
+      "command": "/opt/homebrew/bin/claude-agent-acp",
+      "args": [
+        "--verbose"
+      ],
+      "env": [
+        {
+          "key": "CLAUDE_CONFIG_DIR",
+          "value": "/Users/example/.claude-work"
+        }
+      ],
+      "enabled": true
+    },
+    "codex-acp": {
+      "id": "codex-acp",
+      "displayName": "Codex",
+      "apiKeySecretId": "",
+      "command": "codex-acp",
+      "args": [],
+      "env": [],
+      "enabled": true
+    },
+    "gemini-cli": {
+      "id": "gemini-cli",
+      "displayName": "Gemini CLI",
+      "apiKeySecretId": "gemini-api-key",
+      "command": "/usr/local/bin/gemini",
+      "args": [
+        "--experimental-acp"
+      ],
+      "env": [],
+      "enabled": true
+    },
+    "mistral-vibe": {
+      "id": "mistral-vibe",
+      "displayName": "Mistral Vibe",
+      "apiKeySecretId": "",
+      "command": "vibe-acp",
+      "args": [],
+      "env": [],
+      "enabled": true
+    },
+    "opencode": {
+      "id": "opencode",
+      "displayName": "OpenCode",
+      "apiKeySecretId": "",
+      "command": "/opt/homebrew/bin/opencode",
+      "args": [
+        "acp"
+      ],
+      "env": [
+        {
+          "key": "OPENCODE_CONFIG",
+          "value": "/Users/example/.config/opencode.json"
+        }
+      ],
+      "enabled": true
+    },
+    "kiro-cli": {
+      "id": "kiro-cli",
+      "displayName": "Kiro",
+      "apiKeySecretId": "",
+      "command": "kiro-cli",
+      "args": [
+        "acp"
+      ],
+      "env": [],
+      "enabled": true
+    },
+    "hermes-agent": {
+      "id": "hermes-agent",
+      "displayName": "Hermes Agent",
+      "apiKeySecretId": "",
+      "command": "hermes",
+      "args": [
+        "acp"
+      ],
+      "env": [],
+      "enabled": true
+    }
+  },
+  "customAgents": [
+    {
+      "id": "my-llm",
+      "displayName": "My LLM",
+      "command": "/usr/local/bin/my-llm-acp",
+      "args": [
+        "--acp"
+      ],
+      "env": [
+        {
+          "key": "MY_LLM_HOME",
+          "value": "/tmp/my-llm"
+        }
+      ],
+      "enabled": true
+    }
+  ],
+  "defaultAgentId": "gemini-cli",
+  "autoAllowPermissions": true,
+  "autoMentionActiveNote": false,
+  "expandWikilinkContext": true,
+  "enableSystemNotifications": false,
+  "promptInjection": {
+    "enabled": true,
+    "latex": true,
+    "wikiLinks": true,
+    "tables": true
+  },
+  "debugMode": false,
+  "nodePath": "",
+  "exportSettings": {
+    "defaultFolder": "AC Exports",
+    "filenameTemplate": "agent_client_{date}_{time}",
+    "autoExportOnNewChat": false,
+    "autoExportOnCloseChat": false,
+    "openFileAfterExport": true,
+    "includeImages": true,
+    "imageLocation": "obsidian",
+    "imageCustomFolder": "Agent Client",
+    "frontmatterTag": "ac-export"
+  },
+  "windowsWslMode": false,
+  "sendMessageShortcut": "cmd-enter",
+  "chatViewLocation": "editor-tab",
+  "displaySettings": {
+    "autoCollapseDiffs": false,
+    "diffCollapseThreshold": 10,
+    "maxNoteLength": 10000,
+    "maxSelectionLength": 10000,
+    "showEmojis": false,
+    "fontSize": 14
+  },
+  "savedSessions": [],
+  "lastUsedModels": {},
+  "lastUsedModes": {},
+  "lastUsedConfigOptions": {},
+  "enableFloatingChat": false,
+  "floatingButtonImage": "",
+  "floatingWindowSize": {
+    "width": 400,
+    "height": 500
+  },
+  "floatingWindowPosition": null,
+  "floatingButtonPosition": null
+}

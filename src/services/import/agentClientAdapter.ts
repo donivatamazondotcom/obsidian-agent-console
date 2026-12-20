@@ -7,6 +7,21 @@ import {
 	str,
 	type MigrateKeyFn,
 } from "../settings-normalizer";
+import { builtInAgentIds } from "../builtin-agents";
+import {
+	mergeImportedAgent,
+	mergeImportedCustomAgents,
+	resolveImportedDefaultAgentId,
+	sourceSetFields,
+	type ImportableAgent,
+	type ImportableAgentField,
+} from "../../resolvers/import-agent-merge";
+import {
+	DEFAULT_AGENT_TRANSLATION,
+	MAPPED_PRESETS,
+	UPSTREAM_DEFAULT_AGENT_ID,
+	type MappedPreset,
+} from "./agentClientShape";
 import type {
 	ImportAgentPreview,
 	ImportPreview,
@@ -15,13 +30,6 @@ import type {
 
 const SOURCE_ID = "agent-client";
 const SOURCE_DISPLAY = "Agent Client";
-
-/** Built-in agent slots that carry an API key. */
-const KEY_SLOTS: ReadonlyArray<{ key: "claude" | "codex" | "gemini" }> = [
-	{ key: "claude" },
-	{ key: "codex" },
-	{ key: "gemini" },
-];
 
 export interface AgentClientAdapterDeps {
 	app: App;
@@ -33,18 +41,39 @@ export interface AgentClientAdapterDeps {
 	migrateKey: MigrateKeyFn;
 	/** Defaults to DEFAULT_SETTINGS; overridable for tests. */
 	defaults?: AgentClientPluginSettings;
+	/**
+	 * The settings the import merges over (I495). Read on every preview and
+	 * apply, never cached. Defaults to `defaults` when absent.
+	 */
+	getCurrentSettings?: () => AgentClientPluginSettings;
+}
+
+type Slot = MappedPreset["slot"];
+
+/** One resolved built-in from the source file. */
+interface SourceAgent {
+	presetId: string;
+	preset: MappedPreset;
+	/** The raw entry the source holds for this agent ({} when none). */
+	entry: Record<string, unknown>;
 }
 
 /**
- * Import source for the upstream RAIT-09 "agent-client" plugin (shared
- * data.json lineage). Reads `<configDir>/plugins/agent-client/data.json` via
- * the adapter API (not the Vault note API — the file lives under .obsidian).
+ * Import source for the upstream RAIT-09 "agent-client" plugin. Reads
+ * `<configDir>/plugins/agent-client/data.json` via the adapter API (not the
+ * Vault note API — the file lives under .obsidian).
+ *
+ * Agent Client 0.12+ keeps built-in agents in `presetAgents[presetId]`; older
+ * versions in top-level `claude` / `codex` / `gemini` (I495). Each built-in is
+ * read in upstream's own order: `presetAgents[presetId]`, then the legacy key.
+ * Only what the source set is written over the current settings.
  */
 export function createAgentClientAdapter(
 	deps: AgentClientAdapterDeps,
 ): ImportSource {
 	const { app, migrateKey } = deps;
 	const defaults = deps.defaults ?? DEFAULT_SETTINGS;
+	const current = () => deps.getCurrentSettings?.() ?? defaults;
 	const sourcePath = `${app.vault.configDir}/plugins/${SOURCE_ID}/data.json`;
 
 	async function readRaw(): Promise<Record<string, unknown> | null> {
@@ -61,62 +90,121 @@ export function createAgentClientAdapter(
 		}
 	}
 
-	function buildAgentPreviews(
-		raw: Record<string, unknown>,
-		normalized: AgentClientPluginSettings,
-	): ImportAgentPreview[] {
-		return KEY_SLOTS.map(({ key }) => {
-			const slot = obj(raw[key]) ?? {};
-			const secretId = str(slot.apiKeySecretId, "");
-			const plaintext = str(slot.apiKey, "").trim();
-			let keyStatus: ImportAgentPreview["keyStatus"];
-			if (secretId) {
-				keyStatus =
-					app.secretStorage.getSecret(secretId) === null
-						? "needs-relink"
-						: "by-reference";
-			} else if (plaintext) {
-				keyStatus = "will-migrate-plaintext";
-			} else {
-				keyStatus = "none";
-			}
-			const n = normalized[key];
-			return {
-				key,
-				displayName: n.displayName,
-				command: n.command,
-				keyStatus,
-			};
-		});
+	function sourceAgents(raw: Record<string, unknown>): SourceAgent[] {
+		const presets = obj(raw.presetAgents) ?? {};
+		return Object.entries(MAPPED_PRESETS).map(([presetId, preset]) => ({
+			presetId,
+			preset,
+			entry:
+				obj(presets[presetId]) ??
+				(preset.legacyKey ? obj(raw[preset.legacyKey]) : null) ??
+				{},
+		}));
 	}
 
 	/**
-	 * Importable agent-config slice. Excludes fork-only fields (kiro,
-	 * restoreTabsOnStartup, perLeafTabStates, savedSessions,
-	 * lastUsedModels/Modes, migrationNoticeShown, legacySessionsMigrated) so
-	 * the caller's `{ ...current, ...slice }` merge preserves them.
+	 * The raw file with each mapped built-in replaced by its resolved entry, so
+	 * the shared normalizer (which reads `raw.claude` etc.) sees the right one.
 	 */
-	function importableSlice(
+	function sourceView(
+		raw: Record<string, unknown>,
+		agents: SourceAgent[],
+	): Record<string, unknown> {
+		const view: Record<string, unknown> = { ...raw };
+		for (const { preset, entry } of agents) view[preset.slot] = entry;
+		return view;
+	}
+
+	function importable(
 		s: AgentClientPluginSettings,
-	): Partial<AgentClientPluginSettings> {
-		return {
-			claude: s.claude,
-			codex: s.codex,
-			gemini: s.gemini,
-			customAgents: s.customAgents,
-			defaultAgentId: s.defaultAgentId,
-			autoAllowPermissions: s.autoAllowPermissions,
-			activeNoteAsDefaultContext: s.activeNoteAsDefaultContext,
-			enableSystemNotifications: s.enableSystemNotifications,
-			debugMode: s.debugMode,
-			nodePath: s.nodePath,
-			exportSettings: s.exportSettings,
-			displaySettings: s.displaySettings,
-			sendMessageShortcut: s.sendMessageShortcut,
-			chatViewLocation: s.chatViewLocation,
-			windowsWslMode: s.windowsWslMode,
-			windowsWslDistribution: s.windowsWslDistribution,
+		slot: Slot,
+		keyed: boolean,
+	): ImportableAgent {
+		const a = s[slot] as ImportableAgent;
+		const out: ImportableAgent = {
+			displayName: a.displayName,
+			command: a.command,
+			args: a.args,
+			env: a.env,
 		};
+		if (keyed) out.apiKeySecretId = a.apiKeySecretId ?? "";
+		return out;
+	}
+
+	interface Plan {
+		agents: {
+			source: SourceAgent;
+			fields: ImportableAgentField[];
+			plaintext: string;
+		}[];
+		normalized: AgentClientPluginSettings;
+		customAgents: AgentClientPluginSettings["customAgents"];
+		customAgentCount: number;
+		defaultAgent: { id: string; fromSource: boolean };
+		currentDefault: string;
+	}
+
+	function plan(raw: Record<string, unknown>, keyFn: MigrateKeyFn): Plan {
+		const cur = current();
+		const agents = sourceAgents(raw);
+		const normalized = normalizeRawSettings(
+			sourceView(raw, agents),
+			defaults,
+			keyFn,
+		);
+		const configured = agents
+			.map((source) => {
+				const plaintext = str(source.entry.apiKey, "").trim();
+				const keyed = source.preset.keyed;
+				const fields = sourceSetFields(
+					importable(normalized, source.preset.slot, keyed),
+					importable(defaults, source.preset.slot, keyed),
+					keyed && plaintext.length > 0,
+				);
+				return { source, fields, plaintext };
+			})
+			.filter((a) => a.fields.length > 0);
+
+		const builtIns = builtInAgentIds(defaults);
+		const merged = mergeImportedCustomAgents(
+			cur.customAgents,
+			normalized.customAgents,
+			builtIns,
+		);
+		const sourceCustomIds = Array.isArray(raw.customAgents)
+			? raw.customAgents.map((a) => str(obj(a)?.id, "").trim())
+			: [];
+		const defaultAgent = resolveImportedDefaultAgentId({
+			sourceId: str(raw.defaultAgentId, "") || str(raw.activeAgentId, ""),
+			currentId: cur.defaultAgentId,
+			available: [...builtIns, ...merged.agents.map((a) => a.id)],
+			setupCompleted: cur.hasCompletedSetup === true,
+			upstreamDefaultId: UPSTREAM_DEFAULT_AGENT_ID,
+			translate: DEFAULT_AGENT_TRANSLATION,
+			sourceCustomIds,
+		});
+		return {
+			agents: configured,
+			normalized,
+			customAgents: merged.agents,
+			customAgentCount: merged.importedCount,
+			defaultAgent,
+			currentDefault: cur.defaultAgentId,
+		};
+	}
+
+	function keyStatusOf(
+		entry: Record<string, unknown>,
+		keyed: boolean,
+	): ImportAgentPreview["keyStatus"] {
+		if (!keyed) return "none";
+		const secretId = str(entry.apiKeySecretId, "");
+		if (secretId) {
+			return app.secretStorage.getSecret(secretId) === null
+				? "needs-relink"
+				: "by-reference";
+		}
+		return str(entry.apiKey, "").trim() ? "will-migrate-plaintext" : "none";
 	}
 
 	return {
@@ -130,16 +218,26 @@ export function createAgentClientAdapter(
 		async preview(): Promise<ImportPreview | null> {
 			const raw = await readRaw();
 			if (!raw) return null;
-			// Dry normalization (identity key migrator — no secret writes) just to
-			// compute displayName / command / defaultAgentId for the preview.
-			const dryKey: MigrateKeyFn = (_d, _f, current) => current;
-			const normalized = normalizeRawSettings(raw, defaults, dryKey);
+			// Dry normalization (identity key migrator — no secret writes).
+			const dryKey: MigrateKeyFn = (_d, _f, currentId) => currentId;
+			const p = plan(raw, dryKey);
 			return {
 				sourceId: SOURCE_ID,
 				sourceDisplayName: SOURCE_DISPLAY,
-				agents: buildAgentPreviews(raw, normalized),
-				customAgentCount: normalized.customAgents.length,
-				defaultAgentId: normalized.defaultAgentId,
+				agents: p.agents.map(({ source }) => {
+					const n = p.normalized[source.preset.slot];
+					return {
+						key: source.preset.slot,
+						displayName: n.displayName,
+						command: n.command,
+						keyStatus: keyStatusOf(
+							source.entry,
+							source.preset.keyed,
+						),
+					};
+				}),
+				customAgentCount: p.customAgentCount,
+				defaultAgentId: p.defaultAgent.id,
 				raw,
 			};
 		},
@@ -147,14 +245,45 @@ export function createAgentClientAdapter(
 		async apply(
 			preview: ImportPreview,
 		): Promise<Partial<AgentClientPluginSettings>> {
-			// Re-normalize with the REAL key migrator (writes plaintext →
-			// secretStorage, collision-safe; ports apiKeySecretId by reference).
-			const normalized = normalizeRawSettings(
-				preview.raw,
-				defaults,
-				migrateKey,
-			);
-			return importableSlice(normalized);
+			// Re-plan with the REAL key migrator (writes plaintext → secretStorage,
+			// collision-safe; ports apiKeySecretId by reference) and the settings
+			// current now. Migration runs only for agents that are then merged.
+			const p = plan(preview.raw, migrateKey);
+			const cur = current();
+			const s = p.normalized;
+			const slice: Partial<AgentClientPluginSettings> = {
+				customAgents: p.customAgents,
+				autoAllowPermissions: s.autoAllowPermissions,
+				activeNoteAsDefaultContext: s.activeNoteAsDefaultContext,
+				enableSystemNotifications: s.enableSystemNotifications,
+				debugMode: s.debugMode,
+				nodePath: s.nodePath,
+				exportSettings: s.exportSettings,
+				displaySettings: s.displaySettings,
+				sendMessageShortcut: s.sendMessageShortcut,
+				windowsWslMode: s.windowsWslMode,
+				windowsWslDistribution: s.windowsWslDistribution,
+			};
+			for (const { source, fields } of p.agents) {
+				const slot = source.preset.slot;
+				const merged = mergeImportedAgent(
+					cur[slot],
+					importable(s, slot, source.preset.keyed),
+					fields,
+				);
+				(slice as Record<string, unknown>)[slot] = merged;
+			}
+			const available = [
+				...builtInAgentIds(defaults),
+				...p.customAgents.map((a) => a.id),
+			];
+			if (
+				p.defaultAgent.fromSource ||
+				!available.includes(cur.defaultAgentId)
+			) {
+				slice.defaultAgentId = p.defaultAgent.id;
+			}
+			return slice;
 		},
 	};
 }

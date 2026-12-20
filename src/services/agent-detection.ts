@@ -198,15 +198,22 @@ export function chooseFirstRunDefault(
  *
  * @param detect - Detector yielding the set of installed built-in agent ids
  * @param currentDefault - The default to keep when nothing resolves
+ * @param settledMeanwhile - Checked after detection resolves; true when a
+ *   default was chosen elsewhere meanwhile (an import, I495), so onboarding
+ *   must write nothing
  * @param priorityOrder - Preference list (defaults to DEFAULT_AGENT_PRIORITY)
- * @returns The agent id to use as the fresh-install default
+ * @returns The agent id to use as the fresh-install default, or null to leave
+ *   the default as it is
  */
 export async function resolveFirstRunDefaultAgent(
 	detect: () => Promise<Set<string>>,
 	currentDefault: string,
+	settledMeanwhile: () => boolean = () => false,
 	priorityOrder: readonly string[] = DEFAULT_AGENT_PRIORITY,
-): Promise<string> {
-	return chooseFirstRunDefault(await detect(), currentDefault, priorityOrder);
+): Promise<string | null> {
+	const detected = await detect();
+	if (settledMeanwhile()) return null;
+	return chooseFirstRunDefault(detected, currentDefault, priorityOrder);
 }
 
 // ---------------------------------------------------------------------------

@@ -132,7 +132,8 @@ src/
 │   │   └── validator.ts         # Total no-throw envelope/profile/graph/limits validation (probe checks V02–V14)
 │   ├── import/                   # Cross-plugin settings-import adapters
 │   │   ├── ImportSource.ts       # ImportSource interface + preview types
-│   │   ├── agentClientAdapter.ts # Reads agent-client data.json → normalizeRawSettings → slice
+│   │   ├── agentClientAdapter.ts # Reads agent-client data.json (presetAgents first, then legacy claude/codex/gemini; I495) → normalizeRawSettings → merge over current settings → slice
+│   │   ├── agentClientShape.ts   # Every upstream Agent Client settings key: mapped (with target + probes), ignored (with reason) or legacy; read by the adapter and `npm run check:agent-client-import` (I495)
 │   │   └── registry.ts           # createImportSources(deps) — available sources (agent-client)
 │   └── __benchmarks__/          # Perf-gate (Gate B-v1) throughput benchmarks
 │       ├── context-builder.bench.ts    # context-builder throughput benchmark
@@ -314,6 +315,7 @@ src/
 │   ├── restore-failure.ts          # decideRestoreFailure — after a kept id fails to load: fallback with the transcript (local record or transcript on screen, or engine change; I246), gone (agent rejected or emptily loaded a row with nothing local; I282), or connect-failed (agent never answered)
 │   ├── chat-target.ts              # deriveChatTarget (open-tab / unmounted-tab / history / missing, by chat ID only) + savedTabChatId, findPanelTabForChat, usableChatId, planHistoryOpen, copyLinkResult (Chat ID) + tabBoundSessionId, findSessionHolderTab (the tab's bound agent session and the session's holder tab, I432)
 │   ├── settings-import-offer.ts    # mayOfferSettingsImport — gate for the first-run settings-import offer; an upgrading install never sees it (I306)
+│   ├── import-agent-merge.ts       # I495 import merge: sourceSetFields (fields a source set vs defaults), mergeImportedAgent, mergeImportedCustomAgents (by id, built-in ids skipped), resolveImportedDefaultAgentId (source → current → first available)
 │   ├── session-history-view.ts     # Pure session-history gating resolver (deriveSessionHistoryView(caps, isAgentReady, hasLocalData, source, knowledge) → listSource/agentPill (available | unsupported | unknown, I260)/restore/fork/banner/folderFilterDefault); toggle-driven source defaults to Local for every agent; gates on data+intent, not connection (supersedes I09/I41 + filter facet)
 │   ├── session-retention.ts        # I202 saved-chat retention: selectEvictions(sessions, cap, tabIds) → least recently updated first, never a tab's record; selectUnusedSessionFiles (cleanup command, 24h guard); parseMaxSavedSessions (25|50|100|250|500|null=unlimited, default 100); formatSize
 │   ├── session-title.ts            # Pure session-title resolver (I224/I227): resolveSessionTitle(local > agent > none, drops placeholder agent titles), overlayLocalTitles (Agent-view rows, live + cached, by session id), deriveRestoreTabLabel (restored/forked tab label); deriveSessionRecordTitle reads it too
@@ -500,7 +502,7 @@ Thin wrapper that:
 **SettingsService**: Reactive settings store (observer pattern for useSyncExternalStore). Session storage delegated to SessionStorage.
 **SessionStorage**: Session metadata CRUD (in plugin settings) + message file I/O (sessions/*.json)
 **settings-normalizer**: Validation helpers (str, bool, num, enumVal, obj, strRecord, xyPoint) + toAgentConfig + parseChatFontSize + DEFAULT_SETTINGS + normalizeRawSettings (the single raw→typed settings mapping, shared by loadSettings and the import adapter)
-**import/**: Cross-plugin settings migration. ImportSource interface + agentClientAdapter (reads the upstream agent-client data.json, reuses normalizeRawSettings, ports API keys by reference or migrates legacy plaintext) + registry (createImportSources).
+**import/**: Cross-plugin settings migration. ImportSource interface + agentClientAdapter (reads the upstream agent-client data.json — `presetAgents[presetId]` since Agent Client 0.12, legacy `claude`/`codex`/`gemini` before — reuses normalizeRawSettings, writes only what the source set over the current settings, ports API keys by reference or migrates legacy plaintext) + agentClientShape (the upstream key map) + registry (createImportSources). `npm run check:agent-client-import` (tools/agent-client-import/) checks the key map and adapter against real upstream saves and the latest upstream release.
 **session-helpers**: Pure functions — buildAgentConfigWithApiKey, findAgentSettings, getAvailableAgents
 **agent-detection**: Pure functions — detectAvailableAgents (parallel command probes via injected resolver, with the spawn's search path per agent), the first-run fact probes, pickDefaultAgentId / chooseFirstRunDefault (priority-ordered first-run default). The probes run inside the first-run facts store (first-run-store), which owns the caches and the detection epoch; plugin.detectAgents() delegates to it, so onboarding, the landing picker and the first-run card share one probe per epoch.
 **session-state**: Pure functions — applyLegacyValue, tryRestoreConfigOption, restoreLegacyConfig
