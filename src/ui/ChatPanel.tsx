@@ -694,7 +694,9 @@ export function runOwnProcessExit(
 	ports.endTurn("exited");
 	ports.clearTurnFailureBanner();
 	ports.lazyDetach("ended");
-	if (!exit.ownProcessEndedRowWritten) {
+	// I478 slice 2: a connection loss's banner already says the next message
+	// restarts it.
+	if (!exit.ownProcessEndedRowWritten && !exit.connectionLost) {
 		ports.appendRow(
 			"process_ended",
 			t("chat.messages.processEnded", { agent: ports.agentName() }),

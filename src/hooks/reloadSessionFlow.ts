@@ -105,6 +105,18 @@ export class ReloadSupersededError extends Error {
 	}
 }
 
+/**
+ * I478 slice 2: the agent's process ended while a start or a reload was
+ * re-applying picks, so no session is live. A soft reload fails on the kept
+ * id instead of starting fresh (the agent still has the session).
+ */
+export class ProcessEndedError extends Error {
+	constructor() {
+		super("The agent process ended while the session was starting");
+		this.name = "ProcessEndedError";
+	}
+}
+
 export interface ReloadSessionFlowArgs {
 	/** Current session id, or null when the tab never connected. */
 	sessionId: string | null;
@@ -224,6 +236,10 @@ export async function reloadSessionFlow(
 			if (error instanceof ReloadSupersededError || !stillCurrent()) {
 				return SUPERSEDED;
 			}
+			// I478 slice 2: the process ended during the re-apply. Fail the
+			// reload on the kept id; a fresh session would drop a session the
+			// agent still has.
+			if (error instanceof ProcessEndedError) throw error;
 			// D2: the engine changed — not a failed resume, so not reported as
 			// one. Start fresh; the transcript stays on screen.
 			if (error instanceof EngineChangedError) {

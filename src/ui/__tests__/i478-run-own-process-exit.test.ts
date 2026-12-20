@@ -76,10 +76,11 @@ describe("I478 runOwnProcessExit (U7)", () => {
 		expect(calls).toContain("commitAfterRender");
 	});
 
-	it("a recorded connection loss still gets the row (the banner has no restart hint in slice 1)", () => {
+	it("a recorded connection loss writes no row: the banner carries the restart hint (slice 2 U29)", () => {
 		const { p, calls } = ports();
 		runOwnProcessExit(exit({ connectionLost: true }), p);
-		expect(calls).toContain(ROW);
+		expect(calls).not.toContain(ROW);
+		expect(calls).toContain("commitAfterRender");
 	});
 
 	it("retired: only detaches", () => {

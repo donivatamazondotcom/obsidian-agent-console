@@ -1030,6 +1030,7 @@ export const en = {
 	"chat.carriedOver.you": "You",
 	"chat.carriedOver.assistant": "Assistant",
 	"acp.connectionLost.title": "Connection closed",
+	"acp.connectionLost.restartHint": "Your next message restarts it.",
 	"acp.connectionLost.tooLarge": "{agent} sent a message over {size}, so the connection was closed.",
 	"acp.connectionLost.other": "The connection to {agent} closed: {reason}.",
 	"chat.errors.tabCrashTitle": "This tab encountered an error",
@@ -1188,6 +1189,7 @@ export const en = {
 		'Agent with ID "{agentId}" not found in settings',
 	"chat.acpErrors.checkYourAgentConfig":
 		"Please check your agent configuration in settings.",
+	"chat.acpErrors.agentStoppedWhileStarting": "{agent} stopped while the session was starting",
 	"chat.acpErrors.sessionCreationFailedTitle": "Session Creation Failed",
 	"chat.acpErrors.sessionCreationFailed":
 		"Failed to create new session: {message}",

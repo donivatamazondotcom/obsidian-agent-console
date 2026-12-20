@@ -3,7 +3,7 @@
  * header ↻ Reload control. Spec: `Agent Console Reload Control` (T1, T2, fallback).
  */
 import { describe, it, expect, vi } from "vitest";
-import { reloadSessionFlow } from "../reloadSessionFlow";
+import { ProcessEndedError, reloadSessionFlow } from "../reloadSessionFlow";
 
 describe("reloadSessionFlow", () => {
 	it("T1: resumes the same session when there is a session and the agent can resume", async () => {
@@ -168,5 +168,24 @@ describe("reloadSessionFlow — live session id (I229)", () => {
 			reason: "resume-failed",
 			sessionId: null,
 		});
+	});
+});
+
+describe("reloadSessionFlow — the process ended during the re-apply (I478 slice 2 U23b)", () => {
+	it("rethrows ProcessEndedError and never starts fresh", async () => {
+		const freshSession = vi.fn(async () => "fresh");
+		const onResumeError = vi.fn();
+		const result = reloadSessionFlow({
+			sessionId: "s1",
+			canResume: true,
+			resumeSameSession: async () => {
+				throw new ProcessEndedError();
+			},
+			freshSession,
+			onResumeError,
+		});
+		await expect(result).rejects.toBeInstanceOf(ProcessEndedError);
+		expect(freshSession).not.toHaveBeenCalled();
+		expect(onResumeError).not.toHaveBeenCalled();
 	});
 });

@@ -302,19 +302,20 @@ describe("I478 at the tab: an own-process exit, then the next message", () => {
 		expect(result.current.tabState).toBe("ready");
 	});
 
-	it("a recorded connection loss: the banner and one row; the reconnect clears the banner (U11)", async () => {
+	it("a recorded connection loss: the hinted banner and no row; the reconnect clears the banner (U11, slice 2 U29)", async () => {
 		const { result, agent, send, processEnds } = mountTab();
 		await send("hi");
 		act(() => {
 			result.current.s.handleSessionUpdate({
 				type: "process_error",
 				sessionId: "s1",
-				error: { type: "process_crashed", agentId: AGENT, title: "Connection closed", message: "The connection to Claude Code closed: boom." },
+				error: { type: "process_crashed", agentId: AGENT, title: "Connection closed", message: "The connection to Claude Code closed: boom.", suggestion: "Your next message restarts it." },
 			} as never);
 		});
 		await processEnds({ connectionLost: true });
 		expect(result.current.errorInfo?.title).toBe("Connection closed");
-		expect(rowsOf(result)).toHaveLength(1);
+		expect(result.current.errorInfo?.suggestion).toBe("Your next message restarts it.");
+		expect(rowsOf(result)).toHaveLength(0);
 		await send("back");
 		expect(agent.log.slice(3)).toEqual(["initialize", "load:s1", "prompt:s1:back"]);
 		expect(result.current.errorInfo).toBeNull();

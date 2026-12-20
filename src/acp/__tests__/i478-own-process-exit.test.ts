@@ -126,7 +126,7 @@ type Internals = {
 	handler: AcpHandler;
 };
 
-function makeClient(): { client: AcpClient; c: Internals; events: string[]; exits: OwnProcessExit[] } {
+function makeClient(): { client: AcpClient; c: Internals; events: string[]; exits: OwnProcessExit[]; lossErrors: Array<{ suggestion?: string }> } {
 	const plugin = {
 		settings: { autoAllowPermissions: false },
 		manifest: { version: "0.0.0-test" },
@@ -138,14 +138,18 @@ function makeClient(): { client: AcpClient; c: Internals; events: string[]; exit
 	c.processOps = { listProcesses: () => Promise.resolve([]), sleep: () => Promise.resolve() };
 	const events: string[] = [];
 	const exits: OwnProcessExit[] = [];
+	const lossErrors: Array<{ suggestion?: string }> = [];
 	client.onSessionUpdate((u) => {
-		if (u.type === "process_error") events.push("process_error");
+		if (u.type === "process_error") {
+			events.push("process_error");
+			lossErrors.push(u.error as { suggestion?: string });
+		}
 	});
 	client.onOwnProcessExited((e) => {
 		events.push("exit");
 		exits.push({ ...e, initializedAtEmit: client.isInitialized() } as OwnProcessExit);
 	});
-	return { client, c, events, exits };
+	return { client, c, events, exits, lossErrors };
 }
 
 function fakeProc(pid: number): ChildProcess {
@@ -190,6 +194,25 @@ describe("I478 AcpClient.onOwnProcessExited", () => {
 		c.reconcileProcessGone(proc);
 		expect(events).toEqual(["process_error", "exit"]);
 		expect(exits[0]?.connectionLost).toBe(true);
+	});
+
+	it("slice 2 U28: an initialized process's loss banner carries the restart hint", () => {
+		const { c, lossErrors } = makeClient();
+		const proc = fakeProc(4250);
+		makeLive(c, proc);
+		c.recordConnectionLoss(proc, { id: "claude-code", name: "Claude Code" }, new Error("boom"));
+		c.reconcileProcessGone(proc);
+		expect(lossErrors[0]?.suggestion).toBe("Your next message restarts it.");
+	});
+
+	it("slice 2 U28: a loss during the initialize handshake has no hint", () => {
+		const { c, lossErrors } = makeClient();
+		const proc = fakeProc(4251);
+		makeLive(c, proc);
+		c.isInitializedFlag = false;
+		c.recordConnectionLoss(proc, { id: "claude-code", name: "Claude Code" }, new Error("boom"));
+		c.reconcileProcessGone(proc);
+		expect(lossErrors[0]?.suggestion).toBeUndefined();
 	});
 
 	it("a process that never initialized emits nothing (U3)", () => {

@@ -58,6 +58,7 @@ import { launchedEngine,
 import {
 	assertEngineCanResume,
 	assertLoadReplayed,
+	ProcessEndedError,
 	reloadSessionFlow,
 	ReloadSupersededError,
 	type ReloadSessionFlowResult,
@@ -176,7 +177,7 @@ export interface UseAgentSessionReturn {
 		configOptions?: SessionConfigOption[],
 		/** I459 B3: from `settleSystemPrompt`; absent means neither flag. */
 		systemPrompt?: SystemPromptFlags,
-	) => Promise<void>;
+	) => Promise<boolean>;
 
 	/**
 	 * I459 B4: the briefing a load, resume or server fork of `sessionId`
@@ -239,7 +240,7 @@ export function useAgentSession(
 	agentClient: AcpClient,
 	settingsAccess: ISettingsAccess,
 	workingDirectory: string,
-	setErrorInfo: (error: ErrorInfo | null) => void,
+	setErrorInfo: React.Dispatch<React.SetStateAction<ErrorInfo | null>>,
 	initialAgentId?: string,
 	/**
 	 * Mode a quick prompt asked this tab to start in (id or display name).
@@ -284,6 +285,12 @@ export function useAgentSession(
 	 * `rearmPicks` overlays them on the live picks. Cleared with the I325 refs.
 	 */
 	const inFlightPicksRef = useRef<SavedConfigPicks | undefined>(undefined);
+	/**
+	 * I478 slice 2: each `createSession` takes the next number; a later
+	 * start, New chat, an agent switch or a close moves it on, so an older
+	 * start that finishes late ends silently instead of binding or warning.
+	 */
+	const startGenerationRef = useRef(0);
 	// ============================================================
 	// Session State
 	// ============================================================
@@ -443,6 +450,10 @@ export function useAgentSession(
 			// it (setAgentWithoutSession); a request made of another agent is
 			// still never applied here, as a backstop, and counts as unmet.
 			const modeRequest = pendingModeRequestRef.current;
+			const gen = ++startGenerationRef.current;
+			const superseded = () => startGenerationRef.current !== gen;
+			// The picks this start sends, once known (its catch clears by identity).
+			let startPicks: SavedConfigPicks | undefined;
 			const requestFromOtherAgent =
 				modeRequest !== undefined && modeRequest.agentId !== agentId;
 
@@ -630,6 +641,10 @@ export function useAgentSession(
 				const picks: SavedConfigPicks = mode
 					? { ...savedPicks, mode }
 					: savedPicks;
+				// I478 slice 2: a superseded start doesn't publish its picks or
+				// run the restore; the superseding call owns the tab.
+				if (superseded()) return null;
+				startPicks = picks;
 				inFlightPicksRef.current = picks;
 
 				if (baseConfigOptions && sessionResult.sessionId) {
@@ -668,6 +683,16 @@ export function useAgentSession(
 					finalModes = restored.modes;
 					finalModels = restored.models;
 				}
+
+				// I478 slice 2: checked before the one-shot clears, so a failed
+				// start keeps them for the retry. Superseded first: the
+				// superseding call owns the tab, initialized or not.
+				if (superseded()) {
+					if (inFlightPicksRef.current === picks) inFlightPicksRef.current = undefined;
+					return null;
+				}
+				// The process ended during the restore (its errors are swallowed).
+				if (!agentClient.isInitialized()) throw new ProcessEndedError();
 
 				if (inFlightPicksRef.current === picks) {
 					inFlightPicksRef.current = undefined;
@@ -731,8 +756,13 @@ export function useAgentSession(
 
 				return sessionResult.sessionId;
 			} catch (error) {
-				// I478: a failed start sends nothing more.
-				inFlightPicksRef.current = undefined;
+				// I478: a failed start sends nothing more (by identity, so an
+				// old start's late catch can't clear a newer start's picks).
+				if (startPicks && inFlightPicksRef.current === startPicks) {
+					inFlightPicksRef.current = undefined;
+				}
+				// I478 slice 2: a superseded start fails silently.
+				if (superseded()) return null;
 				// I270: a disconnect or another initialize replaced this one;
 				// that call owns the tab's state, so leave it alone.
 				if (isInitializeSuperseded(error)) return null;
@@ -747,13 +777,27 @@ export function useAgentSession(
 					setErrorInfo(error.info);
 					return null;
 				}
-				setErrorInfo({
-					title: t("chat.acpErrors.sessionCreationFailedTitle"),
-					message: t("chat.acpErrors.sessionCreationFailed", {
-						message: extractErrorMessage(error),
-					}),
-					suggestion: t("chat.acpErrors.checkConfigTryAgain"),
-				});
+				// I478 slice 2: only when no banner is up, so a connection-loss
+				// banner raised for the same exit stays.
+				const failed: ErrorInfo =
+					error instanceof ProcessEndedError
+						? {
+								title: t("chat.acpErrors.sessionCreationFailedTitle"),
+								message: t("chat.acpErrors.sessionCreationFailed", {
+									message: t("chat.acpErrors.agentStoppedWhileStarting", {
+										agent: currentAgent.displayName,
+									}),
+								}),
+								suggestion: t("acp.connectionLost.restartHint"),
+							}
+						: {
+								title: t("chat.acpErrors.sessionCreationFailedTitle"),
+								message: t("chat.acpErrors.sessionCreationFailed", {
+									message: extractErrorMessage(error),
+								}),
+								suggestion: t("chat.acpErrors.checkConfigTryAgain"),
+							};
+				setErrorInfo((prev) => prev ?? failed);
 				return null;
 			}
 		},
@@ -763,6 +807,7 @@ export function useAgentSession(
 	const restartSession = useCallback(
 		async (newAgentId?: string, overrideCwd?: string) => {
 			// I325: a new chat starts from the agent's saved picks.
+			startGenerationRef.current++;
 			releasedPicksRef.current = undefined;
 			pendingRestoredModeRef.current = undefined;
 			inFlightPicksRef.current = undefined;
@@ -774,6 +819,7 @@ export function useAgentSession(
 	const closeSession = useCallback(async () => {
 		// I325: what follows (hard reload, Restart agent) is a fresh session,
 		// which starts from the agent's saved picks, as on a live tab.
+		startGenerationRef.current++;
 		releasedPicksRef.current = undefined;
 		pendingRestoredModeRef.current = undefined;
 		inFlightPicksRef.current = undefined;
@@ -896,6 +942,7 @@ export function useAgentSession(
 		(agentId: string) => {
 			// I325: New chat and an agent switch start from the agent's saved
 			// picks, as on a tab that was never released.
+			startGenerationRef.current++;
 			releasedPicksRef.current = undefined;
 			pendingRestoredModeRef.current = undefined;
 			inFlightPicksRef.current = undefined;
@@ -1022,6 +1069,9 @@ export function useAgentSession(
 			if (inFlightPicksRef.current === picks) {
 				inFlightPicksRef.current = undefined;
 			}
+			// I478 slice 2: the process ended during the re-apply. Don't bind
+			// the dead id as ready; keep the tab's picks for the reconnect.
+			if (!agentClient.isInitialized()) return false;
 			if (releasedPicksRef.current === releasedPicks) {
 				releasedPicksRef.current = undefined;
 			}
@@ -1075,6 +1125,7 @@ export function useAgentSession(
 					prev.agentInfo,
 				lastActivityAt: new Date(),
 			}));
+			return true;
 		},
 		[agentClient, settingsAccess, setErrorInfo],
 	);
@@ -1238,7 +1289,7 @@ export function useAgentSession(
 					result.replayedConversationUpdates,
 					haveLocalHistory?.() ?? false,
 				);
-				await updateSessionFromLoad(
+				const live = await updateSessionFromLoad(
 					result.sessionId,
 					result.modes,
 					result.models,
@@ -1251,6 +1302,18 @@ export function useAgentSession(
 							hasAnyUserMessage?.() ?? haveLocalHistory?.() ?? false,
 					}),
 				);
+				if (!live) {
+					// I478 slice 2: the process ended during the re-apply. Unbind
+					// as markDetached does (a loss banner's `error` stays), then
+					// fail the reload on the kept id.
+					ensureCurrent();
+					setSession((p) => ({
+						...p,
+						sessionId: null,
+						state: p.state === "error" ? "error" : "disconnected",
+					}));
+					throw new ProcessEndedError();
+				}
 				return result.sessionId;
 			},
 			// Fresh session under a fresh harness. Transcript stays on screen

@@ -99,7 +99,7 @@ describe("I280 — a retry that recovers through load clears the error", () => {
 		expect(hook.result.current.errorInfo?.title).toBeTruthy();
 
 		// The retry recovered the restored session through load.
-		let done!: Promise<void>;
+		let done!: Promise<boolean>;
 		await act(async () => {
 			done = hook.result.current.updateSessionFromLoad(
 				"sess-x",
