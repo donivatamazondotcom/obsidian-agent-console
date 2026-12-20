@@ -311,6 +311,8 @@ A tab never goes to sleep while it's the tab you're looking at, or while somethi
 
 Your next message restarts the agent in the same conversation, with the model, effort and mode the tab had. If you restart Obsidian before sending, the tab keeps its mode, and the model and effort are the agent's last-used ones. If the agent no longer has the conversation, the tab starts a new session and brings the earlier conversation along, as it does for a restored tab.
 
+If the connection to the agent closed for a reason the agent reported, a "Connection closed" banner shows the reason and "Your next message restarts it." instead of the line in the chat. If the agent stops while a tab is still starting it, the tab shows "Session creation failed: ‹agent› stopped while the session was starting"; sending again starts it. If it stops during **Reload**, the reload says it failed, and your next message reconnects to the same conversation.
+
 ## See also
 
 - [Session history](/usage/session-history) — browse past sessions, restore any in a new tab

@@ -49,7 +49,7 @@ const AGENT = "claude-code-acp";
 
 type Hold<T> = { resolve: (v: T) => void; reject: (e: unknown) => void };
 
-function fakeAgent(opts: { v3?: boolean } = {}) {
+function fakeAgent(opts: { v3?: boolean; withPicks?: boolean } = {}) {
 	const log: string[] = [];
 	const state = { initialized: false, sessionId: null as string | null };
 	// Requests the test answers by hand, when armed.
@@ -60,7 +60,12 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 		loads: [] as Hold<SessionResult>[],
 		news: [] as Hold<SessionResult>[],
 		prompts: [] as Hold<{ stopKind: TurnStopKind }>[],
+		config: false,
+		configs: [] as Hold<unknown>[],
 	};
+	// Slice 2: with picks, sessions report a mode option the tab re-applies.
+	const MODE = [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] }];
+	const withOpts = (r: Record<string, unknown>) => (opts.withPicks ? { ...r, configOptions: MODE } : r);
 	// Kiro V3: the real handler tracks engine turns, as AcpClient's does.
 	const perm = new PermissionManager({ onSessionUpdate: () => {} }, true);
 	const handler = new AcpHandler(
@@ -101,7 +106,7 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 			n += 1;
 			log.push(`new:s${n}`);
 			state.sessionId = `s${n}`;
-			return { sessionId: `s${n}` } as SessionResult;
+			return withOpts({ sessionId: `s${n}` }) as unknown as SessionResult;
 		}),
 		loadSession: vi.fn(async (sid: string) => {
 			if (!state.initialized) throw new Error("Connection not initialized. Call initialize() first.");
@@ -111,7 +116,7 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 			}
 			log.push(`load:${sid}`);
 			state.sessionId = sid;
-			return { sessionId: sid, replayedConversationUpdates: 2 } as SessionResult;
+			return withOpts({ sessionId: sid, replayedConversationUpdates: 2 }) as unknown as SessionResult;
 		}),
 		resumeSession: vi.fn(),
 		sendPrompt: vi.fn(async (sid: string, content: PromptContent[]): Promise<{ stopKind: TurnStopKind }> => {
@@ -129,7 +134,12 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 				settle();
 			}
 		}),
-		setSessionConfigOption: vi.fn(async () => []),
+		setSessionConfigOption: vi.fn(async (_sid: string, id: string, value: string) => {
+			log.push(`set:${id}=${value}`);
+			if (hold.config) await new Promise((resolve, reject) => hold.configs.push({ resolve, reject }));
+			if (!state.initialized) throw new Error("Connection not initialized. Call initialize() first.");
+			return MODE.map((o) => ({ ...o, currentValue: value }));
+		}),
 		setSessionMode: vi.fn(async () => {}),
 		setSessionModel: vi.fn(async () => {}),
 		whenTornDown: vi.fn(async () => {}),
@@ -156,7 +166,7 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 	return { client: client as unknown as AcpClient, raw: client, log, exit, hold, handler };
 }
 
-function settings(): ISettingsAccess {
+function settings(withPicks = false): ISettingsAccess {
 	const base: Record<string, unknown> = {
 		defaultAgentId: AGENT,
 		claude: { id: AGENT, displayName: "Claude Code", command: "x", args: [], env: [], apiKeySecretId: "" },
@@ -166,7 +176,7 @@ function settings(): ISettingsAccess {
 		opencode: { id: "opencode-acp", displayName: "OpenCode" },
 		antigravity: { id: "antigravity-acp", displayName: "Antigravity CLI", command: "agy", args: ["acp"], env: [], apiKeySecretId: "" },
 		customAgents: [],
-		lastUsedModels: {}, lastUsedModes: {}, lastUsedThoughtLevels: {},
+		lastUsedModels: {}, lastUsedModes: withPicks ? { [AGENT]: "plan" } : {}, lastUsedThoughtLevels: {},
 		titleStrategy: "agent-timestamp",
 		windowsWslMode: false,
 		savedSessions: [],
@@ -180,9 +190,9 @@ const vaultAccess = {
 	getFileByPath: () => null,
 } as unknown as IVaultAccess & IMentionService;
 
-function mountTab(opts: { v3?: boolean } = {}) {
+function mountTab(opts: { v3?: boolean; withPicks?: boolean } = {}) {
 	const agent = fakeAgent(opts);
-	const access = settings();
+	const access = settings(opts.withPicks);
 	const gate = createReleaseGate();
 	const queueRespawn = vi.fn();
 	const hook = renderHook(() => {
@@ -451,5 +461,53 @@ describe("I478 at the tab on Kiro V3 with the real handler (U17)", () => {
 		await waitFor(() => expect(rowsOf(result)).toHaveLength(1));
 		await new Promise((r) => setTimeout(r, 20));
 		expect(rowsOf(result)).toHaveLength(1);
+	});
+});
+
+describe("I478 slice 2 at the tab: exits during a pick re-apply", () => {
+	it("U22: after a reconnect's load, the process ends during the re-apply: one row, released, no rebind, next send reconnects", async () => {
+		const { result, agent, send, processEnds } = mountTab({ withPicks: true });
+		await send("hi");
+		await processEnds();
+		expect(rowsOf(result)).toHaveLength(1);
+		agent.hold.config = true;
+		act(() => result.current.lazy.onSendClick("back"));
+		await waitFor(() => expect(agent.hold.configs).toHaveLength(1));
+		// The load answered and the acquisition ended; the re-apply pends.
+		await waitFor(() => expect(result.current.lazy.state).toBe("ready"));
+		await processEnds();
+		agent.hold.config = false;
+		await act(async () => {
+			agent.hold.configs[0].reject(new Error("ACP connection closed"));
+			await Promise.resolve();
+		});
+		await new Promise((r) => setTimeout(r, 20));
+		expect(rowsOf(result)).toHaveLength(2);
+		expect(result.current.lazy.state).toBe("released");
+		expect(result.current.s.session.sessionId).toBeNull();
+		expect(result.current.s.session.state).toBe("disconnected");
+		expect(result.current.tabState).toBe("disconnected");
+		await send("again");
+		expect(agent.log.slice(-3)[0]).toBe("load:s1");
+		expect(agent.log[agent.log.length - 1]).toBe("prompt:s1:again");
+	});
+
+	it("U21 at the tab: a first start whose process ends during its restore ends connectFailed; Retry send starts again", async () => {
+		const { result, agent, send } = mountTab({ withPicks: true });
+		agent.hold.config = true;
+		act(() => result.current.lazy.onSendClick("hi"));
+		await waitFor(() => expect(agent.hold.configs).toHaveLength(1));
+		act(() => agent.exit());
+		agent.hold.config = false;
+		await act(async () => {
+			agent.hold.configs[0].reject(new Error("ACP connection closed"));
+			await Promise.resolve();
+		});
+		await waitFor(() => expect(result.current.lazy.state).toBe("error"));
+		expect(result.current.errorInfo?.message).toContain("Claude Code stopped while the session was starting");
+		expect(rowsOf(result)).toHaveLength(0);
+		await send("again");
+		expect(agent.log.filter((l) => l === "initialize")).toHaveLength(2);
+		expect(agent.log[agent.log.length - 1]).toMatch(/^prompt:s2:again$/);
 	});
 });
