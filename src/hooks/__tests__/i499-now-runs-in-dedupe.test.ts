@@ -103,6 +103,19 @@ describe("I499: a repeated now-runs-in row", () => {
 		expect(rowTexts(result.current.messages)).toEqual([RUNS_IN_A, "Kiro started a turn"]);
 	});
 
+	it("a third rejoin skips over both anchors the earlier rejoins left (live shape: row, anchor, anchor, row)", () => {
+		const { result } = setup();
+		act(() =>
+			result.current.setMessagesFromLocal([saved("row-1", RUNS_IN_A), anchor("t-1"), anchor("t-2")]),
+		);
+		act(() => result.current.appendSystemNote("now_runs_in", RUNS_IN_A));
+		expect(rowTexts(result.current.messages)).toEqual([
+			RUNS_IN_A,
+			"Kiro started a turn",
+			"Kiro started a turn",
+		]);
+	});
+
 	it("a tool call or reply between the joins keeps both rows", () => {
 		const { result } = setup();
 		act(() =>
