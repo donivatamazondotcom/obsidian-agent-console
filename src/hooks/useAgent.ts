@@ -103,6 +103,8 @@ export interface UseAgentReturn {
 	getAvailableAgents: () => AgentDisplayInfo[];
 	setAgentWithoutSession: (agentId: string) => string | undefined;
 	updateSessionFromLoad: UseAgentSessionReturn["updateSessionFromLoad"];
+	/** I502: see `useAgentSession.currentStart`. */
+	currentStart: UseAgentSessionReturn["currentStart"];
 	/** I459 B4: see `useAgentSession.systemPromptForReconnect`. */
 	systemPromptForReconnect: UseAgentSessionReturn["systemPromptForReconnect"];
 	/** I459 B3, B4: see `useAgentSession.settleSystemPrompt`. */
@@ -314,6 +316,7 @@ export function useAgent(
 			getAvailableAgents: agentSession.getAvailableAgents,
 			setAgentWithoutSession: agentSession.setAgentWithoutSession,
 			updateSessionFromLoad: agentSession.updateSessionFromLoad,
+			currentStart: agentSession.currentStart,
 			systemPromptForReconnect: agentSession.systemPromptForReconnect,
 			settleSystemPrompt: agentSession.settleSystemPrompt,
 			takeInPromptInstruction: agentSession.takeInPromptInstruction,
@@ -374,6 +377,7 @@ export function useAgent(
 			agentSession.getAvailableAgents,
 			agentSession.setAgentWithoutSession,
 			agentSession.updateSessionFromLoad,
+			agentSession.currentStart,
 			agentSession.systemPromptForReconnect,
 			agentSession.settleSystemPrompt,
 			agentSession.takeInPromptInstruction,

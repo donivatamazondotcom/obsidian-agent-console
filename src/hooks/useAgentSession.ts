@@ -81,6 +81,15 @@ import { Notice } from "obsidian";
 // Types
 // ============================================================================
 
+/**
+ * I502: how `updateSessionFromLoad` ended. `superseded`: the tab moved on
+ * (New chat, an agent switch, a close, or the caller's own check) since the
+ * load started, so nothing was written. `process-ended`: the agent's process
+ * ended during the pick re-apply (I478 slice 2). `bound`: the tab is ready
+ * on the loaded id.
+ */
+export type LoadApplyResult = "bound" | "process-ended" | "superseded";
+
 export interface UseAgentSessionReturn {
 	session: ChatSession;
 	isReady: boolean;
@@ -177,7 +186,20 @@ export interface UseAgentSessionReturn {
 		configOptions?: SessionConfigOption[],
 		/** I459 B3: from `settleSystemPrompt`; absent means neither flag. */
 		systemPrompt?: SystemPromptFlags,
-	) => Promise<boolean>;
+		/**
+		 * I502: false once the caller's work was superseded (checked with the
+		 * start counter at entry and after the re-apply). Absent means only the
+		 * start counter is checked.
+		 */
+		stillCurrent?: () => boolean,
+	) => Promise<LoadApplyResult>;
+
+	/**
+	 * I502: a check that stays true while no start, New chat, agent switch
+	 * or close has moved the start counter since this call. Reads it; never
+	 * moves it.
+	 */
+	currentStart: () => () => boolean;
 
 	/**
 	 * I459 B4: the briefing a load, resume or server fork of `sessionId`
@@ -996,6 +1018,11 @@ export function useAgentSession(
 		[settingsAccess, setErrorInfo],
 	);
 
+	const currentStart = useCallback((): (() => boolean) => {
+		const gen = startGenerationRef.current;
+		return () => startGenerationRef.current === gen;
+	}, []);
+
 	const updateSessionFromLoad = useCallback(
 		async (
 			sessionId: string,
@@ -1003,7 +1030,15 @@ export function useAgentSession(
 			models?: SessionModelState,
 			configOptions?: SessionConfigOption[],
 			systemPrompt?: SystemPromptFlags,
-		) => {
+			stillCurrent?: () => boolean,
+		): Promise<LoadApplyResult> => {
+			// I502: the tab moved on since the caller's work started (New
+			// chat, an agent switch, a close, or the caller's own check).
+			// First, before anything below writes: a superseded load leaves
+			// the error, the restored mode and the in-flight picks alone.
+			const entry = currentStart();
+			const current = () => entry() && (stillCurrent?.() ?? true);
+			if (!current()) return "superseded";
 			// A load that succeeds ends any earlier failure, as createSession
 			// does: a retry that recovered the restored session must not sit
 			// under "Session Creation Failed". Cleared before any await (I280).
@@ -1071,9 +1106,13 @@ export function useAgentSession(
 			if (inFlightPicksRef.current === picks) {
 				inFlightPicksRef.current = undefined;
 			}
+			// I502: superseded during the re-apply. The newer start owns the
+			// tab's state and refs, so write nothing. Checked before the
+			// process: a New chat that respawns ends it too.
+			if (!current()) return "superseded";
 			// I478 slice 2: the process ended during the re-apply. Don't bind
 			// the dead id as ready; keep the tab's picks for the reconnect.
-			if (!agentClient.isInitialized()) return false;
+			if (!agentClient.isInitialized()) return "process-ended";
 			if (releasedPicksRef.current === releasedPicks) {
 				releasedPicksRef.current = undefined;
 			}
@@ -1127,9 +1166,9 @@ export function useAgentSession(
 					prev.agentInfo,
 				lastActivityAt: new Date(),
 			}));
-			return true;
+			return "bound";
 		},
-		[agentClient, settingsAccess, setErrorInfo],
+		[agentClient, settingsAccess, setErrorInfo, currentStart],
 	);
 
 	const systemPromptForReconnect = useCallback(
@@ -1211,8 +1250,12 @@ export function useAgentSession(
 	): Promise<ReloadSessionFlowResult> => {
 		// [[Agent-Spawned Sessions]] §2: the tab was attached while a step
 		// waited. Stop before the next step touches the client.
+		// I502: a New chat, an agent switch or a close during any step
+		// supersedes it too (the start counter moved since the reload began).
+		const startCurrent = currentStart();
+		const current = () => stillCurrent() && startCurrent();
 		const ensureCurrent = (): void => {
-			if (!stillCurrent()) throw new ReloadSupersededError();
+			if (!current()) throw new ReloadSupersededError();
 		};
 		const prev = sessionRef.current;
 		const sessionId = prev.sessionId;
@@ -1291,7 +1334,7 @@ export function useAgentSession(
 					result.replayedConversationUpdates,
 					haveLocalHistory?.() ?? false,
 				);
-				const live = await updateSessionFromLoad(
+				const applied = await updateSessionFromLoad(
 					result.sessionId,
 					result.modes,
 					result.models,
@@ -1303,8 +1346,11 @@ export function useAgentSession(
 						hasAnyUserMessage:
 							hasAnyUserMessage?.() ?? haveLocalHistory?.() ?? false,
 					}),
+					current,
 				);
-				if (!live) {
+				// I502: superseded during the re-apply: end silently.
+				if (applied === "superseded") throw new ReloadSupersededError();
+				if (applied === "process-ended") {
 					// I478 slice 2: the process ended during the re-apply. Unbind
 					// as markDetached does (a loss banner's `error` stays), then
 					// fail the reload on the kept id.
@@ -1335,6 +1381,7 @@ export function useAgentSession(
 		setErrorInfo,
 		systemPromptForReconnect,
 		settleSystemPrompt,
+		currentStart,
 	]);
 
 	// ============================================================
@@ -1617,6 +1664,7 @@ export function useAgentSession(
 		getAvailableAgents,
 		setAgentWithoutSession,
 		updateSessionFromLoad,
+		currentStart,
 		systemPromptForReconnect,
 		settleSystemPrompt,
 		takeInPromptInstruction,

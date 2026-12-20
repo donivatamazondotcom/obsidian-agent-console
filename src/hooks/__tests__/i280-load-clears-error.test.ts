@@ -15,6 +15,7 @@
  *
  * Spec: [[I280 A retry after a failed fallback session loses the fallback]].
  */
+import type { LoadApplyResult } from "../useAgentSession";
 import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 
@@ -103,7 +104,7 @@ describe("I280 — a retry that recovers through load clears the error", () => {
 
 		// The retry recovered the restored session through load.
 		initialized = true;
-		let done!: Promise<boolean>;
+		let done!: Promise<LoadApplyResult>;
 		await act(async () => {
 			done = hook.result.current.updateSessionFromLoad(
 				"sess-x",
