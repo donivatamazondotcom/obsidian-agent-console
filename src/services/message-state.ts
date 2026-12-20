@@ -939,18 +939,25 @@ export function endWorkingRow(
 }
 
 /**
- * I499: the chat's last message is a `noteKind` row with this exact text, so
- * writing it again would repeat what the chat already says.
+ * I499: the chat already says this: walking back from its end over turn
+ * anchors (`engine_turn` rows, which a rejoin writes after its row), the
+ * next message is a `noteKind` row with this exact text. Anything else in
+ * between (a reply, a tool call, a message, another row) means something
+ * happened since, so the row is written again.
  */
 export function repeatsLastRow(
 	messages: readonly ChatMessage[],
 	noteKind: SystemNoteKind,
 	text: string,
 ): boolean {
-	const last = messages[messages.length - 1];
-	if (!last || last.role !== "system" || last.content.length !== 1) return false;
-	const item = last.content[0];
-	return item?.type === "system_note" && item.noteKind === noteKind && item.text === text;
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i];
+		const item = m.content[0];
+		if (m.role !== "system" || m.content.length !== 1 || item?.type !== "system_note") return false;
+		if (item.noteKind === "engine_turn") continue;
+		return item.noteKind === noteKind && item.text === text;
+	}
+	return false;
 }
 
 /** The fields of a `session_notification` row, as written. */
