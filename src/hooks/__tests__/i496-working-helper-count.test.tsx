@@ -222,7 +222,8 @@ describe("I496: useWorkingHelperCount follows the §1 Working count", () => {
 			void parent.c.handler.requestPermission(ask("H", "a1"));
 			await flush();
 		});
-		expect((tab as unknown as { permissionManager: { hasPendingFor(id: string): boolean } }).permissionManager.hasPendingFor("H")).toBe(true);
+		expect(tab.hasPendingFor("H")).toBe(true);
+		expect(parent.client.hasPendingFor("H")).toBe(false);
 		expect(parent.client.countWorkingHelpers()).toBe(1);
 		expect(icon()?.classList.contains("agent-client-tab-state-helpersWorking")).toBe(true);
 		expect(icon()?.getAttribute("aria-label")).toBe("Ready – helpers working");
