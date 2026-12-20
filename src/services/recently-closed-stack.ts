@@ -16,6 +16,7 @@
  */
 
 import type { PerLeafTabState } from "../types/tab";
+import type { UnsentDiscardDecision } from "../resolvers/unsent-discard";
 
 /**
  * Lightweight record of a closed tab — enough to recreate the tab and drive
@@ -213,6 +214,67 @@ export function buildClosedTabRecord(args: {
 		position: args.position,
 		...(args.afterTabId !== undefined ? { afterTabId: args.afterTabId } : {}),
 	};
+}
+
+/** What closing a tab reads to decide its Recently closed record (I489). */
+export interface ClosingTabPorts {
+	/** The tab's I259 decision, snapshotted before its client goes away. */
+	snapshotUnsentDiscard: (tabId: string) => UnsentDiscardDecision;
+	/** The session the tab is bound to, or null. */
+	getSessionId: (tabId: string) => string | null;
+	/** The history record the tab writes to. */
+	getRecordId: (tabId: string) => string;
+	/** The tab's client, when it has one. */
+	getClient: (tabId: string) => RecentlyClosedClient | undefined;
+}
+
+/**
+ * ChatView's closing ports. `getClient` is a bound arrow that reads the
+ * live map on every call (a bare `Map.get` would throw). The ref type is
+ * structural, so this file stays free of React.
+ */
+export function closingPortsFor({
+	snapshotUnsentDiscard,
+	getSessionId,
+	getRecordId,
+	clientsRef,
+}: Omit<ClosingTabPorts, "getClient"> & {
+	clientsRef: { readonly current: ReadonlyMap<string, RecentlyClosedClient> };
+}): ClosingTabPorts {
+	return {
+		snapshotUnsentDiscard,
+		getSessionId,
+		getRecordId,
+		getClient: (tabId) => clientsRef.current.get(tabId),
+	};
+}
+
+/**
+ * I489: what closing one tab captures for Recently closed, and its I259
+ * decision. The one capture for the single close, the bulk close and the
+ * bulk confirm's reopenable count, so the three can't drift apart: a §8
+ * join is captured, an attached helper tab is not (I484), and a tab whose
+ * never-sent session is deleted is not.
+ */
+export function closedRecordFor(
+	args: {
+		tab: Parameters<typeof buildClosedTabRecord>[0]["tab"] & { tabId: string };
+		position: number;
+		afterTabId?: string | null;
+	},
+	ports: ClosingTabPorts,
+): { unsentDiscard: UnsentDiscardDecision; record: ClosedTabRecord | null } {
+	const { tab, position, afterTabId } = args;
+	const unsentDiscard = ports.snapshotUnsentDiscard(tab.tabId);
+	const record = buildClosedTabRecord({
+		tab,
+		sessionId: closedTabSessionId(unsentDiscard, ports.getSessionId(tab.tabId)),
+		recordId: ports.getRecordId(tab.tabId),
+		position,
+		...(afterTabId !== undefined ? { afterTabId } : {}),
+		skipsCapture: skipsRecentlyClosed(ports.getClient(tab.tabId)),
+	});
+	return { unsentDiscard, record };
 }
 
 // ============================================================================

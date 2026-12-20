@@ -17,7 +17,8 @@ import {
 import type { UnsentDiscardDecision } from "../resolvers/unsent-discard";
 import {
 	type ClosedTabRecord,
-	closedTabSessionId,
+	closedRecordFor,
+	closingPortsFor,
 	reopenableCount,
 } from "../services/recently-closed-stack";
 import {
@@ -142,8 +143,6 @@ import { decideAiRenameNotice } from "../resolvers/ai-rename-notice";
 import { decideAiTitleApply } from "../resolvers/ai-title-apply";
 import {
 	buildClosedLeafRecord,
-	buildClosedTabRecord,
-	skipsRecentlyClosed,
 	resolveMountRestore,
 } from "../services/recently-closed-stack";
 import {
@@ -1213,13 +1212,19 @@ function ChatComponent({
 		[],
 	);
 
-	// b3 §5: a helper tab still attached to its parent's process isn't
-	// captured in Recently closed; its tray row and "Open helper" reopen it.
-	// A §8 join is attached but not a helper, so it is captured (I484).
-	const skipsClosedCapture = useCallback(
-		(tabId: string): boolean =>
-			skipsRecentlyClosed(acpClientsRef.current.get(tabId)),
-		[],
+	// I489: the one capture for the close, the bulk close and the bulk
+	// confirm's reopenable count. b3 §5: a helper tab still attached to its
+	// parent's process isn't captured; its tray row and "Open helper" reopen
+	// it. A §8 join is attached but not a helper, so it is captured (I484).
+	const closingPorts = useMemo(
+		() =>
+			closingPortsFor({
+				snapshotUnsentDiscard,
+				getSessionId: getSessionIdForTab,
+				getRecordId: getRecordIdForTab,
+				clientsRef: acpClientsRef,
+			}),
+		[snapshotUnsentDiscard, getSessionIdForTab, getRecordIdForTab],
 	);
 
 	// [[Agent-Spawned Sessions]] §7 One close gate: working helpers over the
@@ -1240,33 +1245,15 @@ function ChatComponent({
 			if (idx === -1) return;
 			const tab = current[idx];
 			// I259: decide before the tab (and its handle) goes away.
-			const unsentDiscard = snapshotUnsentDiscard(tabId);
-			if (tab) {
-				recentlyClosed.capture(
-					buildClosedTabRecord({
-						tab,
-						sessionId: closedTabSessionId(
-							unsentDiscard,
-							getSessionIdForTab(tabId),
-						),
-						recordId: getRecordIdForTab(tabId),
-						position: idx,
-						skipsCapture: skipsClosedCapture(tabId),
-					}),
-				);
-			}
+			const { unsentDiscard, record } = closedRecordFor(
+				{ tab, position: idx },
+				closingPorts,
+			);
+			recentlyClosed.capture(record);
 			void removeClient(tabId, unsentDiscard);
 			tabManager.removeTab(tabId);
 		},
-		[
-			removeClient,
-			tabManager,
-			recentlyClosed,
-			getSessionIdForTab,
-			getRecordIdForTab,
-			snapshotUnsentDiscard,
-			skipsClosedCapture,
-		],
+		[removeClient, tabManager, recentlyClosed, closingPorts],
 	);
 
 	/**
@@ -1304,19 +1291,10 @@ function ChatComponent({
 			const records: ClosedTabRecord[] = [];
 			for (const { tab, position, afterTabId } of closing) {
 				// I259: decide before the tab (and its handle) goes away.
-				const unsentDiscard = snapshotUnsentDiscard(tab.tabId);
-				const record = buildClosedTabRecord({
-					tab,
-					sessionId: closedTabSessionId(
-						unsentDiscard,
-						getSessionIdForTab(tab.tabId),
-					),
-					recordId: getRecordIdForTab(tab.tabId),
-					position,
-					afterTabId,
-					// b3 §5: an attached helper tab isn't captured.
-					skipsCapture: skipsClosedCapture(tab.tabId),
-				});
+				const { unsentDiscard, record } = closedRecordFor(
+					{ tab, position, afterTabId },
+					closingPorts,
+				);
 				if (record) records.push(record);
 				void removeClient(tab.tabId, unsentDiscard);
 			}
@@ -1326,15 +1304,7 @@ function ChatComponent({
 				keptTabId,
 			);
 		},
-		[
-			removeClient,
-			tabManager,
-			recentlyClosed,
-			getSessionIdForTab,
-			getRecordIdForTab,
-			snapshotUnsentDiscard,
-			skipsClosedCapture,
-		],
+		[removeClient, tabManager, recentlyClosed, closingPorts],
 	);
 
 	/**
@@ -1350,13 +1320,14 @@ function ChatComponent({
 			const current = tabsRef.current;
 			const targets = deriveBulkCloseTargets(current, tabId, kind);
 			if (targets.length === 0) return;
-			const captured = targets.filter(
-				(id) =>
-					closedTabSessionId(
-						snapshotUnsentDiscard(id),
-						getSessionIdForTab(id),
-					) !== null && !skipsClosedCapture(id),
-			).length;
+			// I489: counted with the capture the close runs.
+			const captured = targets.filter((id) => {
+				const tab = current.find((t) => t.tabId === id);
+				return (
+					tab !== undefined &&
+					closedRecordFor({ tab, position: 0 }, closingPorts).record !== null
+				);
+			}).length;
 			const label = current.find((t) => t.tabId === tabId)?.label ?? "";
 			requestBulkClose({
 				count: targets.length,
@@ -1389,9 +1360,7 @@ function ChatComponent({
 			view,
 			countHelpersFor,
 			closeTabsById,
-			getSessionIdForTab,
-			snapshotUnsentDiscard,
-			skipsClosedCapture,
+			closingPorts,
 		],
 	);
 
