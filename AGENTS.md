@@ -148,6 +148,7 @@ src/
 │   ├── useTabPersistence.ts     # Save/restore per-leaf tab state across restarts (incl. each tab's unread mark, I406)
 │   ├── useTabSessionState.ts    # Six-state per-tab session state machine
 │   ├── useTabUnseen.ts          # Runtime half of Tab Attention States: feeds turn ends, sends and viewing events into nextTabUnseen; returns the tab's unseen flag for deriveTabState (seeded from initialUnseen); useUnseenPersistence — ChatView's live map of each tab's mark and the debounced save trigger (I406)
+│   ├── useWorkingHelperCount.ts # I496: working helpers on the tab's Kiro process (AcpClient.countWorkingHelpers, re-read on onHelperRowsChange) for deriveTabState's helpersWorking state
 │   ├── useWorkingIndicatorPhase.ts # Working face: the indicator phase (idle / working / exit-happy / exit-close) and the one exit timer; captures each eye layer's current look at turn end so the exit starts from it
 │   ├── useRestoredMessages.ts   # Replay transcript for restored tabs with no live session
 │   ├── forkSessionFlow.ts       # prepareForkAcquisition — before a fork: initialize a stopped agent and read fork support from the running process (a reload restarts first, I251)
@@ -331,7 +332,7 @@ src/
 │   ├── tab-rail-scroll.ts          # deriveRailScrollTop — keeps the active rail key in view, scrolling only the key list
 │   ├── tab-label-width.ts          # deriveActiveTabLabelMax — pure resolver for the active tab's label max-width so the whole active tab stays visible in the strip
 │   ├── tab-scroll.ts               # deriveTabScrollLeft — pure resolver for the horizontal scrollLeft that keeps the active tab in view on tab-change and strip resize (TS-I07)
-│   ├── tab-state.ts                # deriveTabState — pure tab-icon-state resolver (lifecycle × isSending × hasActivePermission → ready/busy/permission/error/disconnected); gates busy on intent, not a connect-edge, so a lazy first-send or mid-turn permission can't strand the icon (I172)
+│   ├── tab-state.ts                # deriveTabState — pure tab-icon-state resolver (lifecycle × isSending × hasActivePermission → ready/busy/permission/error/disconnected); gates busy on intent, not a connect-edge, so a lazy first-send or mid-turn permission can't strand the icon (I172); I496: a live tab whose own turn is over but whose helpers still work (workingHelpers > 0) shows helpersWorking
 │   ├── tooltip-text.ts             # deriveTooltipText — pure tooltip-text resolver ({visibleLabel, reason, separator} → tagged union text/none); owns the label-in-name composition and models "clear the stale tooltip" as a real outcome. Separator is an input because punctuation is localized (I199)
 │   ├── turn-end-stamp.ts           # deriveTurnEndStamp — what a prompt's turn-end stamp says (done/stopped with duration, failed, or none when unknown)
 │   ├── turn-activity.ts            # Chat Timestamps PR 3: deriveTurnActivity / deriveLiveTurnActivity (the live line's and running tool rows' facts, no stall guesses) and deriveToolRowTime (finished duration, Stopped / Open at turn end)

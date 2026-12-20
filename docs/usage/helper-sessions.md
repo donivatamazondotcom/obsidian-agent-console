@@ -35,6 +35,8 @@ While a chat has helpers, a **Helpers** list sits above the message box. Its hea
 
 Hover a row to see the helper's latest activity.
 
+While any of its helpers work, the chat's own status icon shows a dot in a slowly turning dashed circle, **Ready – helpers working**, instead of the plain ready dot. You can still send the chat a message. When the last helper finishes, the icon goes back to ready.
+
 ### After a restart
 
 The list also shows the chat's helpers that its current Kiro process doesn't run, for example after you quit Obsidian or reload Agent Console. They come first, as **Not running here**, with no time and no **Stop**. Click a title to open that helper and read what it did. **Clear** removes a row; the helper stays in Session History, and its row comes back if the chat messages it again. The header counts only the helpers that are running.

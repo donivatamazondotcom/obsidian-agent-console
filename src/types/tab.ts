@@ -25,7 +25,8 @@ export type TabState =
 	| "connecting" // circle-dashed, muted, slow spin — agent starting
 	| "doneUnseen" // check, accent — finished, not viewed yet
 	| "stoppedUnseen" // circle-alert, yellow — stopped early, not viewed yet
-	| "failed"; // message-circle-warning, yellow — last message failed, its error banner is still up (I316)
+	| "failed" // message-circle-warning, yellow — last message failed, its error banner is still up (I316)
+	| "helpersWorking"; // circle-dot-dashed, accent, slow spin — own turn over, helpers it started still work (I496)
 
 /**
  * Why a tab's lazy session went `released` (I478): `idle` = idle release

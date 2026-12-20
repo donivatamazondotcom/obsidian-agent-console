@@ -162,6 +162,7 @@ export function tabStatusGroup(state: TabState): number {
 			return 2;
 		case "busy":
 		case "connecting":
+		case "helpersWorking":
 			return 3;
 		case "ready":
 		case "disconnected":

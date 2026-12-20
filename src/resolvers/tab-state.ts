@@ -76,6 +76,13 @@ export interface TabStateInput {
 	 * not an idle release) shows "Not connected" instead of the moon.
 	 */
 	releaseCause: ReleaseCause | null;
+	/**
+	 * I496: helpers on this tab's process that are working
+	 * (`AcpClient.countWorkingHelpers`, [[Agent-Spawned Sessions]] §1
+	 * Working). 0 for an attached helper tab and for every agent that has no
+	 * helpers. Absent reads as 0.
+	 */
+	workingHelpers?: number;
 }
 
 /**
@@ -111,7 +118,13 @@ export function hasFailedTurnBanner(
  *  4. `released` → an unread result if there is one, else released. Stale
  *     sending / permission flags from before the release are ignored.
  *  5. live lifecycle (`ready`/`busy`/`permission`):
- *       permission → busy → stopped-unseen → failed → done-unseen → ready
+ *       permission → busy → stopped-unseen → failed → done-unseen →
+ *       helpers-working → ready
+ *
+ * I496: `helpersWorking` is the ready state while helpers this tab's process
+ * runs are still working, so the chat no longer reads as idle. It sits below
+ * every attention state, and only a live lifecycle shows it: an idle or
+ * released tab owns no process, so it has no working helper.
  *
  * I316: `failed` (the last turn failed and its banner is still up) sits in the
  * attention order wherever an unread mark can show, so it also outranks the
@@ -126,6 +139,7 @@ export function deriveTabState(input: TabStateInput): TabState {
 		unseen,
 		hasHeldSession,
 		hasFailedTurnBanner: failedBanner,
+		workingHelpers = 0,
 	} = input;
 	const unseenState: TabState | null =
 		unseen?.kind === "stopped"
@@ -152,7 +166,8 @@ export function deriveTabState(input: TabStateInput): TabState {
 		case "permission": {
 			if (hasActivePermission) return "permission";
 			if (isSending) return "busy";
-			return unseenState ?? "ready";
+			if (unseenState) return unseenState;
+			return workingHelpers > 0 ? "helpersWorking" : "ready";
 		}
 	}
 }

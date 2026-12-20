@@ -51,6 +51,11 @@ export function stateIcon(state: TabState): string {
 			return "message-circle-warning";
 		case "connecting":
 			return "circle-dashed";
+		case "helpersWorking":
+			// I496: the ready dot inside a dashed ring. The dot says the chat can
+			// take a message; the ring, turning slowly, says helpers still work.
+			// Differs from connecting (no dot, muted) by shape and color.
+			return "circle-dot-dashed";
 	}
 }
 
@@ -90,6 +95,8 @@ export function stateLabel(state: TabState): string {
 			return t("chat.tabBar.state.stoppedUnseen");
 		case "failed":
 			return t("chat.tabBar.state.failed");
+		case "helpersWorking":
+			return t("chat.tabBar.state.helpersWorking");
 	}
 }
 
