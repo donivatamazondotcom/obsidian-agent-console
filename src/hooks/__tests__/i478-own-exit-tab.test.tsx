@@ -31,6 +31,7 @@ import { useAgentSession } from "../useAgentSession";
 import { useAgentMessages } from "../useAgentMessages";
 import { useLazySession } from "../useLazySession";
 import { reconnectExistingSession } from "../loadExistingSessionFlow";
+import { reloadResultToAcquisition } from "../reloadSessionFlow";
 import { buildOwnProcessExitPorts, runOwnProcessExit } from "../../ui/ChatPanel";
 import { createReleaseGate } from "../useIdleRelease";
 import { AcpHandler } from "../../acp/acp-handler";
@@ -282,7 +283,14 @@ function mountTab(opts: { v3?: boolean; withPicks?: boolean } = {}) {
 			for (const c of commits.splice(0)) c();
 		});
 	}
-	return { ...hook, agent, send, processEnds, queueRespawn };
+	/** Reload, as useChatActions' soft reload calls the lazy owner. */
+	function reload() {
+		const r = hook.result.current;
+		return r.lazy.reloadNow(async () =>
+			reloadResultToAcquisition(await r.s.reloadSession(undefined, () => true, () => true)),
+		);
+	}
+	return { ...hook, agent, send, processEnds, queueRespawn, reload };
 }
 
 const rowsOf = (r: ReturnType<typeof mountTab>["result"]) =>
@@ -510,4 +518,52 @@ describe("I478 slice 2 at the tab: exits during a pick re-apply", () => {
 		expect(agent.log.filter((l) => l === "initialize")).toHaveLength(2);
 		expect(agent.log[agent.log.length - 1]).toMatch(/^prompt:s2:again$/);
 	});
+});
+
+describe("I478 slice 2 at the tab: an exit during a soft reload's re-apply (U23)", () => {
+	for (const lost of [false, true]) {
+		it(`${lost ? "connection loss" : "process exit"}: the reload fails (no "Session reloaded"), the tab keeps its id, and the next message loads it with the tab's mode`, async () => {
+			const { result, agent, send, processEnds, reload } = mountTab({ withPicks: true });
+			await send("hi");
+			expect(result.current.s.session.sessionId).toBe("s1");
+			agent.hold.config = true;
+			let outcome!: Promise<unknown>;
+			act(() => {
+				outcome = reload().catch((e: unknown) => e);
+			});
+			await waitFor(() => expect(agent.hold.configs).toHaveLength(1));
+			expect(agent.log.slice(-2)).toEqual(["load:s1", "set:mode=plan"]);
+			if (lost) {
+				act(() => {
+					result.current.s.handleSessionUpdate({
+						type: "process_error",
+						sessionId: "s1",
+						error: { type: "process_crashed", agentId: AGENT, title: "Connection closed", message: "The connection to Claude Code closed: boom.", suggestion: "Your next message restarts it." },
+					} as never);
+				});
+			}
+			await processEnds({ connectionLost: lost });
+			agent.hold.config = false;
+			let settled: unknown;
+			await act(async () => {
+				agent.hold.configs[0].reject(new Error("ACP connection closed"));
+				settled = await outcome;
+			});
+			// reloadNow rejects, so the soft reload's catch shows "reload
+			// failed", never "Session reloaded".
+			expect((settled as Error).name).toBe("ProcessEndedError");
+			expect(result.current.lazy.state).toBe("error");
+			expect(result.current.lazy.keptSessionId).toBe("s1");
+			expect(result.current.s.session.sessionId).toBeNull();
+			expect(result.current.s.session.state).toBe(lost ? "error" : "disconnected");
+			if (lost) {
+				expect(result.current.errorInfo?.suggestion).toBe("Your next message restarts it.");
+				expect(rowsOf(result)).toHaveLength(0);
+			}
+			// No fresh session was started behind the user's back.
+			expect(agent.log.some((l) => l.startsWith("new:s2"))).toBe(false);
+			await send("again");
+			expect(agent.log.slice(-4)).toEqual(["initialize", "load:s1", "set:mode=plan", "prompt:s1:again"]);
+		});
+	}
 });

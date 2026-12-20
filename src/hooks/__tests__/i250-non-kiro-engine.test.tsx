@@ -441,7 +441,10 @@ describe("I250 useKeptKiroEngine (ChatPanel's tab-persistence engine)", () => {
 
 describe("I250 cross-agent restart doesn't carry the old engine", () => {
 	it("Kiro V3 tab → New chat with another agent whose start fails: no engine", async () => {
-		const client = makeClient();
+		const client = makeClient({
+			...RAW_INIT,
+			agentInfo: { name: "kiro-cli", title: "Kiro CLI", version: "2.0.0" },
+		} as unknown as acp.InitializeResponse);
 		const internals = client as unknown as {
 			doInitialize: (config: unknown) => Promise<unknown>;
 		};
@@ -454,6 +457,7 @@ describe("I250 cross-agent restart doesn't carry the old engine", () => {
 			await hook.result.current.createSession();
 		});
 		expect(hook.result.current.session.kiroEngine).toBe("v3");
+		expect(hook.result.current.session.agentInfo?.title).toBe("Kiro CLI");
 		vi.mocked(internals.doInitialize).mockRejectedValueOnce(new Error("spawn ENOENT"));
 		await act(async () => {
 			await hook.result.current.restartSession("test-agent-claude").catch(() => {});
@@ -462,6 +466,8 @@ describe("I250 cross-agent restart doesn't carry the old engine", () => {
 		expect(hook.result.current.session.state).toBe("error");
 		expect(hook.result.current.session.kiroCli).toBeUndefined();
 		expect(hook.result.current.session.kiroEngine).toBeUndefined();
+		// I478 slice 2 review L5: nor the old agent's name and version.
+		expect(hook.result.current.session.agentInfo).toBeUndefined();
 	});
 
 	it("restarting the same Kiro agent keeps its engine while it connects", async () => {

@@ -482,12 +482,13 @@ export function useAgentSession(
 				promptCapabilities: prev.promptCapabilities,
 				agentCapabilities: prev.agentCapabilities,
 				capabilities: prev.capabilities,
-				agentInfo: prev.agentInfo,
 				// A different agent is a different process: its engine is
 				// unknown until it initializes, so don't carry the old one
 				// through connecting or a failed start (I250 review).
 				kiroEngine:
 					agentId === prev.agentId ? prev.kiroEngine : undefined,
+				// Nor its name and version (I478 slice 2 review L5).
+				agentInfo: agentId === prev.agentId ? prev.agentInfo : undefined,
 				kiroCli: agentId === prev.agentId ? prev.kiroCli : undefined,
 				// I302: kept for the same agent so the update tip doesn't
 				// flicker through a V2 respawn; the new init result replaces it.

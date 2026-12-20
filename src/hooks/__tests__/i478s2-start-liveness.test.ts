@@ -362,6 +362,59 @@ describe("I478 slice 2 U21e: a superseded start ends silently", () => {
 	});
 });
 
+describe("I478 slice 2 U21e: a start superseded before its picks publish", () => {
+	it("an old session/new that answers after a switch sends no set_config_option for its id", async () => {
+		const c = makeClient();
+		const s = makeSettings(TAB);
+		const { result } = mount(c, s);
+		let answer!: () => void;
+		(c.client.newSession as ReturnType<typeof vi.fn>).mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					answer = () => resolve({ sessionId: "old", configOptions: config("m-b", "low", "default") });
+				}),
+		);
+		let oldStart!: Promise<string | null>;
+		act(() => {
+			oldStart = result.current.a.createSession(AGENT);
+		});
+		await flush();
+		act(() => result.current.a.setAgentWithoutSession(AGENT));
+		let id: string | null = "unset";
+		await act(async () => {
+			answer();
+			id = await oldStart;
+		});
+		expect(id).toBeNull();
+		expect(c.log.filter((l) => l.startsWith("set:old:"))).toEqual([]);
+		expect(result.current.a.session.sessionId).toBeNull();
+		expect(result.current.errorInfo).toBeNull();
+	});
+
+	it("New chat on the same agent (restartSession) supersedes a start in its restore: the new id stays", async () => {
+		const c = makeClient({ hold: true });
+		const s = makeSettings(TAB);
+		const { result } = mount(c, s);
+		let oldStart!: Promise<string | null>;
+		act(() => {
+			oldStart = result.current.a.createSession(AGENT);
+		});
+		await flush();
+		c.hold(false);
+		await act(async () => {
+			await result.current.a.restartSession(AGENT);
+		});
+		expect(result.current.a.session.sessionId).toBe("s2");
+		await act(async () => {
+			await c.resolvePending();
+			await oldStart;
+		});
+		expect(result.current.a.session.sessionId).toBe("s2");
+		expect(result.current.a.session.state).toBe("ready");
+		expect(result.current.errorInfo).toBeNull();
+	});
+});
+
 describe("I478 slice 2 U22 (hook): a re-apply whose process ended doesn't rebind", () => {
 	it("returns false, keeps disconnected and no session id", async () => {
 		const c = makeClient();
