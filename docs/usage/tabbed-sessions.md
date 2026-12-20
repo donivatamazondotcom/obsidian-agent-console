@@ -32,6 +32,7 @@ The tab bar appears at the top of the chat sidebar. Each tab shows:
   | Tick | Finished while you were away |
   | Spinner | Working |
   | Dashed circle (slowly turning) | Connecting to the agent |
+  | Dot in a dashed circle (slowly turning) | Ready for your next message; [helpers](./helper-sessions.md) this chat started are still working |
   | Dot in a circle | Ready for your next message. A brand-new tab shows this too, because it connects as soon as you send |
   | Moon | Asleep to save memory, or reopened and not yet woken (see [Sleeping tabs](#sleeping-tabs)) |
   | Empty circle | Not connected: the agent hasn't started yet, or it stopped (see [When an agent stops](#when-an-agent-stops)) |

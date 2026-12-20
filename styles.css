@@ -4293,6 +4293,15 @@ a.agent-client-session-ref:hover {
 	animation: agent-client-spin 3s linear infinite;
 }
 
+/* I496: the chat's own turn is over but helpers it started still work. The
+   ready dot inside a dashed ring, ready's accent color, turning slowly. With
+   reduced motion it holds still; the dashed ring still sets it apart from
+   ready's solid one, and the dot from connecting. */
+.agent-client-tab-state-helpersWorking {
+	color: var(--interactive-accent);
+	animation: agent-client-spin 3s linear infinite;
+}
+
 @keyframes agent-client-spin {
 	from {
 		transform: rotate(0deg);
@@ -5425,6 +5434,7 @@ a.agent-client-session-ref:hover {
 	.agent-client-tab-state-busy,
 	.agent-client-tab-state-permission,
 	.agent-client-tab-state-connecting,
+	.agent-client-tab-state-helpersWorking,
 	.agent-client-reload-spinning svg,
 	.agent-client-tab-ai-renaming {
 		animation: none;

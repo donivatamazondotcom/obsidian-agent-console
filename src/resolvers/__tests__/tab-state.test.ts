@@ -55,6 +55,8 @@ const BOOLS = [true, false];
 const UNSEEN: TabUnseen[] = [null, { kind: "done" }, { kind: "stopped" }];
 // I478: why the tab is released (idle release vs its process ended).
 const CAUSES: (ReleaseCause | null)[] = [null, "idle", "ended"];
+/** I496: working helpers on the tab's process (`countWorkingHelpers`). */
+const HELPERS = [0, 2];
 
 /**
  * Reference spec ([[Tab Attention States]] § Resolver), written as a priority
@@ -68,6 +70,7 @@ function expected(
 	hasHeldSession: boolean,
 	failedBanner: boolean,
 	releaseCause: ReleaseCause | null,
+	workingHelpers: number,
 ): TabState {
 	if (lifecycle === "error") return "error";
 	if (lifecycle === "connecting") return "connecting";
@@ -98,7 +101,10 @@ function expected(
 	}
 	if (hasActivePermission) return "permission";
 	if (isSending) return "busy";
-	return unseenState ?? "ready";
+	if (unseenState) return unseenState;
+	// I496: the chat's own turn is over but helpers it started still work.
+	if (workingHelpers > 0) return "helpersWorking";
+	return "ready";
 }
 
 describe("deriveTabState — exhaustive truth table", () => {
@@ -109,22 +115,25 @@ describe("deriveTabState — exhaustive truth table", () => {
 					for (const hasHeldSession of BOOLS) {
 						for (const failedBanner of BOOLS) {
 							for (const releaseCause of CAUSES) {
-								const label = `${lifecycle}/sending=${isSending}/perm=${hasActivePermission}/unseen=${unseen?.kind ?? "none"}/held=${hasHeldSession}/failed=${failedBanner}/cause=${releaseCause ?? "none"}`;
-								it(label, () => {
-									expect(
-										deriveTabState({
-											lifecycle,
-											isSending,
-											hasActivePermission,
-											unseen,
-											hasHeldSession,
-											hasFailedTurnBanner: failedBanner,
-											releaseCause,
-										}),
-									).toBe(
-										expected(lifecycle, isSending, hasActivePermission, unseen, hasHeldSession, failedBanner, releaseCause),
-									);
-								});
+								for (const workingHelpers of HELPERS) {
+									const label = `${lifecycle}/sending=${isSending}/perm=${hasActivePermission}/unseen=${unseen?.kind ?? "none"}/held=${hasHeldSession}/failed=${failedBanner}/cause=${releaseCause ?? "none"}/helpers=${workingHelpers}`;
+									it(label, () => {
+										expect(
+											deriveTabState({
+												lifecycle,
+												isSending,
+												hasActivePermission,
+												unseen,
+												hasHeldSession,
+												hasFailedTurnBanner: failedBanner,
+												releaseCause,
+												workingHelpers,
+											}),
+										).toBe(
+											expected(lifecycle, isSending, hasActivePermission, unseen, hasHeldSession, failedBanner, releaseCause, workingHelpers),
+										);
+									});
+								}
 							}
 						}
 					}
@@ -252,6 +261,39 @@ describe("deriveTabState — I316 last message failed", () => {
 
 	it("a fresh lazy tab ignores the flag (it can't have a failed turn)", () => {
 		expect(deriveTabState({ releaseCause: null, lifecycle: "idle", ...live, unseen: null, hasFailedTurnBanner: true })).toBe("ready");
+	});
+});
+
+// I496: the parent ended its turn after starting helpers and showed the ready
+// dot while the Helpers tray listed them as working. Literals only (R5).
+describe("deriveTabState — I496 helpers still working", () => {
+	const live = { isSending: false, hasActivePermission: false, hasHeldSession: false, hasFailedTurnBanner: false, releaseCause: null };
+
+	it("live, own turn over, 2 working helpers → helpersWorking (was ready)", () => {
+		expect(deriveTabState({ lifecycle: "ready", ...live, unseen: null, workingHelpers: 2 })).toBe("helpersWorking");
+	});
+
+	it("no working helper → ready", () => {
+		expect(deriveTabState({ lifecycle: "ready", ...live, unseen: null, workingHelpers: 0 })).toBe("ready");
+	});
+
+	it("the chat's own reply in flight outranks it → busy", () => {
+		expect(deriveTabState({ lifecycle: "ready", ...live, isSending: true, unseen: null, workingHelpers: 1 })).toBe("busy");
+	});
+
+	it("a permission in this chat outranks it → permission", () => {
+		expect(deriveTabState({ lifecycle: "ready", ...live, hasActivePermission: true, unseen: null, workingHelpers: 1 })).toBe("permission");
+	});
+
+	it("an unread result outranks it → doneUnseen", () => {
+		expect(deriveTabState({ lifecycle: "ready", ...live, unseen: { kind: "done" }, workingHelpers: 1 })).toBe("doneUnseen");
+	});
+
+	it("asleep, idle, connecting and error ignore it", () => {
+		expect(deriveTabState({ lifecycle: "released", ...live, unseen: null, workingHelpers: 1 })).toBe("released");
+		expect(deriveTabState({ lifecycle: "idle", ...live, unseen: null, workingHelpers: 1 })).toBe("ready");
+		expect(deriveTabState({ lifecycle: "connecting", ...live, unseen: null, workingHelpers: 1 })).toBe("connecting");
+		expect(deriveTabState({ lifecycle: "error", ...live, unseen: null, workingHelpers: 1 })).toBe("error");
 	});
 });
 

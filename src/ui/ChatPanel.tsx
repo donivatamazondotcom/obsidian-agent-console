@@ -84,6 +84,7 @@ import {
 	isSessionLive,
 } from "../resolvers/send-affordance";
 import { deriveTabState, hasFailedTurnBanner } from "../resolvers/tab-state";
+import { useWorkingHelperCount } from "../hooks/useWorkingHelperCount";
 import { decideKeepSessionId } from "../resolvers/keep-session-id";
 import { shouldShowRecoverableHistory } from "../resolvers/conversation-empty-state";
 import { useTabUnseen } from "../hooks/useTabUnseen";
@@ -3728,6 +3729,9 @@ export function ChatPanel({
 		// I406: report the mark so ChatView saves it across a reload or restart.
 		onUnseenChange,
 	});
+	// I496: helpers this tab's process runs that are still working. Re-renders
+	// on a Helpers tray change; an attached helper tab reads 0.
+	const workingHelpers = useWorkingHelperCount(acpClient);
 	const tabState = deriveTabState({
 		lifecycle: lazySession.state,
 		isSending,
@@ -3741,6 +3745,8 @@ export function ChatPanel({
 		hasFailedTurnBanner: hasFailedTurnBanner(agent.lastTurnEnd, errorInfo),
 		// I478: a tab released because its process ended reads "Not connected".
 		releaseCause: lazySession.releaseCause,
+		// I496: own turn over, helpers still working → "Ready – helpers working".
+		workingHelpers,
 	});
 	useEffect(() => {
 		onStateChangeRef.current?.(tabState);

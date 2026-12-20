@@ -28,6 +28,8 @@ const EXPECTED: Record<TabState, string> = {
 	connecting: "circle-dashed",
 	// I316: last message failed, its error still shown
 	failed: "message-circle-warning",
+	// I496: own turn over, helpers still working
+	helpersWorking: "circle-dot-dashed",
 };
 
 describe("stateIcon (I238)", () => {

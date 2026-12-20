@@ -220,6 +220,8 @@ describe("T7 sorts", () => {
 			doneUnseen: 2,
 			busy: 3,
 			connecting: 3,
+			// I496
+			helpersWorking: 3,
 			ready: 4,
 			disconnected: 4,
 			released: 5,
