@@ -41,6 +41,8 @@ export type SystemNoteKind =
 	| "helper_unasked"
 	/** b3 §8: a session no tab holds is working on this tab's process. */
 	| "session_working_here"
+	/** I500: that row, rewritten when the session's turn ended (`workingEnded`). */
+	| "session_working_ended"
 	/** I415 fix (a): a helper ended a turn this chat started without messaging it. */
 	| "helper_no_reply";
 
@@ -385,6 +387,12 @@ export type MessageContent = (
 			helperSessionId?: string;
 			/** `session_working_here`: the name as written into `text`. */
 			helperLabel?: string;
+			/**
+			 * `session_working_ended` (I500): how the session's turn ended, as
+			 * the engine or the process reported it. Stored as written, so a
+			 * later build's value still loads (the row then shows `text`).
+			 */
+			workingEnded?: string;
 	  }
 	| {
 			/** A message another session sent this one (`_kiro/session/notify`, §4). */

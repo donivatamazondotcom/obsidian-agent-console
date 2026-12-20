@@ -4649,6 +4649,8 @@ export function ChatPanel({
 						}
 					: null;
 			},
+			// I500: the row's turn is still open on this tab's process.
+			isLive: (rowId) => acpClient.isWorkingRowLive(rowId),
 		}),
 		[acpClient, chatNames, workingHereSeq],
 	);

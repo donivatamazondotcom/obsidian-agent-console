@@ -63,6 +63,8 @@ import {
 	appendNotifyRow,
 	createSystemNote,
 	createWorkingHereNote,
+	endWorkingRow,
+	repeatsLastRow,
 } from "../services/message-state";
 import { TitleHeadBuffer } from "../utils/titleMarker";
 import { GAP_STAMP_THRESHOLD_MS } from "../utils/time-fields";
@@ -905,6 +907,13 @@ export function useAgentMessages(
 				setMessages((prev) => [...prev, row]);
 				return;
 			}
+			// I500: that row's turn ended; the row says how. Live state, so
+			// applied during replay suppression too, like the row itself.
+			if (update.type === "session_working_ended") {
+				flushPendingUpdates();
+				setMessages((prev) => endWorkingRow(prev, update.rowId, update.ended));
+				return;
+			}
 			if (ignoreUpdatesRef.current) return;
 			if (update.type === "session_notification") {
 				appendNotify(update);
@@ -1244,7 +1253,12 @@ export function useAgentMessages(
 		(noteKind: SystemNoteKind, text: string): void => {
 			flushPendingUpdates();
 			const row = createSystemNote(crypto.randomUUID(), noteKind, text, Date.now());
-			setMessages((prev) => [...prev, row]);
+			// I499: a chat that joins the same process again with nothing in
+			// between (a reopened tab is a new client, past the epoch guard)
+			// already says where it runs.
+			setMessages((prev) =>
+				noteKind === "now_runs_in" && repeatsLastRow(prev, noteKind, text) ? prev : [...prev, row],
+			);
 		},
 		[flushPendingUpdates],
 	);

@@ -1575,6 +1575,11 @@ export class AcpClient {
 	}
 	private runsInRowEpoch: number | null = null;
 
+	/** I500: working row `rowId`'s turn is still open on this process. */
+	isWorkingRowLive(rowId: string): boolean {
+		return this.handler.isWorkingRowLive(rowId);
+	}
+
 	/** b3 §8: the Stop a working row offers, or null once it is gone. */
 	getWorkingHereStop(rowId: string): WorkingHereStop | null {
 		return this.handler.getWorkingHereStop(rowId);

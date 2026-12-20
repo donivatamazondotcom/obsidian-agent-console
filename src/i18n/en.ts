@@ -1282,6 +1282,13 @@ export const en = {
 	"chat.helperSessions.reportedStatus": "Status the agent reported: {status}",
 	"chat.helperSessions.waitingInParent": "Waiting for your approval in {parent}",
 	"chat.messages.sessionWorkingHere": "Session {name} is working in this tab's Kiro process.",
+	"chat.messages.sessionWasWorkingHere": "Session {name} was working in this tab's Kiro process.",
+	"chat.messages.sessionWorkingStopped": "Session {name} stopped.",
+	"chat.messages.sessionWorkingFinished": "Session {name} finished its turn.",
+	"chat.messages.sessionWorkingEnded": "Session {name} ended its turn.",
+	"chat.messages.sessionWorkingError": "Session {name} stopped with an error.",
+	"chat.messages.sessionWorkingProcessEnded":
+		"Session {name} stopped when this tab's Kiro process ended.",
 	"chat.messages.helperNoReply.endTurn": "{title} ended its turn without messaging you.",
 	"chat.messages.helperNoReply.cancelled": "{title} stopped without messaging you.",
 	"chat.messages.helperNoReply.maxTokens": "{title} hit its output limit without messaging you.",
