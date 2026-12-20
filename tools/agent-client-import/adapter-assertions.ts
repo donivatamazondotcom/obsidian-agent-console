@@ -198,8 +198,9 @@ export async function adapterErrors(
 ): Promise<string[]> {
 	const errors = await checkOnce(name, fixture, runImport, defaults);
 
+	// Every mapped path is probed, present in the save or not, so an optional
+	// key no fixture holds (windowsWslDistribution) is still checked.
 	for (const mp of MAPPED_PATHS) {
-		if (!has(fixture, mp.path)) continue;
 		for (const probe of mp.probes) {
 			if (same(probe, get(defaults, mp.target))) {
 				errors.push(`probe for \`${mp.path}\` equals Agent Console's default; fix agentClientShape.ts`);

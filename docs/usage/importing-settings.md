@@ -19,6 +19,7 @@ For agents, only what you actually set up in the other plugin is brought across:
 Some things never come across:
 
 - **Kiro CLI.** Set it up in Agent Console. This includes a custom agent named `kiro-cli`, or any custom agent whose id matches one of Agent Console's built-in agents.
+- **Agent Client's other built-in agents** – Antigravity CLI, Mistral Vibe, Hermes Agent, Pi, Grok Build and IBM Bob. Set up Antigravity CLI in Agent Console, and add the others as custom agents.
 - **The chat panel's location.** The two plugins offer different options.
 - **Anything specific to Agent Console** – your Kiro CLI setup, open tabs, and saved sessions – is never overwritten by an import.
 
