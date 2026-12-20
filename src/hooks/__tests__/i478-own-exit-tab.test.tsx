@@ -31,6 +31,7 @@ import { useAgentSession } from "../useAgentSession";
 import { useAgentMessages } from "../useAgentMessages";
 import { useLazySession } from "../useLazySession";
 import { reconnectExistingSession } from "../loadExistingSessionFlow";
+import { reloadResultToAcquisition } from "../reloadSessionFlow";
 import { buildOwnProcessExitPorts, runOwnProcessExit } from "../../ui/ChatPanel";
 import { createReleaseGate } from "../useIdleRelease";
 import { AcpHandler } from "../../acp/acp-handler";
@@ -49,7 +50,7 @@ const AGENT = "claude-code-acp";
 
 type Hold<T> = { resolve: (v: T) => void; reject: (e: unknown) => void };
 
-function fakeAgent(opts: { v3?: boolean } = {}) {
+function fakeAgent(opts: { v3?: boolean; withPicks?: boolean } = {}) {
 	const log: string[] = [];
 	const state = { initialized: false, sessionId: null as string | null };
 	// Requests the test answers by hand, when armed.
@@ -60,7 +61,12 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 		loads: [] as Hold<SessionResult>[],
 		news: [] as Hold<SessionResult>[],
 		prompts: [] as Hold<{ stopKind: TurnStopKind }>[],
+		config: false,
+		configs: [] as Hold<unknown>[],
 	};
+	// Slice 2: with picks, sessions report a mode option the tab re-applies.
+	const MODE = [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] }];
+	const withOpts = (r: Record<string, unknown>) => (opts.withPicks ? { ...r, configOptions: MODE } : r);
 	// Kiro V3: the real handler tracks engine turns, as AcpClient's does.
 	const perm = new PermissionManager({ onSessionUpdate: () => {} }, true);
 	const handler = new AcpHandler(
@@ -101,7 +107,7 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 			n += 1;
 			log.push(`new:s${n}`);
 			state.sessionId = `s${n}`;
-			return { sessionId: `s${n}` } as SessionResult;
+			return withOpts({ sessionId: `s${n}` }) as unknown as SessionResult;
 		}),
 		loadSession: vi.fn(async (sid: string) => {
 			if (!state.initialized) throw new Error("Connection not initialized. Call initialize() first.");
@@ -111,7 +117,7 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 			}
 			log.push(`load:${sid}`);
 			state.sessionId = sid;
-			return { sessionId: sid, replayedConversationUpdates: 2 } as SessionResult;
+			return withOpts({ sessionId: sid, replayedConversationUpdates: 2 }) as unknown as SessionResult;
 		}),
 		resumeSession: vi.fn(),
 		sendPrompt: vi.fn(async (sid: string, content: PromptContent[]): Promise<{ stopKind: TurnStopKind }> => {
@@ -129,7 +135,12 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 				settle();
 			}
 		}),
-		setSessionConfigOption: vi.fn(async () => []),
+		setSessionConfigOption: vi.fn(async (_sid: string, id: string, value: string) => {
+			log.push(`set:${id}=${value}`);
+			if (hold.config) await new Promise((resolve, reject) => hold.configs.push({ resolve, reject }));
+			if (!state.initialized) throw new Error("Connection not initialized. Call initialize() first.");
+			return MODE.map((o) => ({ ...o, currentValue: value }));
+		}),
 		setSessionMode: vi.fn(async () => {}),
 		setSessionModel: vi.fn(async () => {}),
 		whenTornDown: vi.fn(async () => {}),
@@ -156,7 +167,7 @@ function fakeAgent(opts: { v3?: boolean } = {}) {
 	return { client: client as unknown as AcpClient, raw: client, log, exit, hold, handler };
 }
 
-function settings(): ISettingsAccess {
+function settings(withPicks = false): ISettingsAccess {
 	const base: Record<string, unknown> = {
 		defaultAgentId: AGENT,
 		claude: { id: AGENT, displayName: "Claude Code", command: "x", args: [], env: [], apiKeySecretId: "" },
@@ -166,7 +177,7 @@ function settings(): ISettingsAccess {
 		opencode: { id: "opencode-acp", displayName: "OpenCode" },
 		antigravity: { id: "antigravity-acp", displayName: "Antigravity CLI", command: "agy", args: ["acp"], env: [], apiKeySecretId: "" },
 		customAgents: [],
-		lastUsedModels: {}, lastUsedModes: {}, lastUsedThoughtLevels: {},
+		lastUsedModels: {}, lastUsedModes: withPicks ? { [AGENT]: "plan" } : {}, lastUsedThoughtLevels: {},
 		titleStrategy: "agent-timestamp",
 		windowsWslMode: false,
 		savedSessions: [],
@@ -180,9 +191,9 @@ const vaultAccess = {
 	getFileByPath: () => null,
 } as unknown as IVaultAccess & IMentionService;
 
-function mountTab(opts: { v3?: boolean } = {}) {
+function mountTab(opts: { v3?: boolean; withPicks?: boolean } = {}) {
 	const agent = fakeAgent(opts);
-	const access = settings();
+	const access = settings(opts.withPicks);
 	const gate = createReleaseGate();
 	const queueRespawn = vi.fn();
 	const hook = renderHook(() => {
@@ -272,7 +283,14 @@ function mountTab(opts: { v3?: boolean } = {}) {
 			for (const c of commits.splice(0)) c();
 		});
 	}
-	return { ...hook, agent, send, processEnds, queueRespawn };
+	/** Reload, as useChatActions' soft reload calls the lazy owner. */
+	function reload() {
+		const r = hook.result.current;
+		return r.lazy.reloadNow(async () =>
+			reloadResultToAcquisition(await r.s.reloadSession(undefined, () => true, () => true)),
+		);
+	}
+	return { ...hook, agent, send, processEnds, queueRespawn, reload };
 }
 
 const rowsOf = (r: ReturnType<typeof mountTab>["result"]) =>
@@ -302,19 +320,20 @@ describe("I478 at the tab: an own-process exit, then the next message", () => {
 		expect(result.current.tabState).toBe("ready");
 	});
 
-	it("a recorded connection loss: the banner and one row; the reconnect clears the banner (U11)", async () => {
+	it("a recorded connection loss: the hinted banner and no row; the reconnect clears the banner (U11, slice 2 U29)", async () => {
 		const { result, agent, send, processEnds } = mountTab();
 		await send("hi");
 		act(() => {
 			result.current.s.handleSessionUpdate({
 				type: "process_error",
 				sessionId: "s1",
-				error: { type: "process_crashed", agentId: AGENT, title: "Connection closed", message: "The connection to Claude Code closed: boom." },
+				error: { type: "process_crashed", agentId: AGENT, title: "Connection closed", message: "The connection to Claude Code closed: boom.", suggestion: "Your next message restarts it." },
 			} as never);
 		});
 		await processEnds({ connectionLost: true });
 		expect(result.current.errorInfo?.title).toBe("Connection closed");
-		expect(rowsOf(result)).toHaveLength(1);
+		expect(result.current.errorInfo?.suggestion).toBe("Your next message restarts it.");
+		expect(rowsOf(result)).toHaveLength(0);
 		await send("back");
 		expect(agent.log.slice(3)).toEqual(["initialize", "load:s1", "prompt:s1:back"]);
 		expect(result.current.errorInfo).toBeNull();
@@ -451,4 +470,100 @@ describe("I478 at the tab on Kiro V3 with the real handler (U17)", () => {
 		await new Promise((r) => setTimeout(r, 20));
 		expect(rowsOf(result)).toHaveLength(1);
 	});
+});
+
+describe("I478 slice 2 at the tab: exits during a pick re-apply", () => {
+	it("U22: after a reconnect's load, the process ends during the re-apply: one row, released, no rebind, next send reconnects", async () => {
+		const { result, agent, send, processEnds } = mountTab({ withPicks: true });
+		await send("hi");
+		await processEnds();
+		expect(rowsOf(result)).toHaveLength(1);
+		agent.hold.config = true;
+		act(() => result.current.lazy.onSendClick("back"));
+		await waitFor(() => expect(agent.hold.configs).toHaveLength(1));
+		// The load answered and the acquisition ended; the re-apply pends.
+		await waitFor(() => expect(result.current.lazy.state).toBe("ready"));
+		await processEnds();
+		agent.hold.config = false;
+		await act(async () => {
+			agent.hold.configs[0].reject(new Error("ACP connection closed"));
+			await Promise.resolve();
+		});
+		await new Promise((r) => setTimeout(r, 20));
+		expect(rowsOf(result)).toHaveLength(2);
+		expect(result.current.lazy.state).toBe("released");
+		expect(result.current.s.session.sessionId).toBeNull();
+		expect(result.current.s.session.state).toBe("disconnected");
+		expect(result.current.tabState).toBe("disconnected");
+		await send("again");
+		expect(agent.log.slice(-3)[0]).toBe("load:s1");
+		expect(agent.log[agent.log.length - 1]).toBe("prompt:s1:again");
+	});
+
+	it("U21 at the tab: a first start whose process ends during its restore ends connectFailed; Retry send starts again", async () => {
+		const { result, agent, send } = mountTab({ withPicks: true });
+		agent.hold.config = true;
+		act(() => result.current.lazy.onSendClick("hi"));
+		await waitFor(() => expect(agent.hold.configs).toHaveLength(1));
+		act(() => agent.exit());
+		agent.hold.config = false;
+		await act(async () => {
+			agent.hold.configs[0].reject(new Error("ACP connection closed"));
+			await Promise.resolve();
+		});
+		await waitFor(() => expect(result.current.lazy.state).toBe("error"));
+		expect(result.current.errorInfo?.message).toContain("Claude Code stopped while the session was starting");
+		expect(rowsOf(result)).toHaveLength(0);
+		await send("again");
+		expect(agent.log.filter((l) => l === "initialize")).toHaveLength(2);
+		expect(agent.log[agent.log.length - 1]).toMatch(/^prompt:s2:again$/);
+	});
+});
+
+describe("I478 slice 2 at the tab: an exit during a soft reload's re-apply (U23)", () => {
+	for (const lost of [false, true]) {
+		it(`${lost ? "connection loss" : "process exit"}: the reload fails (no "Session reloaded"), the tab keeps its id, and the next message loads it with the tab's mode`, async () => {
+			const { result, agent, send, processEnds, reload } = mountTab({ withPicks: true });
+			await send("hi");
+			expect(result.current.s.session.sessionId).toBe("s1");
+			agent.hold.config = true;
+			let outcome!: Promise<unknown>;
+			act(() => {
+				outcome = reload().catch((e: unknown) => e);
+			});
+			await waitFor(() => expect(agent.hold.configs).toHaveLength(1));
+			expect(agent.log.slice(-2)).toEqual(["load:s1", "set:mode=plan"]);
+			if (lost) {
+				act(() => {
+					result.current.s.handleSessionUpdate({
+						type: "process_error",
+						sessionId: "s1",
+						error: { type: "process_crashed", agentId: AGENT, title: "Connection closed", message: "The connection to Claude Code closed: boom.", suggestion: "Your next message restarts it." },
+					} as never);
+				});
+			}
+			await processEnds({ connectionLost: lost });
+			agent.hold.config = false;
+			let settled: unknown;
+			await act(async () => {
+				agent.hold.configs[0].reject(new Error("ACP connection closed"));
+				settled = await outcome;
+			});
+			// reloadNow rejects, so the soft reload's catch shows "reload
+			// failed", never "Session reloaded".
+			expect((settled as Error).name).toBe("ProcessEndedError");
+			expect(result.current.lazy.state).toBe("error");
+			expect(result.current.lazy.keptSessionId).toBe("s1");
+			expect(result.current.s.session.sessionId).toBeNull();
+			expect(result.current.s.session.state).toBe(lost ? "error" : "disconnected");
+			if (lost) {
+				expect(result.current.errorInfo?.suggestion).toBe("Your next message restarts it.");
+				expect(rowsOf(result)).toHaveLength(0);
+			}
+			// No fresh session was started behind the user's back.
+			expect(agent.log.some((l) => l.startsWith("new:s2"))).toBe(false);
+			await send("again");
+			expect(agent.log.slice(-4)).toEqual(["initialize", "load:s1", "set:mode=plan", "prompt:s1:again"]);
+		});
+	}
 });

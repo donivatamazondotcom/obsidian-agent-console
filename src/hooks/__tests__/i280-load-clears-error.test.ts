@@ -82,6 +82,9 @@ describe("I280 — a retry that recovers through load clears the error", () => {
 		vi.spyOn(internals, "doInitialize").mockRejectedValue(
 			new Error("Agent exited before initialize"),
 		);
+		// The retry's load ran on a connected agent (I478 slice 2 liveness check).
+		let initialized = false;
+		vi.spyOn(client, "isInitialized").mockImplementation(() => initialized);
 		let releaseConfig!: () => void;
 		vi.spyOn(client, "setSessionConfigOption").mockImplementation(
 			() =>
@@ -99,7 +102,8 @@ describe("I280 — a retry that recovers through load clears the error", () => {
 		expect(hook.result.current.errorInfo?.title).toBeTruthy();
 
 		// The retry recovered the restored session through load.
-		let done!: Promise<void>;
+		initialized = true;
+		let done!: Promise<boolean>;
 		await act(async () => {
 			done = hook.result.current.updateSessionFromLoad(
 				"sess-x",

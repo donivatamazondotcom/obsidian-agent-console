@@ -193,6 +193,8 @@ describe("I316 through useAgent + useTabUnseen (ChatPanel wiring)", () => {
 		} as unknown as AgentClientPlugin;
 		const client = new AcpClient(plugin);
 		vi.spyOn(client, "sendPrompt").mockRejectedValue(THROTTLE);
+		// The load below runs on a connected agent (I478 slice 2 liveness check).
+		vi.spyOn(client, "isInitialized").mockReturnValue(true);
 		const container = document.createElement("div");
 		document.body.appendChild(container);
 		const containerRef = { current: container };

@@ -88,6 +88,9 @@ function makeClient() {
 	const request = vi.fn(async (method: string) =>
 		method === "session/new" ? { sessionId: "s1" } : {},
 	);
+	// I478 slice 2: the liveness check reads isInitialized(); this fake has no
+	// live connection or process, so report the init flag the mock sets.
+	vi.spyOn(client, "isInitialized").mockImplementation(() => internals.isInitializedFlag);
 	vi.spyOn(internals, "requireConnection").mockReturnValue({ agent: { request } });
 	return { client, cli };
 }
@@ -114,6 +117,8 @@ describe("I302: kiroEngineFallback travels with the session", () => {
 
 		// The user runs `kiro-cli update`; the next launch gets V3.
 		cli.version = "current";
+		// The old process ended, so the next start relaunches.
+		(client as unknown as { isInitializedFlag: boolean }).isInitializedFlag = false;
 		await act(async () => {
 			await hook.result.current.createSession();
 		});
@@ -147,6 +152,8 @@ describe("I302: kiroEngineFallback travels with the session", () => {
 		});
 		expect(hook.result.current.session.kiroEngineFallback).toBe("old-cli");
 		cli.version = "broken";
+		// The old process ended, so the next start relaunches.
+		(client as unknown as { isInitializedFlag: boolean }).isInitializedFlag = false;
 		await act(async () => {
 			await hook.result.current.createSession();
 		});

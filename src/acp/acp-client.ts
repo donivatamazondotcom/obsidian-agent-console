@@ -2240,7 +2240,11 @@ export class AcpClient {
 			this.handler.emitSessionUpdate({
 				type: "process_error",
 				sessionId: this.currentSessionId ?? "",
-				error: connectionLossError(loss.agent, loss.reason),
+				// I478 slice 2: the next message restarts an agent that had
+				// initialized (detach, or a start that ends in connectFailed).
+				error: connectionLossError(loss.agent, loss.reason, {
+					restartHint: wasInitialized,
+				}),
 			});
 		}
 
@@ -3156,6 +3160,7 @@ export function gateClientCallbacks(
 export function connectionLossError(
 	agent: { id: string; name: string },
 	reason: unknown,
+	opts: { restartHint?: boolean } = {},
 ): ProcessError {
 	const message =
 		reason instanceof acp.MessageTooLargeError
@@ -3172,6 +3177,7 @@ export function connectionLossError(
 		agentId: agent.id,
 		title: t("acp.connectionLost.title"),
 		message,
+		...(opts.restartHint ? { suggestion: t("acp.connectionLost.restartHint") } : {}),
 		originalError: reason,
 	};
 }
