@@ -8,7 +8,7 @@
  * so a streaming render does no record scan; the source is memoized on the
  * client and the roots, so the tray re-subscribes only when they change.
  */
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AcpClient } from "../acp/acp-client";
 import type { HelperRowsSource, SavedSessionInfo } from "../types/session";
 import { createChatHelperRowsSource } from "../services/helper-tray-source";
@@ -27,6 +27,7 @@ export type ChatHelperTrayClient = Pick<
 	| "getProcessHelperRows"
 	| "onProcessHelperRowsChange"
 	| "getJoinedChatSessionIds"
+	| "onAttachChange"
 >;
 
 export interface ChatHelperTrayInput {
@@ -50,20 +51,29 @@ export interface ChatHelperTray {
 
 export function useChatHelperTray(input: ChatHelperTrayInput): ChatHelperTray {
 	const { client, trayChatSessionId, recordId, savedSessions } = input;
+	// Re-read the attach facts when this client joins or leaves a process,
+	// whether or not anything else re-renders the panel.
+	const [, setAttachSeq] = useState(0);
+	useEffect(() => client.onAttachChange(() => setAttachSeq((n) => n + 1)), [client]);
 	const attached = client.isAttached();
 	const attachedAsHelper = client.isAttachedAsHelper();
 	const mount = deriveHelperTrayMount({ attached, attachedAsHelper });
 	const joined = attached && !attachedAsHelper;
 	// A joined tab's roots always hold the ID its keeper treats as claimed.
 	const attachedId = joined ? client.getAttachedHelperId() : null;
-	const roots = useMemo(() => {
+	const rootsKey = useMemo(() => {
 		const record = recordId
 			? savedSessions.find((r) => r.recordId === recordId)
 			: undefined;
 		const ids = chatRootIds(trayChatSessionId, record);
 		if (attachedId) ids.add(attachedId);
-		return ids;
+		return [...ids].sort().join("\n");
 	}, [trayChatSessionId, recordId, attachedId, savedSessions]);
+	// Keyed on the IDs, so a records write that changes none keeps the source.
+	const roots = useMemo(
+		() => new Set(rootsKey ? rootsKey.split("\n") : []),
+		[rootsKey],
+	);
 	const snapshotRef = useRef(input.getSnapshotSessions);
 	snapshotRef.current = input.getSnapshotSessions;
 	const source = useMemo(
