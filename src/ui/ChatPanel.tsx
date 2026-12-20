@@ -1,6 +1,7 @@
 import { findSessionRecord } from "../utils/session-record-key";
 import type { ReleaseCause, SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
+import { useChatHelperTray } from "../hooks/useChatHelperTray";
 import { HelperTray } from "./HelperTray";
 import { resolveHelperChatSessionId } from "../resolvers/helper-tray";
 import {
@@ -4680,9 +4681,16 @@ export function ChatPanel({
 		onError: (err) =>
 			getLogger().warn("[ChatPanel] Noting helper ends failed:", err),
 	});
-	const helperTrayElement = acpClient.isAttached() ? null : (
+	const chatHelperTray = useChatHelperTray({
+		client: acpClient,
+		trayChatSessionId,
+		recordId: sessionHistory.getRecordId(),
+		savedSessions: settings.savedSessions,
+		getSnapshotSessions: () => plugin.settingsService.getSnapshot().savedSessions,
+	});
+	const helperTrayElement = chatHelperTray.mount === "none" ? null : (
 		<HelperTray
-			source={acpClient}
+			source={chatHelperTray.source}
 			savedSessions={settings.savedSessions}
 			chatSessionId={trayChatSessionId}
 			chatRecordId={sessionHistory.getRecordId()}

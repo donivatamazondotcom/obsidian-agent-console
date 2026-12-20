@@ -402,6 +402,19 @@ export function selectHelperStatusList(
 		);
 }
 
+/** Whether a chat tab shows the Helpers tray (I501). */
+export type HelperTrayMount = "tray" | "none";
+
+/**
+ * I501: a tab shows the tray unless it is attached. Pure and total.
+ */
+export function deriveHelperTrayMount(input: {
+	attached: boolean;
+	attachedAsHelper: boolean;
+}): HelperTrayMount {
+	return input.attached ? "none" : "tray";
+}
+
 /**
  * b3 delta-3 §12: the session ID this tab's tray and status block start
  * from: the bound session, else the kept one (which a restored tab starts
