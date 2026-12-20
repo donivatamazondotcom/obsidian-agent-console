@@ -1343,6 +1343,11 @@ export interface HelperRowFacts {
 	reportedStatus: string | null;
 	currentTurnId: string | null;
 	openInteractions: number;
+	/**
+	 * I497: when the oldest open interaction opened (ms); null when none is
+	 * open, or when any open one has no recorded time (age unknown).
+	 */
+	oldestInteractionOpenedAt: number | null;
 	turnStartedAt: number | null;
 	/**
 	 * The helper's last `turn_end`, its stop reason normalized at the `acp/`

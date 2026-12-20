@@ -28,7 +28,7 @@ Helpers can also edit the same files at the same time, and nothing keeps their e
 While a chat has helpers, a **Helpers** list sits above the message box. Its header shows how many are working and how many need your approval, and you can collapse it. Each helper has one row:
 
 - its title (click it to open the helper as a tab). A helper is named from the first line of the prompt that started it. If you rename the helper, the new name shows here, on **Open helper** and in the helper's later requests;
-- what it's doing: **Working**, **Needs approval**, **Done**, **Stopped**, **Hit output limit**, **Hit step limit**, **Refused**, **Error**, **Ended** or **No turn yet**. **Error** means Kiro reported an error; **Ended** means the turn ended for a reason Agent Console doesn't name;
+- what it's doing: **Working**, **Needs approval**, **Done**, **Stopped**, **Hit output limit**, **Hit step limit**, **Refused**, **Error**, **Ended** or **No turn yet**. **Error** means Kiro reported an error; **Ended** means the turn ended for a reason Agent Console doesn't name. **Needs approval** shows at once when a request from the helper waits for your answer. When Kiro reports an approval that Agent Console isn't holding, it shows once that approval has been open for half a second, so checks Kiro passes by itself don't make the row flicker;
 - how long it has been in that state;
 - **Stop**, while it works or waits;
 - **Review**, when one of its requests is waiting for you.

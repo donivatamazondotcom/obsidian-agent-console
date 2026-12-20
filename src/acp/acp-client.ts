@@ -85,6 +85,7 @@ import {
 	isLinked,
 	isWorking,
 	linkedHelperIds,
+	oldestOpenedAt,
 	type HelperRequestLocation,
 	type HelperRowFacts,
 	type NoReplyEntry,
@@ -1619,6 +1620,7 @@ export class AcpClient {
 					reportedStatus: s.reportedStatus ?? null,
 					currentTurnId: s.currentTurnId,
 					openInteractions: s.openInteractions.length,
+					oldestInteractionOpenedAt: oldestOpenedAt(s),
 					turnStartedAt: s.turnStartedAt ?? null,
 					lastTurnEnd: s.lastTurnEnd
 						? { stopKind: toEngineStopKind(s.lastTurnEnd.reason), at: s.lastTurnEnd.at }

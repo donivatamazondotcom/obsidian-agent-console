@@ -108,6 +108,22 @@ export interface HelperRowView {
 }
 
 /**
+ * I497: how long an interaction Kiro reports, with no request held in Agent
+ * Console, stays open before its row shows Needs approval. Kiro opens and
+ * closes one for checks that resolve at once (a trusted tool, Auto-allow);
+ * the delay keeps those from flashing. Until then the row shows Working,
+ * which is true (§1 Working: an open interaction counts).
+ */
+export const APPROVAL_SHOW_DELAY_MS = 500;
+
+/** I497: an engine-only interaction has been open long enough to show. */
+function engineApprovalDue(facts: HelperRowFacts, now: number): boolean {
+	if (facts.openInteractions <= 0) return false;
+	const opened = facts.oldestInteractionOpenedAt;
+	return opened == null || now - opened >= APPROVAL_SHOW_DELAY_MS;
+}
+
+/**
  * b3 §12 "What sets the state". `saved` holds the helper's and its
  * requesting helper's saved records for the title rule (b3 delta-2); the
  * one-second time path omits it, because it reads only `elapsedMs`.
@@ -118,8 +134,8 @@ export function deriveHelperRow(
 	saved?: { self: TitleRecord | null; startedBy: TitleRecord | null },
 ): HelperRowView {
 	const record = facts;
-	const waiting = record.pending || record.openInteractions > 0;
-	const turnOpen = record.currentTurnId !== null;
+	const waiting = record.pending || engineApprovalDue(record, now);
+	const turnOpen = record.currentTurnId !== null || record.openInteractions > 0;
 	let state: HelperRowState;
 	if (waiting) state = "approval";
 	else if (turnOpen) state = "working";
@@ -187,6 +203,26 @@ function endState(kind: EngineStopKind): HelperRowState {
 		case "unknown":
 			return "ended";
 	}
+}
+
+/**
+ * I497: the next time a row's state changes with no new facts: the earliest
+ * moment an engine-only interaction reaches {@link APPROVAL_SHOW_DELAY_MS},
+ * later than `now`. Null when none is waiting. Pure.
+ */
+export function nextHelperRowChangeAt(
+	facts: readonly HelperRowFacts[],
+	now: number,
+): number | null {
+	let next: number | null = null;
+	for (const f of facts) {
+		if (f.pending || f.openInteractions <= 0) continue;
+		const opened = f.oldestInteractionOpenedAt;
+		if (opened == null) continue;
+		const due = opened + APPROVAL_SHOW_DELAY_MS;
+		if (due > now && (next === null || due < next)) next = due;
+	}
+	return next;
 }
 
 export interface TrayHeader {

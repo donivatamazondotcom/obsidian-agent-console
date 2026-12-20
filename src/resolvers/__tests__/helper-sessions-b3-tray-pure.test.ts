@@ -10,6 +10,7 @@ import {
 	decideHelperReview,
 	deriveHelperRow,
 	deriveTrayHeader,
+	nextHelperRowChangeAt,
 	visibleTrayRows,
 } from "../helper-tray";
 
@@ -23,6 +24,7 @@ function facts(over: Partial<HelperRowFacts> = {}): HelperRowFacts {
 		reportedStatus: null,
 		currentTurnId: null,
 		openInteractions: 0,
+		oldestInteractionOpenedAt: null,
 		turnStartedAt: null,
 		lastTurnEnd: null,
 		lastActivity: null,
@@ -43,10 +45,34 @@ describe("deriveHelperRow (T26)", () => {
 			500,
 		],
 		[
-			"an open interaction with no held request",
+			"I497: an open interaction with no held request, open 499 ms",
+			facts({ openInteractions: 1, oldestInteractionOpenedAt: NOW - 499, currentTurnId: "t", turnStartedAt: 600 }),
+			"working",
+			600,
+		],
+		[
+			"I497: an open interaction with no held request, open 500 ms",
+			facts({ openInteractions: 1, oldestInteractionOpenedAt: NOW - 500, currentTurnId: "t", turnStartedAt: 600 }),
+			"approval",
+			600,
+		],
+		[
+			"I497: an open interaction with no held request, age unknown",
 			facts({ openInteractions: 1, currentTurnId: "t", turnStartedAt: 600 }),
 			"approval",
 			600,
+		],
+		[
+			"I497: a held request with a fresh open interaction",
+			facts({ pending: true, openInteractions: 1, oldestInteractionOpenedAt: NOW, currentTurnId: "t", turnStartedAt: 650 }),
+			"approval",
+			650,
+		],
+		[
+			"I497: a fresh open interaction and no open turn reads Working (§1)",
+			facts({ openInteractions: 1, oldestInteractionOpenedAt: NOW - 10, lastTurnEnd: { stopKind: "endTurn", at: 660 } }),
+			"working",
+			660,
 		],
 		["an open turn", facts({ currentTurnId: "t", turnStartedAt: 700 }), "working", 700],
 		[
@@ -199,5 +225,29 @@ describe("decideHelperReview (T30, T30b)", () => {
 
 	it("nothing held any more: do nothing", () => {
 		expect(decideHelperReview({ kind: "none" })).toEqual({ kind: "none" });
+	});
+});
+
+describe("I497: nextHelperRowChangeAt", () => {
+	it("is the earliest future time an engine-only interaction reaches 500 ms", () => {
+		const rows = [
+			facts({ sessionId: "a", openInteractions: 1, oldestInteractionOpenedAt: NOW - 100 }),
+			facts({ sessionId: "b", openInteractions: 2, oldestInteractionOpenedAt: NOW - 300 }),
+		];
+		expect(nextHelperRowChangeAt(rows, NOW)).toBe(NOW + 200);
+	});
+
+	it("skips held requests, rows with nothing open, unknown ages and ones already due", () => {
+		expect(
+			nextHelperRowChangeAt(
+				[
+					facts({ pending: true, openInteractions: 1, oldestInteractionOpenedAt: NOW }),
+					facts({ openInteractions: 0, oldestInteractionOpenedAt: null }),
+					facts({ openInteractions: 1, oldestInteractionOpenedAt: null }),
+					facts({ openInteractions: 1, oldestInteractionOpenedAt: NOW - 500 }),
+				],
+				NOW,
+			),
+		).toBeNull();
 	});
 });

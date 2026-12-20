@@ -17,6 +17,7 @@ import {
 	earlierHelperRowView,
 	deriveHelperRow,
 	deriveTrayHeader,
+	nextHelperRowChangeAt,
 	visibleTrayRows,
 	type HelperRowState,
 	type HelperRowView,
@@ -195,6 +196,19 @@ export function HelperTray({
 		const id = window.setInterval(writeTimes, TIMER_MS);
 		return () => window.clearInterval(id);
 	}, [isActive, facts.length, writeTimes]);
+
+	// I497: an engine-only approval shows once it has been open
+	// APPROVAL_SHOW_DELAY_MS; re-render then, as no new facts will arrive.
+	// A timeout that fires early runs this again for the rest of the wait.
+	const [dueTick, setDueTick] = useState(0);
+	useEffect(() => {
+		if (!isActive) return;
+		const at = nowRef.current();
+		const due = nextHelperRowChangeAt(facts, at);
+		if (due === null) return;
+		const id = window.setTimeout(() => setDueTick((n) => n + 1), due - at);
+		return () => window.clearTimeout(id);
+	}, [facts, isActive, dueTick]);
 
 	if (facts.length === 0 && earlier.length === 0) return null;
 
