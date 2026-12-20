@@ -163,4 +163,28 @@ describe("useLazySession.reloadNow (I229)", () => {
 		expect(result.current.state).toBe("idle");
 		expect(result.current.sessionId).toBeNull();
 	});
+	it("I502: a run that reports superseded (a respawning New chat moved the session's start counter first) ends silently and stands down", async () => {
+		const { result } = await mountReady();
+		const { run, resolve } = deferredRun();
+
+		let done: Promise<unknown> = Promise.resolve();
+		act(() => {
+			done = result.current.reloadNow(run);
+		});
+		expect(result.current.state).toBe("connecting");
+		let outcome: unknown;
+		await act(async () => {
+			resolve({ ok: false, failure: "superseded", error: new Error("Soft reload superseded") });
+			outcome = await done;
+		});
+		// No failure reported (handleReload shows no toast for superseded).
+		expect(outcome).toEqual({ kind: "reloaded", superseded: true });
+		// Not stuck connecting, not connect-failed: the next start can run.
+		expect(result.current.state).toBe("idle");
+		expect(result.current.sessionId).toBeNull();
+		await act(async () => {
+			await result.current.acquireNow();
+		});
+		expect(result.current.state).toBe("ready");
+	});
 });

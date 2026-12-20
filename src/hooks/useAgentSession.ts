@@ -1273,7 +1273,8 @@ export function useAgentSession(
 			sessionId,
 			canResume,
 			setIgnoreUpdates,
-			stillCurrent,
+			// I502: the flow's catch and fresh-fallback guard see a New chat too.
+			stillCurrent: current,
 			onResumeError: (error) =>
 				getLogger().warn(
 					"[useAgentSession] Soft reload could not resume; starting fresh:",

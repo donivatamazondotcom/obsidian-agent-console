@@ -1204,6 +1204,18 @@ export function useLazySession(
 			if (!stillCurrent()) {
 				return superseded;
 			}
+			// I502: the session hook saw the tab move on first (a New chat
+			// that respawns moves its start counter before this owner's
+			// reset). No failure; stand down to idle on the kept id, so the
+			// reset that follows (or the next send) starts cleanly.
+			if (!result.ok && result.failure === "superseded") {
+				sessionIdRef.current = null;
+				setSessionId(null);
+				setKeptId(keep ? boundId : null);
+				tabStateRef.current.reset();
+				isAcquiringRef.current = false;
+				return superseded;
+			}
 
 			if (result.ok) {
 				// A soft reload that started fresh keeps its toast and shows no
