@@ -1026,6 +1026,7 @@ export async function runUriFire(
 	});
 	if (parsed.kind === "gone") return;
 	if (parsed.kind === "not-ready") {
+		deps.logError("[QuickPrompts] URI: prompts not read before the link's wait ended");
 		notReady();
 		return;
 	}
