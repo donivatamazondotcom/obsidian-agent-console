@@ -9,6 +9,7 @@ import {
 	isLinked,
 	isWorking,
 	linkHelper,
+	oldestOpenedAt,
 	openSpawn,
 	PENDING_QUEUE_MAX_IDS,
 	PENDING_QUEUE_MAX_ITEMS,
@@ -260,5 +261,45 @@ describe("pending queue (§1; T6)", () => {
 		r = settlePendingApprovals(q, "h");
 		expect(r.cancelApprovals).toEqual([]);
 		expect(settlePendingApprovals(q, "none").cancelApprovals).toEqual([]);
+	});
+});
+
+describe("I497: open times of engine interactions", () => {
+	function at(reg: HelperRegistry, id: string, ev: EngineTurnEvent | EngineInteractionEvent, now?: number) {
+		return recordMarker(reg, id, ev, now).registry;
+	}
+
+	it("records each open's arrival, keeps the first on a duplicate open, and drops it on resolve", () => {
+		let reg = at(EMPTY_HELPER_REGISTRY, "H", start("t"), 1);
+		reg = at(reg, "H", iopen("c1"), 100);
+		reg = at(reg, "H", iopen("c2"), 250);
+		reg = at(reg, "H", iopen("c1"), 400);
+		expect(reg.sessions.H.interactionOpenedAt).toEqual({ c1: 100, c2: 250 });
+		expect(oldestOpenedAt(reg.sessions.H)).toBe(100);
+		reg = at(reg, "H", ires("c1"), 450);
+		expect(reg.sessions.H.interactionOpenedAt).toEqual({ c2: 250 });
+		expect(oldestOpenedAt(reg.sessions.H)).toBe(250);
+		reg = at(reg, "H", ires("c2"), 500);
+		expect(reg.sessions.H.interactionOpenedAt).toBeUndefined();
+		expect(oldestOpenedAt(reg.sessions.H)).toBeNull();
+	});
+
+	it("a turn end and a replacing turn start clear the open times with the interactions", () => {
+		let reg = at(EMPTY_HELPER_REGISTRY, "H", start("t1"), 1);
+		reg = at(reg, "H", iopen("c1"), 100);
+		reg = at(at(reg, "H", end("t1"), 200), "H", start("t2"), 300);
+		expect(reg.sessions.H.openInteractions).toEqual([]);
+		expect(reg.sessions.H.interactionOpenedAt).toBeUndefined();
+		reg = at(reg, "H", iopen("c2"), 400);
+		reg = at(reg, "H", start("t3"), 500);
+		expect(reg.sessions.H.openInteractions).toEqual([]);
+		expect(reg.sessions.H.interactionOpenedAt).toBeUndefined();
+	});
+
+	it("an open with no arrival time leaves its age unknown (null), so the tray shows it at once", () => {
+		let reg = at(EMPTY_HELPER_REGISTRY, "H", iopen("c1"), 100);
+		reg = at(reg, "H", iopen("c2"));
+		expect(reg.sessions.H.openInteractions).toEqual(["c1", "c2"]);
+		expect(oldestOpenedAt(reg.sessions.H)).toBeNull();
 	});
 });

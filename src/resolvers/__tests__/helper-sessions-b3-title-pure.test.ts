@@ -33,6 +33,7 @@ function facts(over: Partial<HelperRowFacts>): HelperRowFacts {
 		reportedStatus: null,
 		currentTurnId: null,
 		openInteractions: 0,
+		oldestInteractionOpenedAt: null,
 		turnStartedAt: null,
 		lastTurnEnd: null,
 		lastActivity: null,

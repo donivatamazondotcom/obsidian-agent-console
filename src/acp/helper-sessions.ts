@@ -34,6 +34,13 @@ export interface TrackedSession {
 	/** The most recent `turn_start` with no matching `turn_end` yet. */
 	currentTurnId: string | null;
 	openInteractions: readonly string[];
+	/**
+	 * I497: when each open interaction's `open` marker arrived (ms), keyed by
+	 * `toolCallId`. Runtime only; changes only with `openInteractions`. The
+	 * Helpers tray shows an engine-only approval once it has been open
+	 * `APPROVAL_SHOW_DELAY_MS`.
+	 */
+	interactionOpenedAt?: Readonly<Record<string, number>>;
 	openSpawns: readonly OpenSpawn[];
 	/** Linked helper: its parent session (§1). */
 	parentSessionId?: string;
@@ -128,12 +135,47 @@ export interface MarkerResult {
 
 /** Close everything the session's turn held. */
 function closeTurn(s: TrackedSession, turnId: string | null): TrackedSession {
-	return {
+	const closed: TrackedSession = {
 		...s,
 		currentTurnId: null,
 		openInteractions: [],
 		openSpawns: s.openSpawns.filter((sp) => sp.turnId !== turnId),
 	};
+	delete closed.interactionOpenedAt;
+	return closed;
+}
+
+/** I497: the open times after one interaction marker. */
+function nextOpenedAt(
+	s: TrackedSession,
+	ev: EngineInteractionEvent,
+	has: boolean,
+	now: number | undefined,
+): Readonly<Record<string, number>> | undefined {
+	const times = s.interactionOpenedAt;
+	if (ev.phase === "open") {
+		if (has || now === undefined) return times;
+		return { ...times, [ev.toolCallId]: now };
+	}
+	if (!times || !(ev.toolCallId in times)) return times;
+	const rest = { ...times };
+	delete rest[ev.toolCallId];
+	return Object.keys(rest).length > 0 ? rest : undefined;
+}
+
+/**
+ * I497: when the session's oldest open interaction opened (ms). Null when
+ * none is open, or when any open one has no recorded time (its age is
+ * unknown, so the tray shows it at once rather than hide it).
+ */
+export function oldestOpenedAt(s: TrackedSession): number | null {
+	let oldest: number | null = null;
+	for (const id of s.openInteractions) {
+		const at = s.interactionOpenedAt?.[id];
+		if (at === undefined) return null;
+		if (oldest === null || at < oldest) oldest = at;
+	}
+	return oldest;
 }
 
 /**
@@ -160,8 +202,12 @@ export function recordMarker(
 					? s.openInteractions
 					: [...s.openInteractions, ev.toolCallId]
 				: s.openInteractions.filter((x) => x !== ev.toolCallId);
+		const next: TrackedSession = { ...s, openInteractions };
+		const interactionOpenedAt = nextOpenedAt(s, ev, has, now);
+		if (interactionOpenedAt) next.interactionOpenedAt = interactionOpenedAt;
+		else delete next.interactionOpenedAt;
 		return {
-			registry: put(reg, sessionId, { ...s, openInteractions }),
+			registry: put(reg, sessionId, next),
 			settleApprovals: false,
 			endedOwing: null,
 		};
@@ -181,6 +227,7 @@ export function recordMarker(
 			openInteractions: [],
 			openSpawns: [],
 		};
+		delete base.interactionOpenedAt;
 		return {
 			registry: put(reg, sessionId, {
 				...base,
