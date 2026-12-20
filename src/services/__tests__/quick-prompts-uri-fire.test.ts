@@ -373,6 +373,34 @@ describe("I494 through runUriFire — a link that starts the vault", () => {
 		expect(h.openPromptInNewTab).not.toHaveBeenCalled();
 	});
 
+	it("the same link again during the wait is a repeat, and the first still opens", async () => {
+		const c = controlledLibrary();
+		const h = harness({ library: c.library, sleep: controlledSleep().sleep });
+		const first = h.fire(link);
+		await tick();
+		h.advance(3_000);
+		await h.fire(link);
+		expect(h.notify).toHaveBeenCalledWith(REPEAT);
+		c.init();
+		c.load();
+		await first;
+		expect(h.openPromptInNewTab).toHaveBeenCalledTimes(1);
+	});
+
+	it("a repeat during the wait doesn't keep the key when the first times out", async () => {
+		const c = controlledLibrary();
+		const sl = controlledSleep();
+		const h = harness({ library: c.library, sleep: sl.sleep });
+		const first = h.fire(link);
+		await tick();
+		h.advance(3_000);
+		await h.fire(link);
+		sl.release();
+		await first;
+		expect(h.notify).toHaveBeenLastCalledWith(NOT_READY);
+		expect(h.state().lastKey).toBeUndefined();
+	});
+
 	it("an unload during the wait opens nothing and shows nothing", async () => {
 		const c = controlledLibrary();
 		const h = harness({ library: c.library, sleep: controlledSleep().sleep });

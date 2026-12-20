@@ -258,7 +258,7 @@ Type `!` in the composer and pick your Resume prompt. The agent writes the hando
 
 ### Good to know
 
-- **Another vault needs its own copy.** A copy of these prompts in another vault needs that vault's name in the command, or the tab opens in the wrong vault.
+- **Another vault needs its own copy.** A copy of these prompts in another vault needs that vault's name in the command, or the tab opens in the wrong vault. If you sync these prompts, check the vault name in the Resume prompt on each device. A vault's name is its folder name, which can differ between devices.
 - **Prompt ids come from filenames.** The id is the filename in lowercase, with every run of other characters turned into one hyphen, and hyphens trimmed from the ends. "Résumé prompt" becomes `r-sum-prompt`.
 - **Tab titles.** With **Session title** set to **Generated from your first message**, every handoff tab gets the same label, because each starts with the Continue handoff sentence.
 - **Other systems.** The recipe is tested on macOS. On Linux, change `"open"` to `"xdg-open"`. Windows isn't tested yet: there the agent's shell must be bash, and the link would open with `os.startfile`.
