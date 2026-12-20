@@ -1,8 +1,7 @@
 import { findSessionRecord } from "../utils/session-record-key";
 import type { ReleaseCause, SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
-import { useChatHelperTray } from "../hooks/useChatHelperTray";
-import { HelperTray } from "./HelperTray";
+import { ChatHelperTray, runHelperReview } from "./ChatHelperTray";
 import { resolveHelperChatSessionId } from "../resolvers/helper-tray";
 import {
 	createHelperStatusPort,
@@ -21,7 +20,6 @@ import {
 	type WorkingHerePorts,
 } from "./MessageBubble";
 import { createSessionNameResolver } from "../resolvers/notify-row";
-import { decideHelperReview, decideJoinedHelperReview } from "../resolvers/helper-tray";
 import {
 	decideEngineTitle,
 	decideHelperLinkOpen,
@@ -4539,37 +4537,19 @@ export function ChatPanel({
 	} | null>(null);
 	const clearReviewTarget = useCallback(() => setReviewTarget(null), []);
 	const reviewHelperRequestRef = useRef<(helperId: string) => void>(() => {});
-	reviewHelperRequestRef.current = (helperId: string) => {
-		const review = decideJoinedHelperReview(
-			decideHelperReview(acpClient.locateProcessHelperRequest(helperId)),
-			acpClient.isAttached() && !acpClient.isAttachedAsHelper(),
-		);
-		if (review.kind === "in_owner_tab") {
-			// I501: the request renders in the owner's message list; review it there.
-			const parent = plugin.viewRegistry.findHelperParent(helperId);
-			const holder = parent ? plugin.viewRegistry.findTab(parent.tabId) : null;
-			if (!holder) {
-				new Notice(t("notices.chatNotOpenInTab"));
-				return;
-			}
-			holder.reveal();
-			holder.reviewHelperRequest?.(helperId);
-			return;
-		}
-		const action = review.action;
-		if (action.kind === "scroll") {
-			setReviewTarget({ toolCallId: action.toolCallId, nonce: Date.now() });
-			if (action.ahead !== null) {
-				new Notice(
-					action.ahead === 1
-						? t("notices.helperApprovalsAhead_one")
-						: t("notices.helperApprovalsAhead_other", { count: action.ahead }),
-				);
-			}
-		} else if (action.kind === "open_tab") {
-			void onOpenSessionInTab?.(helperId, agentCwd, "restore");
-		}
-	};
+	reviewHelperRequestRef.current = (helperId: string) =>
+		runHelperReview(helperId, {
+			locate: (id) => acpClient.locateProcessHelperRequest(id),
+			joined: () => acpClient.isAttached() && !acpClient.isAttachedAsHelper(),
+			// I501: the owner's tab shows a request its approval area holds.
+			findOwnerTab: (id) => {
+				const parent = plugin.viewRegistry.findHelperParent(id);
+				return parent ? plugin.viewRegistry.findTab(parent.tabId) : null;
+			},
+			notify: (text) => new Notice(text),
+			scrollTo: (toolCallId) => setReviewTarget({ toolCallId, nonce: Date.now() }),
+			openTab: (id) => void onOpenSessionInTab?.(id, agentCwd, "restore"),
+		});
 
 	// b3 §13 and §1: the tool call rows' ports. Stable; every call reads the
 	// current props through refs.
@@ -4674,7 +4654,8 @@ export function ChatPanel({
 		[acpClient, chatNames, workingHereSeq],
 	);
 
-	// b3 §12: the tray, in the tab that owns a Kiro process (never attached).
+	// b3 §12 + I501: the tray, in every chat tab except a helper's own; it
+	// lists this chat's helpers from the process that runs it.
 	// b3 delta-3: it also lists this chat's saved helpers that the process
 	// doesn't run, from the bound, kept or restored session ID.
 	const trayChatSessionId = resolveHelperChatSessionId(
@@ -4697,23 +4678,16 @@ export function ChatPanel({
 		onError: (err) =>
 			getLogger().warn("[ChatPanel] Noting helper ends failed:", err),
 	});
-	const chatHelperTray = useChatHelperTray({
-		client: acpClient,
-		trayChatSessionId,
-		recordId: sessionHistory.getRecordId(),
-		savedSessions: settings.savedSessions,
-		getSnapshotSessions: () => plugin.settingsService.getSnapshot().savedSessions,
-	});
-	const helperTrayElement = chatHelperTray.mount === "none" ? null : (
-		<HelperTray
-			source={chatHelperTray.source}
+	const helperTrayElement = (
+		<ChatHelperTray
+			client={acpClient}
+			trayChatSessionId={trayChatSessionId}
+			recordId={sessionHistory.getRecordId()}
 			savedSessions={settings.savedSessions}
-			chatSessionId={trayChatSessionId}
-			chatRecordId={sessionHistory.getRecordId()}
+			getSnapshotSessions={() => plugin.settingsService.getSnapshot().savedSessions}
 			isActive={isActive ?? false}
 			onOpenHelper={(id) => helperLinkPorts.openHelper(id)}
 			onReview={(id) => reviewHelperRequestRef.current(id)}
-			onStop={(id) => void acpClient.cancelProcessHelper(id)}
 			onClear={(id) => {
 				void plugin.settingsService.sessionStore
 					.hideHelperRow(id)

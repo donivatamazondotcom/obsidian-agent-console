@@ -21,6 +21,7 @@ import type AgentClientPlugin from "../../plugin";
 import type { SavedSessionInfo } from "../../types/session";
 import { HelperTray } from "../HelperTray";
 import { useChatHelperTray } from "../../hooks/useChatHelperTray";
+import { ChatHelperTray, runHelperReview, type HelperReviewPorts } from "../ChatHelperTray";
 
 type Internals = {
 	agentProcess: ChildProcess | null;
@@ -78,6 +79,7 @@ const linkOutput = (helper: string) => ({
 	status: "completed",
 	rawOutput: { sessionId: helper, relationshipRecorded: true },
 });
+const marker = (kiro: Record<string, unknown>) => ({ sessionUpdate: "session_info_update", _meta: { kiro } });
 const ask = (sessionId: string, toolCallId: string) =>
 	({
 		sessionId,
@@ -103,38 +105,34 @@ function record(over: Partial<SavedSessionInfo> & { sessionId: string }): SavedS
 	} as SavedSessionInfo;
 }
 
-/** ChatPanel's tray wiring, as ChatPanel calls it. */
+/** The tray ChatPanel renders (`ChatHelperTray`), with its props. */
 function ChatTray({
 	client,
 	chatSessionId,
 	records = [],
+	onReview = () => {},
 }: {
 	client: AcpClient;
 	chatSessionId: string | null;
 	records?: SavedSessionInfo[];
+	onReview?: (id: string) => void;
 }) {
 	const recordId = chatSessionId ? `r-${chatSessionId}` : null;
-	const tray = useChatHelperTray({
-		client,
-		trayChatSessionId: chatSessionId,
-		recordId,
-		savedSessions: records,
-		getSnapshotSessions: () => records,
-	});
-	if (tray.mount === "none") return <div data-testid="no-tray" />;
 	return (
-		<HelperTray
-			source={tray.source}
-			savedSessions={records}
-			chatSessionId={chatSessionId}
-			chatRecordId={recordId}
-			isActive={false}
-			onOpenHelper={() => {}}
-			onReview={() => {}}
-			onStop={() => {}}
-			onClear={() => {}}
-			now={() => 0}
-		/>
+		<div data-testid="panel">
+			<ChatHelperTray
+				client={client}
+				trayChatSessionId={chatSessionId}
+				recordId={recordId}
+				savedSessions={records}
+				getSnapshotSessions={() => records}
+				isActive={false}
+				onOpenHelper={() => {}}
+				onReview={onReview}
+				onClear={() => {}}
+				now={() => 0}
+			/>
+		</div>
 	);
 }
 
@@ -209,7 +207,7 @@ describe("I501 T3: a helper tab still renders no tray", () => {
 		await h.attach(a.client, "H2", { tabId: "tH2", parentGeneration: a.client.getProcessGeneration() });
 		expect(h.isAttachedAsHelper()).toBe(true);
 		render(<ChatTray client={h} chatSessionId="H2" />);
-		expect(screen.getByTestId("no-tray")).toBeTruthy();
+		expect(screen.getByTestId("panel")).toBeTruthy();
 		expect(document.querySelector(".agent-client-helper-tray")).toBeNull();
 	});
 });
@@ -282,12 +280,18 @@ describe("I501 T7: a joined chat's helper asking for approval", () => {
 });
 
 describe("I501 T5: Stop in a joined tab stops the helper on the process that runs it", () => {
-	it("cancelProcessHelper sends session/cancel on A's connection and reports the stop on A's handler", async () => {
+	it("the Stop button in B's tray sends session/cancel on A's connection and reports the stop on A's handler", async () => {
 		const { a, b } = await joinedPair();
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		await a.c.handler.sessionUpdate(upd("H", marker({ kind: "turn_start", turnStart: true, turnId: "w1" })));
 		const handlerA = (a.client as unknown as { handler: { reportHelperStop: (id: string) => void } }).handler;
 		const report = vi.spyOn(handlerA, "reportHelperStop");
-		await b.cancelProcessHelper("H");
+		render(<ChatTray client={b} chatSessionId="B" />);
+		const stop = screen.getByRole("button", { name: "Stop H" });
+		await act(async () => {
+			stop.click();
+			await flush();
+		});
 		expect(report).toHaveBeenCalledWith("H");
 		expect(a.notify).toHaveBeenCalledWith(acp.methods.agent.session.cancel, { sessionId: "H" });
 	});
@@ -307,7 +311,6 @@ function countedRecords(items: SavedSessionInfo[]) {
 	return { arr, finds: () => finds };
 }
 
-const marker = (kiro: Record<string, unknown>) => ({ sessionUpdate: "session_info_update", _meta: { kiro } });
 /** A turn start or end on a helper: each one is a row change. */
 const turnEdge = (i: number) =>
 	i % 2 === 0
@@ -364,5 +367,69 @@ describe("I501 T10/T10b: cost", () => {
 		// One rebuild at most: one record lookup for the joined chat.
 		expect(recs.finds() - findsBefore).toBeLessThanOrEqual(1);
 		expect(trayTitles(view.container)).toEqual(["K"]);
+	});
+});
+
+describe("I501 T7b: Review in a joined tab goes to the tab whose process holds the request", () => {
+	function ports(over: Partial<HelperReviewPorts>): HelperReviewPorts & { notify: ReturnType<typeof vi.fn>; scrollTo: ReturnType<typeof vi.fn>; openTab: ReturnType<typeof vi.fn> } {
+		return {
+			locate: () => ({ kind: "none" }),
+			joined: () => false,
+			findOwnerTab: () => null,
+			notify: vi.fn(),
+			scrollTo: vi.fn(),
+			openTab: vi.fn(),
+			...over,
+		} as never;
+	}
+
+	it("B's Review on a pending tab-less helper reveals A's tab and reviews there; no scroll or notice in B", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		void a.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		const holder = { reveal: vi.fn(), reviewHelperRequest: vi.fn() };
+		const onReview = vi.fn((id: string) =>
+			runHelperReview(id, p),
+		);
+		const p = ports({
+			locate: (id) => b.locateProcessHelperRequest(id),
+			joined: () => b.isAttached() && !b.isAttachedAsHelper(),
+			findOwnerTab: () => holder,
+		});
+		render(<ChatTray client={b} chatSessionId="B" onReview={onReview} />);
+		await act(async () => {
+			screen.getByRole("button", { name: "Review H" }).click();
+		});
+		expect(onReview).toHaveBeenCalledWith("H");
+		expect(holder.reveal).toHaveBeenCalled();
+		expect(holder.reviewHelperRequest).toHaveBeenCalledWith("H");
+		expect(p.scrollTo).not.toHaveBeenCalled();
+		expect(p.notify).not.toHaveBeenCalled();
+	});
+
+	it("no owner tab open: a notice, nothing revealed", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		void a.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		const p = ports({
+			locate: (id) => b.locateProcessHelperRequest(id),
+			joined: () => true,
+			findOwnerTab: () => null,
+		});
+		runHelperReview("H", p);
+		expect(p.notify).toHaveBeenCalledWith("[Agent Console] That chat isn't open in a tab.");
+		expect(p.scrollTo).not.toHaveBeenCalled();
+	});
+
+	it("the owner's own Review still scrolls in its tab", async () => {
+		const { a } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		void a.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		const p = ports({ locate: (id) => a.client.locateProcessHelperRequest(id), joined: () => false });
+		runHelperReview("H", p);
+		expect(p.scrollTo).toHaveBeenCalledTimes(1);
 	});
 });

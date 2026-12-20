@@ -1,8 +1,9 @@
 /**
  * The Helpers tray ([[Agent-Spawned Sessions – b3 delta, helper tabs on
- * demand]] §12): one row per helper the tab's Kiro process runs, with its
- * state, a time, Stop and Review. Shown in the process-owning tab only,
- * above the composer, while the registry holds a linked helper.
+ * demand]] §12): one row per helper this tab's chat started, read from
+ * the process that runs it (I501), with its state, a time, Stop and Review.
+ * Shown in every chat tab except a helper's own, above the composer, while
+ * the chat has a helper.
  *
  * The time is written only through refs: once after each render, then by
  * a one-second timer while the tab is active. The render never writes it,
@@ -46,7 +47,7 @@ export interface HelperTrayProps {
 	onOpenHelper: (helperId: string) => void;
 	/** Go to the helper's held request (§12 Review). */
 	onReview: (helperId: string) => void;
-	/** Stop the helper on the parent's connection (`cancelHelper`). */
+	/** Stop the helper on the process that runs it (`cancelProcessHelper`). */
 	onStop: (helperId: string) => void;
 	/**
 	 * b3 delta-3 §12: this tab's chat (bound or kept session ID, and its
