@@ -77,6 +77,17 @@ describe("Agent Client import check (release Step 2.5)", () => {
 		}
 		const newest = newestFixtureTag(files);
 		if (!newest) errors.push("no fixtures found in tools/agent-client-import/fixtures");
+		const legacy = files.filter((f) => f.endsWith("-legacy.json"));
+		const hasPlain = (f: string) => {
+			const r = JSON.parse(readFileSync(path.join(FIXTURES, f), "utf8")) as Record<string, unknown>;
+			return ["claude", "codex", "gemini"].some((k) => {
+				const a = r[k] as Record<string, unknown> | undefined;
+				return typeof a?.apiKey === "string" && a.apiKey.trim() !== "";
+			});
+		};
+		if (legacy.length !== 1 || !hasPlain(legacy[0])) {
+			errors.push("fixtures must include exactly one agent-client-<X.Y.Z>-legacy.json saved by a pre-0.12 build with a plaintext apiKey (release contract)");
+		}
 
 		// 1 + 2: fixtures.
 		for (const f of files) {
@@ -111,7 +122,7 @@ describe("Agent Client import check (release Step 2.5)", () => {
 			}
 			if (newest) {
 				const ref = `refs/agent-client-check/${newest}`;
-				tryGit(["fetch", "-q", "upstream", `refs/tags/${newest}:${ref}`]);
+				tryGit(["fetch", "-q", "--no-tags", "upstream", `refs/tags/${newest}:${ref}`]);
 				const commit = tryGit(["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
 				if (commit === null) {
 					errors.push(`could not fetch upstream tag ${newest} into ${ref}`);
