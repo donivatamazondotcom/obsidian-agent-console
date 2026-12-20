@@ -2553,6 +2553,8 @@ export function ChatPanel({
 								result: r,
 								hasAnyUserMessage: hasAnyUserMessageRef.current,
 							}),
+							// I502: a reset during the re-apply supersedes it.
+							stillCurrent,
 						),
 					systemPrompt:
 						offeredSystemPrompt.kind === "none"

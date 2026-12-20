@@ -94,13 +94,14 @@ export function assertEngineCanResume(
 /**
  * Thrown by a reload step that finds the reload superseded: the tab was
  * attached to a helper while the step waited ([[Agent-Spawned Sessions]] §2
- * "Soft reload's run"). The flow returns `superseded` and never starts fresh,
- * because `disconnect()` on a client that became attached drops the new
- * attachment.
+ * "Soft reload's run"), or a New chat, an agent switch or a close moved the
+ * start counter (I502). The flow returns `superseded` and never starts
+ * fresh, because `disconnect()` on a client that became attached drops the
+ * new attachment, and a fresh session would bind over the newer chat.
  */
 export class ReloadSupersededError extends Error {
 	constructor() {
-		super("Soft reload superseded by an attach");
+		super("Soft reload superseded");
 		this.name = "ReloadSupersededError";
 	}
 }

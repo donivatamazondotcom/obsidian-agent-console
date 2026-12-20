@@ -16,7 +16,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useState } from "react";
-import { useAgentSession } from "../useAgentSession";
+import { useAgentSession, type LoadApplyResult } from "../useAgentSession";
 import type { AcpClient } from "../../acp/acp-client";
 import type { ISettingsAccess } from "../../services/settings-service";
 import type { ErrorInfo } from "../../types/errors";
@@ -428,18 +428,18 @@ describe("I478 slice 2 U22 (hook): a re-apply whose process ended doesn't rebind
 			result.current.a.markDetached();
 		});
 		c.hold(true);
-		let load!: Promise<boolean>;
+		let load!: Promise<LoadApplyResult>;
 		act(() => {
 			load = result.current.a.updateSessionFromLoad("s0", undefined, undefined, config("m-b", "low", "default"));
 		});
 		await flush();
 		c.reap();
-		let ok: boolean | undefined;
+		let ok: LoadApplyResult | undefined;
 		await act(async () => {
 			await c.rejectPending();
 			ok = await load;
 		});
-		expect(ok).toBe(false);
+		expect(ok).toBe("process-ended");
 		expect(result.current.a.session.sessionId).toBeNull();
 		expect(result.current.a.session.state).toBe("disconnected");
 	});
