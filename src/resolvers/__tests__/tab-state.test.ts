@@ -291,6 +291,7 @@ describe("deriveTabState — I496 helpers still working", () => {
 
 	it("asleep, idle, connecting and error ignore it", () => {
 		expect(deriveTabState({ lifecycle: "released", ...live, unseen: null, workingHelpers: 1 })).toBe("released");
+		expect(deriveTabState({ lifecycle: "released", ...live, releaseCause: "ended", unseen: null, workingHelpers: 1 })).toBe("disconnected");
 		expect(deriveTabState({ lifecycle: "idle", ...live, unseen: null, workingHelpers: 1 })).toBe("ready");
 		expect(deriveTabState({ lifecycle: "connecting", ...live, unseen: null, workingHelpers: 1 })).toBe("connecting");
 		expect(deriveTabState({ lifecycle: "error", ...live, unseen: null, workingHelpers: 1 })).toBe("error");
