@@ -28,14 +28,14 @@ import {
 	isQuickPromptFile,
 	normalizeRenameLabel,
 	promptFrontmatter,
+	resolveUriPrompt,
 	sortQuickPrompts,
+	type FirstScanState,
+	type ResolvedUriPrompt,
+	type WhenReadyState,
 } from "./quick-prompts-logic";
 import type { QuickPrompt, QuickPromptFileInput } from "../types/quick-prompt";
 import { getLogger } from "../utils/logger";
-import {
-	parseQuickPromptUri,
-	type QuickPromptUriParse,
-} from "../utils/quick-prompt-uri";
 
 /**
  * Source of quick-prompt files. The adapter is responsible for folder scoping,
@@ -172,36 +172,10 @@ export class QuickPromptLibrary {
 	}
 }
 
-type FirstScanState = "loaded" | "failed" | "destroyed";
-export type WhenReadyState = FirstScanState | "timeout";
-
-export type ResolvedUriPrompt =
-	| QuickPromptUriParse<QuickPrompt>
-	/** The library hasn't read the prompts (scan failed or outlasted the wait). */
-	| { kind: "not-ready" }
-	/** The plugin unloaded while the link waited. */
-	| { kind: "gone" };
-
-/**
- * Parse a quick-prompt link once the library has read the vault's prompts
- * (I494). A link that starts a vault arrives before the first scan finishes;
- * it waits up to `timeoutMs` for that scan. When the scan failed or didn't
- * finish, a link whose prompt isn't found gets `not-ready` rather than
- * `unknown-prompt`, because the plugin can't tell that the id is wrong.
- */
-export async function resolveUriPrompt(
-	params: Record<string, string | undefined>,
-	library: QuickPromptLibrary,
-	opts: { timeoutMs: number; sleep: (ms: number) => Promise<void> },
-): Promise<ResolvedUriPrompt> {
-	const state = await library.whenReady(opts.timeoutMs, opts.sleep);
-	if (state === "destroyed") return { kind: "gone" };
-	const parsed = parseQuickPromptUri(params, library.getPrompts());
-	if (state !== "loaded" && parsed.kind === "unknown-prompt") {
-		return { kind: "not-ready" };
-	}
-	return parsed;
-}
+// The URI wait's types and `resolveUriPrompt` live in quick-prompts-logic, so
+// `runUriFire` can call them without importing obsidian; re-exported here.
+export { resolveUriPrompt };
+export type { ResolvedUriPrompt, WhenReadyState };
 
 /**
  * Real adapter: scans the configured folder via the Vault API, reads each

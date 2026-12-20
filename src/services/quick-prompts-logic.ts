@@ -5,10 +5,19 @@ import {
 } from "../resolvers/prompt-target";
 import type { NamedItem } from "../resolvers/session-modes";
 import {
+	checkUriRateLimit,
 	claimedSourceLabel,
+	cutShortReason,
 	formatExternalBlock,
+	parseQuickPromptUri,
+	releaseUriRepeatKey,
 	sanitizeExternalText,
 	toOneLine,
+	uriFireKey,
+	type ParseQuickPromptUriOptions,
+	type QuickPromptUriParse,
+	type UriCutShortReason,
+	type UriRateLimitState,
 } from "../utils/quick-prompt-uri";
 // Moved to types/quick-prompt.ts (utils-leaf refactor, G2); re-exported so the
 // existing ui/hooks/services consumers keep their import path.
@@ -873,6 +882,193 @@ export function uriRateLimitedNotice(reason: "rate-limit" | "duplicate"): string
 	return reason === "duplicate"
 		? t("chat.quickPrompts.uriDuplicate")
 		: t("chat.quickPrompts.uriRateLimited");
+}
+
+/** A stray key is shown cut to this many code points. */
+const STRAY_KEY_MAX_CHARS = 40;
+
+/**
+ * The notice for a link judged cut short. A stray key is shown with its
+ * hidden characters stripped, on one line, and cut to 40 code points
+ * (`Array.from`, so an emoji isn't split in half); a key that is empty once
+ * cleaned, as from a trailing `&&`, is left out of the notice.
+ */
+export function uriCutShortNotice(
+	reason: UriCutShortReason,
+	key?: string,
+): string {
+	if (reason === "hash") return t("chat.quickPrompts.uriCutShortHash");
+	if (reason === "crc") return t("chat.quickPrompts.uriCutShortCrc");
+	const name = Array.from(toOneLine(sanitizeExternalText(key ?? "").text))
+		.slice(0, STRAY_KEY_MAX_CHARS)
+		.join("");
+	return name
+		? t("chat.quickPrompts.uriCutShortKey", { key: name })
+		: t("chat.quickPrompts.uriCutShortUnnamed");
+}
+
+export type FirstScanState = "loaded" | "failed" | "destroyed";
+export type WhenReadyState = FirstScanState | "timeout";
+
+/** What the URI wait needs from `QuickPromptLibrary` (I494). */
+export interface UriPromptLibrary {
+	whenReady(
+		timeoutMs: number,
+		sleep: (ms: number) => Promise<void>,
+	): Promise<WhenReadyState>;
+	getPrompts(): readonly QuickPrompt[];
+}
+
+export type ResolvedUriPrompt =
+	| QuickPromptUriParse<QuickPrompt>
+	/** The library hasn't read the prompts (scan failed or outlasted the wait). */
+	| { kind: "not-ready" }
+	/** The plugin unloaded while the link waited. */
+	| { kind: "gone" };
+
+/**
+ * Parse a quick-prompt link once the library has read the vault's prompts
+ * (I494). A link that starts a vault arrives before the first scan finishes;
+ * it waits up to `timeoutMs` for that scan. When the scan failed or didn't
+ * finish, a link whose prompt isn't found gets `not-ready` rather than
+ * `unknown-prompt`, because the plugin can't tell that the id is wrong.
+ */
+export async function resolveUriPrompt(
+	params: Record<string, string | undefined>,
+	library: UriPromptLibrary,
+	opts: {
+		timeoutMs: number;
+		sleep: (ms: number) => Promise<void>;
+	} & ParseQuickPromptUriOptions,
+): Promise<ResolvedUriPrompt> {
+	const state = await library.whenReady(opts.timeoutMs, opts.sleep);
+	if (state === "destroyed") return { kind: "gone" };
+	const parsed = parseQuickPromptUri(params, library.getPrompts(), {
+		strictKeys: opts.strictKeys,
+	});
+	if (state !== "loaded" && parsed.kind === "unknown-prompt") {
+		return { kind: "not-ready" };
+	}
+	return parsed;
+}
+
+/** What a URI fire needs from the plugin. plugin.ts passes the real ones. */
+export interface UriFireDeps {
+	/** The plugin's rate-limit state (read, then replaced). */
+	rateLimit: {
+		get: () => UriRateLimitState;
+		set: (state: UriRateLimitState) => void;
+	};
+	now: () => number;
+	/** The quick-prompt library; a link waits for its first scan (I494). */
+	library: UriPromptLibrary;
+	/** How long a link waits for that scan (`URI_PROMPTS_WAIT_MS`). */
+	promptsWaitMs: number;
+	/** A main-window timer, so the wait's deadline holds in a popout. */
+	sleep: (ms: number) => Promise<void>;
+	/** See `ParseQuickPromptUriOptions.strictKeys`. */
+	strictKeys: boolean;
+	planContext: () => UriFireContext;
+	/**
+	 * Reveal the chat view and wait for its new-tab opener. Null when the
+	 * view never mounts.
+	 */
+	openChatView: () => Promise<{
+		openPromptInNewTab: (text: string, opts: NewTabPromptOpts) => void;
+	} | null>;
+	notify: (message: string) => void;
+	logError: (message: string, err?: unknown) => void;
+}
+
+/**
+ * Handle an `obsidian://agent-console?prompt=…` fire: rate limit → damaged
+ * link check → wait for the first prompt scan (I494) → parse → plan →
+ * open/reveal the chat view → open a new foreground tab. A link can stage a
+ * prompt; only the vault (`uri send: true`, bare link) can send. Errors are
+ * a notice and a no-op — nothing is guessed or coerced.
+ *
+ * A damaged link is judged before the wait, because that check doesn't need
+ * the prompts, so it fails at once on a cold start too.
+ *
+ * Every refused fire, a damaged link included, still counts against the
+ * rate limit, so a redirect loop can't keep itself alive. The exception is a
+ * fire that opened nothing because Agent Console wasn't ready (the prompts
+ * weren't read in time, or the chat view never mounted or failed to open):
+ * its repeat key is released, so the same link works again once the 2 s
+ * limit passes. A fire cut off by the plugin unloading shows nothing.
+ */
+export async function runUriFire(
+	params: Record<string, string | undefined>,
+	deps: UriFireDeps,
+): Promise<void> {
+	const key = uriFireKey(params);
+	const gate = checkUriRateLimit(deps.rateLimit.get(), key, deps.now());
+	if (!gate.ok) {
+		deps.notify(uriRateLimitedNotice(gate.reason));
+		return;
+	}
+	deps.rateLimit.set(gate.state);
+	const notReady = () => {
+		deps.rateLimit.set(releaseUriRepeatKey(deps.rateLimit.get(), key));
+		deps.notify(uriNotReadyNotice());
+	};
+
+	const cut = cutShortReason(params, deps.strictKeys);
+	if (cut) {
+		deps.notify(uriCutShortNotice(cut.reason, cut.key));
+		return;
+	}
+
+	const parsed = await resolveUriPrompt(params, deps.library, {
+		timeoutMs: deps.promptsWaitMs,
+		sleep: deps.sleep,
+		strictKeys: deps.strictKeys,
+	});
+	if (parsed.kind === "gone") return;
+	if (parsed.kind === "not-ready") {
+		deps.logError("[QuickPrompts] URI: prompts not read before the link's wait ended");
+		notReady();
+		return;
+	}
+	if (parsed.kind === "cut-short") {
+		deps.notify(uriCutShortNotice(parsed.reason, parsed.key));
+		return;
+	}
+	if (parsed.kind === "unknown-prompt") {
+		deps.notify(uriUnknownPromptNotice(parsed.promptId));
+		return;
+	}
+	if (parsed.kind === "bad-param") {
+		deps.notify(uriBadParamNotice(parsed.field));
+		return;
+	}
+
+	const plan = planUriFire(parsed.prompt, parsed.context, deps.planContext());
+	if (plan.kind === "unknown-agent") {
+		executeUriPrompt(parsed.prompt, plan, {
+			openInNewTab: () => {},
+			notify: deps.notify,
+		});
+		return;
+	}
+
+	let view: Awaited<ReturnType<UriFireDeps["openChatView"]>> = null;
+	try {
+		view = await deps.openChatView();
+		if (!view) deps.logError("[QuickPrompts] URI: chat view never mounted");
+	} catch (err) {
+		deps.logError("[QuickPrompts] URI: opening the chat view failed", err);
+	}
+	if (!view) {
+		notReady();
+		return;
+	}
+	executeUriPrompt(parsed.prompt, plan, {
+		openInNewTab: (text, opts) => {
+			view.openPromptInNewTab(text, opts);
+		},
+		notify: deps.notify,
+	});
 }
 
 // ============================================================================

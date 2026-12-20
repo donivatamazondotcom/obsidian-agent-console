@@ -10,6 +10,7 @@ import {
 	Menu,
 	MenuItem,
 	Plugin,
+	Platform,
 	TFile,
 	WorkspaceLeaf,
 	Notice,
@@ -150,24 +151,15 @@ import {
 	VaultQuickPromptWriter,
 	createQuickPrompt,
 	renamePromptLabel,
-	resolveUriPrompt,
 } from "./services/quick-prompts";
 import {
 	buildChipMenuItems,
-	executeUriPrompt,
-	planUriFire,
 	runCreateWithFolderGate,
-	uriBadParamNotice,
-	uriNotReadyNotice,
-	uriRateLimitedNotice,
-	uriUnknownPromptNotice,
+	runUriFire,
 	type QuickPromptMenuAction,
 } from "./services/quick-prompts-logic";
 import {
-	checkUriRateLimit,
 	QUICK_PROMPT_URI_ACTION,
-	releaseUriRepeatKey,
-	uriFireKey,
 	URI_PROMPTS_WAIT_MS,
 	type UriRateLimitState,
 } from "./utils/quick-prompt-uri";
@@ -620,81 +612,46 @@ export default class AgentClientPlugin extends Plugin {
 	private chatLinkHandler: ChatLinkFire = () => Promise.resolve();
 
 	/**
-	 * Handle an `obsidian://agent-console?prompt=…` fire: rate limit → parse →
-	 * open/reveal the chat view → plan → open a new foreground tab. A link can
-	 * stage a prompt; only the vault (`uri send: true`, bare link) can send.
-	 * Errors are a notice and a no-op — nothing is guessed or coerced.
+	 * Handle an `obsidian://agent-console?prompt=…` fire. The rules live in
+	 * `runUriFire`; this passes it the plugin's real state and views.
 	 */
 	private async handleQuickPromptUri(
 		params: Record<string, string | undefined>,
 	): Promise<void> {
-		const notify = (message: string) =>
-			new Notice(t("notices.prefixed", { message }));
-
-		const fireKey = uriFireKey(params);
-		const gate = checkUriRateLimit(this.uriRateLimit, fireKey, Date.now());
-		if (!gate.ok) {
-			notify(uriRateLimitedNotice(gate.reason));
-			return;
-		}
-		this.uriRateLimit = gate.state;
-		// The link opened nothing because Agent Console wasn't ready: say so,
-		// and give the repeat key back so the same link works again after 2 s.
-		const notReady = () => {
-			this.uriRateLimit = releaseUriRepeatKey(this.uriRateLimit, fireKey);
-			notify(uriNotReadyNotice());
-		};
-
-		// I494: a link that starts the vault arrives before the first
-		// quick-prompt scan has finished; wait for it (bounded).
-		const parsed = await resolveUriPrompt(params, this.quickPromptLibrary, {
-			timeoutMs: URI_PROMPTS_WAIT_MS,
+		await runUriFire(params, {
+			rateLimit: {
+				get: () => this.uriRateLimit,
+				set: (state) => {
+					this.uriRateLimit = state;
+				},
+			},
+			now: () => Date.now(),
+			// I494: a link that starts the vault arrives before the first
+			// quick-prompt scan has finished; runUriFire waits for it (bounded).
+			library: this.quickPromptLibrary,
+			promptsWaitMs: URI_PROMPTS_WAIT_MS,
 			// A main-window timer, like the chat-link handler's, so the wait's
 			// deadline holds when a popout closes or a window stops drawing.
 			sleep: (ms) =>
 				new Promise<void>((resolve) => window.setTimeout(resolve, ms)),
-		});
-		if (parsed.kind === "gone") return;
-		if (parsed.kind === "not-ready") {
-			notReady();
-			return;
-		}
-		if (parsed.kind === "unknown-prompt") {
-			notify(uriUnknownPromptNotice(parsed.promptId));
-			return;
-		}
-		if (parsed.kind === "bad-param") {
-			notify(uriBadParamNotice(parsed.field));
-			return;
-		}
-
-		const plan = planUriFire(parsed.prompt, parsed.context, {
-			agents: this.getAvailableAgents().map((a) => ({
-				id: a.id,
-				name: a.displayName,
-			})),
-			defaultAgentId: this.settings.defaultAgentId,
-		});
-		if (plan.kind === "unknown-agent") {
-			executeUriPrompt(parsed.prompt, plan, {
-				openInNewTab: () => {},
-				notify,
-			});
-			return;
-		}
-
-		await this.activateView();
-		const view = await this.waitForChatViewOpener();
-		if (!view) {
-			getLogger().error("[QuickPrompts] URI: chat view never mounted");
-			notReady();
-			return;
-		}
-		executeUriPrompt(parsed.prompt, plan, {
-			openInNewTab: (text, opts) => {
-				view.openPromptInNewTab(text, opts);
+			// The stray-key rule stays macOS-only until probe P2 shows Obsidian
+			// adds no keys of its own on Windows and Linux.
+			strictKeys: Platform.isMacOS,
+			planContext: () => ({
+				agents: this.getAvailableAgents().map((a) => ({
+					id: a.id,
+					name: a.displayName,
+				})),
+				defaultAgentId: this.settings.defaultAgentId,
+			}),
+			openChatView: async () => {
+				await this.activateView();
+				return this.waitForChatViewOpener();
 			},
-			notify,
+			notify: (message) => {
+				new Notice(t("notices.prefixed", { message }));
+			},
+			logError: (...args) => getLogger().error(...args),
 		});
 	}
 
@@ -855,7 +812,7 @@ export default class AgentClientPlugin extends Plugin {
 		// file during load — see docs.obsidian.md .../Vault/on('create')).
 		// Frontmatter comes from each note's text (I494), so the scan no longer
 		// needs the metadata cache; a link that arrives first waits in
-		// resolveUriPrompt. Runs
+		// runUriFire (resolveUriPrompt). Runs
 		// immediately if layout is already ready (warm plugin enable).
 		this.app.workspace.onLayoutReady(() => {
 			void this.quickPromptLibrary.init();

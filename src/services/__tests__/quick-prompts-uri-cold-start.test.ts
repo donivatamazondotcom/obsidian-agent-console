@@ -6,7 +6,8 @@
  * library and said "No quick prompt has the id …".
  *
  * Spec: [[I494 spec – links that start a vault wait for the quick prompts]].
- * The tests enter at `resolveUriPrompt`, the seam `handleQuickPromptUri` calls.
+ * The tests enter at `resolveUriPrompt`, the wait `runUriFire` calls; the whole
+ * fire is in quick-prompts-uri-fire.test.ts.
  */
 import { describe, it, expect } from "vitest";
 import {
