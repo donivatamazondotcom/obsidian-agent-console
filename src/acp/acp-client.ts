@@ -1127,6 +1127,61 @@ export class AcpClient {
 	}
 
 	/**
+	 * I501: the helper rows of the process that runs this tab (the parent's
+	 * for an attached client), as `getProcessHelperIds` reads them.
+	 */
+	getProcessHelperRows(): HelperRowFacts[] {
+		return (this.attachedTo ?? this).getHelperRows();
+	}
+
+	/**
+	 * I501: fires when a row of the process that runs this tab changes. On
+	 * this client's own attach or detach it follows the new process and
+	 * fires once. Returns an unsubscribe fn.
+	 */
+	onProcessHelperRowsChange(callback: () => void): () => void {
+		let owner: AcpClient = this.attachedTo ?? this;
+		let offOwner = owner.onHelperRowsChange(callback);
+		const offAttach = this.onAttachChange(() => {
+			const next = this.attachedTo ?? this;
+			if (next !== owner) {
+				offOwner();
+				owner = next;
+				offOwner = owner.onHelperRowsChange(callback);
+			}
+			callback();
+		});
+		return () => {
+			offAttach();
+			offOwner();
+		};
+	}
+
+	/**
+	 * I501: the chats that joined the process running this tab (§8), each
+	 * by the session ID it attached as. A helper tab doesn't count.
+	 */
+	getJoinedChatSessionIds(): string[] {
+		const owner = this.attachedTo ?? this;
+		const out: string[] = [];
+		for (const child of owner.attachedClients) {
+			const id = child.attachedHelperId;
+			if (id && !child.isAttachedAsHelper()) out.push(id);
+		}
+		return out;
+	}
+
+	/** I501: Stop a helper on the process that runs this tab. */
+	cancelProcessHelper(helperId: string): Promise<void> {
+		return (this.attachedTo ?? this).cancelHelper(helperId);
+	}
+
+	/** I501: where a helper's held request is, on the process that runs this tab. */
+	locateProcessHelperRequest(helperId: string): HelperRequestLocation {
+		return (this.attachedTo ?? this).locateHelperRequest(helperId);
+	}
+
+	/**
 	 * I415 fix (a) §3: the chat's helpers that ended a turn it started
 	 * without messaging it, read on the process that runs this tab (the
 	 * parent's for an attached client), as `getProcessHelperIds` does.
@@ -1287,6 +1342,8 @@ export class AcpClient {
 		this.attachMode = mode;
 		this.permissionManager.setAutoAllow(parent.permissionManager.getAutoAllow());
 		parent.attachedClients.add(this);
+		// I501: the parent's tray re-filters when a chat joins its process.
+		parent.emitHelperRows();
 		if (mode === "adopt") {
 			// I491: a turn already open on the parent's process whose
 			// turn_start went to an earlier route reaches this tab when its
@@ -1450,6 +1507,8 @@ export class AcpClient {
 		this.attachedHelperId = null;
 		this.attachEpoch++;
 		this.finishAttachWait();
+		// I501: the parent's tray takes back the rows this chat claimed.
+		parent.emitHelperRows();
 		this.emitAttachChange({
 			attached: false,
 			helperId,

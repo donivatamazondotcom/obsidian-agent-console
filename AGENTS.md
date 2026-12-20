@@ -87,6 +87,7 @@ src/
 │   ├── mcp-auth-manager.ts      # Single owner of pending MCP sign-in state + queue-aware Notice lifecycle
 │   ├── settings-normalizer.ts   # Validation helpers + DEFAULT_SETTINGS + normalizeRawSettings (raw→typed mapping)
 │   ├── session-helpers.ts       # Agent config building, API key injection (pure functions)
+│   ├── helper-tray-source.ts    # I501: createChatHelperRowsSource — the tray's rows: the tab's own chat's helpers from the process that runs it (selectChatHelperRows), claimed roots cached per joined set + records snapshot
 │   ├── agent-detection.ts       # First-run agent detection: detectAvailableAgents (probe commands; checkExistence for absolute commands incl. Windows PATHEXT; per-agent onResult), the pure fact probes detectReadyAgents / detectCliOnlyAgents / detectNodeAvailable / detectPathMissingAgents with the smoke markers (parseDetectionMarkers), and default-by-priority selection (pure)
 │   ├── first-run-store.ts       # First-run facts store (design C): the detection caches, detection epoch, per-agent ready answers, setup registry and its settlement, the 600 ms Settings re-detect debounce; injected deps, `plugin.ts` delegates to it
 │   ├── first-run-gate.ts        # First-run gate (design C): buildFirstRunCardInput / isFirstRunCardVisible (one definition of "a card is visible" for the card and every start and send gate), firstRunAgentsFrom, isBuiltInAgent, shouldHoldWhatsNew (pure)
@@ -158,6 +159,7 @@ src/
 │   ├── useOwnedNotifications.ts # Returns notify(): posts a panel's system notifications through the registry (fresh tag each) and marks them for removal when the tab closes (I52 rounds 8–9)
 │   ├── useEagerInitialize.ts    # Decision #10 eager initialize, gated by decideProcessHold — fires at most once per panel, when the tab may hold a process (I208)
 │   ├── useSessionRetirement.ts  # I259 retirement owner: snapshot() (decideUnsentDiscard over live getters), discard, retire (delete a never-sent session, then I210 close/respawn); idleReleaseDiscardSteps (a kept id is never deleted)
+│   ├── useChatHelperTray.ts     # I501: the tray's mount decision (deriveHelperTrayMount), memoized chat roots and rows source; ChatPanel calls it
 │   ├── useIdleRelease.ts        # Idle release (I209): one timer per panel on decideProcessHold; release sequence (flush → released → kill, wait for tree exit), reconnect gate, apply-after-reconnect for pickers
 │   ├── useContextNotes.ts       # Crystallized context-note state per chat (add/remove/seen)
 │   ├── useContextVaultEvents.ts # Vault rename/delete sync for crystallized context notes
@@ -201,7 +203,7 @@ src/
 │   ├── chat-view-type.ts        # I157: namespaced "agent-console-chat-view" view-type constant (avoids collision with upstream Agent Client)
 │   ├── TabBar.tsx               # Tab bar UI for parallel agent sessions (drag-reorder, +button, status icons)
 │   ├── HelperBanner.tsx         # Banner above a helper tab's messages: "Started by ‹parent›" (a button while the parent tab is open), the shared-folder line and the agent's reported status
-│   ├── HelperTray.tsx           # Agent-Spawned Sessions b3 §12: the Helpers list above the composer of a process-owning tab (header counts, collapse, one row per helper with state, ref-written time, Stop and Review)
+│   ├── HelperTray.tsx           # Agent-Spawned Sessions b3 §12: the Helpers list above the composer of every chat tab except a helper's own (header counts, collapse, one row per helper with state, ref-written time, Stop and Review)
 │   ├── helper-link-ports.ts     # Agent-Spawned Sessions b3 delta-2: createHelperLinkPorts (stable tool-call-row ports), createHelperTitleRule (the title rule over saved records for the sender name and approval line), useHelperTitle (per-row useSyncExternalStore, re-renders only on that helper's title change); useSessionHeld (I433: whether a tab holds a session, re-read on the registry's subscribeHolders signal)
 │   ├── TabRail.tsx              # Vertical tab rail (Tab display: Vertical): status-icon keys, piano-key flyouts, resize handle; owns the rail width state ([[Agent Console Vertical Tab Rail]])
 │   ├── TabsLayout.tsx           # One-root, fixed-slot layout for strip or rail + useTabDisplay (primitive subscription) so a display switch never remounts a panel; optional `notice` slot above the panels
@@ -267,7 +269,7 @@ src/
 │   ├── rail-renaming-mark.ts       # deriveRailRenamingMark — I387: where a rail key shows a running Rename with AI (beside the name, or a corner badge on the icons-only rail; the state icon always stays)
 │   ├── ai-rename-start.ts          # decideAiRenameStart — I387: a Rename with AI click asks now, wakes the tab first (through useLazySession.wakeNow), or reports no-content / unsupported; no lifecycle input
 │   ├── helper-tab.ts               # Agent-Spawned Sessions: engine titles, the helper parent and sender labels, the attachment-epoch guard (decideEpochStop, makeEpochGuard), rowForkBlocked, hasSentUserMessage
-│   ├── helper-tray.ts              # Agent-Spawned Sessions b3 §12: deriveHelperTitle (one title rule: a user rename, engine title, record title, short ID), deriveHelperRow, deriveTrayHeader, visibleTrayRows, decideHelperReview, APPROVAL_SHOW_DELAY_MS and nextHelperRowChangeAt (I497: the time an engine approval comes due) — pure tray decisions from registry facts; b3 delta-3: deriveEarlierHelpers (the chat's saved helpers the process doesn't run) and selectHelperStatusList (§14)
+│   ├── helper-tray.ts              # Agent-Spawned Sessions b3 §12: deriveHelperTitle (one title rule: a user rename, engine title, record title, short ID), deriveHelperRow, deriveTrayHeader, visibleTrayRows, decideHelperReview, APPROVAL_SHOW_DELAY_MS and nextHelperRowChangeAt (I497: the time an engine approval comes due) — pure tray decisions from registry facts; b3 delta-3: deriveEarlierHelpers (the chat's saved helpers the process doesn't run) and selectHelperStatusList (§14); I501: deriveHelperTrayMount, chatRootIds, selectChatHelperRows (rows by owning chat), decideJoinedHelperReview
 │   ├── intent-confirm.ts           # decideIntentConfirm — Agent-Spawned Sessions §7: merge the helper line into New chat, agent switch and hard reload confirms, or a "stop-helpers" confirm of its own (soft reload, New chat in directory)
 │   ├── turn-prompt.ts              # isTurnPrompt, hasConversation, findTurnStampCarriers — the engine-started turn's anchor row counts as a turn prompt (§11)
 │   ├── bulk-close-targets.ts       # deriveBulkCloseTargets (tab ids frozen at click), deriveBulkClosePlan (confirm-time positions + kept-neighbor anchors), deriveBulkCloseCopy (modal body/hint keys)
@@ -365,7 +367,7 @@ src/
 │   ├── quick-prompt-uri.ts      # obsidian://agent-console links: parse params (tagged union) with the CRC and stray-key check (cut-short), strip invisible chars, rate limit + duplicate drop + repeat-key release, quote outside text, build a prompt's base link
 │   ├── crc32.ts                 # CRC-32 over UTF-8 (what Python's zlib.crc32 computes), as eight hex digits — the `crc` check on quick-prompt links
 │   ├── chat-uri.ts              # obsidian://agent-console-chat links: build/parse, encode vault + id, escape the link title, checkChatLinkRateLimit (2 s only, D14), releaseChatLinkRepeat
-│   ├── session-record-key.ts    # findSessionRecord + SessionRecordKey (moved from services/session-record so resolvers can use it; re-exported there)
+│   ├── session-record-key.ts    # findSessionRecord + SessionRecordKey (moved from services/session-record so resolvers can use it; re-exported there); findChatRecordForSessionId (I501)
 │   ├── link-extract.ts          # Derive per-tab shared-link set from messages (Shared Links Bubble) + new/old classification
 │   ├── notification-content.ts  # buildCompletionNotificationContent — pure turn-end notification title/body (tab label in title); the registry assigns the tag
 │   ├── notification-click.ts    # Pure orchestrator for a completion-notification click (reveal owning leaf/window + switch to producing tab); I52 recurrence

@@ -322,11 +322,7 @@ export function deriveEarlierHelpers(input: {
 	const chatRecord = input.chatRecordId
 		? input.savedSessions.find((r) => r.recordId === input.chatRecordId)
 		: undefined;
-	const roots = new Set<string>([chatId]);
-	if (chatRecord) {
-		roots.add(chatRecord.sessionId);
-		for (const id of chatRecord.priorSessionIds ?? []) roots.add(id);
-	}
+	const roots = chatRootIds(chatId, chatRecord);
 	const children = new Map<string, SavedSessionInfo[]>();
 	const bySession = new Map<string, SavedSessionInfo>();
 	for (const r of input.savedSessions) {
@@ -406,13 +402,103 @@ export function selectHelperStatusList(
 export type HelperTrayMount = "tray" | "none";
 
 /**
- * I501: a tab shows the tray unless it is attached. Pure and total.
+ * I501: every chat tab shows the tray except a helper's own tab (attached
+ * as a linked helper, b3 D6). A tab that joined another chat's process
+ * (§8) is attached too, but it is an ordinary chat and keeps its tray.
+ * Pure and total.
  */
 export function deriveHelperTrayMount(input: {
 	attached: boolean;
 	attachedAsHelper: boolean;
 }): HelperTrayMount {
-	return input.attached ? "none" : "tray";
+	return input.attached && input.attachedAsHelper ? "none" : "tray";
+}
+
+/**
+ * The IDs that mean "this chat" (b3 delta-3 §12 roots): the tab's session
+ * ID, plus its chat record's `sessionId` and `priorSessionIds`. Shared by
+ * the live rows (I501) and the earlier rows so they agree. Pure.
+ */
+export function chatRootIds(
+	chatSessionId: string | null | undefined,
+	chatRecord: Pick<SavedSessionInfo, "sessionId" | "priorSessionIds"> | null | undefined,
+): Set<string> {
+	const roots = new Set<string>();
+	if (chatSessionId) roots.add(chatSessionId);
+	if (chatRecord) {
+		if (chatRecord.sessionId) roots.add(chatRecord.sessionId);
+		for (const id of chatRecord.priorSessionIds ?? []) roots.add(id);
+	}
+	return roots;
+}
+
+/**
+ * I501: the live rows a tab's tray lists. Each row's owning chat is found
+ * by following `parentSessionId` while the parent is itself a row (nested
+ * helpers; a visited set stops cycles): the last parent that isn't a row.
+ * Kept: rows this tab's chat owns (`roots`). The process-owning tab also
+ * keeps rows whose chat joined no tab on its process (`claimedRoots`), so a
+ * helper of a chat that left the process keeps a Stop where it runs, and a
+ * claimed row while its request is held here (`pending && tabless`: its
+ * line renders in this tab's message list). `startedBy` is re-derived for
+ * the viewer: none for a direct helper of this chat. Order kept. Pure.
+ */
+export function selectChatHelperRows(
+	rows: readonly HelperRowFacts[],
+	input: {
+		roots: ReadonlySet<string>;
+		claimedRoots: ReadonlySet<string>;
+		isProcessOwner: boolean;
+	},
+): HelperRowFacts[] {
+	const byId = new Map(rows.map((r) => [r.sessionId, r]));
+	const rootOf = (row: HelperRowFacts): string => {
+		const seen = new Set<string>([row.sessionId]);
+		let parent = row.parentSessionId;
+		while (byId.has(parent) && !seen.has(parent)) {
+			seen.add(parent);
+			parent = byId.get(parent)?.parentSessionId ?? "";
+		}
+		return parent;
+	};
+	const out: HelperRowFacts[] = [];
+	for (const row of rows) {
+		const root = rootOf(row);
+		const own = input.roots.has(root);
+		const keep =
+			own ||
+			(input.isProcessOwner &&
+				(!input.claimedRoots.has(root) || (row.pending && row.tabless)));
+		if (!keep) continue;
+		const direct = input.roots.has(row.parentSessionId);
+		const startedBy = direct
+			? null
+			: (row.startedBy ??
+				(row.parentSessionId
+					? { sessionId: row.parentSessionId, engineTitle: null }
+					: null));
+		out.push(startedBy === row.startedBy ? row : { ...row, startedBy });
+	}
+	return out;
+}
+
+/** I501: what Review does in a tab that joined another chat's process. */
+export type JoinedHelperReview =
+	| { kind: "here"; action: HelperReviewAction }
+	| { kind: "in_owner_tab" };
+
+/**
+ * I501: a request held in the process owner's approval area renders in the
+ * owner's message list, so a joined tab's Review goes there (no scroll
+ * target, no ahead notice in the joined tab). Everything else is as the
+ * owning tab does it. Pure.
+ */
+export function decideJoinedHelperReview(
+	action: HelperReviewAction,
+	joined: boolean,
+): JoinedHelperReview {
+	if (joined && action.kind === "scroll") return { kind: "in_owner_tab" };
+	return { kind: "here", action };
 }
 
 /**

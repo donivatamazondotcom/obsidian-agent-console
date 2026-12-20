@@ -10,7 +10,7 @@
  */
 import * as React from "react";
 import { setTooltip } from "obsidian";
-import type { HelperRowFacts, SavedSessionInfo } from "../types/session";
+import type { HelperRowFacts, HelperRowsSource, SavedSessionInfo } from "../types/session";
 import { findSessionRecord } from "../utils/session-record-key";
 import {
 	deriveEarlierHelpers,
@@ -30,11 +30,7 @@ import { stateIcon, stateIconClass } from "./tab-state-icon";
 
 const { useEffect, useLayoutEffect, useMemo, useRef, useState } = React;
 
-/** The parent client's §12 data path (`getHelperRows`, `onHelperRowsChange`). */
-export interface HelperRowsSource {
-	getHelperRows(): HelperRowFacts[];
-	onHelperRowsChange(callback: () => void): () => void;
-}
+export type { HelperRowsSource };
 
 export interface HelperTrayProps {
 	source: HelperRowsSource;
