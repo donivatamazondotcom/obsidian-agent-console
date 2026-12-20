@@ -111,9 +111,9 @@ src/
 │   ├── toggle-restore.ts        # I400: reopen chat panels after a Settings disable → enable — unload snapshot of open chat leaf ids (device-local storage), onUserEnable restore loop, per-leaf-id pending pairing taken on ChatView mount
 │   ├── message-queue-logic.ts   # #82 queue-of-one pure decisions: queue/flush/Enter-action/broadcast-skip
 │   ├── queue-orchestration-reducer.ts # #82 dispatch-owning single-slot reducer: (state,event)->{state,effects}; flush is raw-by-construction (closes Q4)
-│   ├── quick-prompts-logic.ts   # Quick Prompts pure logic: parse/label/slug-id/folder-scope/{{selection}}-resolve + the browser-true 2×2 action decision (where × commitment: fire/queue/insert/disabled/new-tab + foreground) + tag matching + launcher helpers (capRestingChips / parseQuickPromptTrigger / stripQuickPromptTrigger / rankLauncherPrompts) + the URI fire (planUriFire, runUriFire with its notices)
+│   ├── quick-prompts-logic.ts   # Quick Prompts pure logic: parse/label/slug-id/folder-scope/{{selection}}-resolve + the browser-true 2×2 action decision (where × commitment: fire/queue/insert/disabled/new-tab + foreground) + tag matching + launcher helpers (capRestingChips / parseQuickPromptTrigger / stripQuickPromptTrigger / rankLauncherPrompts) + the URI fire (planUriFire; resolveUriPrompt, the I494 wait for the first prompt scan; runUriFire with its notices)
 │   ├── picker-source-configs.ts # The three PickerSource configs (mention/slash/quick-prompt) that drive usePicker — all variance as pure, dependency-injected config (moved from utils/: it wires domain services, so it lives in the services layer; utils is a shared leaf)
-│   ├── quick-prompts.ts         # QuickPromptLibrary (scan/watch/reconcile, first-scan wait) + VaultQuickPromptSource adapter (frontmatter from note text) + resolveUriPrompt
+│   ├── quick-prompts.ts         # QuickPromptLibrary (scan/watch/reconcile, first-scan wait) + VaultQuickPromptSource adapter (frontmatter from note text); re-exports resolveUriPrompt
 │   ├── quick-prompt-chip-copy.ts # Chip menu Copy prompt / Copy link: clipboard write + notice, then return focus to the active composer (I234)
 │   ├── update-checker.ts        # Agent version checking (npm)
 │   ├── plugin-update-check.ts   # Plugin self-update check — once per load, shared by all tabs; result cached in data.json across loads

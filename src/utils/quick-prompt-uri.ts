@@ -98,7 +98,7 @@ const CRC_RE = /^[0-9a-f]{8}$/i;
  * 4. a `crc` that doesn't match the CRC-32 of `selection`, checked on the
  *    text as decoded, before hidden characters are stripped.
  */
-function cutShortReason(
+export function cutShortReason(
 	params: Readonly<Record<string, string | undefined>>,
 	strictKeys: boolean,
 ): { reason: UriCutShortReason; key?: string } | null {
@@ -240,7 +240,7 @@ export function checkUriRateLimit(
 
 /**
  * A fire that opened nothing because Agent Console wasn't ready (I494, and
- * I342 on the handoff branch) gives its repeat key back, so the same link
+ * I342) gives its repeat key back, so the same link
  * works again once the 2 s flood limit passes. The key is cleared only while
  * it still belongs to that fire; a newer fire's state is returned unchanged.
  */

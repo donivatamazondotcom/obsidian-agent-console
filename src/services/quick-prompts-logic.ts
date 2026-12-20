@@ -7,11 +7,15 @@ import type { NamedItem } from "../resolvers/session-modes";
 import {
 	checkUriRateLimit,
 	claimedSourceLabel,
+	cutShortReason,
 	formatExternalBlock,
 	parseQuickPromptUri,
+	releaseUriRepeatKey,
 	sanitizeExternalText,
 	toOneLine,
 	uriFireKey,
+	type ParseQuickPromptUriOptions,
+	type QuickPromptUriParse,
 	type UriCutShortReason,
 	type UriRateLimitState,
 } from "../utils/quick-prompt-uri";
@@ -903,6 +907,51 @@ export function uriCutShortNotice(
 		: t("chat.quickPrompts.uriCutShortUnnamed");
 }
 
+export type FirstScanState = "loaded" | "failed" | "destroyed";
+export type WhenReadyState = FirstScanState | "timeout";
+
+/** What the URI wait needs from `QuickPromptLibrary` (I494). */
+export interface UriPromptLibrary {
+	whenReady(
+		timeoutMs: number,
+		sleep: (ms: number) => Promise<void>,
+	): Promise<WhenReadyState>;
+	getPrompts(): readonly QuickPrompt[];
+}
+
+export type ResolvedUriPrompt =
+	| QuickPromptUriParse<QuickPrompt>
+	/** The library hasn't read the prompts (scan failed or outlasted the wait). */
+	| { kind: "not-ready" }
+	/** The plugin unloaded while the link waited. */
+	| { kind: "gone" };
+
+/**
+ * Parse a quick-prompt link once the library has read the vault's prompts
+ * (I494). A link that starts a vault arrives before the first scan finishes;
+ * it waits up to `timeoutMs` for that scan. When the scan failed or didn't
+ * finish, a link whose prompt isn't found gets `not-ready` rather than
+ * `unknown-prompt`, because the plugin can't tell that the id is wrong.
+ */
+export async function resolveUriPrompt(
+	params: Record<string, string | undefined>,
+	library: UriPromptLibrary,
+	opts: {
+		timeoutMs: number;
+		sleep: (ms: number) => Promise<void>;
+	} & ParseQuickPromptUriOptions,
+): Promise<ResolvedUriPrompt> {
+	const state = await library.whenReady(opts.timeoutMs, opts.sleep);
+	if (state === "destroyed") return { kind: "gone" };
+	const parsed = parseQuickPromptUri(params, library.getPrompts(), {
+		strictKeys: opts.strictKeys,
+	});
+	if (state !== "loaded" && parsed.kind === "unknown-prompt") {
+		return { kind: "not-ready" };
+	}
+	return parsed;
+}
+
 /** What a URI fire needs from the plugin. plugin.ts passes the real ones. */
 export interface UriFireDeps {
 	/** The plugin's rate-limit state (read, then replaced). */
@@ -911,7 +960,12 @@ export interface UriFireDeps {
 		set: (state: UriRateLimitState) => void;
 	};
 	now: () => number;
-	prompts: () => readonly QuickPrompt[];
+	/** The quick-prompt library; a link waits for its first scan (I494). */
+	library: UriPromptLibrary;
+	/** How long a link waits for that scan (`URI_PROMPTS_WAIT_MS`). */
+	promptsWaitMs: number;
+	/** A main-window timer, so the wait's deadline holds in a popout. */
+	sleep: (ms: number) => Promise<void>;
 	/** See `ParseQuickPromptUriOptions.strictKeys`. */
 	strictKeys: boolean;
 	planContext: () => UriFireContext;
@@ -927,15 +981,21 @@ export interface UriFireDeps {
 }
 
 /**
- * Handle an `obsidian://agent-console?prompt=…` fire: rate limit → parse →
- * plan → open/reveal the chat view → open a new foreground tab. A link can
- * stage a prompt; only the vault (`uri send: true`, bare link) can send.
- * Errors are a notice and a no-op — nothing is guessed or coerced.
+ * Handle an `obsidian://agent-console?prompt=…` fire: rate limit → damaged
+ * link check → wait for the first prompt scan (I494) → parse → plan →
+ * open/reveal the chat view → open a new foreground tab. A link can stage a
+ * prompt; only the vault (`uri send: true`, bare link) can send. Errors are
+ * a notice and a no-op — nothing is guessed or coerced.
+ *
+ * A damaged link is judged before the wait, because that check doesn't need
+ * the prompts, so it fails at once on a cold start too.
  *
  * Every refused fire, a damaged link included, still counts against the
- * rate limit, so a redirect loop can't keep itself alive. The one exception
- * is a chat view that never mounted, or failed to open: that fire's repeat
- * key is cleared, so the same link works again once the 2 s limit passes.
+ * rate limit, so a redirect loop can't keep itself alive. The exception is a
+ * fire that opened nothing because Agent Console wasn't ready (the prompts
+ * weren't read in time, or the chat view never mounted or failed to open):
+ * its repeat key is released, so the same link works again once the 2 s
+ * limit passes. A fire cut off by the plugin unloading shows nothing.
  */
 export async function runUriFire(
 	params: Record<string, string | undefined>,
@@ -948,10 +1008,27 @@ export async function runUriFire(
 		return;
 	}
 	deps.rateLimit.set(gate.state);
+	const notReady = () => {
+		deps.rateLimit.set(releaseUriRepeatKey(deps.rateLimit.get(), key));
+		deps.notify(uriNotReadyNotice());
+	};
 
-	const parsed = parseQuickPromptUri(params, deps.prompts(), {
+	const cut = cutShortReason(params, deps.strictKeys);
+	if (cut) {
+		deps.notify(uriCutShortNotice(cut.reason, cut.key));
+		return;
+	}
+
+	const parsed = await resolveUriPrompt(params, deps.library, {
+		timeoutMs: deps.promptsWaitMs,
+		sleep: deps.sleep,
 		strictKeys: deps.strictKeys,
 	});
+	if (parsed.kind === "gone") return;
+	if (parsed.kind === "not-ready") {
+		notReady();
+		return;
+	}
 	if (parsed.kind === "cut-short") {
 		deps.notify(uriCutShortNotice(parsed.reason, parsed.key));
 		return;
@@ -982,11 +1059,7 @@ export async function runUriFire(
 		deps.logError("[QuickPrompts] URI: opening the chat view failed", err);
 	}
 	if (!view) {
-		deps.notify(uriNotReadyNotice());
-		const current = deps.rateLimit.get();
-		if (current.lastKey === key) {
-			deps.rateLimit.set({ lastAt: current.lastAt });
-		}
+		notReady();
 		return;
 	}
 	executeUriPrompt(parsed.prompt, plan, {

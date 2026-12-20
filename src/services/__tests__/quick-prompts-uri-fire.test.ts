@@ -17,8 +17,12 @@ import {
 	uriCutShortNotice,
 	type UriFireDeps,
 } from "../quick-prompts-logic";
+import { QuickPromptLibrary, type QuickPromptSource } from "../quick-prompts";
 import type { UriRateLimitState } from "../../utils/quick-prompt-uri";
-import type { NewTabPromptOpts } from "../../types/quick-prompt";
+import type {
+	NewTabPromptOpts,
+	QuickPromptFileInput,
+} from "../../types/quick-prompt";
 
 const STRAY = (key: string) =>
 	`This link has an unexpected part ("${key}"), so its text may be cut short by an & or # that wasn't encoded. Nothing was opened.`;
@@ -67,8 +71,67 @@ const PROMPT = buildQuickPrompt({
 	body: "Continue the work in the handoff below.\n\n{{selection}}",
 });
 
+/** A library whose scans the test settles by hand (I494). */
+function controlledLibrary() {
+	const loads: Array<{
+		resolve: (files: QuickPromptFileInput[]) => void;
+		reject: (err: unknown) => void;
+	}> = [];
+	const source: QuickPromptSource = {
+		load: () =>
+			new Promise<QuickPromptFileInput[]>((resolve, reject) => {
+				loads.push({ resolve, reject });
+			}),
+		onChange: () => () => {},
+	};
+	const library = new QuickPromptLibrary(source);
+	const file: QuickPromptFileInput = {
+		path: PROMPT.path,
+		basename: "continue-handoff",
+		frontmatter: { "uri override": false },
+		body: "Continue the work in the handoff below.\n\n{{selection}}",
+	};
+	return {
+		library,
+		init: () => void library.init(),
+		load: () => loads[0].resolve([file]),
+		fail: () => loads[0].reject(new Error("scan failed")),
+	};
+}
+
+/** A sleep the test releases by hand; records each requested wait. */
+function controlledSleep() {
+	const calls: number[] = [];
+	const pending: Array<() => void> = [];
+	return {
+		calls,
+		sleep: (ms: number) => {
+			calls.push(ms);
+			return new Promise<void>((resolve) => pending.push(resolve));
+		},
+		release: () => pending.splice(0).forEach((r) => r()),
+	};
+}
+
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/** A library that has already read the prompt, as in a running vault. */
+function loadedLibrary(): QuickPromptLibrary {
+	const c = controlledLibrary();
+	c.init();
+	c.load();
+	return c.library;
+}
+
 /** The real deps plugin.ts passes, with a fake clock and chat view. */
-function harness(opts: { strictKeys?: boolean } = {}) {
+function harness(
+	opts: {
+		strictKeys?: boolean;
+		library?: QuickPromptLibrary;
+		sleep?: (ms: number) => Promise<void>;
+	} = {},
+) {
+	const library = opts.library ?? loadedLibrary();
 	let state: UriRateLimitState = {};
 	let clock = 1_000_000;
 	let mounted: boolean | "throws" = true;
@@ -89,7 +152,9 @@ function harness(opts: { strictKeys?: boolean } = {}) {
 			},
 		},
 		now: () => clock,
-		prompts: () => [PROMPT],
+		library,
+		promptsWaitMs: 10_000,
+		sleep: opts.sleep ?? (() => new Promise<void>(() => {})),
 		strictKeys: opts.strictKeys ?? true,
 		planContext: () => ({
 			agents: [{ id: "test-claude", name: "Test Claude" }],
@@ -244,5 +309,78 @@ describe("I340: the repeat notice doesn't claim a tab opened", () => {
 		await h.fire(link);
 		expect(h.notify).toHaveBeenLastCalledWith(REPEAT);
 		expect(h.openPromptInNewTab).not.toHaveBeenCalled();
+	});
+});
+
+describe("I494 through runUriFire — a link that starts the vault", () => {
+	const link = { ...LINK, crc: TEXT_CRC, selection: TEXT };
+
+	it("waits for the first scan, then opens the staged tab", async () => {
+		const c = controlledLibrary();
+		const sl = controlledSleep();
+		const h = harness({ library: c.library, sleep: sl.sleep });
+		const fire = h.fire(link);
+		await tick();
+		c.init();
+		await tick();
+		c.load();
+		await fire;
+		expect(h.openPromptInNewTab).toHaveBeenCalledTimes(1);
+		expect(h.notify).not.toHaveBeenCalled();
+		expect(sl.calls).toEqual([10_000]);
+	});
+
+	it("a damaged link fails at once, without waiting for the scan", async () => {
+		const c = controlledLibrary();
+		const sl = controlledSleep();
+		const h = harness({ library: c.library, sleep: sl.sleep });
+		await h.fire({ ...LINK, crc: TEXT_CRC, selection: "Fix A" });
+		expect(h.notify).toHaveBeenCalledWith(CRC);
+		expect(sl.calls).toEqual([]);
+		expect(h.openChatView).not.toHaveBeenCalled();
+	});
+
+	it("a scan that outlasts the wait says not-ready and frees the repeat key", async () => {
+		const c = controlledLibrary();
+		const sl = controlledSleep();
+		const h = harness({ library: c.library, sleep: sl.sleep });
+		const fire = h.fire(link);
+		await tick();
+		sl.release();
+		await fire;
+		expect(h.notify).toHaveBeenCalledWith(NOT_READY);
+		expect(h.openChatView).not.toHaveBeenCalled();
+		expect(h.state().lastKey).toBeUndefined();
+
+		c.init();
+		c.load();
+		h.notify.mockClear();
+		h.advance(3_000);
+		await h.fire(link);
+		expect(h.notify).not.toHaveBeenCalledWith(REPEAT);
+		expect(h.openPromptInNewTab).toHaveBeenCalledTimes(1);
+	});
+
+	it("a failed first scan says not-ready, not an unknown prompt", async () => {
+		const c = controlledLibrary();
+		const h = harness({ library: c.library, sleep: controlledSleep().sleep });
+		c.init();
+		const fire = h.fire(link);
+		await tick();
+		c.fail();
+		await fire;
+		expect(h.notify).toHaveBeenCalledWith(NOT_READY);
+		expect(h.openPromptInNewTab).not.toHaveBeenCalled();
+	});
+
+	it("an unload during the wait opens nothing and shows nothing", async () => {
+		const c = controlledLibrary();
+		const h = harness({ library: c.library, sleep: controlledSleep().sleep });
+		const fire = h.fire(link);
+		await tick();
+		c.library.destroy();
+		await fire;
+		expect(h.notify).not.toHaveBeenCalled();
+		expect(h.openChatView).not.toHaveBeenCalled();
 	});
 });

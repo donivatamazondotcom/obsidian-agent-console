@@ -160,6 +160,7 @@ import {
 } from "./services/quick-prompts-logic";
 import {
 	QUICK_PROMPT_URI_ACTION,
+	URI_PROMPTS_WAIT_MS,
 	type UriRateLimitState,
 } from "./utils/quick-prompt-uri";
 import { CHAT_LINK_ACTION } from "./utils/chat-uri";
@@ -625,7 +626,14 @@ export default class AgentClientPlugin extends Plugin {
 				},
 			},
 			now: () => Date.now(),
-			prompts: () => this.quickPromptLibrary.getPrompts(),
+			// I494: a link that starts the vault arrives before the first
+			// quick-prompt scan has finished; runUriFire waits for it (bounded).
+			library: this.quickPromptLibrary,
+			promptsWaitMs: URI_PROMPTS_WAIT_MS,
+			// A main-window timer, like the chat-link handler's, so the wait's
+			// deadline holds when a popout closes or a window stops drawing.
+			sleep: (ms) =>
+				new Promise<void>((resolve) => window.setTimeout(resolve, ms)),
 			// The stray-key rule stays macOS-only until probe P2 shows Obsidian
 			// adds no keys of its own on Windows and Linux.
 			strictKeys: Platform.isMacOS,
@@ -804,7 +812,7 @@ export default class AgentClientPlugin extends Plugin {
 		// file during load — see docs.obsidian.md .../Vault/on('create')).
 		// Frontmatter comes from each note's text (I494), so the scan no longer
 		// needs the metadata cache; a link that arrives first waits in
-		// resolveUriPrompt. Runs
+		// runUriFire (resolveUriPrompt). Runs
 		// immediately if layout is already ready (warm plugin enable).
 		this.app.workspace.onLayoutReady(() => {
 			void this.quickPromptLibrary.init();
