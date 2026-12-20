@@ -107,7 +107,7 @@ src/
 │   ├── migrate-legacy-view-type.ts # I157: lossless in-place re-home of panels persisted under the legacy "agent-client-chat-view" type (skipped when Agent Client owns it)
 │   ├── session-dispatch-port.ts # Detached composer-independent send seam (canSendNow via ready+idle gate; a2ui actions dispatch here, never fireOrQueue)
 │   ├── group-reopen.ts          # createGroupReopener — Reopen closed session tab flow: pop group, skip held chats, load 4 at a time, push back if the panel closed, insert; single-flight (pure)
-│   ├── recently-closed-stack.ts # F13 undo-close: closed-tab record + LIFO push/pop/build; bulk closes as groups (pushClosedGroup, 10 groups / 50 records, planGroupReopen, reopenableCount) (pure)
+│   ├── recently-closed-stack.ts # F13 undo-close: closed-tab record + LIFO push/pop/build; bulk closes as groups (pushClosedGroup, 10 groups / 50 records, planGroupReopen, reopenableCount); closedRecordFor + closingPortsFor, the one capture for close, bulk close and the reopenable count (I489) (pure)
 │   ├── toggle-restore.ts        # I400: reopen chat panels after a Settings disable → enable — unload snapshot of open chat leaf ids (device-local storage), onUserEnable restore loop, per-leaf-id pending pairing taken on ChatView mount
 │   ├── message-queue-logic.ts   # #82 queue-of-one pure decisions: queue/flush/Enter-action/broadcast-skip
 │   ├── queue-orchestration-reducer.ts # #82 dispatch-owning single-slot reducer: (state,event)->{state,effects}; flush is raw-by-construction (closes Q4)
