@@ -54,6 +54,16 @@ function saved(id: string, text: string): ChatMessage {
 	};
 }
 
+function anchor(id: string): ChatMessage {
+	return {
+		id,
+		role: "system",
+		content: [{ type: "system_note", noteKind: "engine_turn", text: "Kiro started a turn" }],
+		timestamp: new Date(1_500),
+		sentAt: 1_500,
+	};
+}
+
 function reply(id: string, text: string): ChatMessage {
 	return {
 		id,
@@ -82,6 +92,24 @@ describe("I499: a repeated now-runs-in row", () => {
 		act(() => result.current.appendSystemNote("now_runs_in", RUNS_IN_A));
 		act(() => result.current.appendSystemNote("now_runs_in", RUNS_IN_A));
 		expect(rowTexts(result.current.messages)).toEqual([RUNS_IN_A]);
+	});
+
+	it("a rejoin's turn anchor between the rows still counts as a repeat (live shape: row, anchor, row)", () => {
+		const { result } = setup();
+		act(() =>
+			result.current.setMessagesFromLocal([saved("row-1", RUNS_IN_A), anchor("t-1")]),
+		);
+		act(() => result.current.appendSystemNote("now_runs_in", RUNS_IN_A));
+		expect(rowTexts(result.current.messages)).toEqual([RUNS_IN_A, "Kiro started a turn"]);
+	});
+
+	it("a tool call or reply between the joins keeps both rows", () => {
+		const { result } = setup();
+		act(() =>
+			result.current.setMessagesFromLocal([saved("row-1", RUNS_IN_A), anchor("t-1"), reply("r1", "court")]),
+		);
+		act(() => result.current.appendSystemNote("now_runs_in", RUNS_IN_A));
+		expect(rowTexts(result.current.messages)).toEqual([RUNS_IN_A, "Kiro started a turn", RUNS_IN_A]);
 	});
 
 	it("a message between the joins keeps both rows", () => {
