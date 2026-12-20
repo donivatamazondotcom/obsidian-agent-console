@@ -35,12 +35,12 @@ Measured on one Mac on December 20, 2026 (Apple M3 Pro, 36 GB of memory, macOS 2
 | Processes | 43 | 129 |
 | Credits used | 6.9–7.7 | 2.0–2.8 |
 
-Helpers saved memory, not credits. Each helper used more credits than a tab (1.2–1.3 against 0.7–0.9). On tasks this small, the starting chat's work (planning, briefing each helper and reading what they sent back) made up about half the credits. With fewer MCP servers, each tab needs less memory, so the memory gap is smaller. Letting idle tabs [sleep](./tabbed-sessions.md#sleeping-tabs) saves memory too.
+Helpers saved memory, not credits. Each helper used more credits than a tab (on average 1.2–1.3 against 0.7–0.9). On tasks this small, the starting chat's work (planning, briefing each helper and reading what they sent back) made up about half the credits. With fewer MCP servers, each tab needs less memory, so the memory gap is smaller. Letting idle tabs [sleep](./tabbed-sessions.md#sleeping-tabs) saves memory too.
 
 A separate tab is still the better choice when:
 
 - you want to steer the task yourself, message by message;
-- the task should keep going on its own: helpers stop when the chat that started them is closed or reloaded, or when its Kiro process crashes;
+- the task should keep going on its own: helpers stop when the chat that started them closes, starts a new chat, switches agent or reloads, or when its Kiro process crashes (see [When the chat that started them closes](#when-the-chat-that-started-them-closes));
 - you're watching credits and don't need the results combined.
 
 ## The Helpers list
