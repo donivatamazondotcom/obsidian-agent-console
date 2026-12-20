@@ -20,6 +20,7 @@
 		"gate": "node tools/quality-gates/run-gate.mjs",
 		"gate:bot-parity": "tsx tools/quality-gates/run-bot-parity-gate.ts",
 		"gate:rubric": "tsx tools/quality-gates/run-rubric-gate.ts",
+		"check:agent-client-import": "vitest run --config tools/agent-client-import/vitest.config.ts",
 		"bench:tokens": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tools/benchmark/token-efficiency.ts",
 		"typecheck:bench": "tsc -p tools/benchmark/tsconfig.json",
 		"profile": "npx tsx tools/profile/run-profile.ts",
