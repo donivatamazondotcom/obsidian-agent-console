@@ -109,6 +109,9 @@ function makeClient() {
 	const request = vi.fn(async (method: string) =>
 		method === "session/new" ? { sessionId: "s1" } : {},
 	);
+	// I478 slice 2: the liveness check reads isInitialized(); this fake has no
+	// live connection or process, so report the init flag the mock sets.
+	vi.spyOn(client, "isInitialized").mockImplementation(() => internals.isInitializedFlag);
 	vi.spyOn(internals, "requireConnection").mockReturnValue({ agent: { request } });
 	return client;
 }

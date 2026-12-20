@@ -738,7 +738,8 @@ export function useAgentSession(
 							prev.capabilities),
 					agentInfo: initResult
 						? initResult.agentInfo
-						: prev.agentInfo,
+						: (agentClient.getInitializeResult()?.agentInfo ??
+							prev.agentInfo),
 					// An init result's engine is taken as-is: undefined
 					// means "no engine", not "unknown" (I250).
 					kiroEngine: initResult
