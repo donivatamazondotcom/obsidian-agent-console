@@ -206,8 +206,11 @@ describe("I501 T3: a helper tab still renders no tray", () => {
 		const h = new AcpClient(plugin());
 		await h.attach(a.client, "H2", { tabId: "tH2", parentGeneration: a.client.getProcessGeneration() });
 		expect(h.isAttachedAsHelper()).toBe(true);
-		render(<ChatTray client={h} chatSessionId="H2" />);
-		expect(screen.getByTestId("panel")).toBeTruthy();
+		const records = [
+			record({ sessionId: "H2", title: "Helper two" }),
+			record({ sessionId: "E2", title: "Earlier of H2", helperOf: "H2", helperLinks: 1 }),
+		];
+		render(<ChatTray client={h} chatSessionId="H2" records={records} />);
 		expect(document.querySelector(".agent-client-helper-tray")).toBeNull();
 	});
 });

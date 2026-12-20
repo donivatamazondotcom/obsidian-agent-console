@@ -159,7 +159,7 @@ src/
 │   ├── useOwnedNotifications.ts # Returns notify(): posts a panel's system notifications through the registry (fresh tag each) and marks them for removal when the tab closes (I52 rounds 8–9)
 │   ├── useEagerInitialize.ts    # Decision #10 eager initialize, gated by decideProcessHold — fires at most once per panel, when the tab may hold a process (I208)
 │   ├── useSessionRetirement.ts  # I259 retirement owner: snapshot() (decideUnsentDiscard over live getters), discard, retire (delete a never-sent session, then I210 close/respawn); idleReleaseDiscardSteps (a kept id is never deleted)
-│   ├── useChatHelperTray.ts     # I501: the tray's mount decision (deriveHelperTrayMount), memoized chat roots and rows source; ChatPanel calls it
+│   ├── useChatHelperTray.ts     # I501: the tray's mount decision (deriveHelperTrayMount), memoized chat roots and rows source; ChatHelperTray calls it
 │   ├── useIdleRelease.ts        # Idle release (I209): one timer per panel on decideProcessHold; release sequence (flush → released → kill, wait for tree exit), reconnect gate, apply-after-reconnect for pickers
 │   ├── useContextNotes.ts       # Crystallized context-note state per chat (add/remove/seen)
 │   ├── useContextVaultEvents.ts # Vault rename/delete sync for crystallized context notes

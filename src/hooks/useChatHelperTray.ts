@@ -1,8 +1,9 @@
 /**
  * The Helpers tray for a chat tab: whether the tab shows one, and the rows
  * source it reads ([[I501 A chat that joined another chat's process loses
- * its Helpers list]]). ChatPanel calls this; tests render it through the
- * ChatPanel stand-in, so they pin the shipped wiring.
+ * its Helpers list]]). ChatHelperTray calls this, and ChatPanel renders
+ * ChatHelperTray; tests render ChatHelperTray, so they pin the shipped
+ * wiring.
  *
  * Cost: the roots are memoized on the chat's IDs and the records snapshot,
  * so a streaming render does no record scan; the source is memoized on the
