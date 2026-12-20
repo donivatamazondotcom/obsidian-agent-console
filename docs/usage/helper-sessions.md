@@ -23,6 +23,26 @@ Helpers work in the same folder as the chat that started them and can edit the s
 
 Helpers can also edit the same files at the same time, and nothing keeps their edits apart. Two helpers writing one file can overwrite each other's changes, so give parallel helpers separate files, or tasks that only read.
 
+## Helpers or separate tabs
+
+**Run several tasks at once on one Kiro process, not one per tab.** Ask one chat to summarize three notes, and it can start three helpers. They run inside that chat's Kiro process and share its MCP servers. Three tabs you're working in would each start their own Kiro process and their own copy of every MCP server.
+
+Measured on one Mac on December 20, 2026 (Apple M3 Pro, 36 GB of memory, macOS 26.7.3, Kiro CLI 3.13.1 nightly, about 20 MCP servers). Each setup ran four times, and each run summarized three short notes, one per helper or tab:
+
+| | 3 helpers from one chat | 3 separate tabs |
+|---|---|---|
+| Memory once done | 1.7–2.2 GB | 4.0–4.8 GB |
+| Processes | 43 | 129 |
+| Credits used | 6.9–7.7 | 2.0–2.8 |
+
+Helpers saved memory, not credits. Each helper used more credits than a tab (1.2–1.3 against 0.7–0.9). On tasks this small, the starting chat's work (planning, briefing each helper and reading what they sent back) made up about half the credits. With fewer MCP servers, each tab needs less memory, so the memory gap is smaller. Letting idle tabs [sleep](./tabbed-sessions.md#sleeping-tabs) saves memory too.
+
+A separate tab is still the better choice when:
+
+- you want to steer the task yourself, message by message;
+- the task should keep going on its own: helpers stop when the chat that started them is closed or reloaded, or when its Kiro process crashes;
+- you're watching credits and don't need the results combined.
+
 ## The Helpers list
 
 While a chat has helpers, a **Helpers** list sits above the message box. Its header shows how many are working and how many need your approval, and you can collapse it. Each helper has one row:
