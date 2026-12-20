@@ -6,7 +6,7 @@
  * `unknown` rather than throwing, because ACP may add stop reasons.
  * See [[Tab Attention States]].
  */
-import type { EngineStopKind, TurnStopKind } from "../types/session";
+import type { EngineStopKind, TurnStopKind, WorkingEndKind } from "../types/session";
 
 export function toTurnStopKind(raw: unknown): TurnStopKind {
 	switch (raw) {
@@ -31,4 +31,22 @@ export function toTurnStopKind(raw: unknown): TurnStopKind {
  */
 export function toEngineStopKind(raw: unknown): EngineStopKind {
 	return raw === "error" ? "error" : toTurnStopKind(raw);
+}
+
+/**
+ * I500: how a §8 working row's turn ended, from its closing `turn_end`'s
+ * stop reason. Only `end_turn` is a finished turn; a refusal, a limit or an
+ * unknown reason is a turn that ended. Total.
+ */
+export function workingEndFor(raw: unknown): WorkingEndKind {
+	switch (toEngineStopKind(raw)) {
+		case "cancelled":
+			return "stopped";
+		case "endTurn":
+			return "finished";
+		case "error":
+			return "error";
+		default:
+			return "ended";
+	}
 }

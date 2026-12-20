@@ -717,6 +717,25 @@ export interface SessionWorkingHereUpdate extends SessionUpdateBase {
 	rowId: string;
 }
 
+/**
+ * I500: how a §8 working row's turn ended. `stopped`, `finished`, `error`
+ * and `ended` come from the closing `turn_end`'s stop reason (`cancelled`,
+ * `end_turn`, `error`, anything else); `process_ended` is the process
+ * ending while the turn was open.
+ */
+export type WorkingEndKind = "stopped" | "finished" | "ended" | "error" | "process_ended";
+
+/**
+ * I500: the §8 working row `rowId` in this tab: its session's turn ended.
+ * The tab rewrites the row in place to say how.
+ */
+export interface SessionWorkingEndedUpdate extends SessionUpdateBase {
+	type: "session_working_ended";
+	workingSessionId: string;
+	rowId: string;
+	ended: WorkingEndKind;
+}
+
 /** Kiro V3 approval bracket: `pending_interaction` / `interaction_resolved`. */
 export interface EngineInteractionEvent {
 	type: "engine_interaction";
@@ -846,7 +865,8 @@ export type SessionUpdate =
 	| SessionNotificationUpdate
 	| HelperSpawnNoteUpdate
 	| HelperNoReplyUpdate
-	| SessionWorkingHereUpdate;
+	| SessionWorkingHereUpdate
+	| SessionWorkingEndedUpdate;
 
 /**
  * Session metadata from session/list response.

@@ -83,6 +83,7 @@ function passesThrough(kind: SystemNoteKind): boolean {
 		case "helper_limit_rejected":
 		case "helper_unasked":
 		case "session_working_here":
+		case "session_working_ended":
 			return true;
 		case "engine_turn":
 		case "detached":

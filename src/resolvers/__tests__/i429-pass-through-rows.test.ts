@@ -27,7 +27,14 @@ const note = (noteKind: SystemNoteKind): ChatMessage => ({
 	timestamp: at,
 });
 
-const PASS: SystemNoteKind[] = ["helper_no_reply", "helper_limit_rejected", "helper_unasked", "session_working_here"];
+const PASS: SystemNoteKind[] = [
+	"helper_no_reply",
+	"helper_limit_rejected",
+	"helper_unasked",
+	"session_working_here",
+	// I500: the working row rewritten in place keeps passing through.
+	"session_working_ended",
+];
 const STOP: SystemNoteKind[] = [
 	"engine_turn",
 	"detached",
@@ -78,6 +85,8 @@ describe("findStreamingMessageIndex", () => {
 	it("the last assistant message", () => expect(findStreamingMessageIndex([user, assistant(text("a"))])).toBe(1));
 	it("the assistant message behind rows", () =>
 		expect(findStreamingMessageIndex([user, assistant(text("a")), notify, note("session_working_here")])).toBe(1));
+	it("the assistant message behind an ended working row (I500)", () =>
+		expect(findStreamingMessageIndex([user, assistant(text("a")), note("session_working_ended")])).toBe(1));
 	it("a user message last: -1", () => expect(findStreamingMessageIndex([assistant(text("a")), user])).toBe(-1));
 	it("an anchor last: -1", () => expect(findStreamingMessageIndex([assistant(text("a")), note("engine_turn")])).toBe(-1));
 	it("empty: -1", () => expect(findStreamingMessageIndex([])).toBe(-1));

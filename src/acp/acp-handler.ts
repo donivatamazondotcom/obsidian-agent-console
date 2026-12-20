@@ -5,9 +5,10 @@ import type {
 	SessionConfigOption,
 	SessionUpdate,
 	TeardownCause,
+	WorkingEndKind,
 } from "../types/session";
 import { t } from "../i18n";
-import { toEngineStopKind } from "./stop-kind";
+import { toEngineStopKind, workingEndFor } from "./stop-kind";
 import type { McpAuthEvent } from "../types/mcp-auth";
 import type {
 	KiroMcpStatusParams,
@@ -218,11 +219,12 @@ export class AcpHandler {
 	 * shown with a row is forgotten at its turn's `turn_end`, so its next
 	 * turn is checked again (I420). `rowId` is the working row's ID and
 	 * `stoppable` is true until that turn's `turn_end` (null row: a holder
-	 * tab took it).
+	 * tab took it). `hostSessionId` is the tab session the row was written
+	 * into, where I500's `session_working_ended` goes.
 	 */
 	private workingHere = new Map<
 		string,
-		{ rowId: string | null; stoppable: boolean; label: string }
+		{ rowId: string | null; stoppable: boolean; label: string; hostSessionId?: string }
 	>();
 	private helperInfoListeners = new Map<string, Set<(info: HelperInfo) => void>>();
 	/**
@@ -395,6 +397,33 @@ export class AcpHandler {
 		return null;
 	}
 
+	/**
+	 * I500: working row `rowId` belongs to a turn still open on this process
+	 * (with its Stop, or while a joined tab holds it).
+	 */
+	isWorkingRowLive(rowId: string): boolean {
+		for (const e of this.workingHere.values()) {
+			if (e.rowId === rowId) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * I500: tell the row's tab how the row's turn ended (once: the caller
+	 * clears or forgets the row next).
+	 */
+	private emitWorkingEnded(sessionId: string, ended: WorkingEndKind): void {
+		const entry = this.workingHere.get(sessionId);
+		if (!entry || entry.rowId === null || !entry.hostSessionId) return;
+		this.emitSessionUpdate({
+			type: "session_working_ended",
+			sessionId: entry.hostSessionId,
+			workingSessionId: sessionId,
+			rowId: entry.rowId,
+			ended,
+		});
+	}
+
 	/** §8: the session's working row still offers its Stop. */
 	isWorkingHereStoppable(sessionId: string): boolean {
 		return this.workingHere.get(sessionId)?.stoppable === true;
@@ -487,6 +516,7 @@ export class AcpHandler {
 		entry.label = title ?? shortSessionId(sessionId);
 		entry.rowId = `working-here-${crypto.randomUUID()}`;
 		entry.stoppable = true;
+		entry.hostSessionId = current;
 		this.emitSessionUpdate({
 			type: "session_working_here",
 			sessionId: current,
@@ -1003,6 +1033,11 @@ export class AcpHandler {
 		this.loadsOutstanding.clear();
 		this.trackingGeneration++;
 		const hadHelpers = Object.keys(this.helperRegistry.sessions).length > 0;
+		// I500: a row whose turn was still open says the process ended under it
+		// (an entry with a row always has an open turn).
+		for (const sessionId of this.workingHere.keys()) {
+			this.emitWorkingEnded(sessionId, "process_ended");
+		}
 		this.helperRegistry = EMPTY_HELPER_REGISTRY;
 		this.expectedRoutes.clear();
 		for (const m of this.helperTerminals.values()) m.killAllTerminals();
@@ -1270,7 +1305,10 @@ export class AcpHandler {
 		for (const id of show) this.showUnowned(id);
 	}
 
-	/** Record Kiro V3 facts from one `session/update` (never emits). */
+	/**
+	 * Record Kiro V3 facts from one `session/update`; emits only the §8 row
+	 * updates and the no-reply row.
+	 */
 	private trackKiroUpdate(
 		sessionId: string,
 		update: unknown,
@@ -1311,6 +1349,8 @@ export class AcpHandler {
 				shown &&
 				this.helperRegistry.sessions[sessionId]?.currentTurnId == null
 			) {
+				// I500: the row says how the turn ended, from the engine's stop reason.
+				this.emitWorkingEnded(sessionId, workingEndFor(marker.stopReason));
 				if (shown.stoppable) {
 					shown.stoppable = false;
 					this.emitWorkingHere();

@@ -16,7 +16,7 @@ import type {
 	ToolCallStatus,
 	TurnEndKind,
 } from "../types/chat";
-import type { SessionUpdate } from "../types/session";
+import type { SessionUpdate, WorkingEndKind } from "../types/session";
 import { stripInjectedPromptText } from "./message-sender";
 import { GAP_STAMP_THRESHOLD_MS } from "../utils/time-fields";
 import { isPassThroughRow } from "../resolvers/notify-row";
@@ -878,6 +878,79 @@ export function createWorkingHereNote(
 		timestamp: new Date(at),
 		sentAt: at,
 	};
+}
+
+/** I500: the sentence each way a working row's turn can end. */
+export const WORKING_ENDED_KEYS = {
+	stopped: "chat.messages.sessionWorkingStopped",
+	finished: "chat.messages.sessionWorkingFinished",
+	ended: "chat.messages.sessionWorkingEnded",
+	error: "chat.messages.sessionWorkingError",
+	process_ended: "chat.messages.sessionWorkingProcessEnded",
+} as const satisfies Record<WorkingEndKind, string>;
+
+/** I500: a stored `workingEnded` this build knows, else null. */
+export function readWorkingEnd(value: unknown): WorkingEndKind | null {
+	return typeof value === "string" && Object.prototype.hasOwnProperty.call(WORKING_ENDED_KEYS, value)
+		? (value as WorkingEndKind)
+		: null;
+}
+
+/**
+ * I500: `messages` with working row `rowId` rewritten to say how its turn
+ * ended: same ID, place and time, kind `session_working_ended`, the session's
+ * ID and name kept so the name still opens that chat. The same array when
+ * no `session_working_here` row has that ID (a new chat in the tab, a row
+ * already rewritten).
+ */
+export function endWorkingRow(
+	messages: ChatMessage[],
+	rowId: string,
+	ended: WorkingEndKind,
+): ChatMessage[] {
+	const index = messages.findIndex((m) => m.id === rowId);
+	if (index < 0) return messages;
+	const row = messages[index];
+	const item = row.content[0];
+	if (
+		row.role !== "system" ||
+		row.content.length !== 1 ||
+		item?.type !== "system_note" ||
+		item.noteKind !== "session_working_here"
+	) {
+		return messages;
+	}
+	const label = item.helperLabel ?? item.helperSessionId ?? "";
+	const next = messages.slice();
+	next[index] = {
+		...row,
+		content: [
+			{
+				type: "system_note",
+				noteKind: "session_working_ended",
+				workingEnded: ended,
+				text: t(WORKING_ENDED_KEYS[ended], { name: label }),
+				...(item.helperSessionId !== undefined ? { helperSessionId: item.helperSessionId } : {}),
+				...(item.helperLabel !== undefined ? { helperLabel: item.helperLabel } : {}),
+			},
+		],
+	};
+	return next;
+}
+
+/**
+ * I499: the chat's last message is a `noteKind` row with this exact text, so
+ * writing it again would repeat what the chat already says.
+ */
+export function repeatsLastRow(
+	messages: readonly ChatMessage[],
+	noteKind: SystemNoteKind,
+	text: string,
+): boolean {
+	const last = messages[messages.length - 1];
+	if (!last || last.role !== "system" || last.content.length !== 1) return false;
+	const item = last.content[0];
+	return item?.type === "system_note" && item.noteKind === noteKind && item.text === text;
 }
 
 /** The fields of a `session_notification` row, as written. */

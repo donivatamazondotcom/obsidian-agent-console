@@ -26,6 +26,7 @@ import { hasNonEmptyText } from "../resolvers/reply-start-target";
 import type { A2uiBubbleContext } from "../services/a2ui/bubble-context";
 import { t } from "../i18n";
 import { TimeStamp, formatStampTime } from "./TimeStamp";
+import { WORKING_ENDED_KEYS, readWorkingEnd } from "../services/message-state";
 
 // ---------------------------------------------------------------------------
 // TextWithMentions (internal helper)
@@ -374,11 +375,14 @@ interface ContentBlockProps {
 /**
  * b3 §8: what the panel tells a working row. `stopFor` returns the row's
  * Stop while the connection still offers it (until that turn's `turn_end`),
- * or null. `seq` changes whenever that answer may have changed.
+ * or null. `isLive` (I500) is true while the row's turn is still open on
+ * this tab's process, Stop or not. `seq` changes whenever an answer may
+ * have changed.
  */
 export interface WorkingHerePorts {
 	seq?: number;
 	stopFor(rowId: string): { label: string; stop: () => void } | null;
+	isLive(rowId: string): boolean;
 }
 
 export const WorkingHereContext = React.createContext<WorkingHerePorts | null>(null);
@@ -400,18 +404,32 @@ export interface NotifyRowScrollPorts {
 
 export const NotifyRowScrollContext = React.createContext<NotifyRowScrollPorts | null>(null);
 
+type WorkingRowKey =
+	| "chat.messages.sessionWorkingHere"
+	| "chat.messages.sessionWasWorkingHere"
+	| (typeof WORKING_ENDED_KEYS)[keyof typeof WORKING_ENDED_KEYS];
+
 /**
  * I420 part 1 §4: "Session ‹name› is working…" with the name as a native
  * button styled as a link. The sentence comes from the same string with a
- * marker in the name's place, so word order follows each locale.
+ * marker in the name's place, so word order follows each locale. I500: the
+ * same for the row's other sentences (was working, and each way it ended).
  */
-function WorkingHereText({ label, onOpen }: { label: string; onOpen: () => void }) {
+function WorkingHereText({
+	textKey,
+	label,
+	onOpen,
+}: {
+	textKey: WorkingRowKey;
+	label: string;
+	onOpen: () => void;
+}) {
 	const marker = "\u0000";
-	const parts = t("chat.messages.sessionWorkingHere", { name: marker }).split(marker);
+	const parts = t(textKey, { name: marker }).split(marker);
 	if (parts.length !== 2) {
 		return (
 			<span className="agent-client-system-row-text">
-				{t("chat.messages.sessionWorkingHere", { name: label })}{" "}
+				{t(textKey, { name: label })}{" "}
 				<button type="button" className="agent-client-system-row-link" onClick={onOpen}>
 					{label}
 				</button>
@@ -428,6 +446,29 @@ function WorkingHereText({ label, onOpen }: { label: string; onOpen: () => void 
 			{after}
 		</span>
 	);
+}
+
+/**
+ * I500: which sentence a named working row shows. A working row says
+ * "is working" while its turn is open on this process (or outside a live
+ * panel, where nothing is known: the stored sentence), else "was working";
+ * an ended row says how it ended. Null: show the stored `text` (an end this
+ * build doesn't know).
+ */
+function workingRowKey(
+	content: Extract<MessageContent, { type: "system_note" }>,
+	messageId: string | undefined,
+	ports: WorkingHerePorts | null,
+	hasStop: boolean,
+): WorkingRowKey | null {
+	if (content.noteKind === "session_working_ended") {
+		const ended = readWorkingEnd(content.workingEnded);
+		return ended ? WORKING_ENDED_KEYS[ended] : null;
+	}
+	if (!ports || hasStop || (messageId && ports.isLive(messageId))) {
+		return "chat.messages.sessionWorkingHere";
+	}
+	return "chat.messages.sessionWasWorkingHere";
 }
 
 /** A `system_note` row; a §8 working row adds its Stop while it lasts. */
@@ -455,15 +496,18 @@ function SystemNoteRow({
 	// I420 part 1 §4: the working session's name opens that chat. Only a row
 	// that stored its ID and label (rows saved before keep their text).
 	const workingId =
-		content.noteKind === "session_working_here" &&
+		(content.noteKind === "session_working_here" ||
+			content.noteKind === "session_working_ended") &&
 		content.helperSessionId &&
 		content.helperLabel
 			? content.helperSessionId
 			: null;
+	const textKey = workingRowKey(content, messageId, ports, stop !== null);
 	return (
 		<>
-			{workingId && content.helperLabel ? (
+			{workingId && content.helperLabel && textKey ? (
 				<WorkingHereText
+					textKey={textKey}
 					label={content.helperLabel}
 					onOpen={() =>
 						helperPorts?.revealOrOpenSession
