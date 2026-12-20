@@ -2224,6 +2224,30 @@ export default class AgentClientPlugin extends Plugin {
 						/* import persists via updateSettings; no flag needed */
 					},
 				),
+			// I495: the import merges only what the source set over these.
+			getCurrentSettings: () => this.settingsService.getSnapshot(),
+		});
+	}
+
+	/**
+	 * I495 (spec 2c): set when an import wrote a default agent, so first-run
+	 * onboarding still waiting on agent detection doesn't replace it.
+	 */
+	private importWroteDefault = false;
+
+	/**
+	 * Apply an import slice. The flag is set before the save is awaited, so a
+	 * detection that resolves during the flush already sees it.
+	 */
+	async applyImportedSettings(
+		slice: Partial<AgentClientPluginSettings>,
+	): Promise<void> {
+		if ("defaultAgentId" in slice) this.importWroteDefault = true;
+		// D5: importing settings trips the one-time setup latch, so
+		// "Import settings" relocates from Top matter to Advanced.
+		await this.settingsService.updateSettings({
+			...slice,
+			hasCompletedSetup: true,
 		});
 	}
 
@@ -2232,14 +2256,7 @@ export default class AgentClientPlugin extends Plugin {
 		new ImportSettingsModal(
 			this.app,
 			this.createImportSources(),
-			async (slice) => {
-				// D5: importing settings trips the one-time setup latch, so
-				// "Import settings" relocates from Top matter to Advanced.
-				await this.settingsService.updateSettings({
-					...slice,
-					hasCompletedSetup: true,
-				});
-			},
+			(slice) => this.applyImportedSettings(slice),
 		).open();
 	}
 
@@ -2552,11 +2569,19 @@ export default class AgentClientPlugin extends Plugin {
 		this.isFirstRun = false; // re-entrancy guard within a session
 
 		try {
-			this.settings.defaultAgentId = await resolveFirstRunDefaultAgent(
+			// I495 (2c): write through the settings service after detection, never
+			// onto the object read before the await, and not at all when an
+			// import wrote a default meanwhile.
+			const detected = await resolveFirstRunDefaultAgent(
 				() => this.detectAgents(),
 				this.settings.defaultAgentId,
+				() => this.importWroteDefault,
 			);
-			await this.saveSettings();
+			if (detected !== null) {
+				await this.settingsService.updateSettings({
+					defaultAgentId: detected,
+				});
+			}
 
 			// Layer 3 — land the new user in the UI exactly once.
 			await this.activateView();
