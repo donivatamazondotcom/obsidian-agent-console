@@ -203,6 +203,36 @@ describe("I496: useWorkingHelperCount follows the §1 Working count", () => {
 		expect(parent.client.countWorkingHelpers()).toBe(1);
 		expect(p.shown()).toBe(0);
 	});
+	// Vinod, 2026-12-20: a helper waiting only on an approval also makes the
+	// parent read "Ready – helpers working". The request here sits in the
+	// helper's own open tab, so the parent's own approval area is empty.
+	it("a helper's request held in its own open tab counts, with no turn open", async () => {
+		const parent = running("P");
+		const tab = new AcpClient(plugin());
+		await act(async () => {
+			await parent.c.handler.sessionUpdate(upd("P", linkOutput("H")));
+		});
+		await tab.attach(parent.client, "H");
+		await tab.loadSession("H", "/vault");
+		await tab.deliverAdoptQueue(tab.getAttachEpoch());
+		const view = render(<ParentIcon client={parent.client} />);
+		const icon = () => view.container.querySelector(".agent-client-tab-state-icon");
+		expect(icon()?.classList.contains("agent-client-tab-state-ready")).toBe(true);
+		await act(async () => {
+			void parent.c.handler.requestPermission(ask("H", "a1"));
+			await flush();
+		});
+		expect((tab as unknown as { permissionManager: { hasPendingFor(id: string): boolean } }).permissionManager.hasPendingFor("H")).toBe(true);
+		expect(parent.client.countWorkingHelpers()).toBe(1);
+		expect(icon()?.classList.contains("agent-client-tab-state-helpersWorking")).toBe(true);
+		expect(icon()?.getAttribute("aria-label")).toBe("Ready – helpers working");
+		// §1: a turn_end with no recorded turn settles it; the parent goes back to Ready.
+		await act(async () => {
+			await parent.c.handler.sessionUpdate(upd("H", tend("t0")));
+			await flush();
+		});
+		expect(icon()?.classList.contains("agent-client-tab-state-ready")).toBe(true);
+	});
 });
 
 describe("I496: the parent's rendered tab icon", () => {
