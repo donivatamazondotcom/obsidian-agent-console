@@ -264,6 +264,19 @@ describe("I497: side paths of the delayed engine approval", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it("a turn end while the timeout is armed: no approval later, the timeout is cleared", async () => {
+		const { send, rowState } = await trayWithWorkingHelper();
+		const idle = vi.getTimerCount();
+		await send(opened("c1"));
+		expect(vi.getTimerCount()).toBe(idle + 1);
+		await advance(200);
+		await send(marker({ kind: "turn_end", turnId: "t1", turnEnd: { stopReason: "end_turn" } }));
+		expect(vi.getTimerCount()).toBe(idle);
+		expect(rowState()).toBe("Done");
+		await advance(1_000);
+		expect(rowState()).toBe("Done");
+	});
+
 	it("Auto-allow through the real handler: open, request answered at once, resolved 20 ms later: stays Working, never pending", async () => {
 		const { send, rowState, header, client, c } = await trayWithWorkingHelper({ autoAllow: true });
 		await send(opened("c1"));
