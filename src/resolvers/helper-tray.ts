@@ -135,10 +135,12 @@ export function deriveHelperRow(
 ): HelperRowView {
 	const record = facts;
 	const waiting = record.pending || engineApprovalDue(record, now);
-	const turnOpen = record.currentTurnId !== null || record.openInteractions > 0;
+	// §1 Working: an open turn or an open interaction (I497: before an
+	// engine-only interaction is due, it reads Working).
+	const working = record.currentTurnId !== null || record.openInteractions > 0;
 	let state: HelperRowState;
 	if (waiting) state = "approval";
-	else if (turnOpen) state = "working";
+	else if (working) state = "working";
 	else if (record.lastTurnEnd) state = endState(record.lastTurnEnd.stopKind);
 	else state = "no_turn";
 
