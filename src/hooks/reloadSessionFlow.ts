@@ -279,7 +279,16 @@ export function reloadResultToAcquisition(
 			lossy?: true;
 			fallbackReason?: SessionFallbackReason;
 	  }
-	| { ok: false; error: Error } {
+	| { ok: false; error: Error; failure?: "superseded" } {
+	// I502: a reload a New chat, agent switch or close overtook is not a
+	// failure; the lazy owner ends it silently.
+	if (!result.resumed && result.reason === "superseded") {
+		return {
+			ok: false,
+			failure: "superseded",
+			error: new Error("Soft reload superseded"),
+		};
+	}
 	if (!result.sessionId) {
 		return { ok: false, error: new Error("Soft reload created no session") };
 	}

@@ -886,7 +886,13 @@ export function useChatActions(
 					return;
 				}
 				const reload = outcome.result;
-				if (path.superseded || !reload) return;
+				// I502: a reload a New chat overtook says nothing.
+				if (
+					path.superseded ||
+					!reload ||
+					(!reload.resumed && reload.reason === "superseded")
+				)
+					return;
 				// I318: the reload ended with no session (the agent couldn't
 				// start). Nothing started fresh; say it failed.
 				if (!reload.sessionId) {

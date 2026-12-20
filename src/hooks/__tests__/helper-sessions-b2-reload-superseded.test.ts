@@ -125,6 +125,8 @@ describe("reloadSessionFlow with stillCurrent", () => {
 			sessionId: null,
 		});
 		expect(mapped.ok).toBe(false);
+		// I502: as its own failure, so the lazy owner ends it silently.
+		expect(mapped).toMatchObject({ ok: false, failure: "superseded" });
 	});
 });
 
