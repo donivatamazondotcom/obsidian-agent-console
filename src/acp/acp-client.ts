@@ -78,6 +78,7 @@ import { filterUpdateKinds } from "./update-kinds";
 import { t } from "../i18n";
 import { toEngineStopKind, toTurnStopKind } from "./stop-kind";
 import type { TeardownCause, TurnStopKind } from "../types/session";
+import { PromptConnectionClosedError } from "./load-error";
 import type AgentClientPlugin from "../plugin";
 import {
 	countWorkingHelpers,
@@ -252,6 +253,19 @@ export type { HelperEvent, HelperInfo, UnownedWorkingEvent, WorkingHereStop };
  */
 export type DetachCause = TeardownCause | "dropped";
 
+/**
+ * I478: this client's own agent process ended on its own after it
+ * initialized. Emitted once per process, after the client state is cleared.
+ */
+export interface OwnProcessExit {
+	/** The session the process ran (null when none was bound). */
+	sessionId: string | null;
+	/** The SDK recorded why it closed the connection (I459 A5). */
+	connectionLost: boolean;
+	/** The handler already wrote this tab's `process_ended` row (Kiro V3). */
+	ownProcessEndedRowWritten: boolean;
+}
+
 /** The attach signal (§2 Attach signal). */
 export type AttachChange =
 	| {
@@ -365,6 +379,9 @@ export class AcpClient {
 	/** Bumped by every attach and detach (§2 Attachment epoch). */
 	private attachEpoch = 0;
 	private attachListeners = new Set<(change: AttachChange) => void>();
+	private ownExitListeners = new Set<(exit: OwnProcessExit) => void>();
+	/** I478: the last `resetProcessTracking` result, read by reconcileProcessGone. */
+	private lastOwnProcessEndedRowWritten = false;
 	private helperInfoListeners = new Set<(info: HelperInfo) => void>();
 	/** Unsubscribes from the parent handler's roster facts for the helper. */
 	private helperInfoUnsub: (() => void) | null = null;
@@ -1203,6 +1220,12 @@ export class AcpClient {
 	/** §2 Attachment epoch: live actions read it on entry and after each await. */
 	getAttachEpoch(): number {
 		return this.attachEpoch;
+	}
+
+	/** I478: this client's own process ended on its own (see {@link OwnProcessExit}). */
+	onOwnProcessExited(callback: (exit: OwnProcessExit) => void): () => void {
+		this.ownExitListeners.add(callback);
+		return () => this.ownExitListeners.delete(callback);
 	}
 
 	onAttachChange(callback: (change: AttachChange) => void): () => void {
@@ -2128,6 +2151,9 @@ export class AcpClient {
 			if (isUserAbortedError(error)) return { stopKind: "cancelled" };
 			if (isEmptyResponseError(error)) return { stopKind: "unknown" };
 			this.logger.error("Prompt Error:", error);
+			// I478: the SDK closed the connection (its signal aborts before it
+			// rejects pending requests), so the process or transport ended.
+			if (connection.signal?.aborted) throw new PromptConnectionClosedError(error);
 			throw error;
 		}
 	}
@@ -2189,6 +2215,10 @@ export class AcpClient {
 			`Reaping agent process (PID ${agentProcess.pid}) after connection/process end`,
 		);
 
+		// I478: read before anything is cleared.
+		const wasInitialized = this.isInitializedFlag;
+		const exitedSessionId = this.currentSessionId;
+
 		// I459 A5: the SDK gave up on this connection. Say why, once, before
 		// the session id is cleared.
 		const loss = this.connectionLoss;
@@ -2208,13 +2238,27 @@ export class AcpClient {
 		// Close stdin and kill the tree (I211: one shared teardown routine).
 		// killProcessTree() nulls this.agentProcess. The process ended on its
 		// own (Agent-Spawned Sessions §3: cause `exited`).
+		this.lastOwnProcessEndedRowWritten = false;
 		this.killProcessTree("exited");
+		const ownProcessEndedRowWritten = this.lastOwnProcessEndedRowWritten;
 
 		// Clear connection state so the next reconnect starts clean.
 		this.connection = null;
 		this.isInitializedFlag = false;
 		this.currentSessionId = null;
 		this.unsentSessionIds.clear();
+
+		// I478: tell the tab, after the clear, so a listener that reconnects
+		// sees a cleared client. A process that never initialized is a startup
+		// failure, which has its own error path.
+		if (wasInitialized) {
+			const exit: OwnProcessExit = {
+				sessionId: exitedSessionId,
+				connectionLost: !!loss && loss.process === agentProcess,
+				ownProcessEndedRowWritten,
+			};
+			for (const listener of [...this.ownExitListeners]) listener(exit);
+		}
 	}
 
 	/** Why the SDK gave up on a connection (I459 A5); read once by reconcileProcessGone. */
@@ -2289,7 +2333,7 @@ export class AcpClient {
 		const proc = this.agentProcess;
 		const pid = proc.pid;
 		this.agentProcess = null;
-		this.handler.resetProcessTracking(cause);
+		this.lastOwnProcessEndedRowWritten = this.handler.resetProcessTracking(cause);
 		this.logger.log(`Killing process tree (PID: ${pid})`);
 
 		if (Platform.isWin || !pid) {

@@ -973,12 +973,19 @@ export class AcpHandler {
 	 * state carries over — replay counts, load windows, the helper registry,
 	 * the pending queue and held turn_starts. Bumps the process generation.
 	 */
-	resetProcessTracking(cause: TeardownCause = "ended-by-plugin"): void {
+	resetProcessTracking(cause: TeardownCause = "ended-by-plugin"): boolean {
 		this.replayCounts.clear();
 		this.replayPrompts.clear();
 		this.openTurnPrompts.clear();
+		// I478: this tab gets a `process_ended` row from `endSyntheticTurn`
+		// only when its own session's live engine turn ends with `exited`.
+		const own = this.getCurrentSessionId();
+		let ownProcessEndedRowWritten = false;
 		for (const id of [...this.engineTurns.keys()]) {
-			this.feedEngineTurn(id, { kind: "teardown", cause });
+			const ended = this.feedEngineTurn(id, { kind: "teardown", cause });
+			if (ended && cause === "exited" && id === own) {
+				ownProcessEndedRowWritten = true;
+			}
 		}
 		this.engineTurns.clear();
 		this.loadsOutstanding.clear();
@@ -1004,6 +1011,7 @@ export class AcpHandler {
 			this.workingHere.clear();
 			this.emitWorkingHere();
 		}
+		return ownProcessEndedRowWritten;
 	}
 
 	/** `session/cancel` for a session this client follows (§3: `stop`). */
@@ -1024,8 +1032,9 @@ export class AcpHandler {
 	 * Run the turn resolver for one session and emit its effects to the
 	 * tab as `engine_turn_effect` updates (§3 Reaching the tab).
 	 */
-	private feedEngineTurn(sessionId: string, input: EngineTurnInput): void {
-		if (!this.isKiroV3()) return;
+	/** Returns whether an `end` effect was emitted (I478). */
+	private feedEngineTurn(sessionId: string, input: EngineTurnInput): boolean {
+		if (!this.isKiroV3()) return false;
 		const prev = this.engineTurns.get(sessionId) ?? INITIAL_ENGINE_TURN_STATE;
 		const { state, effects } = reduceEngineTurn(prev, input);
 		this.engineTurns.set(sessionId, state);
@@ -1051,6 +1060,7 @@ export class AcpHandler {
 			};
 			this.emitSessionUpdate(update);
 		}
+		return effects.some((e) => e.kind === "end");
 	}
 
 	/**

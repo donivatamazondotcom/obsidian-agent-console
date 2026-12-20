@@ -40,7 +40,7 @@
 import { describe, expect, it } from "vitest";
 import { deriveTabState, hasFailedTurnBanner } from "../tab-state";
 import type { ErrorInfo } from "../../types/errors";
-import type { TabSessionState, TabState, TabUnseen } from "../../types/tab";
+import type { ReleaseCause, TabSessionState, TabState, TabUnseen } from "../../types/tab";
 
 const LIFECYCLES: TabSessionState[] = [
 	"idle",
@@ -53,6 +53,8 @@ const LIFECYCLES: TabSessionState[] = [
 ];
 const BOOLS = [true, false];
 const UNSEEN: TabUnseen[] = [null, { kind: "done" }, { kind: "stopped" }];
+// I478: why the tab is released (idle release vs its process ended).
+const CAUSES: (ReleaseCause | null)[] = [null, "idle", "ended"];
 
 /**
  * Reference spec ([[Tab Attention States]] § Resolver), written as a priority
@@ -65,6 +67,7 @@ function expected(
 	unseen: TabUnseen,
 	hasHeldSession: boolean,
 	failedBanner: boolean,
+	releaseCause: ReleaseCause | null,
 ): TabState {
 	if (lifecycle === "error") return "error";
 	if (lifecycle === "connecting") return "connecting";
@@ -88,7 +91,11 @@ function expected(
 	}
 	// Asleep: the process is gone, so stale sending/permission flags are
 	// ignored, but an unread result still outranks the moon.
-	if (lifecycle === "released") return unseenState ?? "released";
+	// I478: released because its own process ended → "Not connected", not
+	// the moon (the plugin didn't put it to sleep).
+	if (lifecycle === "released") {
+		return unseenState ?? (releaseCause === "ended" ? "disconnected" : "released");
+	}
 	if (hasActivePermission) return "permission";
 	if (isSending) return "busy";
 	return unseenState ?? "ready";
@@ -101,21 +108,24 @@ describe("deriveTabState — exhaustive truth table", () => {
 				for (const unseen of UNSEEN) {
 					for (const hasHeldSession of BOOLS) {
 						for (const failedBanner of BOOLS) {
-							const label = `${lifecycle}/sending=${isSending}/perm=${hasActivePermission}/unseen=${unseen?.kind ?? "none"}/held=${hasHeldSession}/failed=${failedBanner}`;
-							it(label, () => {
-								expect(
-									deriveTabState({
-										lifecycle,
-										isSending,
-										hasActivePermission,
-										unseen,
-										hasHeldSession,
-										hasFailedTurnBanner: failedBanner,
-									}),
-								).toBe(
-									expected(lifecycle, isSending, hasActivePermission, unseen, hasHeldSession, failedBanner),
-								);
-							});
+							for (const releaseCause of CAUSES) {
+								const label = `${lifecycle}/sending=${isSending}/perm=${hasActivePermission}/unseen=${unseen?.kind ?? "none"}/held=${hasHeldSession}/failed=${failedBanner}/cause=${releaseCause ?? "none"}`;
+								it(label, () => {
+									expect(
+										deriveTabState({
+											lifecycle,
+											isSending,
+											hasActivePermission,
+											unseen,
+											hasHeldSession,
+											hasFailedTurnBanner: failedBanner,
+											releaseCause,
+										}),
+									).toBe(
+										expected(lifecycle, isSending, hasActivePermission, unseen, hasHeldSession, failedBanner, releaseCause),
+									);
+								});
+							}
 						}
 					}
 				}
@@ -128,13 +138,13 @@ describe("deriveTabState — reproduce cases", () => {
 	// I172: active tab just connected on its first send and is streaming.
 	it("lazy first-send, now streaming: ready lifecycle + isSending → busy", () => {
 		expect(
-			deriveTabState({ lifecycle: "ready", isSending: true, hasActivePermission: false, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "ready", isSending: true, hasActivePermission: false, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
 		).toBe("busy");
 	});
 
 	it("active permission wins over sending: → permission", () => {
 		expect(
-			deriveTabState({ lifecycle: "ready", isSending: true, hasActivePermission: true, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "ready", isSending: true, hasActivePermission: true, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
 		).toBe("permission");
 	});
 
@@ -142,39 +152,39 @@ describe("deriveTabState — reproduce cases", () => {
 	// reads as ready, not as a dead session (was → disconnected).
 	it("new lazy tab (never sent): idle → ready", () => {
 		expect(
-			deriveTabState({ lifecycle: "idle", isSending: false, hasActivePermission: false, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "idle", isSending: false, hasActivePermission: false, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
 		).toBe("ready");
 	});
 
 	// Tab Attention States: connecting gets its own icon (was → disconnected).
 	it("connecting with a pending send: → connecting", () => {
 		expect(
-			deriveTabState({ lifecycle: "connecting", isSending: true, hasActivePermission: false, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "connecting", isSending: true, hasActivePermission: false, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
 		).toBe("connecting");
 	});
 
 	// The reported problem: a finished background tab looked like a new one.
 	it("finished turn not yet viewed: → doneUnseen", () => {
 		expect(
-			deriveTabState({ lifecycle: "ready", isSending: false, hasActivePermission: false, unseen: { kind: "done" }, hasHeldSession: false, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "ready", isSending: false, hasActivePermission: false, unseen: { kind: "done" }, hasHeldSession: false, hasFailedTurnBanner: false }),
 		).toBe("doneUnseen");
 	});
 
 	it("a new send hides the tick while working: → busy", () => {
 		expect(
-			deriveTabState({ lifecycle: "ready", isSending: true, hasActivePermission: false, unseen: { kind: "done" }, hasHeldSession: false, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "ready", isSending: true, hasActivePermission: false, unseen: { kind: "done" }, hasHeldSession: false, hasFailedTurnBanner: false }),
 		).toBe("busy");
 	});
 
 	it("unread result outranks asleep: released + done → doneUnseen", () => {
 		expect(
-			deriveTabState({ lifecycle: "released", isSending: false, hasActivePermission: false, unseen: { kind: "done" }, hasHeldSession: false, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "released", isSending: false, hasActivePermission: false, unseen: { kind: "done" }, hasHeldSession: false, hasFailedTurnBanner: false }),
 		).toBe("doneUnseen");
 	});
 
 	it("acquisition failed: → error regardless of other signals", () => {
 		expect(
-			deriveTabState({ lifecycle: "error", isSending: true, hasActivePermission: true, unseen: { kind: "done" }, hasHeldSession: false, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "error", isSending: true, hasActivePermission: true, unseen: { kind: "done" }, hasHeldSession: false, hasFailedTurnBanner: false }),
 		).toBe("error");
 	});
 });
@@ -184,25 +194,25 @@ describe("deriveTabState — reproduce cases", () => {
 describe("deriveTabState — I292 restored tab that hasn't woken", () => {
 	it("idle + held session → released (the moon)", () => {
 		expect(
-			deriveTabState({ lifecycle: "idle", isSending: false, hasActivePermission: false, unseen: null, hasHeldSession: true, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "idle", isSending: false, hasActivePermission: false, unseen: null, hasHeldSession: true, hasFailedTurnBanner: false }),
 		).toBe("released");
 	});
 
 	it("idle + no held session → ready (a fresh tab)", () => {
 		expect(
-			deriveTabState({ lifecycle: "idle", isSending: false, hasActivePermission: false, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "idle", isSending: false, hasActivePermission: false, unseen: null, hasHeldSession: false, hasFailedTurnBanner: false }),
 		).toBe("ready");
 	});
 
 	it("idle + held session + sending → connecting", () => {
 		expect(
-			deriveTabState({ lifecycle: "idle", isSending: true, hasActivePermission: false, unseen: null, hasHeldSession: true, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "idle", isSending: true, hasActivePermission: false, unseen: null, hasHeldSession: true, hasFailedTurnBanner: false }),
 		).toBe("connecting");
 	});
 
 	it("idle + held session + unseen done → doneUnseen", () => {
 		expect(
-			deriveTabState({ lifecycle: "idle", isSending: false, hasActivePermission: false, unseen: { kind: "done" }, hasHeldSession: true, hasFailedTurnBanner: false }),
+			deriveTabState({ releaseCause: null, lifecycle: "idle", isSending: false, hasActivePermission: false, unseen: { kind: "done" }, hasHeldSession: true, hasFailedTurnBanner: false }),
 		).toBe("doneUnseen");
 	});
 });
@@ -213,35 +223,35 @@ describe("deriveTabState — I316 last message failed", () => {
 	const live = { isSending: false, hasActivePermission: false, hasHeldSession: false };
 
 	it("live + seen failed turn with its banner up → failed (was ready)", () => {
-		expect(deriveTabState({ lifecycle: "ready", ...live, unseen: null, hasFailedTurnBanner: true })).toBe("failed");
+		expect(deriveTabState({ releaseCause: null, lifecycle: "ready", ...live, unseen: null, hasFailedTurnBanner: true })).toBe("failed");
 	});
 
 	it("an unseen failure keeps its stopped-early mark", () => {
-		expect(deriveTabState({ lifecycle: "ready", ...live, unseen: { kind: "stopped" }, hasFailedTurnBanner: true })).toBe("stoppedUnseen");
+		expect(deriveTabState({ releaseCause: null, lifecycle: "ready", ...live, unseen: { kind: "stopped" }, hasFailedTurnBanner: true })).toBe("stoppedUnseen");
 	});
 
 	it("sending again shows busy", () => {
-		expect(deriveTabState({ lifecycle: "ready", ...live, isSending: true, unseen: null, hasFailedTurnBanner: true })).toBe("busy");
+		expect(deriveTabState({ releaseCause: null, lifecycle: "ready", ...live, isSending: true, unseen: null, hasFailedTurnBanner: true })).toBe("busy");
 	});
 
 	it("a pending permission outranks it", () => {
-		expect(deriveTabState({ lifecycle: "ready", ...live, hasActivePermission: true, unseen: null, hasFailedTurnBanner: true })).toBe("permission");
+		expect(deriveTabState({ releaseCause: null, lifecycle: "ready", ...live, hasActivePermission: true, unseen: null, hasFailedTurnBanner: true })).toBe("permission");
 	});
 
 	it("a dead session still shows error", () => {
-		expect(deriveTabState({ lifecycle: "error", ...live, unseen: null, hasFailedTurnBanner: true })).toBe("error");
+		expect(deriveTabState({ releaseCause: null, lifecycle: "error", ...live, unseen: null, hasFailedTurnBanner: true })).toBe("error");
 	});
 
 	it("asleep with the banner still up → failed, not the moon", () => {
-		expect(deriveTabState({ lifecycle: "released", ...live, unseen: null, hasFailedTurnBanner: true })).toBe("failed");
+		expect(deriveTabState({ releaseCause: null, lifecycle: "released", ...live, unseen: null, hasFailedTurnBanner: true })).toBe("failed");
 	});
 
 	it("restored idle tab with a held session and a banner → failed (defensive: errorInfo starts null on restore)", () => {
-		expect(deriveTabState({ lifecycle: "idle", ...live, hasHeldSession: true, unseen: null, hasFailedTurnBanner: true })).toBe("failed");
+		expect(deriveTabState({ releaseCause: null, lifecycle: "idle", ...live, hasHeldSession: true, unseen: null, hasFailedTurnBanner: true })).toBe("failed");
 	});
 
 	it("a fresh lazy tab ignores the flag (it can't have a failed turn)", () => {
-		expect(deriveTabState({ lifecycle: "idle", ...live, unseen: null, hasFailedTurnBanner: true })).toBe("ready");
+		expect(deriveTabState({ releaseCause: null, lifecycle: "idle", ...live, unseen: null, hasFailedTurnBanner: true })).toBe("ready");
 	});
 });
 

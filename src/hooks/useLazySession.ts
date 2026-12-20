@@ -74,6 +74,7 @@
  */
 
 import type { WakeOutcome } from "../types/session";
+import type { ReleaseCause } from "../types/tab";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decideReloadPath } from "../resolvers/reload-path";
 import { decideKeepSessionId } from "../resolvers/keep-session-id";
@@ -416,7 +417,17 @@ export interface UseLazySessionApi {
 	 * claim and the typing debounce, keeps the session ID for the next send
 	 * and moves the tab to `released`. Does not touch the process.
 	 */
-	detach: () => void;
+	detach: (cause?: ReleaseCause) => void;
+
+	/**
+	 * I478: why the tab last went `released` (`idle` release, or `ended`
+	 * because its agent process ended). Null otherwise; cleared when an
+	 * acquisition starts and on reset.
+	 */
+	releaseCause: ReleaseCause | null;
+
+	/** I478: an acquisition (or adopt) is in flight (the claim, not the debounce). */
+	isAcquiring: () => boolean;
 
 	/**
 	 * Start the agent for an explicit intent that needs a connection, such as
@@ -616,6 +627,8 @@ export function useLazySession(
 		restoredSessionIdRef.current = id;
 		setKeptSessionIdState(id);
 	}, []);
+	// I478: why the tab last went `released`; read by the tab-state resolver.
+	const [releaseCause, setReleaseCause] = useState<ReleaseCause | null>(null);
 	// Init-once (NOT re-synced every render) — mirrors restoredSessionIdRef.
 	// reset() clears this; a per-render resync would immediately undo that,
 	// letting a new-chat on a fork tab re-fork (caught by the reset test).
@@ -689,6 +702,7 @@ export function useLazySession(
 		const adoptEpoch = port?.isAttached() ? port.getEpoch() : null;
 
 		tabStateRef.current.startConnect();
+		setReleaseCause(null);
 		// A retry is in flight: stop saying the session is gone until this
 		// attempt settles (I282 code review).
 		setSessionGone(false);
@@ -991,6 +1005,7 @@ export function useLazySession(
 		setFallbackReason(null);
 		setSessionGone(false);
 		tabStateRef.current.reset();
+		setReleaseCause(null);
 		if (wasAcquiring) onAcquisitionSupersededRef.current?.();
 		onResetRef.current?.();
 	}, []);
@@ -1015,6 +1030,7 @@ export function useLazySession(
 		acquisitionGenerationRef.current += 1;
 		setSessionId(null);
 		tabStateRef.current.release();
+		setReleaseCause("idle");
 		return true;
 	}, []);
 
@@ -1090,12 +1106,15 @@ export function useLazySession(
 		return keep;
 	}, []);
 
-	const detach = useCallback(() => {
+	const detach = useCallback((cause?: ReleaseCause) => {
 		const keep = supersedeForDetach();
 		setKeptId(keep);
 		adoptedRef.current = null;
 		tabStateRef.current.detach();
+		setReleaseCause(cause ?? null);
 	}, [supersedeForDetach, setKeptId]);
+
+	const isAcquiring = useCallback(() => isAcquiringRef.current, []);
 
 	const adoptNow = useCallback(
 		(helperId: string): Promise<AcquisitionOutcome> => {
@@ -1153,6 +1172,7 @@ export function useLazySession(
 			if (keep) setKeptId(boundId);
 
 			tabStateRef.current.startConnect();
+			setReleaseCause(null);
 
 			// I318: a failed bound reload leaves no live session behind (the
 			// agent already dropped its id). Unbind, so send, typing and Reload
@@ -1336,6 +1356,8 @@ export function useLazySession(
 	return {
 		state: tabState.state,
 		sessionId,
+		releaseCause,
+		isAcquiring,
 		// Read at render: release(), reset() and a settled fallback all
 		// re-render, so the ref is current when this is read.
 		keptSessionId,

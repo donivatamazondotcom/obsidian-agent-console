@@ -625,6 +625,7 @@ function detachPorts(overrides: Partial<HelperDetachPorts> = {}) {
 			return true;
 		}),
 		lazyDetach: vi.fn(() => calls.push("lazyDetach")),
+		rearmPicks: vi.fn(() => calls.push("rearmPicks")),
 		appendRow: vi.fn((kind: string, text: string) => calls.push(`row:${kind}:${text}`)),
 		releaseHeldMessage: vi.fn(() => calls.push("releaseHeldMessage")),
 		holdReconnect: vi.fn(() => calls.push("holdReconnect")),
@@ -640,6 +641,7 @@ describe("runHelperDetach (§2 Detaching, tab side)", () => {
 		const { ports, calls } = detachPorts();
 		runHelperDetach({ cause: "ended-by-plugin", asHelper: true, parentSessionId: "P" }, ports);
 		expect(calls).toEqual([
+			"rearmPicks",
 			"endTurn",
 			"lazyDetach",
 			"row:detached:This helper's parent tab stopped its Kiro process. Send a message to continue here.",
@@ -648,6 +650,8 @@ describe("runHelperDetach (§2 Detaching, tab side)", () => {
 			"commitAfterRender",
 		]);
 		expect(ports.endTurn).toHaveBeenCalledWith("ended-by-plugin");
+		// I478: released because its process ended, not asleep.
+		expect(ports.lazyDetach).toHaveBeenCalledWith("ended");
 	});
 
 	it("exited: the process-ended row", () => {
@@ -671,6 +675,7 @@ describe("runHelperDetach (§2 Detaching, tab side)", () => {
 		const { ports, calls } = detachPorts();
 		runHelperDetach({ cause: "ended-by-plugin", asHelper: false, parentSessionId: "P" }, ports);
 		expect(calls).toEqual([
+			"rearmPicks",
 			"endTurn",
 			"lazyDetach",
 			"row:detached:Plan the release's tab stopped the Kiro process this chat ran in. Send a message to continue here.",

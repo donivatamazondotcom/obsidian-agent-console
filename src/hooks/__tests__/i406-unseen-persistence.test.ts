@@ -105,6 +105,7 @@ const turn = (seq: number, outcome: TurnEnd["outcome"]): TurnEnd => ({ seq, outc
 /** The icon a restored tab that hasn't woken derives, as ChatPanel wires it. */
 const restoredIcon = (unseen: TabUnseen) =>
 	deriveTabState({
+		releaseCause: null,
 		lifecycle: "idle",
 		isSending: false,
 		hasActivePermission: false,

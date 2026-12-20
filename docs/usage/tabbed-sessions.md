@@ -34,7 +34,7 @@ The tab bar appears at the top of the chat sidebar. Each tab shows:
   | Dashed circle (slowly turning) | Connecting to the agent |
   | Dot in a circle | Ready for your next message. A brand-new tab shows this too, because it connects as soon as you send |
   | Moon | Asleep to save memory, or reopened and not yet woken (see [Sleeping tabs](#sleeping-tabs)) |
-  | Empty circle | Not connected yet |
+  | Empty circle | Not connected: the agent hasn't started yet, or it stopped (see [When an agent stops](#when-an-agent-stops)) |
 
   The tick and the circle with `!` only appear on a tab you weren't looking at when the reply ended – a background tab, or any tab while Obsidian was in the background. They clear as soon as you switch to the tab, come back to the window, or send again. They survive reloading Agent Console or restarting Obsidian, so a sleeping tab that finished while you were away still shows the tick instead of the moon. Stopping a reply yourself never leaves a mark. A failed message you've already seen shows the speech bubble instead, for as long as its error is on screen – even on a sleeping tab.
 - **Close button** (×) — appears on hover
@@ -303,6 +303,12 @@ A sleeping tab shows a small moon instead of its usual dot. Hover it to see "Asl
 </p>
 
 A tab never goes to sleep while it's the tab you're looking at, or while something is going on in it: a reply streaming, a permission question, a queued message, a running terminal, an AI rename, or text in the message box.
+
+## When an agent stops
+
+**Pick up where you left off after an agent crashes.** If a tab's agent stops on its own – it crashed, ran out of memory, or you ended its process – the tab says so in the chat: "‹agent› stopped running in this chat. Send a message to restart it." Its icon changes to the empty circle, and hovering it shows "Not connected". A reply that was streaming ends as failed, and a message waiting in the queue goes back into the message box so you can send it again.
+
+Your next message restarts the agent in the same conversation, with the model, effort and mode the tab had. If you restart Obsidian before sending, the tab keeps its mode, and the model and effort are the agent's last-used ones. If the agent no longer has the conversation, the tab starts a new session and brings the earlier conversation along, as it does for a restored tab.
 
 ## See also
 

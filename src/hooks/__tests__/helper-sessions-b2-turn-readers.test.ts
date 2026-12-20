@@ -484,6 +484,7 @@ describe("tab state: failed kept under a failed prompt's banner", () => {
 		expect(hasFailedTurnBanner(afterWake, banner)).toBe(true);
 		expect(
 			deriveTabState({
+				releaseCause: null,
 				lifecycle: "ready",
 				isSending: false,
 				hasActivePermission: false,

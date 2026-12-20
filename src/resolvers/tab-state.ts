@@ -34,7 +34,7 @@
 
 import type { ErrorInfo } from "../types/errors";
 import type { TurnEnd } from "../types/session";
-import type { TabSessionState, TabState, TabUnseen } from "../types/tab";
+import type { ReleaseCause, TabSessionState, TabState, TabUnseen } from "../types/tab";
 
 export interface TabStateInput {
 	/**
@@ -71,6 +71,11 @@ export interface TabStateInput {
 	 * read "Ready" while the banner was still up.
 	 */
 	hasFailedTurnBanner: boolean;
+	/**
+	 * I478: why the lazy session is `released`. `ended` (its process ended,
+	 * not an idle release) shows "Not connected" instead of the moon.
+	 */
+	releaseCause: ReleaseCause | null;
 }
 
 /**
@@ -140,7 +145,8 @@ export function deriveTabState(input: TabStateInput): TabState {
 			if (isSending) return "connecting";
 			return hasHeldSession ? (unseenState ?? "released") : "ready";
 		case "released":
-			return unseenState ?? "released";
+			// I478: the plugin didn't put a tab whose process ended to sleep.
+			return unseenState ?? (input.releaseCause === "ended" ? "disconnected" : "released");
 		case "ready":
 		case "busy":
 		case "permission": {

@@ -60,6 +60,7 @@ function setup(sendPrompt: AcpClient["sendPrompt"]) {
 			setErrorInfo,
 		);
 		const tabState = deriveTabState({
+			releaseCause: null,
 			lifecycle: "ready",
 			isSending: messages.isSending,
 			hasActivePermission: false,
@@ -206,6 +207,7 @@ describe("I316 through useAgent + useTabUnseen (ChatPanel wiring)", () => {
 					containerRef,
 				});
 				const tabState = deriveTabState({
+					releaseCause: null,
 					lifecycle: "ready",
 					isSending: agent.isSending,
 					hasActivePermission: agent.hasActivePermission,
