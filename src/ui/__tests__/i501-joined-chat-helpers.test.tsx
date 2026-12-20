@@ -1,0 +1,368 @@
+/**
+ * I501: a chat that joined another chat's Kiro process (§8, I420) keeps its
+ * own Helpers list, and the keeper's list shows only its own helpers.
+ *
+ * Seams (R2): the real AcpClient pair (keeper A owns the process, B joins
+ * it by `attach(A, "B")`), updates entering through A's handler protocol
+ * entries, and the tray rendered through `useChatHelperTray`, the hook
+ * ChatPanel calls (mount decision + rows source). Only the wire is faked
+ * (R4). R3: the rendered rows, their state words and tooltips.
+ *
+ * Issue: [[I501 A chat that joined another chat's process loses its
+ * Helpers list]].
+ */
+import type { ChildProcess } from "child_process";
+import * as acp from "@agentclientprotocol/sdk";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import * as React from "react";
+import { AcpClient, type AgentConfig } from "../../acp/acp-client";
+import type AgentClientPlugin from "../../plugin";
+import type { SavedSessionInfo } from "../../types/session";
+import { HelperTray } from "../HelperTray";
+import { useChatHelperTray } from "../../hooks/useChatHelperTray";
+
+type Internals = {
+	agentProcess: ChildProcess | null;
+	connection: unknown;
+	currentConfig: AgentConfig | null;
+	cachedInitResult: unknown;
+	isInitializedFlag: boolean;
+	currentAgentId: string | null;
+	currentSessionId: string | null;
+	handler: {
+		sessionUpdate: (p: acp.SessionNotification) => Promise<void>;
+		requestPermission: (p: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>;
+		isTabless: (id: string) => boolean;
+	};
+};
+
+const V3: AgentConfig = {
+	id: "kiro-cli",
+	displayName: "Kiro CLI",
+	command: "kiro-cli",
+	args: ["acp"],
+	workingDirectory: "/vault",
+	kiroEngine: "v3",
+};
+
+function plugin() {
+	return {
+		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		manifest: { version: "0.0.0-test" },
+	} as unknown as AgentClientPlugin;
+}
+
+function running(sessionId: string) {
+	const client = new AcpClient(plugin());
+	client.updateAutoAllow(false);
+	const c = client as unknown as Internals;
+	const request = vi.fn(() => Promise.resolve({}));
+	const notify = vi.fn(() => Promise.resolve());
+	c.connection = { agent: { request, notify } };
+	c.agentProcess = { pid: 5000, kill: vi.fn(), stdin: { end: vi.fn() } } as unknown as ChildProcess;
+	c.currentConfig = V3;
+	c.cachedInitResult = { protocolVersion: 1, agentCapabilities: { loadSession: true }, authMethods: [] };
+	c.isInitializedFlag = true;
+	c.currentAgentId = "kiro-cli";
+	c.currentSessionId = sessionId;
+	return { client, c, notify };
+}
+
+const upd = (sessionId: string, update: Record<string, unknown>) =>
+	({ sessionId, update }) as unknown as acp.SessionNotification;
+let spawnSeq = 0;
+const linkOutput = (helper: string) => ({
+	sessionUpdate: "tool_call_update",
+	toolCallId: `spawn-${++spawnSeq}`,
+	status: "completed",
+	rawOutput: { sessionId: helper, relationshipRecorded: true },
+});
+const ask = (sessionId: string, toolCallId: string) =>
+	({
+		sessionId,
+		toolCall: { toolCallId, title: "Run ls" },
+		options: [
+			{ optionId: "allow", name: "Yes", kind: "allow_once" },
+			{ optionId: "reject", name: "No", kind: "reject_once" },
+		],
+	}) as unknown as acp.RequestPermissionRequest;
+const flush = async () => {
+	for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
+function record(over: Partial<SavedSessionInfo> & { sessionId: string }): SavedSessionInfo {
+	return {
+		recordId: `r-${over.sessionId}`,
+		agentId: "kiro-cli",
+		title: over.sessionId,
+		createdAt: "2026-12-20T10:00:00.000Z",
+		updatedAt: "2026-12-20T10:00:00.000Z",
+		cwd: "/vault",
+		...over,
+	} as SavedSessionInfo;
+}
+
+/** ChatPanel's tray wiring, as ChatPanel calls it. */
+function ChatTray({
+	client,
+	chatSessionId,
+	records = [],
+}: {
+	client: AcpClient;
+	chatSessionId: string | null;
+	records?: SavedSessionInfo[];
+}) {
+	const recordId = chatSessionId ? `r-${chatSessionId}` : null;
+	const tray = useChatHelperTray({
+		client,
+		trayChatSessionId: chatSessionId,
+		recordId,
+		savedSessions: records,
+		getSnapshotSessions: () => records,
+	});
+	if (tray.mount === "none") return <div data-testid="no-tray" />;
+	return (
+		<HelperTray
+			source={tray.source}
+			savedSessions={records}
+			chatSessionId={chatSessionId}
+			chatRecordId={recordId}
+			isActive={false}
+			onOpenHelper={() => {}}
+			onReview={() => {}}
+			onStop={() => {}}
+			onClear={() => {}}
+			now={() => 0}
+		/>
+	);
+}
+
+function trayTitles(container: HTMLElement): string[] {
+	return Array.from(container.querySelectorAll(".agent-client-helper-tray-title")).map(
+		(b) => b.textContent ?? "",
+	);
+}
+function rowOf(container: HTMLElement, title: string): HTMLElement | null {
+	const btn = Array.from(container.querySelectorAll(".agent-client-helper-tray-title")).find(
+		(b) => b.textContent === title,
+	);
+	return (btn?.closest(".agent-client-helper-tray-row") as HTMLElement | null) ?? null;
+}
+
+/** Keeper A runs the process; B joined it (§8), not as a helper. */
+async function joinedPair() {
+	const a = running("A");
+	const b = new AcpClient(plugin());
+	await b.attach(a.client, "B", { tabId: "tB", parentGeneration: a.client.getProcessGeneration() });
+	expect(b.isAttached()).toBe(true);
+	expect(b.isAttachedAsHelper()).toBe(false);
+	return { a, b };
+}
+
+let killSpy: MockInstance<typeof process.kill>;
+beforeEach(() => {
+	killSpy = vi.spyOn(process, "kill").mockImplementation(() => true);
+});
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+	void killSpy;
+});
+
+describe("I501 T1: a joined chat's tray lists the helpers it started", () => {
+	it("B renders a tray with H's row (no Started by); A's tray has no H row", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		expect(a.client.getHelperRows().map((r) => [r.sessionId, r.parentSessionId])).toEqual([["H", "B"]]);
+
+		const viewB = render(<ChatTray client={b} chatSessionId="B" />);
+		expect(viewB.container.querySelector(".agent-client-helper-tray")).not.toBeNull();
+		expect(trayTitles(viewB.container)).toEqual(["H"]);
+		expect(rowOf(viewB.container, "H")?.getAttribute("aria-label") ?? "").not.toMatch(/Started by/);
+		viewB.unmount();
+
+		const viewA = render(<ChatTray client={a.client} chatSessionId="A" />);
+		expect(trayTitles(viewA.container)).not.toContain("H");
+	});
+});
+
+describe("I501 T2: a joined chat keeps its earlier helpers", () => {
+	it("with no live helpers, B's tray shows its saved helper as Not running here", async () => {
+		const { b } = await joinedPair();
+		const records = [
+			record({ sessionId: "B", title: "Launch kickoff" }),
+			record({ sessionId: "E", title: "Earlier helper", helperOf: "B", helperLinks: 1 }),
+		];
+		render(<ChatTray client={b} chatSessionId="B" records={records} />);
+		const row = rowOf(document.body, "Earlier helper");
+		expect(row).not.toBeNull();
+		expect(row?.querySelector(".agent-client-helper-tray-state")?.textContent).toBe("Not running here");
+	});
+});
+
+describe("I501 T3: a helper tab still renders no tray", () => {
+	it("a tab attached as a linked helper gets no tray", async () => {
+		const a = running("A");
+		await a.c.handler.sessionUpdate(upd("A", linkOutput("H2")));
+		const h = new AcpClient(plugin());
+		await h.attach(a.client, "H2", { tabId: "tH2", parentGeneration: a.client.getProcessGeneration() });
+		expect(h.isAttachedAsHelper()).toBe(true);
+		render(<ChatTray client={h} chatSessionId="H2" />);
+		expect(screen.getByTestId("no-tray")).toBeTruthy();
+		expect(document.querySelector(".agent-client-helper-tray")).toBeNull();
+	});
+});
+
+describe("I501 T6: a nested helper shows in the joined chat's tray, Started by its helper", () => {
+	it("N (started by H, started by B) is in B's tray with Started by H, not in A's", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		await a.c.handler.sessionUpdate(upd("H", linkOutput("N")));
+		expect(a.client.getHelperRows().map((r) => r.sessionId)).toEqual(["H", "N"]);
+
+		const viewB = render(<ChatTray client={b} chatSessionId="B" />);
+		expect(trayTitles(viewB.container)).toEqual(["H", "N"]);
+		expect(rowOf(viewB.container, "N")?.getAttribute("aria-label")).toMatch(/Started by H/);
+		viewB.unmount();
+
+		const viewA = render(<ChatTray client={a.client} chatSessionId="A" />);
+		expect(trayTitles(viewA.container)).toEqual([]);
+	});
+});
+
+describe("I501 T8: a joined tab whose session isn't bound yet still shows its helpers", () => {
+	it("roots include the attached ID", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		render(<ChatTray client={b} chatSessionId={null} />);
+		expect(trayTitles(document.body)).toEqual(["H"]);
+	});
+});
+
+describe("I501 T4/T4b: leaving and rejoining the process", () => {
+	it("B's close (disconnect) gives H back to A's tray; B rejoining takes it again", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		const viewA = render(<ChatTray client={a.client} chatSessionId="A" />);
+		expect(trayTitles(viewA.container)).toEqual([]);
+
+		await act(async () => {
+			await b.disconnect();
+			await flush();
+		});
+		expect(b.isAttached()).toBe(false);
+		expect(trayTitles(viewA.container)).toEqual(["H"]);
+
+		await act(async () => {
+			await b.attach(a.client, "B", { tabId: "tB", parentGeneration: a.client.getProcessGeneration() });
+			await flush();
+		});
+		expect(b.isAttachedAsHelper()).toBe(false);
+		expect(trayTitles(viewA.container)).toEqual([]);
+		const viewB = render(<ChatTray client={b} chatSessionId="B" />);
+		expect(trayTitles(viewB.container)).toEqual(["H"]);
+	});
+});
+
+describe("I501 T7: a joined chat's helper asking for approval", () => {
+	it("both trays list it while the request is held in A's area, A's with Review", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		expect(a.c.handler.isTabless("H")).toBe(true);
+		const answer = a.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		const viewA = render(<ChatTray client={a.client} chatSessionId="A" />);
+		const viewB = render(<ChatTray client={b} chatSessionId="B" />);
+		expect(trayTitles(viewA.container)).toEqual(["H"]);
+		expect(viewA.container.querySelector(".agent-client-helper-tray-review")).not.toBeNull();
+		expect(trayTitles(viewB.container)).toEqual(["H"]);
+		void answer;
+	});
+});
+
+describe("I501 T5: Stop in a joined tab stops the helper on the process that runs it", () => {
+	it("cancelProcessHelper sends session/cancel on A's connection and reports the stop on A's handler", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		const handlerA = (a.client as unknown as { handler: { reportHelperStop: (id: string) => void } }).handler;
+		const report = vi.spyOn(handlerA, "reportHelperStop");
+		await b.cancelProcessHelper("H");
+		expect(report).toHaveBeenCalledWith("H");
+		expect(a.notify).toHaveBeenCalledWith(acp.methods.agent.session.cancel, { sessionId: "H" });
+	});
+});
+
+/** A records array that counts `find` calls (the record scans). */
+function countedRecords(items: SavedSessionInfo[]) {
+	const arr = [...items];
+	let finds = 0;
+	const realFind = arr.find.bind(arr);
+	Object.defineProperty(arr, "find", {
+		value: (...args: Parameters<typeof realFind>) => {
+			finds++;
+			return realFind(...args);
+		},
+	});
+	return { arr, finds: () => finds };
+}
+
+const marker = (kiro: Record<string, unknown>) => ({ sessionUpdate: "session_info_update", _meta: { kiro } });
+/** A turn start or end on a helper: each one is a row change. */
+const turnEdge = (i: number) =>
+	i % 2 === 0
+		? marker({ kind: "turn_start", turnStart: true, turnId: `t${i}` })
+		: marker({ kind: "turn_end", turnId: `t${i - 1}`, turnEnd: { stopReason: "end_turn" } });
+
+describe("I501 T10/T10b: cost", () => {
+	it("T10: a re-render with unchanged records does no record scan", async () => {
+		const { b } = await joinedPair();
+		const recs = countedRecords([record({ sessionId: "B" })]);
+		const getSnapshot = vi.fn(() => recs.arr);
+		function Harness({ n }: { n: number }) {
+			useChatHelperTray({ client: b, trayChatSessionId: "B", recordId: "r-B", savedSessions: recs.arr, getSnapshotSessions: getSnapshot });
+			return <span>{n}</span>;
+		}
+		const view = render(<Harness n={0} />);
+		const after = recs.finds();
+		for (let i = 1; i <= 20; i++) view.rerender(<Harness n={i} />);
+		expect(recs.finds()).toBe(after);
+	});
+
+	it("T10b: row events read no records with no joined chat, and rebuild claims at most once with one", async () => {
+		const a = running("A");
+		await a.c.handler.sessionUpdate(upd("A", linkOutput("K")));
+		const recs = countedRecords([record({ sessionId: "A" }), record({ sessionId: "B" })]);
+		const getSnapshot = vi.fn(() => recs.arr);
+		function OwnerTray() {
+			const tray = useChatHelperTray({ client: a.client, trayChatSessionId: "A", recordId: "r-A", savedSessions: recs.arr, getSnapshotSessions: getSnapshot });
+			return (
+				<HelperTray source={tray.source} savedSessions={[]} chatSessionId={null} chatRecordId={null} isActive={false}
+					onOpenHelper={() => {}} onReview={() => {}} onStop={() => {}} onClear={() => {}} now={() => 0} />
+			);
+		}
+		const view = render(<OwnerTray />);
+		const events = vi.fn();
+		a.client.onHelperRowsChange(events);
+		await act(async () => {
+			for (let i = 0; i < 50; i++) await a.c.handler.sessionUpdate(upd("K", turnEdge(i)));
+		});
+		expect(events.mock.calls.length).toBeGreaterThan(0);
+		expect(getSnapshot).not.toHaveBeenCalled();
+		expect(trayTitles(view.container)).toEqual(["K"]);
+
+		const b = new AcpClient(plugin());
+		await act(async () => {
+			await b.attach(a.client, "B", { tabId: "tB", parentGeneration: a.client.getProcessGeneration() });
+		});
+		const findsBefore = recs.finds();
+		await act(async () => {
+			for (let i = 0; i < 50; i++) await a.c.handler.sessionUpdate(upd("K", turnEdge(i)));
+		});
+		expect(events.mock.calls.length).toBeGreaterThan(50);
+		expect(getSnapshot).toHaveBeenCalled();
+		// One rebuild at most: one record lookup for the joined chat.
+		expect(recs.finds() - findsBefore).toBeLessThanOrEqual(1);
+		expect(trayTitles(view.container)).toEqual(["K"]);
+	});
+});
