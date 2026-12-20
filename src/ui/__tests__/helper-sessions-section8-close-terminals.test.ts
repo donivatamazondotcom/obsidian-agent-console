@@ -332,4 +332,20 @@ describe("I492: closing a §8-joined tab mid-command", () => {
 		await tab.cancel("U");
 		expect(child.kill).toHaveBeenCalledWith("SIGTERM");
 	});
+
+	it("T14: a chat closed mid-command and reopened stops the command with its Stop (I491)", async () => {
+		const { parent, tab } = await section8Tab();
+		await parent.c.handler.sessionUpdate(upd("U", tstart("t1")));
+		await tab.loadSession("U", "/vault");
+		const { child } = await command(parent.c.handler, "U");
+		await retireClosedTabClient(tab, KEEP, () => {});
+		expect(child.kill).not.toHaveBeenCalled();
+		const again = new AcpClient(pluginStub());
+		await again.attach(parent.client, "U", { tabId: "tab-U2" });
+		await again.loadSession("U", "/vault");
+		await again.deliverAdoptQueue(again.getAttachEpoch());
+		await again.cancel("U");
+		expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+		expect(cancelsFor(parent.notify, "U")).toBe(1);
+	});
 });
