@@ -21,7 +21,7 @@ import {
 	type WorkingHerePorts,
 } from "./MessageBubble";
 import { createSessionNameResolver } from "../resolvers/notify-row";
-import { decideHelperReview } from "../resolvers/helper-tray";
+import { decideHelperReview, decideJoinedHelperReview } from "../resolvers/helper-tray";
 import {
 	decideEngineTitle,
 	decideHelperLinkOpen,
@@ -4540,7 +4540,23 @@ export function ChatPanel({
 	const clearReviewTarget = useCallback(() => setReviewTarget(null), []);
 	const reviewHelperRequestRef = useRef<(helperId: string) => void>(() => {});
 	reviewHelperRequestRef.current = (helperId: string) => {
-		const action = decideHelperReview(acpClient.locateHelperRequest(helperId));
+		const review = decideJoinedHelperReview(
+			decideHelperReview(acpClient.locateProcessHelperRequest(helperId)),
+			acpClient.isAttached() && !acpClient.isAttachedAsHelper(),
+		);
+		if (review.kind === "in_owner_tab") {
+			// I501: the request renders in the owner's message list; review it there.
+			const parent = plugin.viewRegistry.findHelperParent(helperId);
+			const holder = parent ? plugin.viewRegistry.findTab(parent.tabId) : null;
+			if (!holder) {
+				new Notice(t("notices.chatNotOpenInTab"));
+				return;
+			}
+			holder.reveal();
+			holder.reviewHelperRequest?.(helperId);
+			return;
+		}
+		const action = review.action;
 		if (action.kind === "scroll") {
 			setReviewTarget({ toolCallId: action.toolCallId, nonce: Date.now() });
 			if (action.ahead !== null) {
@@ -4697,7 +4713,7 @@ export function ChatPanel({
 			isActive={isActive ?? false}
 			onOpenHelper={(id) => helperLinkPorts.openHelper(id)}
 			onReview={(id) => reviewHelperRequestRef.current(id)}
-			onStop={(id) => void acpClient.cancelHelper(id)}
+			onStop={(id) => void acpClient.cancelProcessHelper(id)}
 			onClear={(id) => {
 				void plugin.settingsService.sessionStore
 					.hideHelperRow(id)

@@ -24,3 +24,18 @@ export function findSessionRecord(
 		? records.find((r) => r.recordId === key.id)
 		: records.find((r) => r.sessionId === key.id);
 }
+
+/**
+ * I501: the chat record a session ID belongs to: the record whose
+ * `sessionId` is that ID, else the first whose `priorSessionIds` holds it.
+ */
+export function findChatRecordForSessionId(
+	records: readonly SavedSessionInfo[],
+	sessionId: string,
+): SavedSessionInfo | undefined {
+	if (!sessionId) return undefined;
+	return (
+		records.find((r) => r.sessionId === sessionId) ??
+		records.find((r) => (r.priorSessionIds ?? []).includes(sessionId))
+	);
+}

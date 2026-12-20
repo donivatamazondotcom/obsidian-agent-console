@@ -65,6 +65,8 @@ On your next message, Agent Console tells the agent which helpers it started are
 
 While a helper has no tab open, its approval requests appear in the chat that started it, as **Helper ‹title› wants to: ‹action›**. Answer them there. **Review** scrolls to the request. Once you open its tab, new requests appear there.
 
+A chat can run on another chat's Kiro process: a message from that chat woke it, or you reopened it while that chat's process was still running the turn (see [Messages between sessions](#messages-between-sessions)). Its Helpers list still shows only its own helpers, and the other chat's list doesn't show them. Their approval requests appear in the chat whose process runs them, and **Review** takes you there.
+
 ## Opening a helper as a tab
 
 A helper doesn't open a tab on its own. To read its work or talk to it, click its title in the Helpers list, or **Open helper** on the request that started it. The tab shows a robot icon and a banner naming the chat that started it.

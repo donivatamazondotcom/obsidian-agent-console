@@ -3,17 +3,30 @@
  * source it reads ([[I501 A chat that joined another chat's process loses
  * its Helpers list]]). ChatPanel calls this; tests render it through the
  * ChatPanel stand-in, so they pin the shipped wiring.
+ *
+ * Cost: the roots are memoized on the chat's IDs and the records snapshot,
+ * so a streaming render does no record scan; the source is memoized on the
+ * client and the roots, so the tray re-subscribes only when they change.
  */
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import type { AcpClient } from "../acp/acp-client";
-import type { SavedSessionInfo } from "../types/session";
-import type { HelperRowsSource } from "../ui/HelperTray";
-import { deriveHelperTrayMount, type HelperTrayMount } from "../resolvers/helper-tray";
+import type { HelperRowsSource, SavedSessionInfo } from "../types/session";
+import { createChatHelperRowsSource } from "../services/helper-tray-source";
+import {
+	chatRootIds,
+	deriveHelperTrayMount,
+	type HelperTrayMount,
+} from "../resolvers/helper-tray";
 
 /** The client facts the tray wiring reads. */
 export type ChatHelperTrayClient = Pick<
 	AcpClient,
-	"isAttached" | "isAttachedAsHelper" | "getHelperRows" | "onHelperRowsChange"
+	| "isAttached"
+	| "isAttachedAsHelper"
+	| "getAttachedHelperId"
+	| "getProcessHelperRows"
+	| "onProcessHelperRowsChange"
+	| "getJoinedChatSessionIds"
 >;
 
 export interface ChatHelperTrayInput {
@@ -31,20 +44,36 @@ export interface ChatHelperTrayInput {
 export interface ChatHelperTray {
 	mount: HelperTrayMount;
 	source: HelperRowsSource;
+	/** The tab runs on another chat's process, not as a helper (§8 join). */
+	joined: boolean;
 }
 
 export function useChatHelperTray(input: ChatHelperTrayInput): ChatHelperTray {
-	const { client } = input;
-	const mount = deriveHelperTrayMount({
-		attached: client.isAttached(),
-		attachedAsHelper: client.isAttachedAsHelper(),
-	});
-	const source = useMemo<HelperRowsSource>(
-		() => ({
-			getHelperRows: () => client.getHelperRows(),
-			onHelperRowsChange: (cb) => client.onHelperRowsChange(cb),
-		}),
-		[client],
+	const { client, trayChatSessionId, recordId, savedSessions } = input;
+	const attached = client.isAttached();
+	const attachedAsHelper = client.isAttachedAsHelper();
+	const mount = deriveHelperTrayMount({ attached, attachedAsHelper });
+	const joined = attached && !attachedAsHelper;
+	// A joined tab's roots always hold the ID its keeper treats as claimed.
+	const attachedId = joined ? client.getAttachedHelperId() : null;
+	const roots = useMemo(() => {
+		const record = recordId
+			? savedSessions.find((r) => r.recordId === recordId)
+			: undefined;
+		const ids = chatRootIds(trayChatSessionId, record);
+		if (attachedId) ids.add(attachedId);
+		return ids;
+	}, [trayChatSessionId, recordId, attachedId, savedSessions]);
+	const snapshotRef = useRef(input.getSnapshotSessions);
+	snapshotRef.current = input.getSnapshotSessions;
+	const source = useMemo(
+		() =>
+			createChatHelperRowsSource({
+				client,
+				roots,
+				getSnapshotSessions: () => snapshotRef.current(),
+			}),
+		[client, roots],
 	);
-	return { mount, source };
+	return { mount, source, joined };
 }

@@ -1356,6 +1356,12 @@ export type WakeOutcome =
  * b3 §12: what a Helpers tray row reads about one linked helper, from the
  * registry and the managers that can hold its requests.
  */
+/** The parent client's §12 data path (`getHelperRows`, `onHelperRowsChange`). */
+export interface HelperRowsSource {
+	getHelperRows(): HelperRowFacts[];
+	onHelperRowsChange(callback: () => void): () => void;
+}
+
 export interface HelperRowFacts {
 	sessionId: string;
 	parentSessionId: string;
