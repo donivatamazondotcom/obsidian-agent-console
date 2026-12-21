@@ -908,11 +908,6 @@ export interface HelperDeparturePorts {
 	clearStatus: () => void;
 }
 
-/**
- * §2 The helper branch: the tab leaves `helperId` so that no source the
- * holder lookup reads still names it. A detached tab (the rule run from the
- * lazy owner's reset and fallback) skips the reset and the drop.
- */
 /** A queue change the reload wrapper makes before the reload runs. */
 export type ReloadQueueAction =
 	| { type: "respawn" }
@@ -998,6 +993,11 @@ export function departFromHelperRef(
 	runHelperDeparture(helperId, { ...ports, attached });
 }
 
+/**
+ * §2 The helper branch: the tab leaves `helperId` so that no source the
+ * holder lookup reads still names it. A detached tab (the rule run from the
+ * lazy owner's reset and fallback) skips the reset and the drop.
+ */
 export function runHelperDeparture(
 	helperId: string,
 	ports: HelperDeparturePorts,

@@ -322,7 +322,7 @@ function readSpawnedBy(p: PersistedTabInfo): SpawnedBy | undefined {
 	const warn = (bad: unknown) =>
 		getLogger().warn("[ChatView] Dropped invalid spawnedBy on tab:", bad);
 	const spawnedBy = parseSpawnedBy(raw, warn);
-	if (spawnedBy && p.sessionId === null) {
+	if (spawnedBy && !p.sessionId) {
 		warn(raw);
 		return undefined;
 	}
