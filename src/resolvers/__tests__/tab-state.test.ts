@@ -101,9 +101,14 @@ function expected(
 	}
 	if (hasActivePermission) return "permission";
 	if (isSending) return "busy";
-	if (unseenState) return unseenState;
+	// Stopped early and last-message-failed need the user now, so they
+	// outrank working helpers.
+	if (unseenState === "stoppedUnseen" || unseenState === "failed") return unseenState;
 	// I496: the chat's own turn is over but helpers it started still work.
+	// I510: this outranks the finished tick; the mark is kept and shows once
+	// the last helper stops.
 	if (workingHelpers > 0) return "helpersWorking";
+	if (unseenState) return unseenState;
 	return "ready";
 }
 
@@ -285,9 +290,6 @@ describe("deriveTabState — I496 helpers still working", () => {
 		expect(deriveTabState({ lifecycle: "ready", ...live, hasActivePermission: true, unseen: null, workingHelpers: 1 })).toBe("permission");
 	});
 
-	it("an unread result outranks it → doneUnseen", () => {
-		expect(deriveTabState({ lifecycle: "ready", ...live, unseen: { kind: "done" }, workingHelpers: 1 })).toBe("doneUnseen");
-	});
 
 	it("asleep, idle, connecting and error ignore it", () => {
 		expect(deriveTabState({ lifecycle: "released", ...live, unseen: null, workingHelpers: 1 })).toBe("released");
@@ -316,5 +318,33 @@ describe("hasFailedTurnBanner — I316", () => {
 	it("false when the last turn didn't fail", () => {
 		expect(hasFailedTurnBanner({ seq: 2, outcome: "endTurn" }, err)).toBe(false);
 		expect(hasFailedTurnBanner(null, err)).toBe(false);
+	});
+});
+
+// I510: in an orchestrator chat, a helper's reply woke the parent for an
+// engine-started turn; its end set the finished tick while the tab wasn't
+// viewed, and the tick outranked helpersWorking, so the tab read "finished"
+// while other helpers still worked (2026-12-20). Literals only (R5).
+describe("deriveTabState — I510 helpers working outranks the finished tick", () => {
+	const live = { isSending: false, hasActivePermission: false, hasHeldSession: false, hasFailedTurnBanner: false, releaseCause: null };
+
+	it("unread finished turn + 1 working helper → helpersWorking (was doneUnseen)", () => {
+		expect(deriveTabState({ lifecycle: "ready", ...live, unseen: { kind: "done" }, workingHelpers: 1 })).toBe("helpersWorking");
+	});
+
+	it("the kept mark shows once the last helper stops → doneUnseen", () => {
+		expect(deriveTabState({ lifecycle: "ready", ...live, unseen: { kind: "done" }, workingHelpers: 0 })).toBe("doneUnseen");
+	});
+
+	it("stopped early still outranks working helpers → stoppedUnseen", () => {
+		expect(deriveTabState({ lifecycle: "ready", ...live, unseen: { kind: "stopped" }, workingHelpers: 2 })).toBe("stoppedUnseen");
+	});
+
+	it("a failed turn's banner still outranks working helpers → failed", () => {
+		expect(deriveTabState({ lifecycle: "ready", ...live, hasFailedTurnBanner: true, unseen: null, workingHelpers: 2 })).toBe("failed");
+	});
+
+	it("asleep tabs keep the tick (no process, no helpers) → doneUnseen", () => {
+		expect(deriveTabState({ lifecycle: "released", ...live, unseen: { kind: "done" }, workingHelpers: 1 })).toBe("doneUnseen");
 	});
 });
