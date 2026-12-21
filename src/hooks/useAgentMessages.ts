@@ -64,11 +64,14 @@ import {
 	applyTurnEnd,
 	appendNotifyRow,
 	createSystemNote,
+	createTurnAnchor,
+	reopenTurnAnchor,
 	createWorkingHereNote,
 	endWorkingRow,
 	repeatsLastRow,
 } from "../services/message-state";
 import { TitleHeadBuffer } from "../utils/titleMarker";
+import { decideTurnAnchor, lastTurnAnchor, type TurnAnchorRef } from "../resolvers/turn-prompt";
 import { GAP_STAMP_THRESHOLD_MS } from "../utils/time-fields";
 import {
 	createDomFlushSchedulerDeps,
@@ -540,6 +543,12 @@ export function useAgentMessages(
 	// `start` that arrived while a prompted turn was live (applied right
 	// after that turn's end is written, in the same step).
 	const syntheticTurnRef = useRef<SyntheticTurn | null>(null);
+	/**
+	 * I503: the chat's last turn prompt when it is an anchor with a turnId.
+	 * A start for that turn (a rejoin) continues the anchor. Nulled when a
+	 * user prompt enters the chat; rebuilt on restore.
+	 */
+	const lastTurnAnchorRef = useRef<TurnAnchorRef | null>(null);
 	const heldStartRef = useRef<{
 		turnId: string;
 		sessionId: string;
@@ -689,15 +698,25 @@ export function useAgentMessages(
 			if (prior) settleSyntheticSlot(prior, prior.endReason);
 			// §11 Writing a row: the pending batch goes first.
 			flushPendingUpdates();
-			const promptId = adoptPromptId ?? crypto.randomUUID();
-			if (adoptPromptId === null) {
-				const anchor = createSystemNote(
+			let promptId: string;
+			if (adoptPromptId !== null) {
+				// The replayed user prompt is the chat's last turn prompt.
+				promptId = adoptPromptId;
+				lastTurnAnchorRef.current = null;
+			} else {
+				const decision = decideTurnAnchor(lastTurnAnchorRef.current, turnId);
+				promptId = decision.kind === "reuse" ? decision.id : crypto.randomUUID();
+				const anchor = createTurnAnchor(
 					promptId,
-					"engine_turn",
+					turnId,
 					t("chat.messages.engineTurnStarted"),
 					sentAt,
 				);
-				setMessages((prev) => [...prev, anchor]);
+				// I503: a rejoin during the same turn continues its anchor.
+				setMessages((prev) =>
+					decision.kind === "reuse" ? reopenTurnAnchor(prev, anchor) : [...prev, anchor],
+				);
+				lastTurnAnchorRef.current = { turnId, id: promptId };
 			}
 			lastUpdateAtRef.current = sentAt;
 			heldChunkRef.current = null;
@@ -960,6 +979,8 @@ export function useAgentMessages(
 			) {
 				return;
 			}
+			// I503: a kept user chunk makes a later prompt the chat's last.
+			if (update.type === "user_message_chunk") lastTurnAnchorRef.current = null;
 
 			// Chat Timestamps: count a live update when it arrives, before the
 			// title buffer can hold it. Only inside a live turn: between turns
@@ -1273,6 +1294,7 @@ export function useAgentMessages(
 	const clearMessages = useCallback((): void => {
 		if (liveTurnRef.current?.livePromptId != null) closeTurn(false, null, false);
 		setMessages([]);
+		lastTurnAnchorRef.current = null;
 		toolCallIndexRef.current.clear();
 		streamContinuityRef.current = createStreamContinuity();
 		setLastUserMessage(null);
@@ -1311,6 +1333,7 @@ export function useAgentMessages(
 			hasUpdateRef.current = false;
 			lastOutputAtByCallRef.current.clear();
 			setMessages(localMessages);
+			lastTurnAnchorRef.current = lastTurnAnchor(localMessages);
 			rebuildToolCallIndex(localMessages, toolCallIndexRef.current);
 			streamContinuityRef.current = createStreamContinuity();
 			setIsSending(false);
@@ -1589,6 +1612,7 @@ export function useAgentMessages(
 			// and the replayed history is appended under it.
 			flushPendingUpdates();
 			addMessage(userMessage);
+			lastTurnAnchorRef.current = null;
 			// Chat Timestamps: the turn's clocks start at the send; the
 			// previous turn's last update never carries over.
 			lastUpdateAtRef.current = sentAt;

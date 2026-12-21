@@ -211,20 +211,35 @@ export function mergeToolCallContent(
 	// keeps the wait it was closed with, as it keeps its endedAt.
 	if (update.answeredAt !== undefined && typeof merged.answeredAt !== "number") {
 		merged.answeredAt = update.answeredAt;
-		const stretch = existing.interrupted
-			? null
-			: waitBetween(merged.requestedAt, update.answeredAt);
+		// I503: an answer seen after a rejoin reopened the call still counts.
+		const stretch =
+			existing.interrupted && !existing.reopened
+				? null
+				: waitBetween(merged.requestedAt, update.answeredAt);
 		if (stretch !== null) merged.waitMs = (merged.waitMs ?? 0) + stretch;
 	}
 
 	// endedAt is set once, on the first completed or failed status, and never
-	// cleared. A call the turn-end closer already ended keeps its endedAt.
+	// cleared. A call the turn-end closer already ended keeps its endedAt; an
+	// interrupted call is ended only by the reopened branch below (I503).
 	if (
 		at !== undefined &&
+		!existing.interrupted &&
 		typeof existing.endedAt !== "number" &&
 		isFinished(update.status)
 	) {
 		merged.endedAt = at;
+	}
+	// I503: a call a rejoin reopened ends on its first finished status. With
+	// a wait open at the close, the wait after the close is unknown, so it
+	// gets no end time and shows its status only.
+	if (existing.reopened && isFinished(update.status)) {
+		delete merged.interrupted;
+		delete merged.reopened;
+		const waitOpen =
+			typeof existing.requestedAt === "number" &&
+			typeof existing.answeredAt !== "number";
+		if (!waitOpen && typeof at === "number") merged.endedAt = at;
 	}
 	return merged;
 }
@@ -797,9 +812,19 @@ export function applyTurnEnd(
 		const message = next[i];
 		let changed = false;
 		const content = message.content.map((c) => {
-			if (c.type !== "tool_call" || !isOpenCall(c)) return c;
-			changed = true;
-			return closeCall(c, write.now);
+			if (c.type !== "tool_call") return c;
+			if (isOpenCall(c)) {
+				changed = true;
+				return closeCall(c, write.now);
+			}
+			// I503: the reopen lasts only while the turn is live in this tab.
+			if (c.reopened) {
+				changed = true;
+				const rest = { ...c };
+				delete rest.reopened;
+				return rest;
+			}
+			return c;
 		});
 		if (changed) next[i] = { ...message, content };
 	}
@@ -834,6 +859,83 @@ function closeCall(
 // ============================================================================
 // System Rows ([[Agent-Spawned Sessions]] §11)
 // ============================================================================
+
+/** I503: the anchor of an engine turn, carrying the engine's turnId. */
+export function createTurnAnchor(
+	id: string,
+	turnId: string,
+	text: string,
+	at: number,
+): ChatMessage {
+	return {
+		id,
+		role: "system",
+		content: [{ type: "system_note", noteKind: "engine_turn", text, turnId }],
+		timestamp: new Date(at),
+		sentAt: at,
+	};
+}
+
+/**
+ * I503: a rejoin continues the turn of `anchor.id`. The anchor reads live
+ * again (its end fields go), and the calls the close interrupted after it
+ * reopen: a running one stays interrupted (no time shown) until its first
+ * finished status, which `mergeToolCallContent` turns into its end; one whose
+ * finish already arrived (the adopt queue) shows its status with no time.
+ * A call closed by a cancelled permission, or another session's request,
+ * stays closed. When the anchor is gone, `anchor` is appended.
+ */
+export function reopenTurnAnchor(
+	prev: ChatMessage[],
+	anchor: ChatMessage,
+): ChatMessage[] {
+	const idx = prev.findIndex((m) => m.id === anchor.id);
+	if (idx < 0) return [...prev, anchor];
+	const next = prev.slice();
+	const live = { ...prev[idx] };
+	delete live.turnEndedAt;
+	delete live.turnEndKind;
+	delete live.turnWaitMs;
+	delete live.turnMs;
+	next[idx] = live;
+	for (let i = idx + 1; i < next.length; i++) {
+		const message = next[i];
+		let changed = false;
+		const content = message.content.map((c) => {
+			if (c.type !== "tool_call" || !c.interrupted || c.askedBy) return c;
+			if (c.permissionRequest?.isCancelled === true && typeof c.answeredAt !== "number") {
+				return c;
+			}
+			changed = true;
+			return reopenCall(c);
+		});
+		if (changed) next[i] = { ...message, content };
+	}
+	return next;
+}
+
+function reopenCall(c: ToolCallMessageContent): ToolCallMessageContent {
+	const out: ToolCallMessageContent = { ...c };
+	if (isFinished(c.status)) {
+		delete out.interrupted;
+		delete out.endedAt;
+		return out;
+	}
+	// The close ran a still-open wait to its end time; take that stretch back
+	// out, since the wait after the close is unknown.
+	if (
+		typeof c.requestedAt === "number" &&
+		typeof c.answeredAt !== "number" &&
+		typeof c.endedAt === "number"
+	) {
+		const wait = Math.max(0, (c.waitMs ?? 0) - Math.max(0, c.endedAt - c.requestedAt));
+		if (wait > 0) out.waitMs = wait;
+		else delete out.waitMs;
+	}
+	delete out.endedAt;
+	out.reopened = true;
+	return out;
+}
 
 /** A `system_note` row. The text is already rendered through `t()`. */
 export function createSystemNote(

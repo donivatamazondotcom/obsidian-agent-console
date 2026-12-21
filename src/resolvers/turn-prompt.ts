@@ -28,6 +28,40 @@ export function isTurnPrompt(message: ChatMessage): boolean {
 	);
 }
 
+/** I503: the chat's current engine-turn anchor, by the engine's turnId. */
+export interface TurnAnchorRef {
+	turnId: string;
+	id: string;
+}
+
+/**
+ * I503: the chat's last turn prompt when it is an anchor that carries a
+ * turnId, else null (a user prompt is last, or the anchor predates I503).
+ */
+export function lastTurnAnchor(messages: readonly ChatMessage[]): TurnAnchorRef | null {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i];
+		if (!isTurnPrompt(m)) continue;
+		const item = m.content[0];
+		if (m.role !== "system" || item?.type !== "system_note") return null;
+		return typeof item.turnId === "string" && item.turnId
+			? { turnId: item.turnId, id: m.id }
+			: null;
+	}
+	return null;
+}
+
+/**
+ * I503: a start for the turn the chat's last anchor already starts continues
+ * it (a rejoin); any other start writes a new anchor.
+ */
+export function decideTurnAnchor(
+	last: TurnAnchorRef | null,
+	turnId: string,
+): { kind: "reuse"; id: string } | { kind: "write" } {
+	return last !== null && last.turnId === turnId ? { kind: "reuse", id: last.id } : { kind: "write" };
+}
+
 /** A transcript holds a conversation when any message isn't a system row. */
 export function hasConversation(messages: readonly ChatMessage[]): boolean {
 	return messages.some((m) => m.role !== "system");

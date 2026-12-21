@@ -350,6 +350,12 @@ export type MessageContent = (
 			/** True when a turn end closed it while still open. Wins at render. */
 			interrupted?: boolean;
 			/**
+			 * I503: an interrupted call a rejoin continued. Its first finished
+			 * status ends it (no time when a wait was open at the close).
+			 * Cleared at the turn end.
+			 */
+			reopened?: boolean;
+			/**
 			 * b3: the session that asked, on a request row shown under another
 			 * session (a helper's request in its parent's chat). Never one of
 			 * this chat's own calls.
@@ -387,6 +393,12 @@ export type MessageContent = (
 			helperSessionId?: string;
 			/** `session_working_here`: the name as written into `text`. */
 			helperLabel?: string;
+			/**
+			 * `engine_turn` (I503): the engine turn this anchor starts, so a
+			 * rejoin continues it instead of writing another. Absent on anchors
+			 * written before this build.
+			 */
+			turnId?: string;
 			/**
 			 * `session_working_ended` (I500): how the session's turn ended, as
 			 * the engine or the process reported it. Stored as written, so a

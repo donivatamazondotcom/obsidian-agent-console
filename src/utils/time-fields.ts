@@ -118,7 +118,7 @@ function validateItem(item: MessageContent): { item: MessageContent; dropped: nu
 			out[key] = null;
 		}
 	}
-	for (const flag of ["gapBefore", "interrupted"]) {
+	for (const flag of ["gapBefore", "interrupted", "reopened"]) {
 		if (flag in out && typeof out[flag] !== "boolean") {
 			dropped++;
 			delete out[flag];
