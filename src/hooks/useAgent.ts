@@ -137,7 +137,7 @@ export interface UseAgentReturn {
 	/** I478: clear a banner the own-process exit caused (see useAgentMessages). */
 	clearTurnFailureBanner: () => void;
 	/** §11 Writing a row: one system row after the pending batch. */
-	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
+	appendSystemNote: (noteKind: SystemNoteKind, text: string, turnId?: string) => void;
 	/** §4: the notify sender lookup (see useAgentMessages). */
 	setSenderLabelResolver: (lookups: SenderLabelLookups | null) => void;
 	/** I415 fix (a): the helper title rule for `helper_no_reply` rows. */

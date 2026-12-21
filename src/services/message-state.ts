@@ -978,11 +978,12 @@ export function createSystemNote(
 	noteKind: SystemNoteKind,
 	text: string,
 	at: number,
+	turnId?: string,
 ): ChatMessage {
 	return {
 		id,
 		role: "system",
-		content: [{ type: "system_note", noteKind, text }],
+		content: [{ type: "system_note", noteKind, text, ...(turnId !== undefined ? { turnId } : {}) }],
 		timestamp: new Date(at),
 		sentAt: at,
 	};
@@ -1076,23 +1077,56 @@ export function endWorkingRow(
 }
 
 /**
- * I499: the chat already says this: walking back from its end over turn
- * anchors (`engine_turn` rows, which a rejoin writes after its row), the
- * next message is a `noteKind` row with this exact text. Anything else in
- * between (a reply, a tool call, a message, another row) means something
- * happened since, so the row is written again.
+ * Whether the chat already says this row. Walking back from its end:
+ *
+ * - I499: over turn anchors (`engine_turn` rows, which a rejoin writes
+ *   after its row) alone, the next message is a `noteKind` row with this
+ *   exact text.
+ * - I518: with `turnId` given, the walk may also cross the turn's own
+ *   output (assistant messages), rows from outside the turn
+ *   (`isPassThroughRow`: messages from other sessions, helper rows) and the
+ *   adopt's `queue_dropped` row, when every anchor crossed starts `turnId`
+ *   and the earlier row was written in `turnId` too.
+ *
+ * A user message, any other row, or an anchor of another turn (or with no
+ * turn) after output means something changed since, so the row is written
+ * again. A non-string saved `turnId` never matches.
  */
 export function repeatsLastRow(
 	messages: readonly ChatMessage[],
 	noteKind: SystemNoteKind,
 	text: string,
+	turnId?: string,
 ): boolean {
+	let crossedOutput = false;
+	let otherTurn = turnId === undefined;
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const m = messages[i];
+		if (m.role === "user") return false;
+		if (m.role !== "system") {
+			if (otherTurn) return false;
+			crossedOutput = true;
+			continue;
+		}
 		const item = m.content[0];
-		if (m.role !== "system" || m.content.length !== 1 || item?.type !== "system_note") return false;
-		if (item.noteKind === "engine_turn") continue;
-		return item.noteKind === noteKind && item.text === text;
+		if (m.content.length !== 1 || item === undefined) return false;
+		if (item.type === "system_note" && item.noteKind === "engine_turn") {
+			if (item.turnId !== turnId) {
+				if (crossedOutput) return false;
+				otherTurn = true;
+			}
+			continue;
+		}
+		if (item.type === "system_note" && item.noteKind === noteKind && item.text === text) {
+			if (!crossedOutput) return true;
+			return !otherTurn && item.turnId === turnId;
+		}
+		if (isPassThroughRow(m) || (item.type === "system_note" && item.noteKind === "queue_dropped")) {
+			if (otherTurn) return false;
+			crossedOutput = true;
+			continue;
+		}
+		return false;
 	}
 	return false;
 }

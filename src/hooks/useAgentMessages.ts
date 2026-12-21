@@ -338,8 +338,11 @@ export interface UseAgentMessagesReturn {
 	 */
 	endTurnForDetach: (cause: TeardownCause) => boolean;
 
-	/** §11 Writing a row: apply the pending batch, then append one system row. */
-	appendSystemNote: (noteKind: SystemNoteKind, text: string) => void;
+	/**
+	 * §11 Writing a row: apply the pending batch, then append one system row.
+	 * `turnId` (I518): the engine turn a "now runs in" row is written in.
+	 */
+	appendSystemNote: (noteKind: SystemNoteKind, text: string, turnId?: string) => void;
 
 	/**
 	 * §4: how a notify row names its sender when it is written. The panel
@@ -1279,14 +1282,15 @@ export function useAgentMessages(
 	);
 
 	const appendSystemNote = useCallback(
-		(noteKind: SystemNoteKind, text: string): void => {
+		(noteKind: SystemNoteKind, text: string, turnId?: string): void => {
 			flushPendingUpdates();
-			const row = createSystemNote(crypto.randomUUID(), noteKind, text, Date.now());
+			const row = createSystemNote(crypto.randomUUID(), noteKind, text, Date.now(), turnId);
 			// I499: a chat that joins the same process again with nothing in
 			// between (a reopened tab is a new client, past the epoch guard)
-			// already says where it runs.
+			// already says where it runs. I518: so does one that joins again
+			// in the same engine turn, past that turn's own output.
 			setMessages((prev) =>
-				noteKind === "now_runs_in" && repeatsLastRow(prev, noteKind, text) ? prev : [...prev, row],
+				noteKind === "now_runs_in" && repeatsLastRow(prev, noteKind, text, turnId) ? prev : [...prev, row],
 			);
 		},
 		[flushPendingUpdates],

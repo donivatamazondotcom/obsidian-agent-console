@@ -281,6 +281,12 @@ export type AttachChange =
 			 * link's parent). The panel resolves its label (§1).
 			 */
 			parentSessionId: string | null;
+			/**
+			 * I518: the engine turn open on the parent's process for this
+			 * session at attach; null when none. The "now runs in" row stores
+			 * it, so a rejoin in the same turn writes no second row.
+			 */
+			turnId: string | null;
 	  }
 	| {
 			attached: false;
@@ -377,6 +383,8 @@ export class AcpClient {
 	/** I431: the attachment's facts at attach, for its detach signal. */
 	private attachedAsHelperAtAttach = false;
 	private attachedParentSessionId: string | null = null;
+	/** I518: the engine turn open for the attached session at attach. */
+	private attachedTurnId: string | null = null;
 	/** Bumped by every attach and detach (§2 Attachment epoch). */
 	private attachEpoch = 0;
 	private attachListeners = new Set<(change: AttachChange) => void>();
@@ -1241,6 +1249,15 @@ export class AcpClient {
 	}
 
 	/**
+	 * I518: the engine turn that was open on the parent's process for the
+	 * attached session when this client attached, or null (none, or not
+	 * attached). Read by the panel's attach replay, as the attach signal.
+	 */
+	getAttachedTurnId(): string | null {
+		return this.attachedTo ? this.attachedTurnId : null;
+	}
+
+	/**
 	 * The attached helper's roster title and reported status, read from
 	 * the parent's registry (§2 Label and Marking), or null when detached.
 	 */
@@ -1382,6 +1399,7 @@ export class AcpClient {
 		});
 		this.attachedAsHelperAtAttach = isLinked(parent.handler.getHelperRegistry(), helperId);
 		this.attachedParentSessionId = parent.getSessionId();
+		this.attachedTurnId = parent.handler.getHelperRegistry().sessions[helperId]?.currentTurnId ?? null;
 		this.attachEpoch++;
 		this.emitAttachChange({
 			attached: true,
@@ -1389,6 +1407,7 @@ export class AcpClient {
 			epoch: this.attachEpoch,
 			stoppedHelpers,
 			parentSessionId: parent.getSessionId(),
+			turnId: this.attachedTurnId,
 		});
 	}
 
@@ -1405,6 +1424,7 @@ export class AcpClient {
 		};
 		this.attachedAsHelperAtAttach = false;
 		this.attachedParentSessionId = null;
+		this.attachedTurnId = null;
 		return facts;
 	}
 
