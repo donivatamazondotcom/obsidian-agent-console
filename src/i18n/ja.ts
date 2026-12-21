@@ -472,6 +472,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.importSettings.keyPorted": "キー移行済み",
 	"modals.importSettings.keyMigrated": "キー移動済み",
 	"modals.importSettings.needsRelink": "再リンクが必要",
+	"modals.importSettings.keyKept": "現在のキーを維持",
 	"modals.importSettings.defaultAgentWithCustom":
 		"既定のエージェント: {agent} · カスタムエージェント {count} 件",
 	"modals.importSettings.defaultAgent": "既定のエージェント: {agent}",

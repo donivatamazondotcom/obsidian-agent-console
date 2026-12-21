@@ -134,8 +134,14 @@ export interface ImportedDefaultInput {
 	available: readonly string[];
 	/** Current `hasCompletedSetup`. */
 	setupCompleted: boolean;
-	/** The source plugin's own default id (treated as unset once setup is complete). */
+	/**
+	 * The source plugin's own default id. Treated as unset once setup is
+	 * complete, or before it when the current default isn't Agent Console's
+	 * (I498: the same rule as other preferences).
+	 */
 	upstreamDefaultId: string;
+	/** Agent Console's own default id. */
+	consoleDefaultId: string;
 	/** Source id → Agent Console id, applied unless a source custom agent owns the source id. */
 	translate: Readonly<Record<string, string>>;
 	/** Ids of the source's custom agents (before merge). */
@@ -154,7 +160,9 @@ export function resolveImportedDefaultAgentId(input: ImportedDefaultInput): {
 } {
 	const { sourceId, currentId, available, setupCompleted } = input;
 	const unset =
-		!sourceId || (setupCompleted && sourceId === input.upstreamDefaultId);
+		!sourceId ||
+		(sourceId === input.upstreamDefaultId &&
+			(setupCompleted || currentId !== input.consoleDefaultId));
 	if (!unset) {
 		const translated =
 			sourceId in input.translate &&

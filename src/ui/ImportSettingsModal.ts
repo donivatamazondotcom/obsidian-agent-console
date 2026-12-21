@@ -13,12 +13,15 @@
 import { Modal, App, Notice } from "obsidian";
 import type { AgentClientPluginSettings } from "../plugin";
 import type {
-	ImportAgentPreview,
 	ImportPreview,
 	ImportSource,
 } from "../services/import/ImportSource";
 import { firstDetectedSource } from "../services/import/registry";
 import { t } from "../i18n";
+import {
+	countsAsRelink,
+	importKeyStatusLabelKey,
+} from "../resolvers/import-key-status";
 
 export class ImportSettingsModal extends Modal {
 	private sources: ImportSource[];
@@ -95,7 +98,7 @@ export class ImportSettingsModal extends Modal {
 					})
 				: null;
 		for (const agent of preview.agents) {
-			if (agent.keyStatus === "needs-relink") relinkCount += 1;
+			if (countsAsRelink(agent.keyStatus)) relinkCount += 1;
 			if (!list) continue;
 			const li = list.createEl("li");
 			li.createSpan({
@@ -105,10 +108,10 @@ export class ImportSettingsModal extends Modal {
 			li.createSpan({
 				text: ` — ${agent.command || t("modals.importSettings.defaultCommand")}`,
 			});
-			const statusLabel = this.keyStatusLabel(agent.keyStatus);
-			if (statusLabel) {
+			const statusKey = importKeyStatusLabelKey(agent.keyStatus);
+			if (statusKey) {
 				li.createSpan({
-					text: ` · ${statusLabel}`,
+					text: ` · ${t(statusKey)}`,
 					cls: "agent-client-import-key-status",
 				});
 			}
@@ -165,19 +168,6 @@ export class ImportSettingsModal extends Modal {
 				t("notices.settingsImportFailed", { error: error instanceof Error ? error.message : t("notices.unknownError") }),
 			);
 			importBtn.disabled = false;
-		}
-	}
-
-	private keyStatusLabel(status: ImportAgentPreview["keyStatus"]): string {
-		switch (status) {
-			case "by-reference":
-				return t("modals.importSettings.keyPorted");
-			case "will-migrate-plaintext":
-				return t("modals.importSettings.keyMigrated");
-			case "needs-relink":
-				return t("modals.importSettings.needsRelink");
-			default:
-				return "";
 		}
 	}
 

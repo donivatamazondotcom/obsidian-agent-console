@@ -464,6 +464,14 @@ export default class AgentClientPlugin extends Plugin {
 	private isFirstRun = false;
 
 	/**
+	 * I498: settles once first-run onboarding has detected agents and written
+	 * its default (or failed), so a settings import opened meanwhile reads the
+	 * default the user will actually have. Already settled on later launches.
+	 */
+	private firstRunSettled: Promise<void> = Promise.resolve();
+	private settleFirstRun: () => void = () => {};
+
+	/**
 	 * I306: whether this launch found no data.json. Set once in loadSettings()
 	 * and never changed, unlike isFirstRun, which onboarding clears. Gates the
 	 * first-run settings-import offer.
@@ -2129,6 +2137,11 @@ export default class AgentClientPlugin extends Plugin {
 		> | null;
 		this.isFirstRun = loaded == null;
 		this.isFreshInstall = this.isFirstRun;
+		this.firstRunSettled = this.isFirstRun
+			? new Promise<void>((resolve) => {
+					this.settleFirstRun = resolve;
+				})
+			: Promise.resolve();
 		const raw = loaded ?? {};
 		let migratedSecrets = false;
 
@@ -2226,6 +2239,8 @@ export default class AgentClientPlugin extends Plugin {
 				),
 			// I495: the import merges only what the source set over these.
 			getCurrentSettings: () => this.settingsService.getSnapshot(),
+			// I498: read the default first-run detection is about to write.
+			waitForFirstRunDefault: () => this.firstRunSettled,
 		});
 	}
 
@@ -2569,18 +2584,24 @@ export default class AgentClientPlugin extends Plugin {
 		this.isFirstRun = false; // re-entrancy guard within a session
 
 		try {
-			// I495 (2c): write through the settings service after detection, never
-			// onto the object read before the await, and not at all when an
-			// import wrote a default meanwhile.
-			const detected = await resolveFirstRunDefaultAgent(
-				() => this.detectAgents(),
-				this.settings.defaultAgentId,
-				() => this.importWroteDefault,
-			);
-			if (detected !== null) {
-				await this.settingsService.updateSettings({
-					defaultAgentId: detected,
-				});
+			try {
+				// I495 (2c): write through the settings service after detection,
+				// never onto the object read before the await, and not at all
+				// when an import wrote a default meanwhile.
+				const detected = await resolveFirstRunDefaultAgent(
+					() => this.detectAgents(),
+					this.settings.defaultAgentId,
+					() => this.importWroteDefault,
+				);
+				if (detected !== null) {
+					await this.settingsService.updateSettings({
+						defaultAgentId: detected,
+					});
+				}
+			} finally {
+				// I498: before the panel opens, so the import dialog doesn't
+				// also wait for it.
+				this.settleFirstRun();
 			}
 
 			// Layer 3 — land the new user in the UI exactly once.

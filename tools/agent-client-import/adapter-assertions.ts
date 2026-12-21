@@ -107,6 +107,7 @@ function expectedDefaultAgent(
 		available: [...builtInAgentIds(defaults), ...merged.customAgents.map((a) => a.id)],
 		setupCompleted: defaults.hasCompletedSetup === true,
 		upstreamDefaultId: UPSTREAM_DEFAULT_AGENT_ID,
+		consoleDefaultId: defaults.defaultAgentId,
 		translate: DEFAULT_AGENT_TRANSLATION,
 		sourceCustomIds,
 	}).id;

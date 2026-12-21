@@ -427,6 +427,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.importSettings.keyPorted": "密钥已迁移",
 	"modals.importSettings.keyMigrated": "密钥已转移",
 	"modals.importSettings.needsRelink": "需要重新关联",
+	"modals.importSettings.keyKept": "保留当前密钥",
 	"modals.importSettings.defaultAgentWithCustom":
 		"默认代理：{agent} · {count} 个自定义代理",
 	"modals.importSettings.defaultAgent": "默认代理：{agent}",
