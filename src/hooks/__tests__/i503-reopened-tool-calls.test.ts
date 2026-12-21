@@ -269,6 +269,27 @@ describe("I503 review: shapes the tab-close save produces", () => {
 		expect(callOf(tab.result.current.messages, "c1").endedAt).toBe(T0 + 150 * SEC);
 	});
 
+	it("a transcript saved before the close's end landed, with a wait open: the finish shows its status with no time", async () => {
+		const first = setup();
+		act(() => first.result.current.enqueueUpdate(start("T1")));
+		at(T0 + 10 * SEC);
+		await feed(first, call("c1", { status: "in_progress", requestedAt: T0 + 20 * SEC }));
+		const saved = first.result.current.messages; // the unmount flush: the teardown never commits
+		first.unmount();
+		at(T0 + 90 * SEC);
+		const tab = rejoin(saved);
+		let c1 = callOf(tab.result.current.messages, "c1");
+		expect(deriveToolRowTime(c1, "live")).toEqual({ kind: "none" });
+		expect(c1.waitMs ?? 0).toBe(0);
+		at(T0 + 150 * SEC);
+		await feed(tab, callUpdate("c1", { status: "completed" }));
+		c1 = callOf(tab.result.current.messages, "c1");
+		expect(c1.status).toBe("completed");
+		expect(c1.interrupted).toBeUndefined();
+		expect(c1.endedAt).toBeUndefined();
+		expect(deriveToolRowTime(c1, "live")).toEqual({ kind: "none" });
+	});
+
 	it("a restored transcript that still carries reopened (saved mid-turn) drops it on restore", async () => {
 		const second = rejoin(await firstOpenWithCall());
 		const saved = second.result.current.messages; // saved while reopened
