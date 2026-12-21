@@ -294,7 +294,7 @@ describe("I498 re-import, Agent Client 0.13.3 save", () => {
 		const preview = adapter.preview();
 		let settled = false;
 		void preview.then(() => (settled = true));
-		for (let i = 0; i < 20; i++) await Promise.resolve();
+		await new Promise((r) => setTimeout(r, 0));
 		expect(settled).toBe(false);
 		current.defaultAgentId = "kiro-cli"; // detection writes while the dialog waits
 		release();

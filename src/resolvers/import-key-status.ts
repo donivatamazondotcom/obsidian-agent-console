@@ -24,10 +24,8 @@ export type ImportKeyStatus =
 	| "will-migrate-plaintext"
 	| "kept";
 
-type KeyStatus = ImportKeyStatus;
-
 /** The label shown after an agent's command, or null for none. */
-export function importKeyStatusLabelKey(status: KeyStatus): TranslationKey | null {
+export function importKeyStatusLabelKey(status: ImportKeyStatus): TranslationKey | null {
 	switch (status) {
 		case "by-reference":
 			return "modals.importSettings.keyPorted";
@@ -43,6 +41,6 @@ export function importKeyStatusLabelKey(status: KeyStatus): TranslationKey | nul
 }
 
 /** Whether the status asks the user to re-link a key after importing. */
-export function countsAsRelink(status: KeyStatus): boolean {
+export function countsAsRelink(status: ImportKeyStatus): boolean {
 	return status === "needs-relink";
 }

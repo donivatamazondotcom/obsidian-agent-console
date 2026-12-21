@@ -439,7 +439,7 @@ describe("I498 the import waits for first-run detection", () => {
 	const settledYet = async (p: Promise<unknown>) => {
 		let done = false;
 		void p.then(() => (done = true));
-		for (let i = 0; i < 20; i++) await Promise.resolve();
+		await new Promise((r) => setTimeout(r, 0));
 		return done;
 	};
 

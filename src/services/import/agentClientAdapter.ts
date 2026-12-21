@@ -322,6 +322,8 @@ export function createAgentClientAdapter(
 			// Re-plan with the REAL key migrator (writes plaintext → secretStorage,
 			// collision-safe; ports apiKeySecretId by reference) and the settings
 			// current now. Migration runs only for agents that are then merged.
+			// Backstop: preview() already waited on the same promise, so this
+			// only matters for a caller that applies without a fresh preview.
 			await deps.waitForFirstRunDefault?.();
 			const p = plan(preview.raw, migrateKey);
 			const cur = current();
