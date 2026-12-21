@@ -251,7 +251,68 @@ describe("I503: calls the close interrupted, after a rejoin", () => {
 	});
 });
 
+describe("I503 review: shapes the tab-close save produces", () => {
+	it("a transcript saved before the close's end landed: the running call shows no clock after the rejoin", async () => {
+		const first = setup();
+		act(() => first.result.current.enqueueUpdate(start("T1")));
+		at(T0 + 10 * SEC);
+		await feed(first, call("c1", { status: "in_progress" }));
+		const saved = first.result.current.messages; // the unmount flush: the teardown never commits
+		first.unmount();
+		at(T0 + 90 * SEC);
+		const tab = rejoin(saved);
+		const c1 = callOf(tab.result.current.messages, "c1");
+		expect(deriveToolRowTime(c1, "live")).toEqual({ kind: "none" });
+		expect(anchors(tab.result.current.messages)).toHaveLength(1);
+		at(T0 + 150 * SEC);
+		await feed(tab, callUpdate("c1", { status: "completed" }));
+		expect(callOf(tab.result.current.messages, "c1").endedAt).toBe(T0 + 150 * SEC);
+	});
+
+	it("a restored transcript that still carries reopened (saved mid-turn) drops it on restore", async () => {
+		const second = rejoin(await firstOpenWithCall());
+		const saved = second.result.current.messages; // saved while reopened
+		second.unmount();
+		expect(callOf(saved, "c1").reopened).toBe(true);
+		const tab = setup();
+		act(() => tab.result.current.setMessagesFromLocal(saved));
+		expect(callOf(tab.result.current.messages, "c1").reopened).toBeUndefined();
+		at(T0 + 120 * SEC);
+		await feed(tab, callUpdate("c1", { status: "completed" }));
+		const c1 = callOf(tab.result.current.messages, "c1");
+		expect(c1.endedAt).toBeUndefined();
+		expect(c1.interrupted).toBe(true);
+	});
+
+	it("a close while reopened, then a finish in the adopt queue before the third start, shows the status with no time", async () => {
+		const second = rejoin(await firstOpenWithCall());
+		at(T0 + 100 * SEC);
+		act(() => second.result.current.enqueueUpdate(teardown("T1")));
+		const saved = second.result.current.messages;
+		second.unmount();
+		const third = setup();
+		act(() => third.result.current.setMessagesFromLocal(saved));
+		at(T0 + 120 * SEC);
+		await feed(third, callUpdate("c1", { status: "completed" }));
+		act(() => third.result.current.enqueueUpdate(start("T1")));
+		const c1 = callOf(third.result.current.messages, "c1");
+		expect(c1.status).toBe("completed");
+		expect(c1.interrupted).toBeUndefined();
+		expect(c1.endedAt).toBeUndefined();
+		expect(deriveToolRowTime(c1, "live")).toEqual({ kind: "none" });
+	});
+});
+
 describe("I503: when the anchor is not reused", () => {
+	it("same tab: a kept user chunk after the anchor makes a later start write a new anchor", async () => {
+		const tab = setup();
+		act(() => tab.result.current.enqueueUpdate(start("T1")));
+		act(() => tab.result.current.enqueueUpdate(endTurn("T1")));
+		await feed(tab, { type: "user_message_chunk", sessionId: "B", text: "next" } as SessionUpdate);
+		act(() => tab.result.current.enqueueUpdate(start("T1")));
+		expect(anchors(tab.result.current.messages)).toHaveLength(2);
+	});
+
 	it("a user prompt after the anchor makes a later start write a new anchor", async () => {
 		const tab = setup();
 		act(() => tab.result.current.enqueueUpdate(start("T1")));
