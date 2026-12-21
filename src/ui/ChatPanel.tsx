@@ -817,6 +817,15 @@ export function attachSignalAtMount(
 	};
 }
 
+/** The panel's mount step: replay a missed attach signal to `deliver` (I518). */
+export function replayAttachAtMount(
+	client: Parameters<typeof attachSignalAtMount>[0],
+	deliver: (change: Extract<AttachChange, { attached: true }>) => void,
+): void {
+	const replay = attachSignalAtMount(client);
+	if (replay) deliver(replay);
+}
+
 /**
  * §2 Attach signal, tab side: apply capabilities, write the attach-in-place
  * "Stopped" row when the holder's own process had working helpers (§1), then
@@ -3626,8 +3635,7 @@ export function ChatPanel({
 			helperAttachChangeRef.current(change),
 		);
 		// A helper tab is attached before its panel mounts (§2 Opening).
-		const replay = attachSignalAtMount(acpClient);
-		if (replay) helperAttachChangeRef.current(replay);
+		replayAttachAtMount(acpClient, (change) => helperAttachChangeRef.current(change));
 		return unsubscribe;
 	}, [acpClient]);
 	// §2 Detaching: the row and the turn end are committed and the turn-end
