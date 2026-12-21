@@ -37,6 +37,13 @@ import { formatDuration } from "../utils/time-format";
 import { formatStampRange, formatStampTime } from "./TimeStamp";
 import { useTurnActivitySlice } from "./turn-activity-context";
 import { useHelperTitle } from "./helper-link-ports";
+import {
+	deriveSendTargetHint,
+	parseSendTargetHintKey,
+	readSendRefusalTarget,
+	sendTargetHintKey,
+} from "../resolvers/chat-id-mentions";
+import type { SavedSessionInfo } from "../types/session";
 // import { MarkdownRenderer } from "./shared/MarkdownRenderer";
 
 // Re-exported so existing importers (e.g. the I78 word-diff test) keep their
@@ -170,6 +177,10 @@ export interface HelperLinkPorts {
 	revealOrOpenSession?: (sessionId: string) => void;
 	/** I420 part 1 §4: a saved record exists, so `revealOrOpenSession` can open it. */
 	canOpenSession?: (sessionId: string) => boolean;
+	/** I512 §2: the saved chats, read only by a refused send's line. */
+	savedChats?: () => readonly SavedSessionInfo[];
+	/** I512 §2: a tab holds this session (a live chat with no record yet). */
+	isHeldByTab?: (sessionId: string) => boolean;
 }
 
 export const HelperLinkContext = React.createContext<HelperLinkPorts | null>(null);
@@ -211,6 +222,44 @@ function RunsInHelperLine({
 	return (
 		<div className="agent-client-tool-call-asked-by">
 			{`${answerWord(answer)} · ${t("chat.toolCall.runsInHelper", { title })}`}
+		</div>
+	);
+}
+
+/**
+ * I512 §2: under a send_message Kiro refused as not authorized, what Agent
+ * Console knows about the target. Mounted only for refusal rows, so only
+ * they read the saved records; follows record changes through a string
+ * snapshot (holder changes alone don't re-derive it).
+ */
+function SendTargetHintLine({
+	ports,
+	call,
+}: {
+	ports: HelperLinkPorts;
+	call: Extract<MessageContent, { type: "tool_call" }>;
+}) {
+	const savedChats = ports.savedChats;
+	const snapshot = React.useCallback(
+		() =>
+			savedChats
+				? sendTargetHintKey(deriveSendTargetHint(call, savedChats(), (id) => ports.isHeldByTab?.(id) ?? false))
+				: "none",
+		[savedChats, call, ports],
+	);
+	const key = React.useSyncExternalStore(ports.subscribe, snapshot, snapshot);
+	const hint = parseSendTargetHintKey(key);
+	if (hint.kind === "unknown") {
+		return <div className="agent-client-tool-call-target-hint">{t("chat.toolCall.targetUnknown")}</div>;
+	}
+	if (hint.kind !== "chat-id") return null;
+	const { title, sessionId } = hint;
+	return (
+		<div className="agent-client-tool-call-target-hint">
+			{title
+				? t("chat.toolCall.targetIsChatIdNamed", { title })
+				: t("chat.toolCall.targetIsChatId")}{" "}
+			<span className="agent-client-tool-call-target-hint-id">{sessionId}</span>
 		</div>
 	);
 }
@@ -266,6 +315,12 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	const helperLinkEl =
 		helperLinkId !== null && helperPorts ? (
 			<OpenHelperButton ports={helperPorts} helperId={helperLinkId} />
+		) : null;
+	// I512 §2: the cheap pre-check reads only this row; the line (and its
+	// records read) mounts for a refused send_message only.
+	const targetHintEl =
+		helperPorts?.savedChats && readSendRefusalTarget(content) !== null ? (
+			<SendTargetHintLine ports={helperPorts} call={content} />
 		) : null;
 	const askedByEl =
 		askedByAnswer !== null && content.askedBy && helperPorts ? (
@@ -440,6 +495,8 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 					summary
 				)}
 				{askedByEl}
+			{targetHintEl}
+				{targetHintEl}
 				<McpAuthBanner content={content} plugin={plugin} />
 			</>
 		);

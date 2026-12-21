@@ -1062,6 +1062,9 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.messages.helperUnasked_other":
 		"Kiro が確認なしでヘルパーを開始しました。作業中または開始中のヘルパーは {count} 件です。",
 	"chat.toolCall.runsInHelper": "ヘルパー {title} で実行",
+	"chat.toolCall.targetIsChatIdNamed": "これは {title} のチャット ID です。Kiro のセッションツールにはセッション ID が必要です:",
+	"chat.toolCall.targetIsChatId": "これはチャット ID です。Kiro のセッションツールにはセッション ID が必要です:",
+	"chat.toolCall.targetUnknown": "この保管庫に、この ID の保存済みチャットはありません。",
 	"chat.toolCall.answer.allowed": "許可済み",
 	"chat.toolCall.answer.alwaysAllowed": "常に許可",
 	"chat.toolCall.answer.denied": "拒否",

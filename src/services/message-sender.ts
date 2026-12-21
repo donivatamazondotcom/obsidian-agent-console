@@ -12,6 +12,7 @@
  * - Handle authentication errors with retry logic
  */
 
+import type { ChatIdMention } from "../resolvers/chat-id-mentions";
 import type { AcpClient } from "../acp/acp-client";
 import { getLogger } from "../utils/logger";
 import type {
@@ -475,6 +476,26 @@ export function buildHelperStatusBlock(
 	return `<obsidian_helper_status>\n${parts.join(" ")}\n</obsidian_helper_status>`;
 }
 
+/**
+ * I512 §1: the block that tells the agent the Kiro session ID of each chat
+ * the user named by chat ID. Titles lose `<` and `>` so one can't close the
+ * block. Null when there are none.
+ */
+export function buildChatIdBlock(mentions: readonly ChatIdMention[]): string | null {
+	if (mentions.length === 0) return null;
+	const parts = mentions.map((m) => {
+		const title = m.title.replace(/[<>]/g, "").trim();
+		const chat = title ? `${title} (chat ID ${m.chatId})` : `chat ID ${m.chatId}`;
+		return `${chat} is session ${m.sessionId}`;
+	});
+	return (
+		"<obsidian_chat_ids>\n" +
+		`Chat IDs in this message and the Kiro session each chat runs as: ${parts.join("; ")}. ` +
+		"Kiro's session tools, such as send_message, take the session ID.\n" +
+		"</obsidian_chat_ids>"
+	);
+}
+
 function isLeadingSystemOrCarryOver(block: PromptContent): boolean {
 	if (block.type !== "text") {
 		// A carry-over sent as an embedded resource (agent switch).
@@ -522,6 +543,7 @@ export function withHelperStatus(
 const SENDER_BLOCK_TAGS = [
 	"obsidian_system_instruction",
 	"obsidian_helper_status",
+	"obsidian_chat_ids",
 	"obsidian_mentioned_note",
 	"obsidian_opened_note",
 ] as const;

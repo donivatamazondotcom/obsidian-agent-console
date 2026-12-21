@@ -41,6 +41,7 @@ import type { ISettingsAccess } from "../services/settings-service";
 import type { ErrorInfo } from "../types/errors";
 import type { IMentionService } from "../utils/mention-parser";
 import {
+	buildChatIdBlock,
 	buildHelperStatusBlock,
 	preparePrompt,
 	sendPreparedPrompt,
@@ -48,7 +49,8 @@ import {
 	DEFAULT_MAX_SELECTION_LENGTH,
 } from "../services/message-sender";
 import type { HelperStatusPort } from "../services/helper-status-port";
-import { sendsHelperBlock } from "../services/session-helpers";
+import { sendsHelperBlock, sessionToolOn } from "../services/session-helpers";
+import type { ChatIdMentionPort } from "../resolvers/chat-id-mentions";
 import { extractErrorMessage } from "../utils/error-utils";
 import { classifyPromptError, type PromptErrorKind } from "../acp/load-error";
 import { Platform } from "obsidian";
@@ -252,6 +254,11 @@ export interface SendMessageOptions {
 	 * any engine-turn wait) and where to record that the block was sent.
 	 */
 	helperStatus?: HelperStatusPort;
+	/**
+	 * I512 §1: the saved chats the typed text names by chat ID, read at send
+	 * time, so the agent is told each one's Kiro session ID.
+	 */
+	chatIdMentions?: ChatIdMentionPort;
 }
 
 export interface UseAgentMessagesReturn {
@@ -1542,13 +1549,28 @@ export function useAgentMessages(
 					: null;
 			const helperStatusList = statusPort ? statusPort.list() : [];
 			const noReplyList = statusPort ? statusPort.noReplies() : [];
+			// I512 §1: name the Kiro session of each chat the user named by
+			// chat ID, for a chat with a Kiro session tool on (the only agent
+			// whose tools take session IDs). Inserted before the status block,
+			// so that block lands ahead of it.
+			const mentionPort =
+				options.chatIdMentions &&
+				!content.startsWith("/") &&
+				(sessionToolOn(session, "messaging") ||
+					sessionToolOn(session, "local") ||
+					sessionToolOn(session, "awareness"))
+					? options.chatIdMentions
+					: null;
+			const withChatIds = mentionPort
+				? withHelperStatus(prepared, buildChatIdBlock(mentionPort.find(content)))
+				: prepared;
 			const toSend =
 				helperStatusList.length > 0 || noReplyList.length > 0
 					? withHelperStatus(
-							prepared,
+							withChatIds,
 							buildHelperStatusBlock(helperStatusList, noReplyList),
 						)
-					: prepared;
+					: withChatIds;
 
 			// Chat Timestamps: stamped when it is actually sent, so a prompt
 			// queued while the agent connected gets its real send time.
