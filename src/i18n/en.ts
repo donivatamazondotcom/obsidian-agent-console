@@ -1234,7 +1234,7 @@ export const en = {
 	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",
 	"helperSessions.helperAsks": "Helper {title} wants to: {tool}",
 	"helperSessions.helperRequestMoved":
-		"Helper {title} asked to: {tool}. This request now waits in another chat's tab.",
+		"Helper {title} asked to: {tool}. This request moved to another chat's tab.",
 	"chat.toolCall.openHelper": "Open helper",
 	"chat.toolCall.openHelperNamed": "Open helper {title}",
 	"chat.toolCall.spawnTask": "Start a helper session with this task:",
