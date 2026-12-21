@@ -109,6 +109,7 @@ describe("I495 resolveImportedDefaultAgentId", () => {
 		available: ["claude-code-acp", "codex-acp", "kiro-cli", "opencode-acp", "my-llm"],
 		setupCompleted: true,
 		upstreamDefaultId: "claude-code-acp",
+		consoleDefaultId: "claude-code-acp",
 		translate: { opencode: "opencode-acp" },
 		sourceCustomIds: [] as string[],
 	};
@@ -140,8 +141,17 @@ describe("I495 resolveImportedDefaultAgentId", () => {
 			fromSource: false,
 		});
 		expect(
-			resolveImportedDefaultAgentId({ ...base, sourceId: "claude-code-acp", setupCompleted: false }),
+			resolveImportedDefaultAgentId({ ...base, sourceId: "claude-code-acp", setupCompleted: false, currentId: "claude-code-acp" }),
 		).toEqual({ id: "claude-code-acp", fromSource: true });
+	});
+
+	it("I498: before setup, upstream's own default doesn't replace a default changed in Agent Console", () => {
+		expect(
+			resolveImportedDefaultAgentId({ ...base, sourceId: "claude-code-acp", setupCompleted: false }),
+		).toEqual({ id: "kiro-cli", fromSource: false });
+		expect(
+			resolveImportedDefaultAgentId({ ...base, sourceId: "codex-acp", setupCompleted: false }),
+		).toEqual({ id: "codex-acp", fromSource: true });
 	});
 
 	it("an unavailable source id keeps the current default, or falls back to the first available", () => {

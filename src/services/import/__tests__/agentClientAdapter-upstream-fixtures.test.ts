@@ -389,15 +389,37 @@ describe("I495 default agent", () => {
 		expect(merged.defaultAgentId).toBe("kiro-cli");
 	});
 
-	it("on a first-run import upstream's default Claude Code is honored", async () => {
+	it("I498: on a first-run import upstream's default doesn't replace a default picked in Agent Console", async () => {
 		const fresh = withCurrent((s) => {
 			s.defaultAgentId = "kiro-cli";
 			s.hasCompletedSetup = false;
 		});
-		const { merged } = await setup(withDefault("claude-code-acp"), {
+		const { merged, slice } = await setup(withDefault("claude-code-acp"), {
 			current: fresh,
 		}).importAll();
-		expect(merged.defaultAgentId).toBe("claude-code-acp");
+		expect(merged.defaultAgentId).toBe("kiro-cli");
+		expect("defaultAgentId" in slice).toBe(false);
+	});
+
+	it("I498: on a first-run import over an untouched default, upstream's default is written", async () => {
+		const fresh = withCurrent((s) => {
+			s.hasCompletedSetup = false;
+		});
+		const { slice } = await setup(withDefault("claude-code-acp"), {
+			current: fresh,
+		}).importAll();
+		expect(slice.defaultAgentId).toBe("claude-code-acp");
+	});
+
+	it("I498: on a first-run import a source default other than upstream's still replaces a picked one", async () => {
+		const fresh = withCurrent((s) => {
+			s.defaultAgentId = "kiro-cli";
+			s.hasCompletedSetup = false;
+		});
+		const { merged } = await setup(withDefault("gemini-cli"), {
+			current: fresh,
+		}).importAll();
+		expect(merged.defaultAgentId).toBe("gemini-cli");
 	});
 
 	it("a current default that changes while the dialog is open is not overwritten", async () => {

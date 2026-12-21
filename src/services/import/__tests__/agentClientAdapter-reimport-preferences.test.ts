@@ -272,7 +272,7 @@ describe("I498 re-import, Agent Client 0.13.3 save", () => {
 		expect(merged.gemini.apiKeySecretId).toBe("my-gemini-key");
 		expect(merged.gemini.command).toBe("/usr/local/bin/gemini");
 		const gemini = preview.agents.find((a) => a.key === "gemini");
-		expect(gemini?.keyStatus).toBe("none");
+		expect(gemini?.keyStatus).toBe("kept");
 	});
 
 	it("a kept key link with nothing else changed leaves the agent out of the preview and untouched", async () => {
