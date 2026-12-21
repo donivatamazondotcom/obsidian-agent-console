@@ -495,7 +495,6 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 					summary
 				)}
 				{askedByEl}
-			{targetHintEl}
 				{targetHintEl}
 				<McpAuthBanner content={content} plugin={plugin} />
 			</>
@@ -576,6 +575,7 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 			</div>
 			{helperLinkEl}
 			{askedByEl}
+			{targetHintEl}
 
 			{/* Expanded body — aria-controls target */}
 			<div id={contentId} role="region" aria-label={t("chat.toolCall.contentRegion", { title: title || t("chat.toolCall.title") })}>

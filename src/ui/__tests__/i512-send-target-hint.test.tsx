@@ -6,7 +6,7 @@
  * never read the saved records. Spec: [[I512 fix plan – spec]].
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as React from "react";
 
 vi.mock("../shared/MarkdownRenderer", async () => {
@@ -113,8 +113,11 @@ function ports(records: () => SavedSessionInfo[], held = (_id: string) => false)
 	return { p, savedChats, fire: () => listeners.forEach((l) => l()) };
 }
 
-const hint = (c: HTMLElement) =>
-	c.querySelector(".agent-client-tool-call-target-hint")?.textContent ?? null;
+const hint = (c: HTMLElement) => {
+	const els = c.querySelectorAll(".agent-client-tool-call-target-hint");
+	expect(els.length).toBeLessThanOrEqual(1);
+	return els[0]?.textContent ?? null;
+};
 
 describe("the refused send's target line (I512 §2)", () => {
 	it("names the chat and its Kiro session ID for a chat ID", () => {
@@ -154,6 +157,16 @@ describe("the refused send's target line (I512 §2)", () => {
 			p,
 		);
 		expect(savedChats).not.toHaveBeenCalled();
+	});
+
+	it("keeps the line once the row is expanded", () => {
+		const { p } = ports(() => [rec({})]);
+		const { container } = renderRow(call(), p);
+		const summary = container.querySelector("button.agent-client-message-tool-call-summary");
+		expect(summary).not.toBeNull();
+		fireEvent.click(summary!);
+		expect(container.querySelector("button.agent-client-message-tool-call-summary")).toBeNull();
+		expect(hint(container)).toContain(SESS_B);
 	});
 
 	it("follows the record when it rebinds", () => {
