@@ -275,6 +275,20 @@ describe("I498 re-import, Agent Client 0.13.3 save", () => {
 		expect(gemini?.keyStatus).toBe("none");
 	});
 
+	it("a kept key link with nothing else changed leaves the agent out of the preview and untouched", async () => {
+		const current = userVault();
+		current.gemini.apiKeySecretId = "my-gemini-key";
+		const raw = fixture("agent-client-0.13.3.json");
+		const presets = raw.presetAgents as Record<string, Record<string, unknown>>;
+		presets["gemini-cli"] = { apiKeySecretId: presets["gemini-cli"].apiKeySecretId };
+		const { merged, preview, current: before } = await setup(raw, {
+			current,
+			secrets: { "my-gemini-key": "g-dummy" },
+		})();
+		expect(preview.agents.find((a) => a.key === "gemini")).toBeUndefined();
+		expect(merged.gemini).toEqual(before.gemini);
+	});
+
 	it("a source key id this keychain lacks still lands when the current link is broken or empty", async () => {
 		const current = userVault();
 		current.gemini.apiKeySecretId = "gone-key";

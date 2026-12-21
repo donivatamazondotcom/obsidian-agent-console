@@ -259,4 +259,28 @@ describe("I495 adapter probes", () => {
 		const errors = await adapterErrors("0.13.3", raw, copiesAtDefault, DEFAULT_SETTINGS);
 		expect(errors.some((e) => e.startsWith("0.13.3 (re-import): `debugMode`"))).toBe(true);
 	});
+
+	it("I498: an import that never carries a changed preference on re-import fails the probe runs", async () => {
+		const raw = fixture("agent-client-0.13.3.json");
+		const app = {
+			vault: { configDir: "c", adapter: { exists: async () => true, read: async () => JSON.stringify(raw) } },
+			secretStorage: { getSecret: () => null, setSecret: () => {}, listSecrets: () => [] },
+		} as unknown as App;
+		const real: RunImport = async (r, base) => {
+			const current = structuredClone(base ?? DEFAULT_SETTINGS);
+			const a = createAgentClientAdapter({
+				app: { ...app, vault: { ...app.vault, adapter: { exists: async () => true, read: async () => JSON.stringify(r) } } } as unknown as App,
+				migrateKey: (_d, _f, id) => id,
+				getCurrentSettings: () => current,
+			});
+			return { ...current, ...(await a.apply((await a.preview())!)) };
+		};
+		// On a set-up vault, keeps the current debugMode whatever the source says.
+		const neverCarries: RunImport = async (r, base) => {
+			const out = await real(r, base);
+			return base?.hasCompletedSetup ? { ...out, debugMode: base.debugMode } : out;
+		};
+		const errors = await adapterErrors("0.13.3", raw, neverCarries, DEFAULT_SETTINGS);
+		expect(errors.some((e) => e.startsWith("0.13.3 (probe debugMode=true) (re-import): `debugMode`"))).toBe(true);
+	});
 });
