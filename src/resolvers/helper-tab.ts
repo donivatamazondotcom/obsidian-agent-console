@@ -335,3 +335,60 @@ export function deriveAskedByAnswer(
 	if (kind === "reject_once" || kind === "reject_always") return "denied";
 	return null;
 }
+
+/**
+ * b4 §9: the one validator for a saved `spawnedBy`, run before the write
+ * and at the restore edge. A fresh object with exactly the three facts, or
+ * `undefined`. Absent is `undefined` with no call; anything else that isn't
+ * an object with a non-empty `tabId` and string `sessionId` (empty allowed:
+ * a parent with no session at link time) and `label` goes to `onInvalid`.
+ */
+export function parseSpawnedBy(
+	raw: unknown,
+	onInvalid: (raw: unknown) => void,
+): SpawnedBy | undefined {
+	if (raw === undefined) return undefined;
+	if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+		const v = raw as Record<string, unknown>;
+		if (
+			typeof v.tabId === "string" &&
+			v.tabId !== "" &&
+			typeof v.sessionId === "string" &&
+			typeof v.label === "string"
+		) {
+			return { tabId: v.tabId, sessionId: v.sessionId, label: v.label };
+		}
+	}
+	onInvalid(raw);
+	return undefined;
+}
+
+/**
+ * b4 §9: a restored marked tab is a detached helper tab, so its helper ID
+ * is seeded from the session it holds; the attach signal overwrites it.
+ */
+export function restoredHelperId(input: {
+	spawnedBy: SpawnedBy | null | undefined;
+	restoredSessionId: string | null | undefined;
+}): string | null {
+	if (!input.spawnedBy) return null;
+	return input.restoredSessionId ? input.restoredSessionId : null;
+}
+
+/**
+ * b4 §9 Hard reload (Decision 27): the reload wrapper's entry. An attached
+ * tab refuses a hard reload and re-adopts on a soft one (b3); a hard reload
+ * in a helper tab that isn't attached opens a new tab (D6); everything else
+ * runs as before.
+ */
+export type ReloadEntry = "refuse" | "readopt" | "open_new_tab" | "continue";
+
+export function decideReloadEntry(input: {
+	hard: boolean;
+	attached: boolean;
+	helperTab: boolean;
+}): ReloadEntry {
+	if (input.attached) return input.hard ? "refuse" : "readopt";
+	if (input.hard && input.helperTab) return "open_new_tab";
+	return "continue";
+}

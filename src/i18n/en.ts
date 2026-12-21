@@ -1336,6 +1336,8 @@ export const en = {
 	"chat.helperSessions.actionHardReload": "Hard reload",
 	"chat.helperSessions.hardReloadUnavailable":
 		"Hard reload isn't available in a helper tab while its parent tab runs it.",
+	"chat.helperSessions.hardReloadOpensNewTab":
+		"In a helper tab, Shift-click opens a new tab instead.",
 	"chat.helperSessions.forkUnavailable":
 		"Fork session into a new tab – not available in a helper tab while its parent tab runs it.",
 	"notices.hardReloadHelperTab":

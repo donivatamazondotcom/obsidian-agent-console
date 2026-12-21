@@ -751,6 +751,9 @@ export function useChatActions(
 				if (helperId) helper.adoptNow(helperId);
 				return;
 			}
+			// b4 Decision 27, defensive: a hard reload never clears a helper
+			// tab that isn't attached; ChatPanel's wrapper opens the new tab.
+			if (hard && helper?.isHelperTab()) return;
 			// §2 epoch guard: stop when the tab gets attached (or detached)
 			// while this reload waits.
 			const guard = helper ? makeEpochGuard(helper) : null;

@@ -68,6 +68,7 @@ import type {
 import type { ChatMessage } from "../types/chat";
 import { parseSessionEngine } from "../resolvers/session-engine";
 import { persistUnseen } from "../resolvers/tab-unseen";
+import { parseSpawnedBy } from "../resolvers/helper-tab";
 import { getLogger } from "../utils/logger";
 import type { ContextNote } from "../types/context";
 
@@ -291,6 +292,11 @@ function buildPerLeafState(
 			// I269: the record this tab writes to, next to its session id.
 			const recordId = getRecordId(tab.tabId);
 			if (recordId) base.recordId = recordId;
+			// b4 §9: a helper tab's mark, validated at the write edge.
+			const spawnedBy = parseSpawnedBy(tab.spawnedBy, (bad) =>
+				getLogger().warn("[TabPersistence] Dropped invalid spawnedBy:", bad),
+			);
+			if (spawnedBy) base.spawnedBy = spawnedBy;
 		}
 		return base;
 	});
@@ -299,6 +305,12 @@ function buildPerLeafState(
 		tabs: persistedTabs,
 		activeTabId,
 	};
+}
+
+/** b4 §9: a mark set or cleared in place saves the tab state. */
+function spawnedBySignature(spawnedBy: TabInfo["spawnedBy"]): string {
+	if (!spawnedBy) return "";
+	return JSON.stringify([spawnedBy.tabId, spawnedBy.sessionId, spawnedBy.label]);
 }
 
 // ============================================================================
@@ -482,7 +494,7 @@ export function useTabPersistence(
 			tabs
 				.map(
 					(t) =>
-						`${t.tabId}::${t.agentId}::${t.label}::${t.labelIsCustom === true}::${t.labelIsDefault === true}`,
+						`${t.tabId}::${t.agentId}::${t.label}::${t.labelIsCustom === true}::${t.labelIsDefault === true}::${spawnedBySignature(t.spawnedBy)}`,
 				)
 				.join("||") +
 			"|active=" +

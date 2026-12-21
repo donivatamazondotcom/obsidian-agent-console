@@ -72,7 +72,8 @@ export interface TabInfo {
 	createdAt: Date;
 	/**
 	 * Set on a helper tab: the parent tab it was started by, at link time
-	 * ([[Agent-Spawned Sessions]] §2 Marking). Runtime only in b2; b4 saves it.
+	 * ([[Agent-Spawned Sessions]] §2 Marking). Saved per tab since b4 (§9),
+	 * as `PersistedTabInfo.spawnedBy`.
 	 */
 	spawnedBy?: SpawnedBy;
 }
@@ -172,6 +173,14 @@ export interface PersistedTabInfo {
 	 * See [[Persist Unread Tab Mark Across Reload]].
 	 */
 	unseen?: "done" | "stopped";
+	/**
+	 * A helper tab's parent at link time ([[Agent-Spawned Sessions]] §9,
+	 * b4). Written only next to a saved `sessionId`, through
+	 * `parseSpawnedBy`; read at the restore edge through the same parser
+	 * (absent → ordinary tab). Not part of the leaf validators, so a bad
+	 * value drops only the mark, never the tab set.
+	 */
+	spawnedBy?: SpawnedBy;
 }
 
 /**
