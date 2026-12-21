@@ -2397,7 +2397,8 @@ button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by
 
 button.agent-client-message-tool-call-summary + .agent-client-tool-call-target-hint,
 .agent-client-tool-call-row + .agent-client-tool-call-target-hint,
-.agent-client-tool-call-asked-by + .agent-client-tool-call-target-hint {
+button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by + .agent-client-tool-call-target-hint,
+.agent-client-tool-call-row + .agent-client-tool-call-asked-by + .agent-client-tool-call-target-hint {
 	margin-top: -10px;
 	margin-bottom: 12px;
 }
