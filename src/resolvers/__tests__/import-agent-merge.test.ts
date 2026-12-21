@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+	carryImportedPreference,
+	keepCurrentKeyLink,
 	mergeImportedAgent,
 	mergeImportedCustomAgents,
 	resolveImportedDefaultAgentId,
@@ -150,5 +152,54 @@ describe("I495 resolveImportedDefaultAgentId", () => {
 		expect(
 			resolveImportedDefaultAgentId({ ...base, sourceId: "mistral-vibe", currentId: "gone" }),
 		).toEqual({ id: "claude-code-acp", fromSource: false });
+	});
+});
+
+describe("I498 carryImportedPreference", () => {
+	const all = [false, true];
+	it("follows the rule table on every input combination", () => {
+		for (const present of all)
+			for (const valid of all)
+				for (const atUpstreamDefault of all)
+					for (const setupCompleted of all)
+						for (const currentAtConsoleDefault of all) {
+							const input = { present, valid, atUpstreamDefault, setupCompleted, currentAtConsoleDefault };
+							let expected: boolean;
+							if (!present || !valid) expected = false;
+							else if (!atUpstreamDefault) expected = true;
+							else expected = !setupCompleted && currentAtConsoleDefault;
+							expect(carryImportedPreference(input), JSON.stringify(input)).toBe(expected);
+						}
+	});
+
+	it("re-import: a source value at its own default is not written", () => {
+		expect(
+			carryImportedPreference({ present: true, valid: true, atUpstreamDefault: true, setupCompleted: true, currentAtConsoleDefault: true }),
+		).toBe(false);
+	});
+
+	it("first import: an at-default value lands over an untouched value, not over a changed one", () => {
+		const base = { present: true, valid: true, atUpstreamDefault: true, setupCompleted: false };
+		expect(carryImportedPreference({ ...base, currentAtConsoleDefault: true })).toBe(true);
+		expect(carryImportedPreference({ ...base, currentAtConsoleDefault: false })).toBe(false);
+	});
+
+	it("a missing or invalid value is never written, even when changed", () => {
+		const base = { atUpstreamDefault: false, setupCompleted: false, currentAtConsoleDefault: true };
+		expect(carryImportedPreference({ ...base, present: false, valid: true })).toBe(false);
+		expect(carryImportedPreference({ ...base, present: true, valid: false })).toBe(false);
+	});
+});
+
+describe("I498 keepCurrentKeyLink", () => {
+	it("keeps a working current link when the source id is missing from the keychain", () => {
+		expect(keepCurrentKeyLink({ sourceId: "a", sourceInKeychain: false, currentId: "b", currentInKeychain: true })).toBe(true);
+	});
+
+	it("lets the source id land otherwise", () => {
+		expect(keepCurrentKeyLink({ sourceId: "a", sourceInKeychain: true, currentId: "b", currentInKeychain: true })).toBe(false);
+		expect(keepCurrentKeyLink({ sourceId: "a", sourceInKeychain: false, currentId: "", currentInKeychain: false })).toBe(false);
+		expect(keepCurrentKeyLink({ sourceId: "a", sourceInKeychain: false, currentId: "b", currentInKeychain: false })).toBe(false);
+		expect(keepCurrentKeyLink({ sourceId: "", sourceInKeychain: false, currentId: "b", currentInKeychain: true })).toBe(false);
 	});
 });

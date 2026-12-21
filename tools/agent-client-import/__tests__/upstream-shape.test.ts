@@ -9,7 +9,10 @@ import {
 	upstreamShapeErrors,
 } from "../upstream-shape";
 import { adapterErrors, type RunImport } from "../adapter-assertions";
+import type { App } from "obsidian";
+import { createAgentClientAdapter } from "../../../src/services/import/agentClientAdapter";
 import { DEFAULT_SETTINGS } from "../../../src/services/settings-normalizer";
+import { MAPPED_PATHS } from "../../../src/services/import/agentClientShape";
 import type { AgentClientPluginSettings } from "../../../src/plugin";
 
 const fixture = (name: string) =>
@@ -156,6 +159,64 @@ describe("I495 upstream source cross-check", () => {
 	});
 });
 
+/**
+ * I498: a sample upstream plugin.ts that types every mapped path and gives
+ * each the literal default agentClientShape.ts pins (or an override).
+ */
+function fullShape(override: Record<string, string> = {}) {
+	const leaf = (v: unknown) => (v === undefined ? "undefined" : JSON.stringify(v));
+	const top: string[] = [];
+	const nested: Record<string, string[]> = {};
+	const types: string[] = [];
+	const nestedTypes: Record<string, string[]> = {};
+	for (const m of MAPPED_PATHS) {
+		const [head, sub] = m.path.split(".");
+		const text = m.path in override ? override[m.path] : leaf(m.upstreamDefault);
+		if (sub === undefined) {
+			types.push(`${head}: unknown;`);
+			if (text !== "OMIT") top.push(`${head}: ${m.path === "defaultAgentId" ? "PRESET_AGENTS[0].presetId" : text},`);
+		} else {
+			(nestedTypes[head] ??= []).push(`${sub}: unknown;`);
+			if (text !== "OMIT") (nested[head] ??= []).push(`${sub}: ${text},`);
+		}
+	}
+	for (const [head, t] of Object.entries(nestedTypes)) types.push(`${head}: { ${t.join(" ")} };`);
+	for (const [head, v] of Object.entries(nested)) top.push(`${head}: { ${v.join(" ")} },`);
+	return extractUpstreamShape({
+		pluginTs: `export interface AgentClientPluginSettings { presetAgents: unknown; customAgents: unknown; ${types.join(" ")} }
+const DEFAULT_SETTINGS: AgentClientPluginSettings = { ${top.join(" ")} };`,
+		agentTs: AGENT_TS,
+		presetAgentsTs: PRESETS_TS(CLAUDE, `"--experimental-acp"`),
+	});
+}
+
+describe("I498 upstream preference defaults cross-check", () => {
+	it("passes when upstream's literal defaults match the pinned ones", () => {
+		const s = fullShape();
+		expect(s.mappedDefaults["exportSettings.defaultFolder"]).toEqual({ readable: true, value: "Agent Client" });
+		expect(s.mappedDefaults["displaySettings.fontSize"]).toEqual({ readable: true, value: null });
+		expect(s.mappedDefaults.windowsWslDistribution).toEqual({ readable: true, value: undefined });
+		expect(upstreamShapeErrors(s, DEFAULT_SETTINGS)).toEqual([]);
+	});
+
+	it("fails when upstream changes a default", () => {
+		expect(upstreamShapeErrors(fullShape({ "exportSettings.frontmatterTag": `"ac"` }), DEFAULT_SETTINGS)).toEqual([
+			"mapped key `exportSettings.frontmatterTag`: upstream default is \"ac\", but agentClientShape.ts pins \"agent-client\"; update upstreamDefault (the re-import rule depends on it)",
+		]);
+		expect(upstreamShapeErrors(fullShape({ windowsWslDistribution: `"Ubuntu"` }), DEFAULT_SETTINGS)).toEqual([
+			"mapped key `windowsWslDistribution`: upstream default is \"Ubuntu\", but agentClientShape.ts pins undefined; update upstreamDefault (the re-import rule depends on it)",
+		]);
+	});
+
+	it("fails when a default is missing or isn't a plain literal", () => {
+		const errors = upstreamShapeErrors(fullShape({ nodePath: "OMIT", debugMode: "isDev()" }), DEFAULT_SETTINGS);
+		expect(errors).toEqual([
+			"mapped key `debugMode`: could not read a literal default from upstream DEFAULT_SETTINGS; check upstreamDefault in agentClientShape.ts by hand",
+			"mapped key `nodePath`: could not read a literal default from upstream DEFAULT_SETTINGS; check upstreamDefault in agentClientShape.ts by hand",
+		]);
+	});
+});
+
 describe("I495 tags", () => {
 	it("latest stable skips pre-releases and sorts numerically", () => {
 		expect(latestStableTag(["0.9.4", "0.13.3", "0.13.10-preview.1", "0.13.10", "frc"])).toBe("0.13.10");
@@ -176,5 +237,26 @@ describe("I495 adapter probes", () => {
 			}) as unknown as AgentClientPluginSettings;
 		const errors = await adapterErrors("0.13.3", raw, broken, DEFAULT_SETTINGS);
 		expect(errors.some((e) => e.includes("(probe debugMode=true)"))).toBe(true);
+	});
+
+	it("I498: an import that copies a preference left at upstream's default over a set-up vault fails the re-import check", async () => {
+		const raw = fixture("agent-client-0.13.3.json");
+		const real: RunImport = async (r, base) => {
+			const app = {
+				vault: { configDir: "c", adapter: { exists: async () => true, read: async () => JSON.stringify(r) } },
+				secretStorage: { getSecret: () => null, setSecret: () => {}, listSecrets: () => [] },
+			} as unknown as App;
+			const current = structuredClone(base ?? DEFAULT_SETTINGS);
+			const adapter = createAgentClientAdapter({ app, migrateKey: (_d, _f, id) => id, getCurrentSettings: () => current });
+			return { ...current, ...(await adapter.apply((await adapter.preview())!)) };
+		};
+		expect((await adapterErrors("0.13.3", raw, real, DEFAULT_SETTINGS)).filter((e) => e.includes("re-import"))).toEqual([]);
+		// The pre-I498 behavior: debugMode copied as the source has it, whatever it is.
+		const copiesAtDefault: RunImport = async (r, base) => ({
+			...(await real(r, base)),
+			debugMode: r.debugMode === true,
+		});
+		const errors = await adapterErrors("0.13.3", raw, copiesAtDefault, DEFAULT_SETTINGS);
+		expect(errors.some((e) => e.startsWith("0.13.3 (re-import): `debugMode`"))).toBe(true);
 	});
 });

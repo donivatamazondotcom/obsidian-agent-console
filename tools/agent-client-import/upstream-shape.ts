@@ -139,6 +139,12 @@ export interface UpstreamShape {
 	presets: UpstreamPreset[];
 	/** Source text of `DEFAULT_SETTINGS.defaultAgentId`. */
 	defaultAgentIdExpr: string | null;
+	/**
+	 * I498: upstream's `DEFAULT_SETTINGS` literal for each mapped preference
+	 * path (not `defaultAgentId`). `readable: false` when the property is
+	 * missing or not a plain literal.
+	 */
+	mappedDefaults: Record<string, { readable: true; value: unknown } | { readable: false }>;
 }
 
 function propName(name: ts.PropertyName): string {
@@ -194,6 +200,34 @@ function unwrap(e: ts.Expression): ts.Expression {
 	return cur;
 }
 
+/** A plain literal's value, or `{ readable: false }`. */
+function literalValue(e: ts.Expression): { readable: true; value: unknown } | { readable: false } {
+	const x = unwrap(e);
+	if (ts.isStringLiteral(x) || ts.isNoSubstitutionTemplateLiteral(x)) return { readable: true, value: x.text };
+	if (ts.isNumericLiteral(x)) return { readable: true, value: Number(x.text) };
+	if (ts.isPrefixUnaryExpression(x) && x.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(x.operand)) {
+		return { readable: true, value: -Number(x.operand.text) };
+	}
+	if (x.kind === ts.SyntaxKind.TrueKeyword) return { readable: true, value: true };
+	if (x.kind === ts.SyntaxKind.FalseKeyword) return { readable: true, value: false };
+	if (x.kind === ts.SyntaxKind.NullKeyword) return { readable: true, value: null };
+	if (ts.isIdentifier(x) && x.text === "undefined") return { readable: true, value: undefined };
+	return { readable: false };
+}
+
+/** The literal at a dotted path inside an object literal. */
+function literalAt(o: ts.Expression | null, path: string): { readable: true; value: unknown } | { readable: false } {
+	let cur: ts.Expression | null = o;
+	for (const key of path.split(".")) {
+		if (!cur || !ts.isObjectLiteralExpression(unwrap(cur))) return { readable: false };
+		const prop = (unwrap(cur) as ts.ObjectLiteralExpression).properties.find(
+			(p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propName(p.name) === key,
+		);
+		cur = prop ? prop.initializer : null;
+	}
+	return cur ? literalValue(cur) : { readable: false };
+}
+
 /** Parse upstream's settings shape from the three source files at a tag. */
 export function extractUpstreamShape(src: {
 	pluginTs: string;
@@ -244,6 +278,11 @@ export function extractUpstreamShape(src: {
 		);
 		defaultAgentIdExpr = prop ? prop.initializer.getText() : null;
 	}
+	const mappedDefaults: UpstreamShape["mappedDefaults"] = {};
+	for (const m of MAPPED_PATHS) {
+		if (m.path === "defaultAgentId") continue;
+		mappedDefaults[m.path] = literalAt(defaults, m.path);
+	}
 
 	return {
 		settingsPaths: settings ? leafPaths(settings, "") : [],
@@ -251,6 +290,7 @@ export function extractUpstreamShape(src: {
 		customAgentFields: fields(base),
 		presets,
 		defaultAgentIdExpr,
+		mappedDefaults,
 	};
 }
 
@@ -287,6 +327,20 @@ export function upstreamShapeErrors(
 	for (const m of MAPPED_PATHS) {
 		if (!typed.has(m.path)) {
 			errors.push(`mapped key \`${m.path}\` no longer exists upstream (moved or removed)`);
+			continue;
+		}
+		if (m.path === "defaultAgentId") continue;
+		// I498: the re-import skips a value equal to upstream's default, so the
+		// pinned default must match upstream's.
+		const d = shape.mappedDefaults[m.path];
+		if (!d || !d.readable) {
+			errors.push(
+				`mapped key \`${m.path}\`: could not read a literal default from upstream DEFAULT_SETTINGS; check upstreamDefault in agentClientShape.ts by hand`,
+			);
+		} else if (JSON.stringify(d.value) !== JSON.stringify(m.upstreamDefault) || (d.value === undefined) !== (m.upstreamDefault === undefined)) {
+			errors.push(
+				`mapped key \`${m.path}\`: upstream default is ${d.value === undefined ? "undefined" : JSON.stringify(d.value)}, but agentClientShape.ts pins ${m.upstreamDefault === undefined ? "undefined" : JSON.stringify(m.upstreamDefault)}; update upstreamDefault (the re-import rule depends on it)`,
+			);
 		}
 	}
 	for (const f of shape.presetEntryFields) {
