@@ -86,6 +86,7 @@ function renderRow(content: MessageContent, ports: HelperLinkPorts) {
 				lastTurnEnd={null}
 				messages={[msg(content)]}
 				isSending={false}
+				isUserSending={false}
 				lazyState="ready"
 				isRestoringSession={false}
 				agentLabel="Kiro"

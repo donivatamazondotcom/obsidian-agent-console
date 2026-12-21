@@ -86,6 +86,7 @@ describe("MessageList shows the MCP failure note", () => {
 				lastTurnEnd={null}
 				messages={[]}
 				isSending={false}
+				isUserSending={false}
 				lazyState="ready"
 				isRestoringSession={false}
 				agentLabel="Kiro CLI"

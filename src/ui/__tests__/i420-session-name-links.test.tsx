@@ -59,6 +59,7 @@ function renderRows(messages: ChatMessage[], ports: HelperLinkPorts) {
 				lastTurnEnd={null}
 				messages={messages}
 				isSending={false}
+				isUserSending={false}
 				lazyState="ready"
 				isRestoringSession={false}
 				agentLabel="Kiro"

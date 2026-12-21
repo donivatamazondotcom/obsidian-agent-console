@@ -94,6 +94,7 @@ function show(messages: ChatMessage[]) {
 			lastTurnEnd={null}
 			messages={messages}
 			isSending={false}
+			isUserSending={false}
 			lazyState="ready"
 			isRestoringSession={false}
 			agentLabel="Kiro"
@@ -295,6 +296,7 @@ describe("ages on hover", () => {
 				lastTurnEnd={null}
 				messages={[p, r]}
 				isSending={false}
+				isUserSending={false}
 				lazyState="ready"
 				isRestoringSession={false}
 				agentLabel="Kiro"
@@ -455,6 +457,7 @@ describe("code review round 1 cases", () => {
 		const props = {
 			messages: [p],
 			isSending: false,
+			isUserSending: false,
 			lazyState: "ready" as const,
 			isRestoringSession: false,
 			agentLabel: "Kiro",

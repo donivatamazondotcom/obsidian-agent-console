@@ -154,6 +154,12 @@ export interface MessageListProps {
 	/** Whether a message is currently being sent */
 	isSending: boolean;
 	/**
+	 * I521: the user's own prompt is in flight (`promptSending`), unlike
+	 * `isSending`, which is also true while a turn the engine started runs.
+	 * Only this one scrolls a scrolled-up list to the bottom.
+	 */
+	isUserSending: boolean;
+	/**
 	 * The latest turn end (useAgentMessages). Read only when `isSending` goes
 	 * false, to pick the working face's exit ([[Agent Console Working Face]]).
 	 */
@@ -278,6 +284,7 @@ export interface MessageListProps {
 export function MessageList({
 	messages,
 	isSending,
+	isUserSending,
 	lastTurnEnd,
 	lazyState,
 	isRestoringSession,
@@ -303,7 +310,7 @@ export function MessageList({
 	// Auto-scroll (single owner)
 	// ============================================================
 	const { scrollRef, contentRef, isAtBottom, scrollToBottom, jumpToElement, isPinned } =
-		useAutoScrollPin({ isActive, isSending, view });
+		useAutoScrollPin({ isActive, isUserSending, view });
 	// I422 §1: a folded notify row opened while pinned holds its header in
 	// view. Both functions are stable, so the value never changes.
 	const notifyScrollPorts = useMemo<NotifyRowScrollPorts>(

@@ -91,6 +91,7 @@ function list(messages: ChatMessage[]) {
 			lastTurnEnd={null}
 			messages={messages}
 			isSending={true}
+			isUserSending={true}
 			lazyState="ready"
 			isRestoringSession={false}
 			agentLabel="Kiro"

@@ -74,11 +74,13 @@ export interface UseAutoScrollPinParams {
 	isActive: boolean;
 
 	/**
-	 * Whether a message is currently being sent (user just submitted).
-	 * The hook's first scroll after this flips true uses smooth behavior
-	 * for the user-sent path.
+	 * Whether the user's own prompt is in flight (`promptSending`). When it
+	 * flips true the hook re-pins and smooth-scrolls to the bottom:
+	 * the user just sent. I521: never pass the combined busy signal here.
+	 * A turn the engine starts (a helper's message waking the chat) is
+	 * busy but not a send, and must not move a scrolled-up reader.
 	 */
-	isSending: boolean;
+	isUserSending: boolean;
 
 	/**
 	 * ChatView host for Obsidian-managed event registration. Listeners

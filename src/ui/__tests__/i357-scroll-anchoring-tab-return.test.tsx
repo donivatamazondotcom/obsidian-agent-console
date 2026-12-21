@@ -88,6 +88,7 @@ function list(isActive: boolean) {
 			lastTurnEnd={null}
 			messages={messages}
 			isSending={false}
+			isUserSending={false}
 			lazyState="ready"
 			isRestoringSession={false}
 			agentLabel="Claude"

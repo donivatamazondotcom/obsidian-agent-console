@@ -43,6 +43,7 @@ function emptyStateFor(lazyState: "error" | "connecting" | "idle"): string {
 			lastTurnEnd={null}
 			messages={[]}
 			isSending={false}
+			isUserSending={false}
 			lazyState={lazyState}
 			isRestoringSession={false}
 			agentLabel="Kiro CLI"

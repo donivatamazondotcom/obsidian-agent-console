@@ -62,6 +62,7 @@ function renderList(messages: ChatMessage[], isSending: boolean) {
 		<MessageList
 			messages={messages}
 			isSending={isSending}
+			isUserSending={isSending}
 			lastTurnEnd={null}
 			lazyState="ready"
 			isRestoringSession={false}

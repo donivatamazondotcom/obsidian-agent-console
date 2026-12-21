@@ -137,6 +137,7 @@ function makePlugin(): AgentClientPlugin {
 
 const baseProps = {
 	isSending: false,
+	isUserSending: false,
 	lazyState: "ready" as const,
 	isRestoringSession: false,
 	agentLabel: "Test Agent",
@@ -395,6 +396,7 @@ describe("MessageList — I-S10 round-4 contract (no in-component deferral; acti
 				// Force MessageList to re-render via an unrelated prop
 				// change. isSending doesn't reach MessageBubble's props.
 				isSending={true}
+				isUserSending={true}
 			/>,
 		);
 
