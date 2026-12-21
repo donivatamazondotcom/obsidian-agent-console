@@ -123,6 +123,7 @@ function harness() {
 				lastTurnEnd={null}
 				messages={[ROW]}
 				isSending={false}
+				isUserSending={false}
 				lazyState="ready"
 				isRestoringSession={false}
 				agentLabel="Kiro"

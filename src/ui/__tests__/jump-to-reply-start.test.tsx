@@ -216,6 +216,7 @@ function List(props: Partial<MessageListProps>) {
 			lastTurnEnd={null}
 			messages={MESSAGES}
 			isSending={false}
+			isUserSending={false}
 			lazyState="ready"
 			isRestoringSession={false}
 			agentLabel="Kiro"
@@ -546,7 +547,7 @@ describe("Jump to latest pill: focus when it disappears (I358)", () => {
 		attachGeometry(container);
 		const pill = showDownPill(container);
 		pill.focus();
-		rerender(<InView isSending />);
+		rerender(<InView isSending isUserSending />);
 		expect(downPill(container)).toBeNull();
 		await flushFrame();
 		expect(document.activeElement).toBe(container.querySelector(COMPOSER));

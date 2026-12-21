@@ -105,6 +105,7 @@ function renderRow(text: string, caller: string | null = SENDER, label = LABEL) 
 			lastTurnEnd={null}
 			messages={[notify(text, caller, label)]}
 			isSending={false}
+			isUserSending={false}
 			lazyState="ready"
 			isRestoringSession={false}
 			agentLabel="Kiro"

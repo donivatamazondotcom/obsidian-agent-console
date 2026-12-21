@@ -178,6 +178,7 @@ function renderEmpty(lazy: {
 			lastTurnEnd={null}
 			messages={[]}
 			isSending={false}
+			isUserSending={false}
 			lazyState={lazy.state as "error"}
 			isRestoringSession={false}
 			agentLabel="Claude Code"

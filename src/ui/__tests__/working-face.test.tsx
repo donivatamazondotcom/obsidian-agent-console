@@ -61,6 +61,7 @@ function show(isSending: boolean, lastTurnEnd: TurnEnd | null) {
 			<MessageList
 				messages={MSGS}
 				isSending={s}
+				isUserSending={s}
 				lastTurnEnd={t}
 				lazyState="ready"
 				isRestoringSession={false}

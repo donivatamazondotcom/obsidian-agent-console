@@ -69,6 +69,7 @@ function renderList(
 			lastTurnEnd={null}
 			messages={messages}
 			isSending={false}
+			isUserSending={false}
 			lazyState="ready"
 			isRestoringSession={false}
 			agentLabel="Team Agent"
@@ -154,6 +155,7 @@ describe("I302 update tip in the chat", () => {
 					lastTurnEnd={null}
 					messages={[]}
 					isSending={false}
+					isUserSending={false}
 					lazyState="ready"
 					isRestoringSession={false}
 					agentLabel="Team Agent"

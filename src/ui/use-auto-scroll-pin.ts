@@ -270,7 +270,7 @@ function findRowById(contentEl: HTMLElement, id: string): HTMLElement | null {
 export function useAutoScrollPin(
 	params: UseAutoScrollPinParams,
 ): UseAutoScrollPinResult {
-	const { isActive, isSending } = params;
+	const { isActive, isUserSending } = params;
 
 	// Public state — drives pill visibility and re-render of the consumer.
 	const [isAtBottom, setIsAtBottomState] = useState(true);
@@ -284,7 +284,7 @@ export function useAutoScrollPin(
 	const contentObserverRef = useRef<ResizeObserver | null>(null);
 	const composerObserverRef = useRef<ResizeObserver | null>(null);
 	const lastIsActiveRef = useRef(isActive);
-	const lastIsSendingRef = useRef(isSending);
+	const lastIsUserSendingRef = useRef(isUserSending);
 	/**
 	 * Set to true immediately before the hook writes scrollTop itself
 	 * (via setScrollTopInstant). Consumed and reset by the next
@@ -1196,15 +1196,17 @@ export function useAutoScrollPin(
 	}, [isActive]);
 
 	// ------------------------------------------------------------------------
-	// isSending false → true: user just submitted; smooth-scroll to bottom
+	// isUserSending false → true: the user just submitted; smooth-scroll to
+	// the bottom. I521: an engine-started turn is not a send, so it never
+	// reaches this edge and a scrolled-up reader keeps their place.
 	// ------------------------------------------------------------------------
 	useEffect(() => {
-		const previous = lastIsSendingRef.current;
-		lastIsSendingRef.current = isSending;
-		if (previous || !isSending) return; // only react to false → true
+		const previous = lastIsUserSendingRef.current;
+		lastIsUserSendingRef.current = isUserSending;
+		if (previous || !isUserSending) return; // only react to false → true
 		setEscapedFromLock(false);
 		scrollToBottom({ behavior: "smooth" });
-	}, [isSending, scrollToBottom, setEscapedFromLock]);
+	}, [isUserSending, scrollToBottom, setEscapedFromLock]);
 
 	// ------------------------------------------------------------------------
 	// I149: re-anchor to the bottom when the composer grows. The messages

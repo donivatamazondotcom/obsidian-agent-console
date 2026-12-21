@@ -28,7 +28,7 @@
  *     (per spec Decision #21 Finding 1)
  *   ✓ scroll-behavior: auto override on programmatic writes (Decision #22)
  *   ✓ isActive false → true with prior pin → re-anchor; without pin → preserve
- *   ✓ isSending false → true → smooth-scroll to bottom
+ *   ✓ isUserSending false → true → smooth-scroll to bottom
  *   ✓ scrollToBottom({ behavior: "smooth" | "auto" }) inline-style behavior
  *   ✓ Same-value bail on isAtBottom (streaming chunks don't re-render)
  *   ✓ Cleanup on unmount (ResizeObservers disconnected, listeners removed)
@@ -207,13 +207,13 @@ interface HarnessHandle {
 
 function Harness(props: {
 	isActive: boolean;
-	isSending: boolean;
+	isUserSending: boolean;
 	view: IChatViewHost;
 	onMount: (handle: HarnessHandle) => void;
 }) {
 	const result = useAutoScrollPin({
 		isActive: props.isActive,
-		isSending: props.isSending,
+		isUserSending: props.isUserSending,
 		view: props.view,
 	});
 	const scrollDivRef = React.useRef<HTMLDivElement | null>(null);
@@ -450,7 +450,7 @@ describe("useAutoScrollPin — initial state", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -467,7 +467,7 @@ describe("useAutoScrollPin — initial state", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -497,7 +497,7 @@ describe("useAutoScrollPin — wheel-up escape (T107, Decision #16)", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -536,7 +536,7 @@ describe("useAutoScrollPin — wheel-up escape (T107, Decision #16)", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -593,7 +593,7 @@ describe("useAutoScrollPin — touch escape (Decision #21 Finding 2)", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -650,7 +650,7 @@ describe("useAutoScrollPin — scroll-back-to-bottom re-pin (Finding 3)", () => 
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -718,7 +718,7 @@ describe("useAutoScrollPin — content-grow auto-anchor (closes I-S1 architectur
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -823,7 +823,7 @@ describe("useAutoScrollPin — content-grow auto-anchor (closes I-S1 architectur
 			render(
 				React.createElement(Harness, {
 					isActive: true,
-					isSending: false,
+					isUserSending: false,
 					view: makeView(),
 					onMount: (h) => {
 						handle = h;
@@ -851,7 +851,7 @@ describe("useAutoScrollPin — content-grow auto-anchor (closes I-S1 architectur
 			render(
 				React.createElement(Harness, {
 					isActive: true,
-					isSending: false,
+					isUserSending: false,
 					view: makeView(),
 					onMount: (h) => {
 						handle = h;
@@ -907,7 +907,7 @@ describe("useAutoScrollPin — content-grow auto-anchor (closes I-S1 architectur
 			render(
 				React.createElement(Harness, {
 					isActive: true,
-					isSending: false,
+					isUserSending: false,
 					view: makeView(),
 					onMount: (h) => {
 						handle = h;
@@ -967,7 +967,7 @@ describe("useAutoScrollPin — content-grow auto-anchor (closes I-S1 architectur
 			render(
 				React.createElement(Harness, {
 					isActive: true,
-					isSending: false,
+					isUserSending: false,
 					view: makeView(),
 					onMount: (h) => {
 						handle = h;
@@ -1053,7 +1053,7 @@ describe("useAutoScrollPin — content-grow auto-anchor (closes I-S1 architectur
 			render(
 				React.createElement(Harness, {
 					isActive: true,
-					isSending: false,
+					isUserSending: false,
 					view: makeView(),
 					onMount: (h) => {
 						handle = h;
@@ -1103,7 +1103,7 @@ describe("useAutoScrollPin — content-grow auto-anchor (closes I-S1 architectur
 			render(
 				React.createElement(Harness, {
 					isActive: true,
-					isSending: false,
+					isUserSending: false,
 					view: makeView(),
 					onMount: (h) => {
 						handle = h;
@@ -1150,7 +1150,7 @@ describe("useAutoScrollPin — content-grow auto-anchor (closes I-S1 architectur
 			render(
 				React.createElement(Harness, {
 					isActive: true,
-					isSending: false,
+					isUserSending: false,
 					view: makeView(),
 					onMount: (h) => {
 						handle = h;
@@ -1203,7 +1203,7 @@ describe("useAutoScrollPin — container-shrink anchor (Decision #21 Finding 1)"
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1243,7 +1243,7 @@ describe("useAutoScrollPin — container-shrink anchor (Decision #21 Finding 1)"
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1305,7 +1305,7 @@ describe("useAutoScrollPin — I-S12 race (browser scroll preservation reverts o
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1379,7 +1379,7 @@ describe("useAutoScrollPin — I-S12 race (browser scroll preservation reverts o
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1466,7 +1466,7 @@ describe("useAutoScrollPin — I-S12 grow (pill clears when container grows back
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1519,7 +1519,7 @@ describe("useAutoScrollPin — I-S12 grow (pill clears when container grows back
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1583,7 +1583,7 @@ describe("useAutoScrollPin — I-S12 round-3 direction-classifier handleScroll",
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1700,7 +1700,7 @@ describe("useAutoScrollPin — I-S12 round-3 direction-classifier handleScroll",
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1758,7 +1758,7 @@ describe("useAutoScrollPin — I-S12 round-3 direction-classifier handleScroll",
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1817,7 +1817,7 @@ describe("useAutoScrollPin — scroll-behavior override (Decision #22)", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1853,7 +1853,7 @@ describe("useAutoScrollPin — scroll-behavior override (Decision #22)", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1884,7 +1884,7 @@ describe("useAutoScrollPin — scroll-behavior override (Decision #22)", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1910,10 +1910,10 @@ describe("useAutoScrollPin — scroll-behavior override (Decision #22)", () => {
 describe("useAutoScrollPin — isActive transitions", () => {
 	function setupHarness() {
 		let handle: HarnessHandle | null = null;
-		const App = (props: { isActive: boolean; isSending: boolean }) =>
+		const App = (props: { isActive: boolean; isUserSending: boolean }) =>
 			React.createElement(Harness, {
 				isActive: props.isActive,
-				isSending: props.isSending,
+				isUserSending: props.isUserSending,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -1921,7 +1921,7 @@ describe("useAutoScrollPin — isActive transitions", () => {
 			});
 
 		const { rerender } = render(
-			React.createElement(App, { isActive: true, isSending: false }),
+			React.createElement(App, { isActive: true, isUserSending: false }),
 		);
 		// biome-ignore lint/style/noNonNullAssertion: bound by render
 		const h = handle!;
@@ -1937,7 +1937,7 @@ describe("useAutoScrollPin — isActive transitions", () => {
 		});
 
 		act(() => {
-			rerender(React.createElement(App, { isActive: false, isSending: false }));
+			rerender(React.createElement(App, { isActive: false, isUserSending: false }));
 		});
 
 		// Simulate that during inactivity, scrollTop drifted (in real life,
@@ -1950,7 +1950,7 @@ describe("useAutoScrollPin — isActive transitions", () => {
 		const writesBefore = geom.writes.length;
 
 		act(() => {
-			rerender(React.createElement(App, { isActive: true, isSending: false }));
+			rerender(React.createElement(App, { isActive: true, isUserSending: false }));
 		});
 
 		// Expected scrollTop = 1500 - 800 - 1 = 699
@@ -1973,13 +1973,13 @@ describe("useAutoScrollPin — isActive transitions", () => {
 
 		// Deactivate
 		act(() => {
-			rerender(React.createElement(App, { isActive: false, isSending: false }));
+			rerender(React.createElement(App, { isActive: false, isUserSending: false }));
 		});
 		const writesBefore = geom.writes.length;
 
 		// Reactivate
 		act(() => {
-			rerender(React.createElement(App, { isActive: true, isSending: false }));
+			rerender(React.createElement(App, { isActive: true, isUserSending: false }));
 		});
 
 		// No new write: no scroll event fired, so no reading position was
@@ -1990,20 +1990,20 @@ describe("useAutoScrollPin — isActive transitions", () => {
 	});
 });
 
-describe("useAutoScrollPin — isSending transition (T101)", () => {
-	it("smooth-scrolls to bottom when isSending flips false → true", () => {
+describe("useAutoScrollPin — isUserSending transition (T101)", () => {
+	it("smooth-scrolls to bottom when isUserSending flips false → true", () => {
 		let handle: HarnessHandle | null = null;
-		const App = (props: { isSending: boolean }) =>
+		const App = (props: { isUserSending: boolean }) =>
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: props.isSending,
+				isUserSending: props.isUserSending,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
 				},
 			});
 
-		const { rerender } = render(React.createElement(App, { isSending: false }));
+		const { rerender } = render(React.createElement(App, { isUserSending: false }));
 		// biome-ignore lint/style/noNonNullAssertion: bound by render
 		const h = handle!;
 		const geom = setupScrollGeometry(h.scrollEl, {
@@ -2013,7 +2013,7 @@ describe("useAutoScrollPin — isSending transition (T101)", () => {
 		});
 
 		act(() => {
-			rerender(React.createElement(App, { isSending: true }));
+			rerender(React.createElement(App, { isUserSending: true }));
 		});
 
 		// Smooth scroll to bottom = 1000 - 800 - 1 = 199
@@ -2036,7 +2036,7 @@ describe("useAutoScrollPin — same-value bail (Decision #2 / I31 lesson)", () =
 		function Wrapper() {
 			const result = useAutoScrollPin({
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 			});
 			const scrollDivRef = React.useRef<HTMLDivElement | null>(null);
@@ -2114,7 +2114,7 @@ describe("useAutoScrollPin — cleanup on unmount", () => {
 		const { unmount } = render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: () => {},
 			}),
@@ -2157,7 +2157,7 @@ describe("useAutoScrollPin — I39 trackpad momentum scroll pill flicker", () =>
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -2211,7 +2211,7 @@ describe("useAutoScrollPin — I39 trackpad momentum scroll pill flicker", () =>
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -2325,7 +2325,7 @@ describe("useAutoScrollPin — I149 pill-click then type unpins (reproduce-first
 			render(
 				React.createElement(Harness, {
 					isActive: true,
-					isSending: false,
+					isUserSending: false,
 					view: makeView(),
 					onMount: (h) => {
 						handle = h;
@@ -2409,7 +2409,7 @@ describe("useAutoScrollPin — I149 composer input re-anchor (real fix)", () => 
 	}) {
 		const result = useAutoScrollPin({
 			isActive: true,
-			isSending: false,
+			isUserSending: false,
 			view: makeView(),
 		});
 		const scrollDivRef = React.useRef<HTMLDivElement | null>(null);
@@ -2587,7 +2587,7 @@ describe("useAutoScrollPin — I284 restore reading position on tab return", () 
 	}) {
 		const result = useAutoScrollPin({
 			isActive: props.isActive,
-			isSending: false,
+			isUserSending: false,
 			view: makeView(),
 		});
 		props.onResult?.(result);
@@ -3180,7 +3180,7 @@ describe("useAutoScrollPin — I304 user scroll input during streaming", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -3431,7 +3431,7 @@ describe("useAutoScrollPin — I304 user scroll input during streaming", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;
@@ -3637,7 +3637,7 @@ describe("useAutoScrollPin — I305 no-op writes don't arm the ignore flag", () 
 		const el = (active: boolean) =>
 			React.createElement(Harness, {
 				isActive: active,
-				isSending: false,
+				isUserSending: false,
 				view,
 				onMount: (h) => {
 					handle = h;
@@ -3685,7 +3685,7 @@ describe("useAutoScrollPin — I305 no-op writes don't arm the ignore flag", () 
 				{ className: "agent-client-chat-view-container" },
 				React.createElement(Harness, {
 					isActive: true,
-					isSending: false,
+					isUserSending: false,
 					view: makeView(),
 					onMount: (h) => {
 						handle = h;
@@ -3756,16 +3756,16 @@ describe("useAutoScrollPin — I357 scroll anchoring follows pin state", () => {
 
 	function setup(opts: { scrollHeight?: number; scrollTop?: number } = {}) {
 		let handle: HarnessHandle | null = null;
-		const App = (props: { isSending: boolean }) =>
+		const App = (props: { isUserSending: boolean }) =>
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: props.isSending,
+				isUserSending: props.isUserSending,
 				view: makeView(),
 				onMount: (x) => {
 					handle = x;
 				},
 			});
-		const { rerender } = render(React.createElement(App, { isSending: false }));
+		const { rerender } = render(React.createElement(App, { isUserSending: false }));
 		// biome-ignore lint/style/noNonNullAssertion: bound by render
 		const h = handle!;
 		const geom = {
@@ -3846,7 +3846,7 @@ describe("useAutoScrollPin — I357 scroll anchoring follows pin state", () => {
 		unpin();
 		expect(has(h.scrollEl)).toBe(true);
 		act(() => {
-			rerender(React.createElement(App, { isSending: true }));
+			rerender(React.createElement(App, { isUserSending: true }));
 		});
 		expect(h.getResult().isAtBottom).toBe(true);
 		expect(has(h.scrollEl)).toBe(false);
@@ -3983,7 +3983,7 @@ describe("useAutoScrollPin — I422 opening a folded row (T3b)", () => {
 		render(
 			React.createElement(Harness, {
 				isActive: true,
-				isSending: false,
+				isUserSending: false,
 				view: makeView(),
 				onMount: (h) => {
 					handle = h;

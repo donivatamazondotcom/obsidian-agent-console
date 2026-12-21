@@ -4823,6 +4823,7 @@ export function ChatPanel({
 		<MessageList
 			messages={displayMessages}
 			isSending={isSending}
+			isUserSending={agent.promptSending}
 			lastTurnEnd={agent.lastTurnEnd}
 			lazyState={lazySession.state}
 			isRestoringSession={sessionHistory.loading}

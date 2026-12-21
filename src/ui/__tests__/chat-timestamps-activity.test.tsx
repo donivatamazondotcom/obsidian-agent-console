@@ -98,6 +98,7 @@ function listElement(messages: ChatMessage[], opts: { isSending?: boolean; hasAc
 			lastTurnEnd={null}
 			messages={messages}
 			isSending={opts.isSending ?? false}
+			isUserSending={opts.isSending ?? false}
 			lazyState="ready"
 			isRestoringSession={false}
 			agentLabel="Kiro"

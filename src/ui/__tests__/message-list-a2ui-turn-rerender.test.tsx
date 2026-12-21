@@ -158,6 +158,7 @@ function Harness(props: HarnessProps): React.ReactElement {
 				<MessageList
 					messages={props.messages}
 					isSending={props.isSending}
+					isUserSending={props.isSending}
 					lastTurnEnd={null}
 					lazyState={sessionState}
 					isRestoringSession={isRestoringSession}

@@ -50,6 +50,7 @@ function renderList(firstRunCard?: React.ReactNode, sessionGone = false) {
 			lastTurnEnd={null}
 			messages={[]}
 			isSending={false}
+			isUserSending={false}
 			lazyState="connecting"
 			isRestoringSession={false}
 			agentLabel="Claude Code"

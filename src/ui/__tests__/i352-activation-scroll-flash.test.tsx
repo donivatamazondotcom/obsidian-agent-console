@@ -174,6 +174,7 @@ function list(isActive: boolean, isSending = false) {
 			lastTurnEnd={null}
 			messages={messages}
 			isSending={isSending}
+			isUserSending={isSending}
 			lazyState="ready"
 			isRestoringSession={false}
 			agentLabel="Claude"
