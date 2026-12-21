@@ -71,11 +71,14 @@ A chat can run on another chat's Kiro process: a message from that chat woke it,
 
 A helper doesn't open a tab on its own. To read its work or talk to it, click its title in the Helpers list, or **Open helper** on the request that started it. The tab shows a robot icon and a banner naming the chat that started it.
 
+After a restart or reload, a helper's tab that was open comes back with its icon and banner. If its Kiro session isn't on this computer, your first message starts a new session there and the tab becomes an ordinary chat.
+
 In a helper's tab:
 
 - Send messages and use **Stop** as in any chat.
 - Closing the tab doesn't stop the helper; it keeps working, and its row stays in the Helpers list.
 - **New chat in directory…** and picking an agent in the menu (shown as **New chat with**) open a new tab, so nothing in the helper's tab is cleared.
+- Hard reload (Shift-click the reload button) opens a new tab when the helper isn't running on the chat that started it, for example after a restart. While it is running there, hard reload isn't available.
 - **Rename with AI** isn't available.
 
 Helpers are saved like other chats, so you can also open one from Session History.

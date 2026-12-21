@@ -25,6 +25,7 @@ import {
 	decideEngineTitle,
 	decideHelperLinkOpen,
 	decideHelperTabAction,
+	decideReloadEntry,
 	deriveAgentMenuSection,
 	helpersStoppedHereText,
 	helpersStoppedParentLabel,
@@ -103,7 +104,11 @@ import {
 } from "../hooks/useChatActions";
 import { ChangeDirectoryModal } from "./ChangeDirectoryModal";
 import { confirmSessionIntent } from "./ConfirmSessionIntentModal";
-import { decideIntentConfirm } from "../resolvers/intent-confirm";
+import {
+	decideIntentConfirm,
+	type IntentConfirmRequest,
+} from "../resolvers/intent-confirm";
+import { useHelperIdRef } from "../hooks/useHelperIdRef";
 import { buildCarryOverBlocks } from "../services/carry-over-builder";
 import {
 	buildCarriedOverPreview,
@@ -908,6 +913,91 @@ export interface HelperDeparturePorts {
  * holder lookup reads still names it. A detached tab (the rule run from the
  * lazy owner's reset and fallback) skips the reset and the drop.
  */
+/** A queue change the reload wrapper makes before the reload runs. */
+export type ReloadQueueAction =
+	| { type: "respawn" }
+	| { type: "resume"; canResume: true };
+
+/** What `runReloadWithQueue` reads and does (ChatPanel's reload wrapper). */
+export interface ReloadWithQueuePorts {
+	isAttached: () => boolean;
+	/** The tab carries `spawnedBy`. */
+	isHelperTab: () => boolean;
+	refuseHardReload: () => void;
+	/** b3 D6's entry for `hardReload`: opens a new tab on the tab's agent. */
+	openNewTab: () => void;
+	countWorkingHelpers: () => number;
+	messageCount: () => number;
+	confirm: (request: IntentConfirmRequest) => Promise<string>;
+	dispatchQueue: (action: ReloadQueueAction) => void;
+	reload: (hard: boolean, opts?: { confirmed?: boolean }) => Promise<void>;
+}
+
+/**
+ * ChatPanel's `handleReloadWithQueue`: every reload trigger runs it. The
+ * entry is `decideReloadEntry`: an attached tab refuses a hard reload and
+ * re-adopts on a soft one, with no confirm and no queue change (b3 §2);
+ * a hard reload in a helper tab that isn't attached opens a new tab and
+ * changes nothing here (b4, Decision 27). Otherwise §7 asks first with a
+ * working helper, then a queued message becomes a draft (soft = resume,
+ * hard = respawn) so it doesn't flush into a session that isn't
+ * prompt-ready yet (I103), then the reload runs.
+ */
+export function runReloadWithQueue(
+	hard: boolean,
+	ports: ReloadWithQueuePorts,
+): Promise<void> {
+	const entry = decideReloadEntry({
+		hard,
+		attached: ports.isAttached(),
+		helperTab: ports.isHelperTab(),
+	});
+	if (entry === "refuse") {
+		ports.refuseHardReload();
+		return Promise.resolve();
+	}
+	if (entry === "readopt") return ports.reload(false);
+	if (entry === "open_new_tab") {
+		ports.openNewTab();
+		return Promise.resolve();
+	}
+	const workingHelpers = ports.countWorkingHelpers();
+	const request =
+		workingHelpers > 0
+			? decideIntentConfirm({
+					kind: hard ? "reload" : "stop-helpers",
+					hasMessages: hard && ports.messageCount() > 0,
+					workingHelpers,
+					canCarryOver: false,
+				})
+			: null;
+	const run = (confirmed: boolean) => {
+		ports.dispatchQueue(
+			hard ? { type: "respawn" } : { type: "resume", canResume: true },
+		);
+		return ports.reload(hard, confirmed ? { confirmed } : undefined);
+	};
+	if (!request) return run(false);
+	return ports
+		.confirm(request)
+		.then((result) => (result === "cancel" ? undefined : run(true)));
+}
+
+/**
+ * The tab leaves the helper `ref` names, once: clears the ref, then runs the
+ * departure. No helper named, nothing runs (ChatPanel's `departHelperRef`).
+ */
+export function departFromHelperRef(
+	ref: { current: string | null },
+	attached: boolean,
+	ports: Omit<HelperDeparturePorts, "attached">,
+): void {
+	const helperId = ref.current;
+	if (!helperId) return;
+	ref.current = null;
+	runHelperDeparture(helperId, { ...ports, attached });
+}
+
 export function runHelperDeparture(
 	helperId: string,
 	ports: HelperDeparturePorts,
@@ -1440,7 +1530,8 @@ export function ChatPanel({
 	};
 	// The helper this tab runs or ran, from the attach signal until the tab
 	// leaves it (§2 The helper branch). Kept across a detach.
-	const helperIdRef = useRef<string | null>(null);
+	// b4 §9: a restored marked tab starts as a detached helper tab.
+	const helperIdRef = useHelperIdRef(spawnedBy, restoredSessionId);
 	// §2: the tab leaves its helper. Assigned once the lazy owner exists.
 	const departHelperRef = useRef<(attached: boolean) => void>(() => {});
 	// I433: read at reset time, so the reset callback stays stable.
@@ -2782,11 +2873,7 @@ export function ChatPanel({
 	lazyAcquireNowRef.current = lazySession.acquireNow;
 	// [[Agent-Spawned Sessions]] §2: the tab leaves its helper.
 	departHelperRef.current = (attached) => {
-		const helperId = helperIdRef.current;
-		if (!helperId) return;
-		helperIdRef.current = null;
-		runHelperDeparture(helperId, {
-			attached,
+		departFromHelperRef(helperIdRef, attached, {
 			lazyReset: lazySession.reset,
 			unbindSessionId: agent.unbindSessionId,
 			// b3 D4: only a §8-attached tab still drops in place (D6).
@@ -3914,45 +4001,34 @@ export function ChatPanel({
 	// isn't prompt-ready yet (I103/(l): the agent returns "Session not found").
 	// The queue adapter is in scope here, so no forward ref is needed.
 	const handleReloadWithQueue = useCallback(
-		(hard: boolean) => {
+		(hard: boolean) =>
 			// [[Agent-Spawned Sessions]] §2: a queued send stays queued in a
-			// helper tab. Hard reload is refused there before the queue's
-			// respawn; soft reload re-adopts and skips the queue's resume.
-			if (acpClient.isAttached()) {
-				if (hard) {
-					new Notice(t("notices.hardReloadHelperTab"));
-					return Promise.resolve();
-				}
-				return handleReload(false);
-			}
-			// §7: with a working helper, ask first (the hard reload's own
-			// confirm carries the helper line), before the queue changes.
-			const workingHelpers = acpClient.countWorkingHelpers();
-			const request =
-				workingHelpers > 0
-					? decideIntentConfirm({
-							kind: hard ? "reload" : "stop-helpers",
-							hasMessages: hard && messagesRef.current.length > 0,
-							workingHelpers,
-							canCarryOver: false,
-						})
-					: null;
-			const run = (confirmed: boolean) => {
-				queue.dispatch(
-					hard
-						? { type: "respawn" }
-						: { type: "resume", canResume: true },
-				);
-				return handleReload(hard, confirmed ? { confirmed } : undefined);
-			};
-			if (!request) return run(false);
-			return confirmSessionIntent(
-				plugin.app,
-				request,
-				session.agentDisplayName || session.agentId,
-			).then((result) => (result === "cancel" ? undefined : run(true)));
-		},
-		[queue.dispatch, handleReload, acpClient, plugin, session],
+			// helper tab; b4 Decision 27: a hard reload in a detached helper
+			// tab opens a new tab. §7 asks first with a working helper.
+			runReloadWithQueue(hard, {
+				isAttached: () => acpClient.isAttached(),
+				isHelperTab: () => spawnedByRef.current != null,
+				refuseHardReload: () => new Notice(t("notices.hardReloadHelperTab")),
+				openNewTab: () => {
+					openInNewTabIfHelperTab(
+						"hardReload",
+						helperTabEntryPorts(() =>
+							onOpenNewChatRef.current?.({ agentId: session.agentId }),
+						),
+					);
+				},
+				countWorkingHelpers: () => acpClient.countWorkingHelpers(),
+				messageCount: () => messagesRef.current.length,
+				confirm: (request) =>
+					confirmSessionIntent(
+						plugin.app,
+						request,
+						session.agentDisplayName || session.agentId,
+					),
+				dispatchQueue: (action) => queue.dispatch(action),
+				reload: (h, opts) => handleReload(h, opts),
+			}),
+		[queue.dispatch, handleReload, acpClient, plugin, session, helperTabEntryPorts],
 	);
 	const handleReloadRef = useRef(handleReloadWithQueue);
 	handleNewChatWithPersistRef.current = handleNewChatWithPersist;
@@ -4447,14 +4523,23 @@ export function ChatPanel({
 			isUpdateAvailable={isUpdateAvailable}
 			onUpdateClick={handleOpenCommunityPlugins}
 			onReload={(hard) => {
+				// b4 Decision 27: a hard reload that opens a new tab leaves
+				// focus there, not in this tab's composer.
+				const entry = decideReloadEntry({
+					hard,
+					attached: acpClient.isAttached(),
+					helperTab: spawnedByRef.current != null,
+				});
 				void handleReloadWithQueue(hard);
-				focusAfter("reload");
+				if (entry !== "open_new_tab") focusAfter("reload");
 			}}
 			isReloading={isReloading}
 			hardReloadNote={
 				acpClient.isAttached()
 					? t("chat.helperSessions.hardReloadUnavailable")
-					: undefined
+					: spawnedBy
+						? t("chat.helperSessions.hardReloadOpensNewTab")
+						: undefined
 			}
 			onExportChat={() => void handleExportChat()}
 			onShowMenu={handleShowSidebarMenu}

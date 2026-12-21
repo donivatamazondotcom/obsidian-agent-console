@@ -163,6 +163,27 @@ describe("handleReload in an attached helper tab (§2 Actions)", () => {
 	});
 });
 
+describe("handleReload in a detached helper tab (b4, Decision 27)", () => {
+	it("a hard reload returns before anything runs (the wrapper opens the new tab)", async () => {
+		const h = helperPorts({ isHelperTab: vi.fn(() => true) });
+		const { result, agent, acquireNow, reloadNow } = setup({}, [msg()], h.ports);
+		await result.current.handleReload(true);
+		expect(agent.clearMessages).not.toHaveBeenCalled();
+		expect(agent.closeSession).not.toHaveBeenCalled();
+		expect(agent.restartForReload).not.toHaveBeenCalled();
+		expect(acquireNow).not.toHaveBeenCalled();
+		expect(reloadNow).not.toHaveBeenCalled();
+		expect(h.ports.refuseHardReload).not.toHaveBeenCalled();
+	});
+
+	it("a soft reload still runs", async () => {
+		const h = helperPorts({ isHelperTab: vi.fn(() => true) });
+		const { result, reloadNow } = setup({}, [msg()], h.ports);
+		await result.current.handleReload(false);
+		expect(reloadNow).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe("handleReload's epoch guard (§2, T9c)", () => {
 	it("a soft reload attached during its cancel stops with the started row", async () => {
 		const h = helperPorts();

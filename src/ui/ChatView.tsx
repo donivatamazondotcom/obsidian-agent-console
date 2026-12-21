@@ -3,6 +3,7 @@ import {
 	decideHelperOpen,
 	decideNotLiveHelperOpen,
 	deriveHelperParent,
+	parseSpawnedBy,
 } from "../resolvers/helper-tab";
 import {
 	FileSystemAdapter,
@@ -227,7 +228,7 @@ function TabPanel({
  * Synchronously read this leaf's persisted tab state from plugin settings.
  * Returns null if no state exists or the setting is disabled.
  */
-function readPersistedLeafState(
+export function readPersistedLeafState(
 	plugin: AgentClientPlugin,
 	leafId: string,
 ): PerLeafTabState | null {
@@ -257,7 +258,7 @@ function readPersistedLeafState(
  * validation in readPersistedLeafState. Used to trigger the corruption
  * Notice (T16).
  */
-function hasCorruptedLeafState(
+export function hasCorruptedLeafState(
 	plugin: AgentClientPlugin,
 	leafId: string,
 ): boolean {
@@ -294,16 +295,38 @@ function readLabelIsDefault(p: PersistedTabInfo): boolean {
  * Restored tabs start in "disconnected" state per spec § Restore.
  */
 export function persistedToRuntime(persisted: PersistedTabInfo[]): TabInfo[] {
-	return persisted.map((p) => ({
-		tabId: p.tabId,
-		agentId: p.agentId,
-		origin: "restored",
-		label: p.label,
-		labelIsCustom: p.labelIsCustom ?? false,
-		labelIsDefault: readLabelIsDefault(p),
-		state: "disconnected",
-		createdAt: new Date(),
-	}));
+	return persisted.map((p) => {
+		const tab: TabInfo = {
+			tabId: p.tabId,
+			agentId: p.agentId,
+			origin: "restored",
+			label: p.label,
+			labelIsCustom: p.labelIsCustom ?? false,
+			labelIsDefault: readLabelIsDefault(p),
+			state: "disconnected",
+			createdAt: new Date(),
+		};
+		const spawnedBy = readSpawnedBy(p);
+		if (spawnedBy) tab.spawnedBy = spawnedBy;
+		return tab;
+	});
+}
+
+/**
+ * b4 §9: a helper tab's mark at the restore edge, through the write edge's
+ * parser. Absent is no mark, with no log; an invalid value, or a mark on a
+ * tab with no saved session, is logged and dropped. Never fails the tab set.
+ */
+function readSpawnedBy(p: PersistedTabInfo): SpawnedBy | undefined {
+	const raw: unknown = (p as unknown as Record<string, unknown>).spawnedBy;
+	const warn = (bad: unknown) =>
+		getLogger().warn("[ChatView] Dropped invalid spawnedBy on tab:", bad);
+	const spawnedBy = parseSpawnedBy(raw, warn);
+	if (spawnedBy && p.sessionId === null) {
+		warn(raw);
+		return undefined;
+	}
+	return spawnedBy;
 }
 
 /** What a view does with a `linked` helper event ([[Agent-Spawned Sessions]] §1, §2). */

@@ -95,6 +95,8 @@ interface TabOptions {
 	knownToAgent?: string[];
 	transcript?: ChatMessage[];
 	helperTab?: boolean;
+	/** b4: a restored helper tab, marked but not attached (detached). */
+	helperDetached?: boolean;
 }
 
 function mountTab(opts: TabOptions) {
@@ -113,7 +115,7 @@ function mountTab(opts: TabOptions) {
 	const helperTabRef: { current: HelperTabActionPorts | null } = {
 		current: opts.helperTab
 			? ({
-					isAttached: () => true,
+					isAttached: () => !opts.helperDetached,
 					getEpoch: () => 0,
 					helperId: () => opts.restoredSessionId ?? null,
 					isHelperTab: () => true,
@@ -317,5 +319,50 @@ describe("helper-sessions block on the first prompt (T7)", () => {
 		await tab.send("status?");
 		expect(tab.sent(0)).toContain(INSTRUCTION);
 		expect(tab.sent(0)).not.toContain("Helper sessions are on");
+	});
+});
+
+describe("b4 T20b: the first send in a restored helper tab (prompt boundary)", () => {
+	const replayedTask = (): ChatMessage => msg("user", "Run the tests", "u-replayed");
+	const reply = (): ChatMessage => msg("assistant", "Tests pass.", "a-1");
+
+	// The harness transcript is fixed, so the "once" half (no instruction
+	// after a sent row) is case (b).
+	it("(a) only replayed user rows: the first send carries the instruction once", async () => {
+		const tab = mountTab({
+			statesHelpers: false,
+			restoredSessionId: "helper-1",
+			knownToAgent: ["helper-1"],
+			transcript: [replayedTask(), reply()],
+			helperTab: true,
+			helperDetached: true,
+		});
+		await tab.send("status?");
+		expect(tab.sent(0).split(INSTRUCTION).length - 1).toBe(1);
+	});
+
+	it("(b) a user row the plugin sent (sentAt): no instruction", async () => {
+		const sent: ChatMessage = { ...msg("user", "Check the build", "u-sent"), sentAt: Date.parse("2026-12-15T10:01:00Z") };
+		const tab = mountTab({
+			statesHelpers: false,
+			restoredSessionId: "helper-1",
+			knownToAgent: ["helper-1"],
+			transcript: [replayedTask(), reply(), sent],
+			helperTab: true,
+			helperDetached: true,
+		});
+		await tab.send("status?");
+		expect(tab.sent(0)).not.toContain(INSTRUCTION);
+	});
+
+	it("(c) an unmarked restored tab is unchanged: continuing, no instruction", async () => {
+		const tab = mountTab({
+			statesHelpers: false,
+			restoredSessionId: "helper-1",
+			knownToAgent: ["helper-1"],
+			transcript: [replayedTask(), reply()],
+		});
+		await tab.send("status?");
+		expect(tab.sent(0)).not.toContain(INSTRUCTION);
 	});
 });
