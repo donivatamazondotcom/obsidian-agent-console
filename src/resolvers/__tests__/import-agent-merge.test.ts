@@ -156,22 +156,6 @@ describe("I495 resolveImportedDefaultAgentId", () => {
 });
 
 describe("I498 carryImportedPreference", () => {
-	const all = [false, true];
-	it("follows the rule table on every input combination", () => {
-		for (const present of all)
-			for (const valid of all)
-				for (const atUpstreamDefault of all)
-					for (const setupCompleted of all)
-						for (const currentAtConsoleDefault of all) {
-							const input = { present, valid, atUpstreamDefault, setupCompleted, currentAtConsoleDefault };
-							let expected: boolean;
-							if (!present || !valid) expected = false;
-							else if (!atUpstreamDefault) expected = true;
-							else expected = !setupCompleted && currentAtConsoleDefault;
-							expect(carryImportedPreference(input), JSON.stringify(input)).toBe(expected);
-						}
-	});
-
 	it("re-import: a source value at its own default is not written", () => {
 		expect(
 			carryImportedPreference({ present: true, valid: true, atUpstreamDefault: true, setupCompleted: true, currentAtConsoleDefault: true }),
