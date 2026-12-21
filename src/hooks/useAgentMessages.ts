@@ -66,6 +66,7 @@ import {
 	createSystemNote,
 	createTurnAnchor,
 	reopenTurnAnchor,
+	clearReopenedCalls,
 	createWorkingHereNote,
 	endWorkingRow,
 	repeatsLastRow,
@@ -1332,9 +1333,10 @@ export function useAgentMessages(
 			heldChunkRef.current = null;
 			hasUpdateRef.current = false;
 			lastOutputAtByCallRef.current.clear();
-			setMessages(localMessages);
-			lastTurnAnchorRef.current = lastTurnAnchor(localMessages);
-			rebuildToolCallIndex(localMessages, toolCallIndexRef.current);
+			const restored = clearReopenedCalls(localMessages);
+			setMessages(restored);
+			lastTurnAnchorRef.current = lastTurnAnchor(restored);
+			rebuildToolCallIndex(restored, toolCallIndexRef.current);
 			streamContinuityRef.current = createStreamContinuity();
 			setIsSending(false);
 			setErrorInfo(null);

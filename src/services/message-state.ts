@@ -902,7 +902,16 @@ export function reopenTurnAnchor(
 		const message = next[i];
 		let changed = false;
 		const content = message.content.map((c) => {
-			if (c.type !== "tool_call" || !c.interrupted || c.askedBy) return c;
+			if (c.type !== "tool_call" || c.askedBy) return c;
+			if (!c.interrupted) {
+				// I503 review M1: a transcript saved before the close's end
+				// landed still shows the call running. The plugin hasn't seen
+				// it since, so it gets the same no-time state as one the
+				// close interrupted; its first finish ends it.
+				if (c.status !== "pending" && c.status !== "in_progress") return c;
+				changed = true;
+				return { ...c, interrupted: true, reopened: true };
+			}
 			if (c.permissionRequest?.isCancelled === true && typeof c.answeredAt !== "number") {
 				return c;
 			}
@@ -912,6 +921,30 @@ export function reopenTurnAnchor(
 		if (changed) next[i] = { ...message, content };
 	}
 	return next;
+}
+
+/**
+ * I503 review M1: a restored transcript has no live turn, so no call in it
+ * is reopened (a save can land before the turn end cleared the flag). A
+ * reuse sets it again. Returns the same array when nothing changed.
+ */
+export function clearReopenedCalls(messages: ChatMessage[]): ChatMessage[] {
+	let next: ChatMessage[] | null = null;
+	for (let i = 0; i < messages.length; i++) {
+		const message = messages[i];
+		if (!message.content.some((c) => c.type === "tool_call" && c.reopened)) continue;
+		next ??= messages.slice();
+		next[i] = {
+			...message,
+			content: message.content.map((c) => {
+				if (c.type !== "tool_call" || !c.reopened) return c;
+				const rest = { ...c };
+				delete rest.reopened;
+				return rest;
+			}),
+		};
+	}
+	return next ?? messages;
 }
 
 function reopenCall(c: ToolCallMessageContent): ToolCallMessageContent {
