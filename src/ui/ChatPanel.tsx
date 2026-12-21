@@ -1,7 +1,7 @@
 import { findSessionRecord } from "../utils/session-record-key";
 import type { ReleaseCause, SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
-import { ChatHelperTray, runHelperReview } from "./ChatHelperTray";
+import { ChatHelperTray, createHelperReviewPorts, runHelperReview } from "./ChatHelperTray";
 import { resolveHelperChatSessionId } from "../resolvers/helper-tray";
 import {
 	createHelperStatusPort,
@@ -4540,18 +4540,16 @@ export function ChatPanel({
 	const clearReviewTarget = useCallback(() => setReviewTarget(null), []);
 	const reviewHelperRequestRef = useRef<(helperId: string) => void>(() => {});
 	reviewHelperRequestRef.current = (helperId: string) =>
-		runHelperReview(helperId, {
-			locate: (id) => acpClient.locateProcessHelperRequest(id),
-			joined: () => acpClient.isAttached() && !acpClient.isAttachedAsHelper(),
-			// I501: the owner's tab shows a request its approval area holds.
-			findOwnerTab: (id) => {
-				const parent = plugin.viewRegistry.findHelperParent(id);
-				return parent ? plugin.viewRegistry.findTab(parent.tabId) : null;
-			},
-			notify: (text) => new Notice(text),
-			scrollTo: (toolCallId) => setReviewTarget({ toolCallId, nonce: Date.now() }),
-			openTab: (id) => void onOpenSessionInTab?.(id, agentCwd, "restore"),
-		});
+		runHelperReview(
+			helperId,
+			createHelperReviewPorts({
+				client: acpClient,
+				registry: plugin.viewRegistry,
+				notify: (text) => new Notice(text),
+				scrollTo: (toolCallId) => setReviewTarget({ toolCallId, nonce: Date.now() }),
+				openTab: (id) => void onOpenSessionInTab?.(id, agentCwd, "restore"),
+			}),
+		);
 
 	// b3 §13 and §1: the tool call rows' ports. Stable; every call reads the
 	// current props through refs.
