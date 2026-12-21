@@ -437,6 +437,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.importSettings.keyPorted": "키 이전됨",
 	"modals.importSettings.keyMigrated": "키 마이그레이션됨",
 	"modals.importSettings.needsRelink": "다시 연결 필요",
+	"modals.importSettings.keyKept": "현재 키 유지",
 	"modals.importSettings.defaultAgentWithCustom":
 		"기본 에이전트: {agent} · 사용자 지정 에이전트 {count}개",
 	"modals.importSettings.defaultAgent": "기본 에이전트: {agent}",

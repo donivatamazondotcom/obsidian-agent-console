@@ -7,6 +7,7 @@
  * fork derives from). The interface keeps additional sources cheap to add (D5).
  */
 import type { AgentClientPluginSettings } from "../../plugin";
+import type { ImportKeyStatus } from "../../resolvers/import-key-status";
 
 /** Per-agent summary shown in the import preview dialog. */
 export interface ImportAgentPreview {
@@ -17,21 +18,8 @@ export interface ImportAgentPreview {
 	key: "claude" | "codex" | "gemini" | "opencode";
 	displayName: string;
 	command: string;
-	/**
-	 * What happens to this agent's API key on import:
-	 * - "none": source has no key for this agent.
-	 * - "by-reference": source apiKeySecretId resolves in this vault's shared
-	 *   secret store; ports with no re-link.
-	 * - "needs-relink": source references a secret id absent from this vault;
-	 *   the user must re-link the key after import.
-	 * - "will-migrate-plaintext": source has a legacy plaintext apiKey; it is
-	 *   migrated into secretStorage on apply().
-	 */
-	keyStatus:
-		| "none"
-		| "by-reference"
-		| "needs-relink"
-		| "will-migrate-plaintext";
+	/** What happens to this agent's API key on import (see ImportKeyStatus). */
+	keyStatus: ImportKeyStatus;
 }
 
 /** Result of inspecting a source plugin's config without mutating anything. */

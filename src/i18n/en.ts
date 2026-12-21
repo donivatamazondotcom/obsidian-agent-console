@@ -544,6 +544,7 @@ export const en = {
 	"modals.importSettings.keyPorted": "key ported",
 	"modals.importSettings.keyMigrated": "key migrated",
 	"modals.importSettings.needsRelink": "needs re-link",
+	"modals.importSettings.keyKept": "keeps your key",
 	"modals.importSettings.defaultAgentWithCustom":
 		"Default agent: {agent} · {count} custom agent(s)",
 	"modals.importSettings.defaultAgent": "Default agent: {agent}",

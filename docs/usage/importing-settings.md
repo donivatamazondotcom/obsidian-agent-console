@@ -7,7 +7,7 @@ The first source it supports is **Agent Client** (the plugin Agent Console is ba
 ## What gets imported
 
 - **Agent definitions** – the command, arguments, and environment for Claude Code, Codex, Gemini CLI, OpenCode (from Agent Client 0.12 and later), and any custom agents you added.
-- **Your default agent**, when it's one Agent Console has, and general preferences (permissions, notifications, export, and display settings). Preferences you changed in the other plugin come across. One the other plugin doesn't have, or has a value Agent Console can't use, keeps your Agent Console value. One the other plugin left at its default comes across only before you start using Agent Console (your first chat or your first import), and only if you haven't changed it in Agent Console.
+- **Your default agent**, when it's one Agent Console has, and general preferences (permissions, notifications, export, and display settings). Preferences you changed in the other plugin come across. One the other plugin doesn't have, or has a value Agent Console can't use, keeps your Agent Console value. One the other plugin left at its default comes across only before you start using Agent Console (your first chat or your first import), and only if you haven't changed it in Agent Console. Your default agent follows the same rule. The agent Agent Console picks on first run from the agents it finds installed counts as a change you made.
 - **API keys** – in most cases these come across without you re-entering anything. See "About your API keys" below.
 
 For agents, only what you actually set up in the other plugin is brought across:
@@ -46,7 +46,7 @@ Obsidian keeps secrets in a shared keychain, so in most cases your keys port acr
 Two cases need a moment of attention:
 
 - **Older plugin versions** stored the key as plain text. Agent Console moves it into Obsidian's keychain for you during the import.
-- **Re-link needed.** If a key isn't found in this vault's keychain, the preview flags it as "needs re-link" – just re-enter that one key in settings after importing. If Agent Console already has a working key for that agent, the import keeps it instead.
+- **Re-link needed.** If a key isn't found in this vault's keychain, the preview flags it as "needs re-link" – just re-enter that one key in settings after importing. If Agent Console already has a key for that agent in this vault's keychain, the import keeps it instead. When that agent is listed in the preview, it says "keeps your key".
 
 ## If nothing is found
 

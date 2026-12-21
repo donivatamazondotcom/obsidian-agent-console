@@ -49,6 +49,11 @@ export interface AgentClientAdapterDeps {
 	 * apply, never cached. Defaults to `defaults` when absent.
 	 */
 	getCurrentSettings?: () => AgentClientPluginSettings;
+	/**
+	 * I498: settles once first-run onboarding has written its detected
+	 * default. Awaited before preview and apply read current settings.
+	 */
+	waitForFirstRunDefault?: () => Promise<void>;
 }
 
 type Slot = MappedPreset["slot"];
@@ -228,6 +233,7 @@ export function createAgentClientAdapter(
 			available: [...builtIns, ...merged.agents.map((a) => a.id)],
 			setupCompleted: cur.hasCompletedSetup === true,
 			upstreamDefaultId: UPSTREAM_DEFAULT_AGENT_ID,
+			consoleDefaultId: defaults.defaultAgentId,
 			translate: DEFAULT_AGENT_TRANSLATION,
 			sourceCustomIds,
 		});
@@ -285,6 +291,7 @@ export function createAgentClientAdapter(
 		async preview(): Promise<ImportPreview | null> {
 			const raw = await readRaw();
 			if (!raw) return null;
+			await deps.waitForFirstRunDefault?.();
 			// Dry normalization (identity key migrator — no secret writes).
 			const dryKey: MigrateKeyFn = (_d, _f, currentId) => currentId;
 			const p = plan(raw, dryKey);
@@ -297,9 +304,9 @@ export function createAgentClientAdapter(
 						key: source.preset.slot,
 						displayName: n.displayName,
 						command: n.command,
-						// I498: a kept link isn't touched by the import.
+						// I498: the current key stays.
 						keyStatus: keptKey
-							? "none"
+							? "kept"
 							: keyStatusOf(source.entry, source.preset.keyed),
 					};
 				}),
@@ -315,6 +322,7 @@ export function createAgentClientAdapter(
 			// Re-plan with the REAL key migrator (writes plaintext → secretStorage,
 			// collision-safe; ports apiKeySecretId by reference) and the settings
 			// current now. Migration runs only for agents that are then merged.
+			await deps.waitForFirstRunDefault?.();
 			const p = plan(preview.raw, migrateKey);
 			const cur = current();
 			const s = p.normalized;
