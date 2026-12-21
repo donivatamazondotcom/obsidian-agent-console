@@ -37,7 +37,7 @@ import type { ProcessError } from "../types/errors";
 import { AcpTypeConverter } from "./type-converter";
 import { TerminalManager } from "./terminal-handler";
 import type { TerminalTiming } from "../types/chat-time";
-import { PermissionManager } from "./permission-handler";
+import { PermissionManager, type MovedPermission } from "./permission-handler";
 import {
 	AcpHandler,
 	type HelperEvent,
@@ -1368,7 +1368,10 @@ export class AcpClient {
 		// b3 §12: a request this tab holds for the helper is a row fact.
 		this.pendingRowsUnsub?.();
 		this.pendingRowsUnsub = this.permissionManager.onPendingChange((id) => {
-			if (id === helperId) parent.emitHelperRows();
+			// I504: also a joined chat's helper's request held here.
+			if (id === helperId || isLinked(parent.handler.getHelperRegistry(), id)) {
+				parent.emitHelperRows();
+			}
 		});
 		if (opts.tabId !== undefined) {
 			parent.handler.setHelperTab(helperId, opts.tabId);
@@ -1491,10 +1494,13 @@ export class AcpClient {
 					this.logger.warn("Failed to cancel the helper:", error),
 				);
 		}
+		// I504: remove the route first, so the requests this chat holds for
+		// its helpers go back to the process owner, then cancel the rest.
+		parent.handler.removeRoute(helperId, this.handler);
+		parent.handler.adoptHelperRequests(this.takeHelperRequestsBack(parent, helperId));
 		this.cancelAllOperations();
 		// I492: kill the session's commands before its load lent them too.
 		parent.handler.killHelperTerminals(helperId);
-		parent.handler.removeRoute(helperId, this.handler);
 		// §8: a stopped session gets no working row; an idle one is forgotten.
 		if (working) parent.handler.routeDropped(helperId);
 		else parent.handler.routeReleased(helperId);
@@ -1535,6 +1541,8 @@ export class AcpClient {
 		const moved = [
 			...this.handler.takeAdoptApprovals(),
 			...this.permissionManager.takePendingFor(helperId),
+			// I504: and the requests it held for its helpers, in one order.
+			...this.takeHelperRequestsBack(parent, helperId),
 		].sort((a, b) => a.arrivedAt - b.arrivedAt);
 		parent.handler.adoptHelperRequests(moved);
 		parent.attachedClients.delete(this);
@@ -1555,6 +1563,28 @@ export class AcpClient {
 			cause: "dropped",
 			...this.takeAttachFacts(),
 		});
+	}
+
+	/**
+	 * I504: take out the requests this (joined) tab holds for helpers linked
+	 * on the parent's process, other than its own attached ID, with their
+	 * resolvers, answering none. Each row here is settled as moved. Call
+	 * after the route is removed, so the parent shows them itself.
+	 */
+	private takeHelperRequestsBack(parent: AcpClient, ownId: string): MovedPermission[] {
+		const moved: MovedPermission[] = [];
+		for (const id of linkedHelperIds(parent.handler.getHelperRegistry())) {
+			if (id === ownId || !this.permissionManager.hasPendingFor(id)) continue;
+			moved.push(
+				...this.permissionManager.handOffFor(id, (params) =>
+					t("helperSessions.helperRequestMoved", {
+						title: parent.handler.helperTitleFor(id),
+						tool: params.toolCall?.title ?? "",
+					}),
+				),
+			);
+		}
+		return moved.sort((a, b) => a.arrivedAt - b.arrivedAt);
 	}
 
 	/** Drop what an attachment set up: terminals, listeners, the turn source. */
@@ -1692,6 +1722,7 @@ export class AcpClient {
 					lastActivity: s.lastActivity ?? null,
 					linkedAt: s.linkedAt ?? null,
 					pending: this.helperPending(id),
+					heldByOwner: this.helperHeldHere(id),
 					startedBy,
 					tabless: this.handler.isTabless(id),
 				};
@@ -1737,28 +1768,34 @@ export class AcpClient {
 		const here = this.permissionManager.locatePendingFor(helperId);
 		if (here) return { kind: "parent", ...here };
 		for (const child of this.attachedClients) {
-			if (
-				child.attachedHelperId === helperId &&
-				child.permissionManager.hasPendingFor(helperId)
-			) {
-				return { kind: "tab" };
+			if (child.attachedHelperId === helperId) {
+				if (child.permissionManager.hasPendingFor(helperId)) return { kind: "tab" };
+				continue;
+			}
+			// I504: held in the joined chat that started the helper.
+			const there = child.permissionManager.locatePendingFor(helperId);
+			if (there && child.attachedHelperId) {
+				return { kind: "chat", chatSessionId: child.attachedHelperId, ...there };
 			}
 		}
 		return { kind: "none" };
 	}
 
-	/** A request from `helperId` waits here or in its open tab's manager. */
+	/**
+	 * A request from `helperId` waits here, in its open tab's manager, or
+	 * (I504) in a joined chat's manager.
+	 */
 	private helperPending(helperId: string): boolean {
 		if (this.permissionManager.hasPendingFor(helperId)) return true;
 		for (const child of this.attachedClients) {
-			if (
-				child.attachedHelperId === helperId &&
-				child.permissionManager.hasPendingFor(helperId)
-			) {
-				return true;
-			}
+			if (child.permissionManager.hasPendingFor(helperId)) return true;
 		}
 		return false;
+	}
+
+	/** I504: a request from `helperId` waits in this client's own manager. */
+	private helperHeldHere(helperId: string): boolean {
+		return this.permissionManager.hasPendingFor(helperId);
 	}
 
 	/**
@@ -2771,8 +2808,13 @@ export class AcpClient {
 	 * terminals of this client's manager (an attached tab's is the helper's).
 	 */
 	private cancelOwnOperations(): void {
+		// I504: the helpers linked on the process that runs this tab (a
+		// joined chat's are on the keeper's registry), minus this tab's own
+		// helper, whose requests its own Stop still cancels.
+		const owner = this.attachedTo ?? this;
+		const own = this.attachedHelperId;
 		this.permissionManager.cancelExcept(
-			linkedHelperIds(this.handler.getHelperRegistry()),
+			linkedHelperIds(owner.handler.getHelperRegistry()).filter((id) => id !== own),
 		);
 		this.terminalManager.killAllTerminals();
 	}

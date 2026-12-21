@@ -153,6 +153,13 @@ function rowOf(container: HTMLElement, title: string): HTMLElement | null {
 	return (btn?.closest(".agent-client-helper-tray-row") as HTMLElement | null) ?? null;
 }
 
+/** I504: adopt a joined client as the panel does (its current session becomes its ID). */
+async function adoptInI501(client: AcpClient) {
+	const id = client.getAttachedHelperId() ?? "";
+	await client.loadSession(id, "/vault");
+	await client.deliverAdoptQueue(client.getAttachEpoch());
+}
+
 /** Keeper A runs the process; B joined it (§8), not as a helper. */
 async function joinedPair() {
 	const a = running("A");
@@ -271,13 +278,26 @@ describe("I501 T4/T4b: leaving and rejoining the process", () => {
 	});
 });
 
+/**
+ * I504: a joined chat's helper asks in that chat. A request is held in A's
+ * own area only when it arrived while B was off the process; B rejoining
+ * leaves it there.
+ */
+async function requestHeldInA(a: ReturnType<typeof running>, b: AcpClient) {
+	await b.disconnect();
+	void a.c.handler.requestPermission(ask("H", "h1"));
+	await flush();
+	await b.attach(a.client, "B", { tabId: "tB", parentGeneration: a.client.getProcessGeneration() });
+	await flush();
+}
+
 describe("I501 T7: a joined chat's helper asking for approval", () => {
-	it("both trays list it while the request is held in A's area, A's with Review", async () => {
+	it("both trays list it while the request is held in A's area (it arrived while B was off the process), A's with Review", async () => {
 		const { a, b } = await joinedPair();
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
 		expect(a.c.handler.isTabless("H")).toBe(true);
-		const answer = a.c.handler.requestPermission(ask("H", "h1"));
-		await flush();
+		await requestHeldInA(a, b);
+		const answer = null;
 		const viewA = render(<ChatTray client={a.client} chatSessionId="A" />);
 		const viewB = render(<ChatTray client={b} chatSessionId="B" />);
 		expect(trayTitles(viewA.container)).toEqual(["H"]);
@@ -384,6 +404,8 @@ describe("I501 T7b: Review in a joined tab goes to the tab whose process holds t
 			locate: () => ({ kind: "none" }),
 			joined: () => false,
 			findOwnerTab: () => null,
+			isOwnChat: () => false,
+			findChatTab: () => null,
 			notify: vi.fn(),
 			scrollTo: vi.fn(),
 			openTab: vi.fn(),
@@ -394,8 +416,7 @@ describe("I501 T7b: Review in a joined tab goes to the tab whose process holds t
 	it("B's Review on a pending tab-less helper reveals A's tab and reviews there; no scroll or notice in B", async () => {
 		const { a, b } = await joinedPair();
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
-		void a.c.handler.requestPermission(ask("H", "h1"));
-		await flush();
+		await requestHeldInA(a, b);
 		const holder = { reveal: vi.fn(), reviewHelperRequest: vi.fn() };
 		const onReview = vi.fn((id: string) =>
 			runHelperReview(id, p),
@@ -419,8 +440,7 @@ describe("I501 T7b: Review in a joined tab goes to the tab whose process holds t
 	it("no owner tab open: a notice, nothing revealed", async () => {
 		const { a, b } = await joinedPair();
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
-		void a.c.handler.requestPermission(ask("H", "h1"));
-		await flush();
+		await requestHeldInA(a, b);
 		const p = ports({
 			locate: (id) => b.locateProcessHelperRequest(id),
 			joined: () => true,
@@ -432,10 +452,9 @@ describe("I501 T7b: Review in a joined tab goes to the tab whose process holds t
 	});
 
 	it("the owner's own Review still scrolls in its tab", async () => {
-		const { a } = await joinedPair();
+		const { a, b } = await joinedPair();
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
-		void a.c.handler.requestPermission(ask("H", "h1"));
-		await flush();
+		await requestHeldInA(a, b);
 		const p = ports({ locate: (id) => a.client.locateProcessHelperRequest(id), joined: () => false });
 		runHelperReview("H", p);
 		expect(p.scrollTo).toHaveBeenCalledTimes(1);
@@ -448,12 +467,17 @@ describe("I501 T7b: Review in a joined tab goes to the tab whose process holds t
  * view registry. [[I506 Helpers list wiring tests left from the I501 review]].
  */
 describe("I506 T1: the Review ports ChatPanel builds", () => {
-	function registryWith(holder: { reveal: () => void; reviewHelperRequest: (id: string) => void }) {
+	function registryWith(
+		holder: { reveal: () => void; reviewHelperRequest: (id: string) => void },
+		chatHolder: { reveal: () => void; reviewHelperRequest: (id: string) => void } | null = null,
+	) {
 		return {
 			findHelperParent: vi.fn((id: string) =>
 				id === "H" ? { viewId: "v1", tabId: "tA", label: "A", sessionId: "A" } : null,
 			) as never,
 			findTab: vi.fn((tabId: string) => (tabId === "tA" ? holder : null)) as never,
+			// I504: the tab of a chat, by session ID.
+			findSessionHolder: vi.fn((id: string) => (id === "B" ? chatHolder : null)) as never,
 		};
 	}
 	function portsFor(client: AcpClient, registry: ReturnType<typeof registryWith>) {
@@ -464,11 +488,10 @@ describe("I506 T1: the Review ports ChatPanel builds", () => {
 		return { ports, notify, scrollTo, openTab };
 	}
 
-	it("B's Review button reveals the tab of H's parent through the registry and reviews there", async () => {
+	it("B's Review of a request held in A reveals the tab of H's parent through the registry and reviews there", async () => {
 		const { a, b } = await joinedPair();
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
-		void a.c.handler.requestPermission(ask("H", "h1"));
-		await flush();
+		await requestHeldInA(a, b);
 		const holder = { reveal: vi.fn(), reviewHelperRequest: vi.fn() };
 		const registry = registryWith(holder);
 		const { ports, notify, scrollTo } = portsFor(b, registry);
@@ -485,10 +508,9 @@ describe("I506 T1: the Review ports ChatPanel builds", () => {
 	});
 
 	it("the owner's Review scrolls in its own tab and leaves the registry alone", async () => {
-		const { a } = await joinedPair();
+		const { a, b } = await joinedPair();
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
-		void a.c.handler.requestPermission(ask("H", "h1"));
-		await flush();
+		await requestHeldInA(a, b);
 		const holder = { reveal: vi.fn(), reviewHelperRequest: vi.fn() };
 		const registry = registryWith(holder);
 		const { ports, scrollTo } = portsFor(a.client, registry);
@@ -496,6 +518,29 @@ describe("I506 T1: the Review ports ChatPanel builds", () => {
 		expect(scrollTo).toHaveBeenCalledTimes(1);
 		expect(registry.findHelperParent).not.toHaveBeenCalled();
 		expect(holder.reveal).not.toHaveBeenCalled();
+	});
+
+	it("I504: with the request held in B, B's Review scrolls in B and A's reveals B's tab", async () => {
+		const { a, b } = await joinedPair();
+		await adoptInI501(b);
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		void a.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		const holderA = { reveal: vi.fn(), reviewHelperRequest: vi.fn() };
+		const holderB = { reveal: vi.fn(), reviewHelperRequest: vi.fn() };
+		const inB = portsFor(b, registryWith(holderA, holderB));
+		runHelperReview("H", inB.ports);
+		expect(inB.scrollTo).toHaveBeenCalledWith("H:h1");
+		expect(holderA.reveal).not.toHaveBeenCalled();
+		expect(holderB.reveal).not.toHaveBeenCalled();
+
+		const registryA = registryWith(holderA, holderB);
+		const inA = portsFor(a.client, registryA);
+		runHelperReview("H", inA.ports);
+		expect(registryA.findSessionHolder).toHaveBeenCalledWith("B");
+		expect(holderB.reveal).toHaveBeenCalledTimes(1);
+		expect(holderB.reviewHelperRequest).toHaveBeenCalledWith("H");
+		expect(inA.scrollTo).not.toHaveBeenCalled();
 	});
 
 	it("joined is true for a joined chat and false for a helper tab and the owner", async () => {

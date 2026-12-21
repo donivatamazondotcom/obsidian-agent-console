@@ -1391,6 +1391,12 @@ export interface HelperRowFacts {
 	startedBy: { sessionId: string; engineTitle: string | null } | null;
 	/** b3 §1: no tab shows the helper (no route, no attach in progress). */
 	tabless: boolean;
+	/**
+	 * I504: a request from the helper waits in the process owner's own
+	 * approval area (its line renders in the owner's message list), not in
+	 * a joined chat's or the helper's own tab.
+	 */
+	heldByOwner: boolean;
 }
 
 /** Where a helper's held request is, read from the parent client (b3 §12 Review). */
@@ -1406,4 +1412,12 @@ export type HelperRequestLocation =
 			ahead: number;
 	  }
 	| { kind: "tab" }
+	| {
+			/** I504: in the approval area of the joined chat that started the helper. */
+			kind: "chat";
+			chatSessionId: string;
+			toolCallId: string;
+			activeToolCallId: string;
+			ahead: number;
+	  }
 	| { kind: "none" };

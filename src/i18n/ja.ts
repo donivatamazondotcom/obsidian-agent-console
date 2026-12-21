@@ -1048,6 +1048,8 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"modals.mcpAuth.linkExpiry":
 		"サインインリンクはしばらくすると期限切れになります – ページにエラーが表示されたら、セッションをやり直して新しいリンクを取得してください。",
 	"helperSessions.helperAsks": "ヘルパー {title} が次の操作を求めています: {tool}",
+	"helperSessions.helperRequestMoved":
+		"ヘルパー {title} が次の操作を求めました: {tool}。このリクエストは現在、別のチャットのタブで待っています。",
 	"chat.helperSessions.waitingInParent": "{parent} で承認を待っています",
 	"chat.toolCall.openHelper": "ヘルパーを開く",
 	"chat.toolCall.openHelperNamed": "ヘルパー {title} を開く",
