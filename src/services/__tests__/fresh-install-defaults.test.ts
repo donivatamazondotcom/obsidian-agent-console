@@ -398,3 +398,110 @@ describe("I495 first-run onboarding vs an import during detection", () => {
 		expect(writes[writes.length - 1].defaultAgentId).toBe("kiro-cli");
 	});
 });
+
+describe("I498 the import waits for first-run detection", () => {
+	type WaitPlugin = {
+		app: unknown;
+		detectAgents: () => Promise<Set<string>>;
+		activateView: () => Promise<void>;
+		maybeFirstRunOnboarding: () => Promise<void>;
+		applyImportedSettings: (slice: Record<string, unknown>) => Promise<void>;
+		createImportSources: () => Array<{
+			preview: () => Promise<{ defaultAgentId: string } | null>;
+			apply: (p: unknown) => Promise<Record<string, unknown>>;
+		}>;
+		firstRunSettled: Promise<void>;
+		settingsService: { getSnapshot: () => { defaultAgentId: string } };
+	};
+
+	function deferred<T>() {
+		let resolve!: (v: T) => void;
+		let reject!: (e: unknown) => void;
+		const promise = new Promise<T>((r, j) => {
+			resolve = r;
+			reject = j;
+		});
+		return { promise, resolve, reject };
+	}
+
+	/** A vault whose Agent Client data.json is at Agent Client's own default agent. */
+	function stubApp() {
+		const agentClient = JSON.stringify({ defaultAgentId: "claude-code-acp", presetAgents: {} });
+		return {
+			vault: {
+				configDir: ".obsidian",
+				adapter: { exists: async () => true, read: async () => agentClient },
+			},
+			secretStorage: { getSecret: () => null, setSecret: () => {}, listSecrets: () => [] },
+		};
+	}
+
+	const settledYet = async (p: Promise<unknown>) => {
+		let done = false;
+		void p.then(() => (done = true));
+		for (let i = 0; i < 20; i++) await Promise.resolve();
+		return done;
+	};
+
+	async function start(raw: Record<string, unknown> | null = null) {
+		const loaded = await runLoad(raw);
+		const p = loaded.plugin as unknown as WaitPlugin;
+		p.app = stubApp();
+		const detection = deferred<Set<string>>();
+		p.detectAgents = () => detection.promise;
+		p.activateView = vi.fn(async () => {});
+		return { ...loaded, p, detection };
+	}
+
+	it("a dialog opened during detection previews and imports the detected default", async () => {
+		const { p, detection } = await start();
+		const onboarding = p.maybeFirstRunOnboarding();
+		const source = p.createImportSources()[0];
+		const preview = source.preview();
+		expect(await settledYet(preview)).toBe(false);
+		detection.resolve(new Set(["kiro-cli"]));
+		await onboarding;
+		const shown = (await preview)!;
+		expect(shown.defaultAgentId).toBe("kiro-cli");
+		const slice = await source.apply(shown);
+		expect("defaultAgentId" in slice).toBe(false);
+		await p.applyImportedSettings(slice);
+		expect(p.settingsService.getSnapshot().defaultAgentId).toBe("kiro-cli");
+	});
+
+	it("a dialog opened before onboarding starts also waits", async () => {
+		const { p, detection } = await start();
+		const preview = p.createImportSources()[0].preview();
+		expect(await settledYet(preview)).toBe(false);
+		const onboarding = p.maybeFirstRunOnboarding();
+		detection.resolve(new Set(["kiro-cli"]));
+		await onboarding;
+		expect((await preview)!.defaultAgentId).toBe("kiro-cli");
+	});
+
+	it("the wait ends after onboarding's default write, before the panel opens", async () => {
+		const { p, detection } = await start();
+		const view = deferred<void>();
+		p.activateView = () => view.promise;
+		const onboarding = p.maybeFirstRunOnboarding();
+		expect(await settledYet(p.firstRunSettled)).toBe(false);
+		detection.resolve(new Set(["kiro-cli"]));
+		await p.firstRunSettled;
+		expect(p.settingsService.getSnapshot().defaultAgentId).toBe("kiro-cli");
+		view.resolve();
+		await onboarding;
+	});
+
+	it("the wait ends when detection fails", async () => {
+		const { p, detection } = await start();
+		const onboarding = p.maybeFirstRunOnboarding();
+		detection.reject(new Error("probe failed"));
+		await onboarding;
+		expect(await settledYet(p.firstRunSettled)).toBe(true);
+	});
+
+	it("a later launch doesn't wait", async () => {
+		const { p } = await start({ hasCompletedSetup: true });
+		expect(await settledYet(p.firstRunSettled)).toBe(true);
+	});
+});

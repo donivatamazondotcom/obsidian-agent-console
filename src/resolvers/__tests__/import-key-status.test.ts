@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { importKeyStatusLabelKey, countsAsRelink } from "../import-key-status";
+import { ja } from "../../i18n/ja";
+import { ko } from "../../i18n/ko";
+import { zh } from "../../i18n/zh";
 
 describe("I498 import preview key status", () => {
 	it("a kept key link gets its own label", () => {
@@ -17,5 +20,11 @@ describe("I498 import preview key status", () => {
 		expect(countsAsRelink("needs-relink")).toBe(true);
 		expect(countsAsRelink("kept")).toBe(false);
 		expect(countsAsRelink("by-reference")).toBe(false);
+	});
+
+	it("every locale translates the kept-key label", () => {
+		for (const locale of [ja(), ko(), zh()]) {
+			expect(locale["modals.importSettings.keyKept"]).toBeTruthy();
+		}
 	});
 });

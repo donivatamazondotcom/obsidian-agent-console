@@ -275,6 +275,35 @@ describe("I498 re-import, Agent Client 0.13.3 save", () => {
 		expect(gemini?.keyStatus).toBe("kept");
 	});
 
+	it("preview and apply wait for first-run detection before reading the current default", async () => {
+		const current = structuredClone(DEFAULT_SETTINGS);
+		let release!: () => void;
+		const wait = new Promise<void>((r) => (release = r));
+		const raw = fixture("agent-client-0.13.3.json");
+		raw.defaultAgentId = "claude-code-acp";
+		const app = {
+			vault: { configDir: ".obsidian", adapter: { exists: async () => true, read: async () => JSON.stringify(raw) } },
+			secretStorage: { getSecret: () => null, setSecret: () => {}, listSecrets: () => [] },
+		} as unknown as App;
+		const adapter = createAgentClientAdapter({
+			app,
+			migrateKey: (_d, _f, id) => id,
+			getCurrentSettings: () => current,
+			waitForFirstRunDefault: () => wait,
+		});
+		const preview = adapter.preview();
+		let settled = false;
+		void preview.then(() => (settled = true));
+		for (let i = 0; i < 20; i++) await Promise.resolve();
+		expect(settled).toBe(false);
+		current.defaultAgentId = "kiro-cli"; // detection writes while the dialog waits
+		release();
+		const shown = (await preview)!;
+		expect(shown.defaultAgentId).toBe("kiro-cli");
+		const slice = await adapter.apply(shown);
+		expect({ ...current, ...slice }.defaultAgentId).toBe("kiro-cli");
+	});
+
 	it("a kept key link with nothing else changed leaves the agent out of the preview and untouched", async () => {
 		const current = userVault();
 		current.gemini.apiKeySecretId = "my-gemini-key";
