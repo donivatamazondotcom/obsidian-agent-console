@@ -196,6 +196,46 @@ export class PermissionManager {
 	}
 
 	/**
+	 * I504: take one session's requests out, as {@link takePendingFor}
+	 * does, and settle their rows in this tab: inactive, `completed`, and
+	 * titled `movedTitle(params)`, so a tab that stays open after the move
+	 * keeps no live-looking row with dead buttons.
+	 */
+	handOffFor(
+		sessionId: string,
+		movedTitle: (params: acp.RequestPermissionRequest) => string,
+	): MovedPermission[] {
+		const rows: Array<{ requestId: string; sessionId: string; toolCallId: string; options: PermissionOption[] }> = [];
+		for (const entry of this.requestQueue) {
+			const request = this.pendingRequests.get(entry.requestId);
+			if (!request || request.askedBy !== sessionId) continue;
+			rows.push({
+				requestId: entry.requestId,
+				sessionId: request.sessionId,
+				toolCallId: request.toolCallId,
+				options: request.options,
+			});
+		}
+		const taken = this.takePendingFor(sessionId);
+		for (let i = 0; i < rows.length; i++) {
+			const row = rows[i];
+			this.callbacks.onSessionUpdate({
+				type: "tool_call_update",
+				sessionId: row.sessionId,
+				toolCallId: row.toolCallId,
+				status: "completed",
+				title: movedTitle(taken[i].params),
+				permissionRequest: {
+					requestId: row.requestId,
+					options: row.options,
+					isActive: false,
+				},
+			});
+		}
+		return taken;
+	}
+
+	/**
 	 * Listen for changes to a session's pending requests (b3 §12 data path,
 	 * and the permission-wait effect). Called once per changed session per
 	 * operation, after the change. Returns the unsubscribe.

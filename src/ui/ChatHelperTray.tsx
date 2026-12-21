@@ -10,7 +10,12 @@ import type { AcpClient } from "../acp/acp-client";
 import type { HelperRequestLocation, SavedSessionInfo } from "../types/session";
 import type { ChatViewRegistry } from "../services/view-registry";
 import { useChatHelperTray, type ChatHelperTrayClient } from "../hooks/useChatHelperTray";
-import { decideHelperReview, decideJoinedHelperReview } from "../resolvers/helper-tray";
+import {
+	decideChatHelperReview,
+	decideHelperReview,
+	decideJoinedHelperReview,
+	type HelperReviewAction,
+} from "../resolvers/helper-tray";
 import { t } from "../i18n";
 import { HelperTray } from "./HelperTray";
 
@@ -66,6 +71,10 @@ export interface HelperReviewPorts {
 	joined: () => boolean;
 	/** The process owner's tab for the helper, or null when none is open. */
 	findOwnerTab: (helperId: string) => ReviewHolder | null;
+	/** I504: `sessionId` is this tab's chat (its bound or attached session). */
+	isOwnChat: (sessionId: string) => boolean;
+	/** I504: the open tab of a chat, by session ID, or null. */
+	findChatTab: (sessionId: string) => ReviewHolder | null;
 	notify: (text: string) => void;
 	scrollTo: (toolCallId: string) => void;
 	openTab: (helperId: string) => void;
@@ -73,8 +82,11 @@ export interface HelperReviewPorts {
 
 /** What `createHelperReviewPorts` reads: the tab's client and the views. */
 export interface HelperReviewPortDeps {
-	client: Pick<AcpClient, "locateProcessHelperRequest" | "isAttached" | "isAttachedAsHelper">;
-	registry: Pick<ChatViewRegistry, "findHelperParent" | "findTab">;
+	client: Pick<
+		AcpClient,
+		"locateProcessHelperRequest" | "isAttached" | "isAttachedAsHelper" | "getSessionId" | "getAttachedHelperId"
+	>;
+	registry: Pick<ChatViewRegistry, "findHelperParent" | "findTab" | "findSessionHolder">;
 	notify: (text: string) => void;
 	scrollTo: (toolCallId: string) => void;
 	openTab: (helperId: string) => void;
@@ -95,6 +107,9 @@ export function createHelperReviewPorts(deps: HelperReviewPortDeps): HelperRevie
 			const parent = registry.findHelperParent(id);
 			return parent ? registry.findTab(parent.tabId) : null;
 		},
+		// I504: a request held in a joined chat renders in that chat's tab.
+		isOwnChat: (id) => id === client.getSessionId() || id === client.getAttachedHelperId(),
+		findChatTab: (id) => registry.findSessionHolder(id),
 		notify: deps.notify,
 		scrollTo: deps.scrollTo,
 		openTab: deps.openTab,
@@ -107,21 +122,24 @@ export function createHelperReviewPorts(deps: HelperReviewPortDeps): HelperRevie
  * joined tab reveals that tab and reviews there.
  */
 export function runHelperReview(helperId: string, ports: HelperReviewPorts): void {
-	const review = decideJoinedHelperReview(
-		decideHelperReview(ports.locate(helperId)),
-		ports.joined(),
-	);
-	if (review.kind === "in_owner_tab") {
-		const holder = ports.findOwnerTab(helperId);
-		if (!holder) {
-			ports.notify(t("notices.chatNotOpenInTab"));
+	const location = ports.locate(helperId);
+	let action: HelperReviewAction;
+	if (location.kind === "chat") {
+		// I504: held in the joined chat that started the helper.
+		const review = decideChatHelperReview(location, ports.isOwnChat(location.chatSessionId));
+		if (review.kind === "in_chat_tab") {
+			revealAndReview(ports.findChatTab(review.chatSessionId), helperId, ports);
 			return;
 		}
-		holder.reveal();
-		holder.reviewHelperRequest?.(helperId);
-		return;
+		action = review.action;
+	} else {
+		const review = decideJoinedHelperReview(decideHelperReview(location), ports.joined());
+		if (review.kind === "in_owner_tab") {
+			revealAndReview(ports.findOwnerTab(helperId), helperId, ports);
+			return;
+		}
+		action = review.action;
 	}
-	const action = review.action;
 	if (action.kind === "scroll") {
 		ports.scrollTo(action.toolCallId);
 		if (action.ahead !== null) {
@@ -134,4 +152,17 @@ export function runHelperReview(helperId: string, ports: HelperReviewPorts): voi
 	} else if (action.kind === "open_tab") {
 		ports.openTab(helperId);
 	}
+}
+
+function revealAndReview(
+	holder: ReviewHolder | null,
+	helperId: string,
+	ports: HelperReviewPorts,
+): void {
+	if (!holder) {
+		ports.notify(t("notices.chatNotOpenInTab"));
+		return;
+	}
+	holder.reveal();
+	holder.reviewHelperRequest?.(helperId);
 }

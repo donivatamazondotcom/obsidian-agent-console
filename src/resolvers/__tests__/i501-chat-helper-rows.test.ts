@@ -30,6 +30,7 @@ function row(sessionId: string, parentSessionId: string, over: Partial<HelperRow
 		pending: false,
 		startedBy: null,
 		tabless: true,
+		heldByOwner: false,
 		...over,
 	};
 }
@@ -82,8 +83,12 @@ describe("selectChatHelperRows", () => {
 		expect(ids(out)).not.toContain("O");
 	});
 
-	it("the owner keeps a claimed row while its request is held here (pending and tab-less)", () => {
-		const pendingRows = [row("H", "B", { pending: true, tabless: true }), row("J", "B", { pending: true, tabless: false })];
+	it("the owner keeps a claimed row while its request is held in its own area (I504: heldByOwner, not pending elsewhere)", () => {
+		const pendingRows = [
+			row("H", "B", { pending: true, tabless: true, heldByOwner: true }),
+			row("J", "B", { pending: true, tabless: false }),
+			row("K", "B", { pending: true, tabless: true, heldByOwner: false }),
+		];
 		const out = selectChatHelperRows(pendingRows, { roots: set("A"), claimedRoots: set("B"), isProcessOwner: true });
 		expect(ids(out)).toEqual(["H"]);
 	});

@@ -270,6 +270,7 @@ export function decideHelperReview(location: HelperRequestLocation): HelperRevie
 				: { kind: "scroll", toolCallId: location.toolCallId, ahead: null };
 		case "tab":
 			return { kind: "open_tab" };
+		case "chat":
 		case "none":
 			return { kind: "none" };
 	}
@@ -439,8 +440,9 @@ export function chatRootIds(
  * Kept: rows this tab's chat owns (`roots`). The process-owning tab also
  * keeps rows whose chat joined no tab on its process (`claimedRoots`), so a
  * helper of a chat that left the process keeps a Stop where it runs, and a
- * claimed row while its request is held here (`pending && tabless`: its
- * line renders in this tab's message list). `startedBy` is re-derived for
+ * claimed row while its request is held in this tab's own approval area
+ * (`heldByOwner`: its line renders in this tab's message list; I504 shows a
+ * joined chat's helper's later requests in that chat instead). `startedBy` is re-derived for
  * the viewer: none for a direct helper of this chat. Order kept. Pure.
  */
 export function selectChatHelperRows(
@@ -468,7 +470,7 @@ export function selectChatHelperRows(
 		const keep =
 			own ||
 			(input.isProcessOwner &&
-				(!input.claimedRoots.has(root) || (row.pending && row.tabless)));
+				(!input.claimedRoots.has(root) || row.heldByOwner));
 		if (!keep) continue;
 		const direct = input.roots.has(row.parentSessionId);
 		const startedBy = direct
@@ -480,6 +482,32 @@ export function selectChatHelperRows(
 		out.push(startedBy === row.startedBy ? row : { ...row, startedBy });
 	}
 	return out;
+}
+
+/** I504: Review of a request held in a joined chat's approval area. */
+export type ChatHelperReview =
+	| { kind: "here"; action: HelperReviewAction }
+	| { kind: "in_chat_tab"; chatSessionId: string };
+
+/**
+ * I504: a request held in a joined chat's area renders in that chat's
+ * message list: scroll there when it is this tab's chat (with the ahead
+ * notice, as `parent` does), else reveal that chat's tab. Pure.
+ */
+export function decideChatHelperReview(
+	location: Extract<HelperRequestLocation, { kind: "chat" }>,
+	isOwnChat: boolean,
+): ChatHelperReview {
+	if (!isOwnChat) return { kind: "in_chat_tab", chatSessionId: location.chatSessionId };
+	return {
+		kind: "here",
+		action: decideHelperReview({
+			kind: "parent",
+			toolCallId: location.toolCallId,
+			activeToolCallId: location.activeToolCallId,
+			ahead: location.ahead,
+		}),
+	};
 }
 
 /** I501: what Review does in a tab that joined another chat's process. */

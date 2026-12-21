@@ -197,6 +197,7 @@ describe("I497: a request Agent Console holds shows Needs approval at once", () 
 		pending: true,
 		startedBy: null,
 		tabless: true,
+		heldByOwner: false,
 	};
 
 	it("pending with a fresh engine interaction: Needs approval on the first render", () => {

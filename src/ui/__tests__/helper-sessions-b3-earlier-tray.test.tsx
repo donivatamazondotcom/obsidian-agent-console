@@ -42,6 +42,7 @@ function facts(over: Partial<HelperRowFacts>): HelperRowFacts {
 		pending: false,
 		startedBy: null,
 		tabless: true,
+		heldByOwner: false,
 		...over,
 	};
 }

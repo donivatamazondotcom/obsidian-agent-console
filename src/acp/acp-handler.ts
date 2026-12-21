@@ -324,6 +324,11 @@ export class AcpHandler {
 		return this.helperRegistry;
 	}
 
+	/** I504: a helper's name by the title rule, for a joined chat's moved row. */
+	helperTitleFor(id: string): string {
+		return this.helperTitle(id);
+	}
+
 	/** A helper's name: the panel's title rule, else the engine title, else the short ID. */
 	private helperTitle(id: string): string {
 		const engineTitle = this.helperRegistry.sessions[id]?.title?.trim() || null;
@@ -636,29 +641,63 @@ export class AcpHandler {
 		for (const item of taken.items) {
 			if (item.kind !== "approval") continue;
 			const a = item.payload as QueuedApproval;
-			const display = this.tablessDisplay(a.params);
+			const joined = this.joinedChatFor(helperId);
+			const manager = joined ? joined.route : this;
+			const display = this.tablessDisplay(a.params, joined?.chatId);
 			if (item.settled) {
-				this.permissionManager.addSettled(a.params, "cancelled", display);
+				manager.permissionManager.addSettled(a.params, "cancelled", display);
 			} else {
-				void this.permissionManager.request(a.params, display).then(a.resolve);
+				void manager.permissionManager.request(a.params, display).then(a.resolve);
 			}
 		}
 	}
 
-	/** Where a tab-less helper's request shows: this tab, labelled (§1). */
+	/**
+	 * Where a tab-less helper's request shows (§1): this tab, labelled, or
+	 * with `chatId` the joined chat that started it (I504).
+	 */
 	private tablessDisplay(
 		params: acp.RequestPermissionRequest,
+		chatId?: string,
 	): { sessionId: string; title: string } | undefined {
-		const current = this.getCurrentSessionId();
-		if (current === null) return undefined;
+		const sessionId = chatId ?? this.getCurrentSessionId();
+		if (sessionId === null) return undefined;
 		const title = this.helperTitle(params.sessionId);
 		return {
-			sessionId: current,
+			sessionId,
 			title: t("helperSessions.helperAsks", {
 				title,
 				tool: params.toolCall?.title ?? "",
 			}),
 		};
+	}
+
+	/**
+	 * I504: the chat that started a tab-less helper, when that chat joined
+	 * this process (§8) and can take its requests. Follows
+	 * `parentSessionId` while the ID is a linked helper (as the Helpers
+	 * list's owner walk does); the last ID is the chat. A route for an
+	 * unlinked ID is a §8 join. Null for this tab's own chat, a chat with
+	 * no route, or one whose attach in place is still in progress.
+	 */
+	private joinedChatFor(helperId: string): { chatId: string; route: AcpHandler } | null {
+		const seen = new Set<string>();
+		let id = helperId;
+		while (isLinked(this.helperRegistry, id) && !seen.has(id)) {
+			seen.add(id);
+			id = this.helperRegistry.sessions[id]?.parentSessionId ?? "";
+		}
+		if (!id || id === this.getCurrentSessionId() || isLinked(this.helperRegistry, id)) {
+			return null;
+		}
+		const route = this.routes.get(id);
+		if (!route || !route.acceptsHelperRequests()) return null;
+		return { chatId: id, route };
+	}
+
+	/** I504: not mid attach in place, so a moved or routed request can show here. */
+	acceptsHelperRequests(): boolean {
+		return this.adopt?.attaching !== true;
 	}
 
 	/**
@@ -717,10 +756,13 @@ export class AcpHandler {
 	 */
 	adoptHelperRequests(entries: readonly MovedPermission[]): void {
 		for (const entry of entries) {
-			const display = this.tablessDisplay(entry.params) ?? {
+			// I504: a joined chat's helper's request goes to that chat.
+			const joined = this.joinedChatFor(entry.params.sessionId);
+			const manager = joined ? joined.route : this;
+			const display = this.tablessDisplay(entry.params, joined?.chatId) ?? {
 				sessionId: entry.params.sessionId,
 			};
-			this.permissionManager.adoptPending([entry], display);
+			manager.permissionManager.adoptPending([entry], display);
 		}
 	}
 
@@ -1212,6 +1254,12 @@ export class AcpHandler {
 		const route = sessionId !== current ? this.routes.get(sessionId) : undefined;
 		if (route) {
 			route.routedRow({ type: "helper_spawn_note", sessionId, note, count });
+			return;
+		}
+		// I504: a tab-less helper's note goes to the joined chat that started it.
+		const joined = this.isTabless(sessionId) ? this.joinedChatFor(sessionId) : null;
+		if (joined) {
+			joined.route.routedRow({ type: "helper_spawn_note", sessionId: joined.chatId, note, count });
 			return;
 		}
 		if (current === null) return;
@@ -1868,7 +1916,11 @@ export class AcpHandler {
 		}
 		const route = this.routes.get(sessionId);
 		if (route) return route.answersAutomatically();
-		if (this.isTabless(sessionId)) return this.permissionManager.getAutoAllow?.() === true;
+		if (this.isTabless(sessionId)) {
+			const joined = this.joinedChatFor(sessionId);
+			if (joined) return joined.route.answersAutomatically();
+			return this.permissionManager.getAutoAllow?.() === true;
+		}
 		if (isLinked(this.helperRegistry, sessionId)) return false;
 		return this.permissionManager.getAutoAllow?.() === true;
 	}
@@ -1894,6 +1946,14 @@ export class AcpHandler {
 			const title = params.toolCall?.title;
 			if (title) {
 				this.setRegistry(setLastActivity(this.helperRegistry, id, title));
+			}
+			// I504: in the joined chat that started it, when it's on this process.
+			const joined = this.joinedChatFor(id);
+			if (joined) {
+				return joined.route.permissionManager.request(
+					params,
+					this.tablessDisplay(params, joined.chatId),
+				);
 			}
 			const display = this.tablessDisplay(params);
 			return this.permissionManager.request(params, display);
