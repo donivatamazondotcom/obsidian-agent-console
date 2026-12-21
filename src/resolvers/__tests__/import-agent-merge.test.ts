@@ -168,6 +168,12 @@ describe("I498 carryImportedPreference", () => {
 		expect(carryImportedPreference({ ...base, currentAtConsoleDefault: false })).toBe(false);
 	});
 
+	it("a value the source changed is carried, on fresh import and re-import, even over a changed current", () => {
+		const base = { present: true, valid: true, atUpstreamDefault: false, currentAtConsoleDefault: false };
+		expect(carryImportedPreference({ ...base, setupCompleted: true })).toBe(true);
+		expect(carryImportedPreference({ ...base, setupCompleted: false })).toBe(true);
+	});
+
 	it("a missing or invalid value is never written, even when changed", () => {
 		const base = { atUpstreamDefault: false, setupCompleted: false, currentAtConsoleDefault: true };
 		expect(carryImportedPreference({ ...base, present: false, valid: true })).toBe(false);
