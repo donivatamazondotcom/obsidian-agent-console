@@ -55,7 +55,7 @@ While a chat has helpers, a **Helpers** list sits above the message box. Its hea
 
 Hover a row to see the helper's latest activity.
 
-While any of its helpers work, the chat's own status icon shows a dot in a slowly turning dashed circle, **Ready – helpers working**, instead of the plain ready dot. You can still send the chat a message. When the last helper finishes, the icon goes back to ready.
+While any of its helpers work, the chat's own status icon shows a dot in a slowly turning dashed circle, **Ready – helpers working**, instead of the plain ready dot. You can still send the chat a message. It keeps showing when one helper reports back while others still work, even if that reply arrives while you're on another tab. When the last helper finishes, the icon shows the tick if the chat replied while you were away, or goes back to ready if you've seen it.
 
 ### After a restart
 

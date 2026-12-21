@@ -118,13 +118,19 @@ export function hasFailedTurnBanner(
  *  4. `released` → an unread result if there is one, else released. Stale
  *     sending / permission flags from before the release are ignored.
  *  5. live lifecycle (`ready`/`busy`/`permission`):
- *       permission → busy → stopped-unseen → failed → done-unseen →
- *       helpers-working → ready
+ *       permission → busy → stopped-unseen → failed → helpers-working →
+ *       done-unseen → ready
  *
  * I496: `helpersWorking` is the ready state while helpers this tab's process
  * runs are still working, so the chat no longer reads as idle. It sits below
- * every attention state, and only a live lifecycle shows it: an idle or
- * released tab owns no process, so it has no working helper.
+ * permission, busy, stopped-unseen and failed, and above done-unseen (I510),
+ * and only a live lifecycle shows it: an idle or released tab owns no
+ * process, so it has no working helper.
+ *
+ * I510: a helper's reply wakes the parent, and that turn's end sets the
+ * finished tick while the tab isn't viewed. "Finished" is false while other
+ * helpers still work, so the tick waits. The mark itself is kept, and shows
+ * as soon as the last helper stops.
  *
  * I316: `failed` (the last turn failed and its banner is still up) sits in the
  * attention order wherever an unread mark can show, so it also outranks the
@@ -166,8 +172,10 @@ export function deriveTabState(input: TabStateInput): TabState {
 		case "permission": {
 			if (hasActivePermission) return "permission";
 			if (isSending) return "busy";
-			if (unseenState) return unseenState;
-			return workingHelpers > 0 ? "helpersWorking" : "ready";
+			// Stopped early and a failed turn need the user now (I510).
+			if (unseenState === "stoppedUnseen" || unseenState === "failed") return unseenState;
+			if (workingHelpers > 0) return "helpersWorking";
+			return unseenState ?? "ready";
 		}
 	}
 }
