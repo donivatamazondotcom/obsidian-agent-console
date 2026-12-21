@@ -22,6 +22,7 @@ import { AcpClient, type AgentConfig } from "../../acp/acp-client";
 import type AgentClientPlugin from "../../plugin";
 import type { SessionUpdate } from "../../types/session";
 import { ChatHelperTray, runHelperReview, type HelperReviewPorts } from "../ChatHelperTray";
+import { openSpawnCount } from "../../acp/helper-sessions";
 
 type Internals = {
 	agentProcess: ChildProcess | null;
@@ -35,6 +36,9 @@ type Internals = {
 		sessionUpdate: (p: acp.SessionNotification) => Promise<void>;
 		requestPermission: (p: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>;
 		isTabless: (id: string) => boolean;
+		expectRoute: (id: string) => void;
+		cancelExpectedRoute: (id: string) => void;
+		getHelperRegistry: () => Parameters<typeof openSpawnCount>[0];
 	};
 	permissionManager: {
 		hasPendingFor: (id: string) => boolean;
@@ -426,11 +430,61 @@ describe("I504 T7: Stop in the joined chat keeps its helper's request", () => {
 		});
 		const own = a.c.handler.requestPermission(ask("B", "b1"));
 		await flush();
+		const seenB = rowsOf(b);
 		await b.cancel("B");
 		await flush();
 		await expect(own).resolves.toEqual({ outcome: { outcome: "cancelled" } });
 		expect(settled).toBe(false);
 		expect(internals(b).permissionManager.hasPendingFor("H")).toBe(true);
+		// B's Stop wrote no settle for H's row: it stays active and uncancelled.
+		const touchedH = seenB.permissionRows("h1") as unknown as Array<{ permissionRequest: { isCancelled?: boolean; isActive?: boolean } }>;
+		expect(touchedH.some((u) => u.permissionRequest.isCancelled === true || u.permissionRequest.isActive === false)).toBe(false);
+	});
+});
+
+describe("I504 T10: a request queued during H's attach, then the attach ends with no route", () => {
+	it("goes to B (drainToTabless), shown under B, and answering in B resolves the wire", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		a.c.handler.expectRoute("H");
+		const seenB = rowsOf(b);
+		const answer = a.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		expect(internals(b).permissionManager.hasPendingFor("H")).toBe(false);
+		a.c.handler.cancelExpectedRoute("H");
+		await flush();
+		expect(internals(b).permissionManager.hasPendingFor("H")).toBe(true);
+		expect(a.c.permissionManager.hasPendingFor("H")).toBe(false);
+		expect(seenB.permissionRows("h1").every((u) => u.sessionId === "B")).toBe(true);
+		internals(b).permissionManager.respond(requestIdOf(seenB.rows, "h1"), "allow");
+		await expect(answer).resolves.toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
+	});
+});
+
+describe("I504 T11: the spawn reservation reads the joined chat's Auto-allow", () => {
+	it("A on, B off: H's spawn request waits in B and reserves nothing yet", async () => {
+		const { a, b } = await joinedPair();
+		a.client.updateAutoAllow(true);
+		b.updateAutoAllow(false);
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		// No helper limit, so the request reaches the reservation step.
+		(a.c.handler as unknown as { helperLimit: () => { limit: null; pendingFor: (id: string) => boolean } }).helperLimit = () => ({
+			limit: null,
+			pendingFor: () => false,
+		});
+		const res = a.c.handler.requestPermission({
+			sessionId: "H",
+			toolCall: { toolCallId: "sp2", title: "Start a helper" },
+			options: [
+				{ optionId: "allow", name: "Yes", kind: "allow_once" },
+				{ optionId: "reject", name: "No", kind: "reject_once" },
+			],
+			_meta: { kiro: { toolId: "create_session" } },
+		} as unknown as acp.RequestPermissionRequest);
+		await flush();
+		expect(internals(b).permissionManager.hasPendingFor("H")).toBe(true);
+		expect(openSpawnCount(a.c.handler.getHelperRegistry())).toBe(0);
+		void res;
 	});
 });
 
@@ -507,10 +561,15 @@ describe("I504 T6: a helper tab that closes with a request moves it to the chat 
 		expect(h.isAttachedAsHelper()).toBe(true);
 		void a.c.handler.requestPermission(ask("H", "h1"));
 		await flush();
+		const seenB = rowsOf(b);
 		h.releaseView();
 		await flush();
 		expect(internals(b).permissionManager.hasPendingFor("H")).toBe(true);
 		expect(a.c.permissionManager.hasPendingFor("H")).toBe(false);
+		const rowsB = seenB.permissionRows("h1");
+		expect(rowsB.length).toBeGreaterThan(0);
+		expect(rowsB.every((u) => u.sessionId === "B")).toBe(true);
+		expect(JSON.stringify(rowsB[0])).toContain("Helper H wants to: Run ls");
 	});
 });
 
