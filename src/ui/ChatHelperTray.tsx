@@ -8,6 +8,7 @@
 import * as React from "react";
 import type { AcpClient } from "../acp/acp-client";
 import type { HelperRequestLocation, SavedSessionInfo } from "../types/session";
+import type { ChatViewRegistry } from "../services/view-registry";
 import { useChatHelperTray, type ChatHelperTrayClient } from "../hooks/useChatHelperTray";
 import { decideHelperReview, decideJoinedHelperReview } from "../resolvers/helper-tray";
 import { t } from "../i18n";
@@ -68,6 +69,36 @@ export interface HelperReviewPorts {
 	notify: (text: string) => void;
 	scrollTo: (toolCallId: string) => void;
 	openTab: (helperId: string) => void;
+}
+
+/** What `createHelperReviewPorts` reads: the tab's client and the views. */
+export interface HelperReviewPortDeps {
+	client: Pick<AcpClient, "locateProcessHelperRequest" | "isAttached" | "isAttachedAsHelper">;
+	registry: Pick<ChatViewRegistry, "findHelperParent" | "findTab">;
+	notify: (text: string) => void;
+	scrollTo: (toolCallId: string) => void;
+	openTab: (helperId: string) => void;
+}
+
+/**
+ * The Review ports ChatPanel passes to `runHelperReview` (I506). Built here
+ * so tests run the same lambdas: `joined` is a join that isn't a helper
+ * attach, and the owner's tab is found through the helper's parent tab.
+ */
+export function createHelperReviewPorts(deps: HelperReviewPortDeps): HelperReviewPorts {
+	const { client, registry } = deps;
+	return {
+		locate: (id) => client.locateProcessHelperRequest(id),
+		joined: () => client.isAttached() && !client.isAttachedAsHelper(),
+		// I501: the owner's tab shows a request its approval area holds.
+		findOwnerTab: (id) => {
+			const parent = registry.findHelperParent(id);
+			return parent ? registry.findTab(parent.tabId) : null;
+		},
+		notify: deps.notify,
+		scrollTo: deps.scrollTo,
+		openTab: deps.openTab,
+	};
 }
 
 /**

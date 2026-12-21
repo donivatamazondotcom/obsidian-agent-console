@@ -21,7 +21,12 @@ import type AgentClientPlugin from "../../plugin";
 import type { SavedSessionInfo } from "../../types/session";
 import { HelperTray } from "../HelperTray";
 import { useChatHelperTray } from "../../hooks/useChatHelperTray";
-import { ChatHelperTray, runHelperReview, type HelperReviewPorts } from "../ChatHelperTray";
+import {
+	ChatHelperTray,
+	createHelperReviewPorts,
+	runHelperReview,
+	type HelperReviewPorts,
+} from "../ChatHelperTray";
 
 type Internals = {
 	agentProcess: ChildProcess | null;
@@ -434,5 +439,136 @@ describe("I501 T7b: Review in a joined tab goes to the tab whose process holds t
 		const p = ports({ locate: (id) => a.client.locateProcessHelperRequest(id), joined: () => false });
 		runHelperReview("H", p);
 		expect(p.scrollTo).toHaveBeenCalledTimes(1);
+	});
+});
+
+/**
+ * I506 (from the I501 review, r2-L2): the Review ports ChatPanel builds,
+ * through the same `createHelperReviewPorts` ChatPanel calls, with a fake
+ * view registry. [[I506 Helpers list wiring tests left from the I501 review]].
+ */
+describe("I506 T1: the Review ports ChatPanel builds", () => {
+	function registryWith(holder: { reveal: () => void; reviewHelperRequest: (id: string) => void }) {
+		return {
+			findHelperParent: vi.fn((id: string) =>
+				id === "H" ? { viewId: "v1", tabId: "tA", label: "A", sessionId: "A" } : null,
+			) as never,
+			findTab: vi.fn((tabId: string) => (tabId === "tA" ? holder : null)) as never,
+		};
+	}
+	function portsFor(client: AcpClient, registry: ReturnType<typeof registryWith>) {
+		const notify = vi.fn();
+		const scrollTo = vi.fn();
+		const openTab = vi.fn();
+		const ports = createHelperReviewPorts({ client, registry, notify, scrollTo, openTab });
+		return { ports, notify, scrollTo, openTab };
+	}
+
+	it("B's Review button reveals the tab of H's parent through the registry and reviews there", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		void a.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		const holder = { reveal: vi.fn(), reviewHelperRequest: vi.fn() };
+		const registry = registryWith(holder);
+		const { ports, notify, scrollTo } = portsFor(b, registry);
+		render(<ChatTray client={b} chatSessionId="B" onReview={(id) => runHelperReview(id, ports)} />);
+		await act(async () => {
+			screen.getByRole("button", { name: "Review H" }).click();
+		});
+		expect(registry.findHelperParent).toHaveBeenCalledWith("H");
+		expect(registry.findTab).toHaveBeenCalledWith("tA");
+		expect(holder.reveal).toHaveBeenCalledTimes(1);
+		expect(holder.reviewHelperRequest).toHaveBeenCalledWith("H");
+		expect(scrollTo).not.toHaveBeenCalled();
+		expect(notify).not.toHaveBeenCalled();
+	});
+
+	it("the owner's Review scrolls in its own tab and leaves the registry alone", async () => {
+		const { a } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		void a.c.handler.requestPermission(ask("H", "h1"));
+		await flush();
+		const holder = { reveal: vi.fn(), reviewHelperRequest: vi.fn() };
+		const registry = registryWith(holder);
+		const { ports, scrollTo } = portsFor(a.client, registry);
+		runHelperReview("H", ports);
+		expect(scrollTo).toHaveBeenCalledTimes(1);
+		expect(registry.findHelperParent).not.toHaveBeenCalled();
+		expect(holder.reveal).not.toHaveBeenCalled();
+	});
+
+	it("joined is true for a joined chat and false for a helper tab and the owner", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("A", linkOutput("H2")));
+		const h = new AcpClient(plugin());
+		await h.attach(a.client, "H2", { tabId: "tH2", parentGeneration: a.client.getProcessGeneration() });
+		expect(h.isAttachedAsHelper()).toBe(true);
+		const registry = registryWith({ reveal: vi.fn(), reviewHelperRequest: vi.fn() });
+		expect(portsFor(b, registry).ports.joined()).toBe(true);
+		expect(portsFor(h, registry).ports.joined()).toBe(false);
+		expect(portsFor(a.client, registry).ports.joined()).toBe(false);
+	});
+});
+
+/**
+ * I506 (from the I501 review, r2-L4): `useChatHelperTray` keys its roots on
+ * their IDs and re-reads the attach facts on `onAttachChange`.
+ */
+describe("I506 T2: the tray hook's roots key and attach re-read", () => {
+	it("a records write that keeps the same IDs keeps the same source and one subscription", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		const subscribe = vi.spyOn(b, "onProcessHelperRowsChange");
+		const sources: unknown[] = [];
+		function Harness({ records }: { records: SavedSessionInfo[] }) {
+			const tray = useChatHelperTray({
+				client: b,
+				trayChatSessionId: "B",
+				recordId: "r-B",
+				savedSessions: records,
+				getSnapshotSessions: () => records,
+			});
+			sources.push(tray.source);
+			return (
+				<HelperTray source={tray.source} savedSessions={[]} chatSessionId={null} chatRecordId={null} isActive={false}
+					onOpenHelper={() => {}} onReview={() => {}} onStop={() => {}} onClear={() => {}} now={() => 0} />
+			);
+		}
+		const view = render(<Harness records={[record({ sessionId: "B", title: "Before" })]} />);
+		expect(subscribe).toHaveBeenCalledTimes(1);
+		// A new records array (a settings write) whose IDs for this chat are unchanged.
+		view.rerender(<Harness records={[record({ sessionId: "B", title: "After" }), record({ sessionId: "Z" })]} />);
+		expect(sources.length).toBeGreaterThan(1);
+		expect(new Set(sources).size).toBe(1);
+		expect(subscribe).toHaveBeenCalledTimes(1);
+		expect(trayTitles(view.container)).toEqual(["H"]);
+	});
+
+	it("a join shows the helper's row with no parent re-render", async () => {
+		// B joined, started H, then left: H stays on A's process with parent B.
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		await act(async () => {
+			await b.disconnect();
+			await flush();
+		});
+		expect(a.client.getHelperRows().map((r) => [r.sessionId, r.parentSessionId])).toEqual([["H", "B"]]);
+		let parentRenders = 0;
+		function Parent() {
+			parentRenders++;
+			// Not bound yet: the attached ID is the tray's only root.
+			return <ChatTray client={b} chatSessionId={null} />;
+		}
+		const view = render(<Parent />);
+		expect(trayTitles(view.container)).toEqual([]);
+		const rendersBefore = parentRenders;
+		await act(async () => {
+			await b.attach(a.client, "B", { tabId: "tB", parentGeneration: a.client.getProcessGeneration() });
+			await flush();
+		});
+		expect(b.isAttachedAsHelper()).toBe(false);
+		expect(parentRenders).toBe(rendersBefore);
+		expect(trayTitles(view.container)).toEqual(["H"]);
 	});
 });
