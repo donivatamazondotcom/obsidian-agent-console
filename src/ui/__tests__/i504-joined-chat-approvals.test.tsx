@@ -307,7 +307,7 @@ describe("I504 T3: the joined chat closes while the request waits", () => {
 		const last = seenB.permissionRows("h1").at(-1) as unknown as { permissionRequest: { isActive?: boolean }; title?: string; status?: string };
 		expect(last.permissionRequest.isActive).toBe(false);
 		expect(last.status).toBe("completed");
-		expect(last.title).toBe("Helper H asked to: Run ls. This request now waits in another chat's tab.");
+		expect(last.title).toBe("Helper H asked to: Run ls. This request moved to another chat's tab.");
 	});
 
 	it("a request that arrives while B isn't on the process waits in A, and B rejoining leaves it there", async () => {
