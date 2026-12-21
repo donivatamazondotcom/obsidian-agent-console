@@ -169,3 +169,49 @@ export function resolveImportedDefaultAgentId(input: ImportedDefaultInput): {
 		return { id: currentId, fromSource: false };
 	return { id: available[0] ?? currentId, fromSource: false };
 }
+
+export interface ImportedPreferenceInput {
+	/** The source file has the key. */
+	present: boolean;
+	/** Agent Console accepts the value as is (the normalizer kept it). */
+	valid: boolean;
+	/** The raw source value equals the source plugin's own default. */
+	atUpstreamDefault: boolean;
+	/** Current `hasCompletedSetup`. */
+	setupCompleted: boolean;
+	/** The user's current value still equals Agent Console's default. */
+	currentAtConsoleDefault: boolean;
+}
+
+/**
+ * I498: whether an import writes one top-level preference. A missing or
+ * invalid source value is never written. A value the source changed from its
+ * own default is written. A value the source left at its default is written
+ * only before setup is complete and only over a value the user hasn't changed
+ * in Agent Console, so a first import keeps an Agent Client user's setup and a
+ * re-import never resets the user's preferences.
+ */
+export function carryImportedPreference(input: ImportedPreferenceInput): boolean {
+	if (!input.present || !input.valid) return false;
+	if (!input.atUpstreamDefault) return true;
+	return !input.setupCompleted && input.currentAtConsoleDefault;
+}
+
+/**
+ * I498: a source key id this vault's keychain lacks never replaces a current
+ * key id the keychain has. Otherwise the source id lands (and the preview
+ * flags it "needs re-link").
+ */
+export function keepCurrentKeyLink(input: {
+	sourceId: string;
+	sourceInKeychain: boolean;
+	currentId: string;
+	currentInKeychain: boolean;
+}): boolean {
+	return (
+		input.sourceId !== "" &&
+		!input.sourceInKeychain &&
+		input.currentId !== "" &&
+		input.currentInKeychain
+	);
+}

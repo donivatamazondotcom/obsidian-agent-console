@@ -9,6 +9,8 @@ import {
 } from "../settings-normalizer";
 import { builtInAgentIds } from "../builtin-agents";
 import {
+	carryImportedPreference,
+	keepCurrentKeyLink,
 	mergeImportedAgent,
 	mergeImportedCustomAgents,
 	resolveImportedDefaultAgentId,
@@ -18,6 +20,7 @@ import {
 } from "../../resolvers/import-agent-merge";
 import {
 	DEFAULT_AGENT_TRANSLATION,
+	MAPPED_PATHS,
 	MAPPED_PRESETS,
 	UPSTREAM_DEFAULT_AGENT_ID,
 	type MappedPreset,
@@ -56,6 +59,30 @@ interface SourceAgent {
 	preset: MappedPreset;
 	/** The raw entry the source holds for this agent ({} when none). */
 	entry: Record<string, unknown>;
+}
+
+type Raw = Record<string, unknown>;
+
+/** Value at a dotted path, and whether the last key is present in its parent. */
+function lookup(o: unknown, path: string): { present: boolean; value: unknown } {
+	const keys = path.split(".");
+	let cur: unknown = o;
+	for (const k of keys.slice(0, -1)) cur = obj(cur)?.[k];
+	const parent = obj(cur);
+	const leaf = keys[keys.length - 1];
+	return parent && leaf in parent
+		? { present: true, value: parent[leaf] }
+		: { present: false, value: undefined };
+}
+
+const sameValue = (a: unknown, b: unknown) =>
+	JSON.stringify(a) === JSON.stringify(b);
+
+/** A top-level preference the import writes (I498). */
+interface CarriedPreference {
+	/** Dotted Agent Console path: `key` or `exportSettings.key` etc. */
+	target: string;
+	value: unknown;
 }
 
 /**
@@ -136,13 +163,19 @@ export function createAgentClientAdapter(
 			source: SourceAgent;
 			fields: ImportableAgentField[];
 			plaintext: string;
+			/** I498: the source key id isn't in this keychain; the current working link stays. */
+			keptKey: boolean;
 		}[];
+		preferences: CarriedPreference[];
 		normalized: AgentClientPluginSettings;
 		customAgents: AgentClientPluginSettings["customAgents"];
 		customAgentCount: number;
 		defaultAgent: { id: string; fromSource: boolean };
 		currentDefault: string;
 	}
+
+	const inKeychain = (id: string) =>
+		id !== "" && app.secretStorage.getSecret(id) !== null;
 
 	function plan(raw: Record<string, unknown>, keyFn: MigrateKeyFn): Plan {
 		const cur = current();
@@ -156,12 +189,27 @@ export function createAgentClientAdapter(
 			.map((source) => {
 				const plaintext = str(source.entry.apiKey, "").trim();
 				const keyed = source.preset.keyed;
-				const fields = sourceSetFields(
+				let fields = sourceSetFields(
 					importable(normalized, source.preset.slot, keyed),
 					importable(defaults, source.preset.slot, keyed),
 					keyed && plaintext.length > 0,
 				);
-				return { source, fields, plaintext };
+				const sourceKeyId = str(source.entry.apiKeySecretId, "");
+				const currentKeyId = keyed
+					? ((cur[source.preset.slot] as ImportableAgent)
+							.apiKeySecretId ?? "")
+					: "";
+				const keptKey =
+					keyed &&
+					fields.includes("apiKeySecretId") &&
+					keepCurrentKeyLink({
+						sourceId: sourceKeyId,
+						sourceInKeychain: inKeychain(sourceKeyId),
+						currentId: currentKeyId,
+						currentInKeychain: inKeychain(currentKeyId),
+					});
+				if (keptKey) fields = fields.filter((f) => f !== "apiKeySecretId");
+				return { source, fields, plaintext, keptKey };
 			})
 			.filter((a) => a.fields.length > 0);
 
@@ -183,8 +231,27 @@ export function createAgentClientAdapter(
 			translate: DEFAULT_AGENT_TRANSLATION,
 			sourceCustomIds,
 		});
+		const setupCompleted = cur.hasCompletedSetup === true;
+		const preferences: CarriedPreference[] = [];
+		for (const mp of MAPPED_PATHS) {
+			if (mp.path === "defaultAgentId") continue; // its own rule, above
+			const src = lookup(raw, mp.path);
+			const value = lookup(normalized, mp.target).value;
+			const carry = carryImportedPreference({
+				present: src.present,
+				valid: sameValue(value, src.value),
+				atUpstreamDefault: sameValue(src.value, mp.upstreamDefault),
+				setupCompleted,
+				currentAtConsoleDefault: sameValue(
+					lookup(cur, mp.target).value,
+					lookup(defaults, mp.target).value,
+				),
+			});
+			if (carry) preferences.push({ target: mp.target, value });
+		}
 		return {
 			agents: configured,
+			preferences,
 			normalized,
 			customAgents: merged.agents,
 			customAgentCount: merged.importedCount,
@@ -224,16 +291,16 @@ export function createAgentClientAdapter(
 			return {
 				sourceId: SOURCE_ID,
 				sourceDisplayName: SOURCE_DISPLAY,
-				agents: p.agents.map(({ source }) => {
+				agents: p.agents.map(({ source, keptKey }) => {
 					const n = p.normalized[source.preset.slot];
 					return {
 						key: source.preset.slot,
 						displayName: n.displayName,
 						command: n.command,
-						keyStatus: keyStatusOf(
-							source.entry,
-							source.preset.keyed,
-						),
+						// I498: a kept link isn't touched by the import.
+						keyStatus: keptKey
+							? "none"
+							: keyStatusOf(source.entry, source.preset.keyed),
 					};
 				}),
 				customAgentCount: p.customAgentCount,
@@ -253,17 +320,23 @@ export function createAgentClientAdapter(
 			const s = p.normalized;
 			const slice: Partial<AgentClientPluginSettings> = {
 				customAgents: p.customAgents,
-				autoAllowPermissions: s.autoAllowPermissions,
-				activeNoteAsDefaultContext: s.activeNoteAsDefaultContext,
-				enableSystemNotifications: s.enableSystemNotifications,
-				debugMode: s.debugMode,
-				nodePath: s.nodePath,
-				exportSettings: s.exportSettings,
-				displaySettings: s.displaySettings,
-				sendMessageShortcut: s.sendMessageShortcut,
-				windowsWslMode: s.windowsWslMode,
-				windowsWslDistribution: s.windowsWslDistribution,
 			};
+			// I498: only the preferences the source set. A nested object is
+			// written whole (the caller merges shallowly), the user's other
+			// leaves kept.
+			const out = slice as Raw;
+			for (const { target, value } of p.preferences) {
+				const [head, leaf] = target.split(".");
+				if (leaf === undefined) {
+					out[head] = value;
+					continue;
+				}
+				const nested = obj(out[head]) ?? {
+					...(cur as unknown as Raw)[head] as Raw,
+				};
+				nested[leaf] = value;
+				out[head] = nested;
+			}
 			for (const { source, fields } of p.agents) {
 				const slot = source.preset.slot;
 				const merged = mergeImportedAgent(

@@ -122,6 +122,14 @@ export interface MappedPath {
 	 * has only one non-default value (booleans, two-value enums).
 	 */
 	probes: readonly unknown[];
+	/**
+	 * I498: Agent Client's own default for the path (`DEFAULT_SETTINGS` in
+	 * upstream src/plugin.ts; `undefined` = no default, the key is absent from
+	 * a default save). A re-import skips a value equal to it. Pinned against
+	 * upstream by the release check. For `defaultAgentId` it documents
+	 * UPSTREAM_DEFAULT_AGENT_ID; the default agent has its own rule.
+	 */
+	upstreamDefault: unknown;
 }
 
 /** Upstream leaf paths the import copies, with where they land. */
@@ -130,93 +138,121 @@ export const MAPPED_PATHS: readonly MappedPath[] = [
 		path: "defaultAgentId",
 		target: "defaultAgentId",
 		probes: ["codex-acp", "gemini-cli"],
+		upstreamDefault: UPSTREAM_DEFAULT_AGENT_ID,
 	},
 	{
 		path: "autoAllowPermissions",
 		target: "autoAllowPermissions",
 		probes: [true],
+		upstreamDefault: false,
 	},
 	{
 		path: "autoMentionActiveNote",
 		target: "activeNoteAsDefaultContext",
 		probes: [false],
+		upstreamDefault: true,
 	},
 	{
 		path: "enableSystemNotifications",
 		target: "enableSystemNotifications",
 		probes: [false],
+		upstreamDefault: true,
 	},
-	{ path: "debugMode", target: "debugMode", probes: [true] },
+	{
+		path: "debugMode",
+		target: "debugMode",
+		probes: [true],
+		upstreamDefault: false,
+	},
 	{
 		path: "nodePath",
 		target: "nodePath",
 		probes: ["/probe/node-a", "/probe/node-b"],
+		upstreamDefault: "",
 	},
-	{ path: "windowsWslMode", target: "windowsWslMode", probes: [true] },
+	{
+		path: "windowsWslMode",
+		target: "windowsWslMode",
+		probes: [true],
+		upstreamDefault: false,
+	},
 	{
 		path: "windowsWslDistribution",
 		target: "windowsWslDistribution",
 		probes: ["Probe-A", "Probe-B"],
+		upstreamDefault: undefined,
 	},
 	{
 		path: "sendMessageShortcut",
 		target: "sendMessageShortcut",
 		probes: ["cmd-enter"],
+		upstreamDefault: "enter",
 	},
 	{
 		path: "exportSettings.defaultFolder",
 		target: "exportSettings.defaultFolder",
 		probes: ["Probe A", "Probe B"],
+		upstreamDefault: "Agent Client",
 	},
 	{
 		path: "exportSettings.filenameTemplate",
 		target: "exportSettings.filenameTemplate",
 		probes: ["probe_a_{date}", "probe_b_{date}"],
+		upstreamDefault: "agent_client_{date}_{time}",
 	},
 	{
 		path: "exportSettings.autoExportOnNewChat",
 		target: "exportSettings.autoExportOnNewChat",
 		probes: [true],
+		upstreamDefault: false,
 	},
 	{
 		path: "exportSettings.autoExportOnCloseChat",
 		target: "exportSettings.autoExportOnCloseChat",
 		probes: [true],
+		upstreamDefault: false,
 	},
 	{
 		path: "exportSettings.openFileAfterExport",
 		target: "exportSettings.openFileAfterExport",
 		probes: [false],
+		upstreamDefault: true,
 	},
 	{
 		path: "exportSettings.includeImages",
 		target: "exportSettings.includeImages",
 		probes: [false],
+		upstreamDefault: true,
 	},
 	{
 		path: "exportSettings.imageLocation",
 		target: "exportSettings.imageLocation",
 		probes: ["custom", "base64"],
+		upstreamDefault: "obsidian",
 	},
 	{
 		path: "exportSettings.imageCustomFolder",
 		target: "exportSettings.imageCustomFolder",
 		probes: ["Probe A", "Probe B"],
+		upstreamDefault: "Agent Client",
 	},
 	{
 		path: "exportSettings.frontmatterTag",
 		target: "exportSettings.frontmatterTag",
 		probes: ["probe-a", "probe-b"],
+		upstreamDefault: "agent-client",
 	},
 	{
 		path: "displaySettings.showEmojis",
 		target: "displaySettings.showEmojis",
 		probes: [false],
+		upstreamDefault: true,
 	},
 	{
 		path: "displaySettings.fontSize",
 		target: "displaySettings.fontSize",
 		probes: [12, 20],
+		upstreamDefault: null,
 	},
 ];
 

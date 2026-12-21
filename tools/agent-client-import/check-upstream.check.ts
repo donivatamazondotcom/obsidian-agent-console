@@ -48,7 +48,7 @@ function tryGit(args: string[]): string | null {
 }
 
 /** The real adapter over a fake vault: no secrets exist, the migrator writes nothing. */
-const runImport: RunImport = async (raw) => {
+const runImport: RunImport = async (raw, base) => {
 	const app = {
 		vault: {
 			configDir: "vault-config",
@@ -59,7 +59,7 @@ const runImport: RunImport = async (raw) => {
 	// Real migrator order (plugin.migrateLegacyApiKey), no writes.
 	const migrateKey: MigrateKeyFn = (defaultId, _fallback, currentId, plain) =>
 		currentId ? currentId : plain.trim() ? defaultId : "";
-	const current = structuredClone(DEFAULT_SETTINGS);
+	const current = structuredClone(base ?? DEFAULT_SETTINGS);
 	const adapter = createAgentClientAdapter({ app, migrateKey, getCurrentSettings: () => current });
 	const preview = await adapter.preview();
 	if (!preview) throw new Error("adapter found no importable settings");

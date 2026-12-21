@@ -23,7 +23,11 @@ import { builtInAgentIds } from "../../src/services/builtin-agents";
 import type { AgentClientPluginSettings } from "../../src/plugin";
 
 type Raw = Record<string, unknown>;
-export type RunImport = (raw: Raw) => Promise<AgentClientPluginSettings>;
+/** Runs the import of `raw` over `current` (default: Agent Console's defaults, setup not complete). */
+export type RunImport = (
+	raw: Raw,
+	current?: AgentClientPluginSettings,
+) => Promise<AgentClientPluginSettings>;
 
 /** Agent Console slots of ignored presets that have one (must stay untouched). */
 const IGNORED_PRESET_SLOTS: Readonly<Record<string, keyof AgentClientPluginSettings>> = {
@@ -107,6 +111,47 @@ function expectedDefaultAgent(
 	}).id;
 }
 
+/**
+ * I498: a set-up vault whose every mapped preference differs from upstream's
+ * default (each path's last probe value).
+ */
+function setUpVault(defaults: AgentClientPluginSettings): AgentClientPluginSettings {
+	const s = structuredClone(defaults) as unknown as Raw;
+	s.hasCompletedSetup = true;
+	for (const mp of MAPPED_PATHS) {
+		if (mp.path === "defaultAgentId") continue;
+		set(s, mp.target, mp.probes[mp.probes.length - 1]);
+	}
+	return s as unknown as AgentClientPluginSettings;
+}
+
+/**
+ * I498: a re-import over a set-up vault writes a mapped preference only when
+ * the source has it at a value other than upstream's default.
+ */
+async function checkReimport(
+	label: string,
+	raw: Raw,
+	runImport: RunImport,
+	defaults: AgentClientPluginSettings,
+): Promise<string[]> {
+	const errors: string[] = [];
+	const current = setUpVault(defaults);
+	const merged = (await runImport(structuredClone(raw), structuredClone(current))) as unknown as Raw;
+	for (const mp of MAPPED_PATHS) {
+		if (mp.path === "defaultAgentId") continue;
+		const changed = has(raw, mp.path) && !same(get(raw, mp.path), mp.upstreamDefault);
+		const expected = changed ? get(raw, mp.path) : get(current, mp.target);
+		const actual = get(merged, mp.target);
+		if (!same(actual, expected)) {
+			errors.push(
+				`${label} (re-import): \`${mp.path}\` = ${JSON.stringify(get(raw, mp.path))} (upstream default ${JSON.stringify(mp.upstreamDefault)}) should leave \`${mp.target}\` as ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+			);
+		}
+	}
+	return errors;
+}
+
 /** One check of a raw file: every mapped key present lands as expected. */
 async function checkOnce(
 	label: string,
@@ -114,7 +159,7 @@ async function checkOnce(
 	runImport: RunImport,
 	defaults: AgentClientPluginSettings,
 ): Promise<string[]> {
-	const errors: string[] = [];
+	const errors: string[] = await checkReimport(label, raw, runImport, defaults);
 	const merged = await runImport(structuredClone(raw));
 	const m = merged as unknown as Raw;
 
@@ -204,6 +249,10 @@ export async function adapterErrors(
 		for (const probe of mp.probes) {
 			if (same(probe, get(defaults, mp.target))) {
 				errors.push(`probe for \`${mp.path}\` equals Agent Console's default; fix agentClientShape.ts`);
+				continue;
+			}
+			if (mp.path !== "defaultAgentId" && same(probe, mp.upstreamDefault)) {
+				errors.push(`probe for \`${mp.path}\` equals upstream's default; fix agentClientShape.ts`);
 				continue;
 			}
 			const copy = structuredClone(fixture);

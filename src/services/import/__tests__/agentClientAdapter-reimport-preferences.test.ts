@@ -10,8 +10,9 @@ import type { AgentClientPluginSettings } from "../../../plugin";
  * I498: a re-import (setup complete) carries a top-level preference only when
  * the source set it: present in the file, a value Agent Console accepts, and
  * different from Agent Client's own default. Before setup is complete, a
- * present, valid preference is copied as the source has it (unchanged I495
- * behavior). Also: a source key id this vault's keychain lacks never replaces
+ * present, valid preference is copied as the source has it unless the source
+ * left it at Agent Client's default and the user already changed it in Agent
+ * Console. Also: a source key id this vault's keychain lacks never replaces
  * a working key link.
  *
  * Driven through the adapter's preview/apply seam and the caller's shallow
@@ -211,12 +212,53 @@ describe("I498 re-import, Agent Client 0.13.3 save", () => {
 		expect(merged.displaySettings.showEmojis).toBe(false);
 	});
 
-	it("before setup is complete, preferences still copy as the source has them", async () => {
+	it("before setup is complete, over an untouched vault, preferences copy as the source has them", async () => {
 		const fresh = structuredClone(DEFAULT_SETTINGS);
 		const { merged } = await setup(fixture("agent-client-0.13.3.json"), { current: fresh })();
 		expect(merged.exportSettings.imageCustomFolder).toBe("Agent Client");
 		expect(merged.exportSettings.filenameTemplate).toBe("agent_client_{date}_{time}");
 		expect(merged.exportSettings.defaultFolder).toBe("AC Exports");
+	});
+
+	it("before setup is complete, a missing or invalid value keeps the current one", async () => {
+		const current = structuredClone(DEFAULT_SETTINGS);
+		current.windowsWslDistribution = "Ubuntu";
+		current.sendMessageShortcut = "cmd-enter";
+		const raw = fixture("agent-client-0.13.3.json");
+		delete raw.windowsWslDistribution;
+		raw.sendMessageShortcut = "shift-enter";
+		const { merged } = await setup(raw, { current })();
+		expect(merged.windowsWslDistribution).toBe("Ubuntu");
+		expect(merged.sendMessageShortcut).toBe("cmd-enter");
+	});
+
+	it("before setup is complete, an at-default source value doesn't replace one changed in Agent Console", async () => {
+		const current = structuredClone(DEFAULT_SETTINGS);
+		current.exportSettings.defaultFolder = "My Chats";
+		current.exportSettings.imageCustomFolder = "My Images";
+		current.debugMode = true;
+		const { merged } = await setup(fixture("agent-client-0.13.3.json"), { current })();
+		// Changed in Agent Client: lands.
+		expect(merged.exportSettings.defaultFolder).toBe("AC Exports");
+		// Left at Agent Client's default: the user's values stay.
+		expect(merged.exportSettings.imageCustomFolder).toBe("My Images");
+		expect(merged.debugMode).toBe(true);
+		// Untouched in Agent Console, at Agent Client's default: copied.
+		expect(merged.exportSettings.filenameTemplate).toBe("agent_client_{date}_{time}");
+	});
+
+	it("a legacy plaintext key still migrates and replaces a working link", async () => {
+		const raw = fixture("agent-client-0.10.6-legacy.json");
+		const keyed = (["claude", "codex", "gemini"] as const).find((k) => {
+			const a = raw[k] as Record<string, unknown> | undefined;
+			return typeof a?.apiKey === "string" && a.apiKey.trim() !== "" && !a.apiKeySecretId;
+		});
+		expect(keyed).toBeDefined();
+		const current = userVault();
+		current[keyed!].apiKeySecretId = "my-working-key";
+		const { merged } = await setup(raw, { current, secrets: { "my-working-key": "k" } })();
+		const expectedId = { claude: "claude-api-key", codex: "openai-api-key", gemini: "gemini-api-key" }[keyed!];
+		expect(merged[keyed!].apiKeySecretId).toBe(expectedId);
 	});
 
 	it("a source key id this keychain lacks keeps a working key link", async () => {
