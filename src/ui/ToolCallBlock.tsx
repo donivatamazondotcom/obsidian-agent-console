@@ -259,7 +259,7 @@ function SendTargetHintLine({
 			{title
 				? t("chat.toolCall.targetIsChatIdNamed", { title })
 				: t("chat.toolCall.targetIsChatId")}{" "}
-			<span className="agent-client-tool-call-target-hint-id">{sessionId}</span>
+			<span className="agent-client-tool-call-target-hint-id" translate="no">{sessionId}</span>
 		</div>
 	);
 }

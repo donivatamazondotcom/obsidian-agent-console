@@ -2406,6 +2406,7 @@ button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by
 .agent-client-tool-call-target-hint-id {
 	font-family: var(--font-monospace);
 	user-select: text;
+	overflow-wrap: anywhere;
 }
 
 /* b3 §6 Spawn approval row: the helper's task above the approval buttons. */
