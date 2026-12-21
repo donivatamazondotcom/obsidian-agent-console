@@ -778,7 +778,7 @@ export interface HelperAttachPorts {
 	 */
 	markStarted: () => void;
 	adoptNow: (helperId: string) => void;
-	appendRow: (noteKind: SystemNoteKind, text: string) => void;
+	appendRow: (noteKind: SystemNoteKind, text: string, turnId?: string) => void;
 	/** The §1 holder lookup: the label of the tab holding this session. */
 	parentLabel: (sessionId: string) => string | null;
 	/**
@@ -791,6 +791,30 @@ export interface HelperAttachPorts {
 	 * time for `epoch`, false when the attach signal is replayed (a remount).
 	 */
 	claimRunsInRow: (epoch: number) => boolean;
+}
+
+/**
+ * §2 Opening: a tab's client attached before its panel mounted (a helper
+ * tab, Reopen closed tab) emitted its attach signal with nobody listening.
+ * The panel replays it from the client's attach facts, the turn included
+ * (I518), or null when the client isn't attached.
+ */
+export function attachSignalAtMount(
+	client: Pick<
+		AcpClient,
+		"isAttached" | "getAttachedHelperId" | "getAttachEpoch" | "getAttachedParentSessionId" | "getAttachedTurnId"
+	>,
+): Extract<AttachChange, { attached: true }> | null {
+	const helperId = client.getAttachedHelperId();
+	if (!client.isAttached() || !helperId) return null;
+	return {
+		attached: true,
+		helperId,
+		epoch: client.getAttachEpoch(),
+		stoppedHelpers: 0,
+		parentSessionId: client.getAttachedParentSessionId(),
+		turnId: client.getAttachedTurnId(),
+	};
 }
 
 /**
@@ -827,7 +851,8 @@ export function runHelperAttach(
 			change.parentSessionId ? ports.parentLabel(change.parentSessionId) : null,
 		);
 		if (parent) {
-			ports.appendRow("now_runs_in", t("chat.messages.nowRunsIn", { parent }));
+			// I518: the row carries the turn it is written in.
+			ports.appendRow("now_runs_in", t("chat.messages.nowRunsIn", { parent }), change.turnId ?? undefined);
 		}
 	}
 	ports.markStarted();
@@ -3601,16 +3626,8 @@ export function ChatPanel({
 			helperAttachChangeRef.current(change),
 		);
 		// A helper tab is attached before its panel mounts (§2 Opening).
-		const helperId = acpClient.getAttachedHelperId();
-		if (acpClient.isAttached() && helperId) {
-			helperAttachChangeRef.current({
-				attached: true,
-				helperId,
-				epoch: acpClient.getAttachEpoch(),
-				stoppedHelpers: 0,
-				parentSessionId: acpClient.getAttachedParentSessionId(),
-			});
-		}
+		const replay = attachSignalAtMount(acpClient);
+		if (replay) helperAttachChangeRef.current(replay);
 		return unsubscribe;
 	}, [acpClient]);
 	// §2 Detaching: the row and the turn end are committed and the turn-end

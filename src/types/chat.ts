@@ -395,8 +395,10 @@ export type MessageContent = (
 			helperLabel?: string;
 			/**
 			 * `engine_turn` (I503): the engine turn this anchor starts, so a
-			 * rejoin continues it instead of writing another. Absent on anchors
-			 * written before this build.
+			 * rejoin continues it instead of writing another. `now_runs_in`
+			 * (I518): the engine turn the row was written in, so a rejoin in
+			 * the same turn writes no second row. Absent on rows written before
+			 * these builds.
 			 */
 			turnId?: string;
 			/**

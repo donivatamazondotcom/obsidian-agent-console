@@ -17,6 +17,7 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import * as React from "react";
 import { HelperBanner } from "../HelperBanner";
 import {
+	attachSignalAtMount,
 	makeEngineTitleApplier,
 	runHelperAttach,
 	type HelperAttachPorts,
@@ -114,6 +115,7 @@ describe("runHelperAttach (§1 Stopped row, §2 Attach signal)", () => {
 		epoch: 1,
 		stoppedHelpers,
 		parentSessionId,
+		turnId: null as string | null,
 	});
 
 	it("with no stopped helpers: capabilities, then adopt, and no row", () => {
@@ -167,10 +169,58 @@ describe("runHelperAttach (§1 Stopped row, §2 Attach signal)", () => {
 		expect(rows.map((r) => r[0])).toEqual(["now_runs_in"]);
 	});
 
+	it("I518: a §8 attach during an engine turn passes the turn to the 'now runs in' row", () => {
+		const turns: Array<string | undefined> = [];
+		const { p } = ports({
+			attachedAsHelper: () => false,
+			appendRow: (_kind, _text, turnId) => turns.push(turnId),
+		});
+		runHelperAttach({ ...change(0), turnId: "T1" }, p);
+		runHelperAttach({ ...change(0), epoch: 2 }, p);
+		expect(turns).toEqual(["T1", undefined]);
+	});
+
 	it("a helper attach writes no 'now runs in' row", () => {
 		const { rows, p } = ports();
 		runHelperAttach(change(0), p);
 		expect(rows).toEqual([]);
+	});
+});
+
+describe("I518: attachSignalAtMount (the panel's replay of an attach nobody heard)", () => {
+	const client = (attached: boolean, turnId: string | null) => ({
+		isAttached: () => attached,
+		getAttachedHelperId: () => (attached ? "B" : null),
+		getAttachEpoch: () => 3,
+		getAttachedParentSessionId: () => (attached ? "abcdef1234" : null),
+		getAttachedTurnId: () => turnId,
+	});
+
+	it("a reopened tab attached during turn b1 replays the turn, and its now-runs-in row carries it", () => {
+		const replay = attachSignalAtMount(client(true, "b1"));
+		expect(replay).toEqual({
+			attached: true,
+			helperId: "B",
+			epoch: 3,
+			stoppedHelpers: 0,
+			parentSessionId: "abcdef1234",
+			turnId: "b1",
+		});
+		const rows: Array<[string, string, string | undefined]> = [];
+		runHelperAttach(replay!, {
+			applyInitCapabilities: () => {},
+			markStarted: () => {},
+			adoptNow: () => {},
+			appendRow: (kind, text, turnId) => rows.push([kind, text, turnId]),
+			parentLabel: () => "Plan the release",
+			attachedAsHelper: () => false,
+			claimRunsInRow: () => true,
+		});
+		expect(rows).toEqual([["now_runs_in", "This chat now runs in Plan the release's Kiro process.", "b1"]]);
+	});
+
+	it("a client that isn't attached replays nothing", () => {
+		expect(attachSignalAtMount(client(false, null))).toBeNull();
 	});
 });
 

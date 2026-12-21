@@ -632,7 +632,7 @@ describe("an attached helper tab", () => {
 		expect(hook.result.current.card).not.toBeNull();
 		await act(async () => {
 			runHelperAttach(
-				{ attached: true, helperId: "helper-1", epoch: 1, stoppedHelpers: 0, parentSessionId: null },
+				{ attached: true, helperId: "helper-1", epoch: 1, stoppedHelpers: 0, parentSessionId: null, turnId: null },
 				{
 					applyInitCapabilities: () => {},
 					markStarted: () => hook.result.current.gate.markReachedReady(CLAUDE),

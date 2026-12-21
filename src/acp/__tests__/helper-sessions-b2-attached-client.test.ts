@@ -182,7 +182,7 @@ describe("T7: the attached client reads the parent's process and launch state", 
 		expect(helper.client.getCurrentAgentId()).toBe("kiro-cli");
 		expect(helper.client.storesSessionConfig()).toBe(true);
 		expect(helper.changes).toEqual([
-			{ attached: true, helperId: "H", epoch: helper.client.getAttachEpoch(), stoppedHelpers: 0, parentSessionId: "P" },
+			{ attached: true, helperId: "H", epoch: helper.client.getAttachEpoch(), stoppedHelpers: 0, parentSessionId: "P", turnId: null },
 		]);
 		// The registry records the helper's tab.
 		expect(parent.c.handler.getHelperRegistry().sessions.H?.tabId).toBe("tab-H");
@@ -403,6 +403,42 @@ describe("I431: the detach signal says whether the tab ran a helper, and on whos
 			asHelper: true,
 			parentSessionId: "P",
 		});
+	});
+});
+
+describe("I518: the attach signal carries the engine turn open at attach", () => {
+	it("a §8 attach during turn b1 says b1", async () => {
+		const parent = running("P");
+		const holder = fresh();
+		parent.client.onUnownedWorking((e) => {
+			if (e.sessionId === "B") void holder.client.attach(parent.client, "B");
+		});
+		await parent.c.handler.sessionUpdate(upd("B", tstart("b1")));
+		await flush();
+		expect(holder.changes[0]).toMatchObject({ attached: true, helperId: "B", turnId: "b1" });
+	});
+
+	it("an attach with no open turn says null", async () => {
+		const { helper } = await linkedPair();
+		expect(helper.changes[0]).toMatchObject({ attached: true, turnId: null });
+	});
+
+	it("the client keeps the turn as an attach fact for a listener that subscribes later, and drops it at the detach", async () => {
+		const parent = running("P");
+		const late = new AcpClient(plugin());
+		parent.client.onUnownedWorking((e) => {
+			if (e.sessionId === "B") void late.attach(parent.client, "B");
+		});
+		await parent.c.handler.sessionUpdate(upd("B", tstart("b1")));
+		await flush();
+		// Reopen closed tab: nobody listened to the emit; the panel reads the facts.
+		expect(late.isAttached()).toBe(true);
+		expect(late.getAttachedTurnId()).toBe("b1");
+		const detaches: AttachChange[] = [];
+		late.onAttachChange((ch) => detaches.push(ch));
+		await late.disconnect();
+		expect(late.getAttachedTurnId()).toBeNull();
+		expect(detaches.at(-1)).not.toHaveProperty("turnId");
 	});
 });
 
