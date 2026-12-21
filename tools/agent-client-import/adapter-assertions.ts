@@ -16,6 +16,7 @@ import {
 	MAPPED_PRESETS,
 	PRESET_ENTRY_FIELDS,
 	UPSTREAM_DEFAULT_AGENT_ID,
+	type MappedPath,
 	type MappedPreset,
 } from "../../src/services/import/agentClientShape";
 import { resolveImportedDefaultAgentId } from "../../src/resolvers/import-agent-merge";
@@ -134,9 +135,15 @@ async function checkReimport(
 	raw: Raw,
 	runImport: RunImport,
 	defaults: AgentClientPluginSettings,
+	probed?: MappedPath,
 ): Promise<string[]> {
 	const errors: string[] = [];
 	const current = setUpVault(defaults);
+	// The probed path's current value is upstream's default, which always
+	// differs from the probe, so "a changed value isn't carried" fails.
+	if (probed && probed.path !== "defaultAgentId") {
+		set(current as unknown as Raw, probed.target, probed.upstreamDefault);
+	}
 	const merged = (await runImport(structuredClone(raw), structuredClone(current))) as unknown as Raw;
 	for (const mp of MAPPED_PATHS) {
 		if (mp.path === "defaultAgentId") continue;
@@ -158,8 +165,9 @@ async function checkOnce(
 	raw: Raw,
 	runImport: RunImport,
 	defaults: AgentClientPluginSettings,
+	probed?: MappedPath,
 ): Promise<string[]> {
-	const errors: string[] = await checkReimport(label, raw, runImport, defaults);
+	const errors: string[] = await checkReimport(label, raw, runImport, defaults, probed);
 	const merged = await runImport(structuredClone(raw));
 	const m = merged as unknown as Raw;
 
@@ -257,7 +265,7 @@ export async function adapterErrors(
 			}
 			const copy = structuredClone(fixture);
 			set(copy, mp.path, probe);
-			errors.push(...(await checkOnce(`${name} (probe ${mp.path}=${JSON.stringify(probe)})`, copy, runImport, defaults)));
+			errors.push(...(await checkOnce(`${name} (probe ${mp.path}=${JSON.stringify(probe)})`, copy, runImport, defaults, mp)));
 		}
 	}
 
