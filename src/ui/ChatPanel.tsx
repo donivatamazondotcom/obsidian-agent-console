@@ -1,3 +1,4 @@
+import { findChatIdMentions, type ChatIdMentionPort } from "../resolvers/chat-id-mentions";
 import { findSessionRecord } from "../utils/session-record-key";
 import type { ReleaseCause, SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
@@ -1431,6 +1432,12 @@ export function ChatPanel({
 	const helperTabRef = useRef<HelperTabActionPorts | null>(null);
 	// b3 delta-3 §14: set after the session hooks below; read at send time.
 	const helperStatusRef = useRef<HelperStatusPort | null>(null);
+	// I512 §1: the saved chats a prompt names by chat ID, read at send time.
+	const chatIdMentionsRef = useRef<ChatIdMentionPort | null>(null);
+	chatIdMentionsRef.current ??= {
+		find: (text) =>
+			findChatIdMentions(text, plugin.settingsService.getSavedSessions()),
+	};
 	// The helper this tab runs or ran, from the attach signal until the tab
 	// leaves it (§2 The helper branch). Kept across a detach.
 	const helperIdRef = useRef<string | null>(null);
@@ -1471,6 +1478,7 @@ export function ChatPanel({
 		helperTabRef,
 		parentHelpersRef,
 		helperStatusRef,
+		chatIdMentionsRef,
 	);
 
 	const {
@@ -4601,6 +4609,9 @@ export function ChatPanel({
 					by: "sessionId",
 					id,
 				}),
+			// I512 §2: read only by a refused send_message's line.
+			savedChats: () => plugin.settingsService.getSavedSessions(),
+			isHeldByTab: (id) => plugin.viewRegistry.findSessionHolder(id) !== null,
 		}),
 		[helperLinkPorts, plugin],
 	);

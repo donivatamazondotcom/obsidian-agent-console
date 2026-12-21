@@ -5,6 +5,7 @@
  * config changes, and related UI state (restoredMessage, agentUpdateNotification).
  */
 
+import type { ChatIdMentionPort } from "../resolvers/chat-id-mentions";
 import type { SessionRetirementApi } from "./useSessionRetirement";
 import { useState, useCallback, useRef } from "react";
 import {
@@ -236,6 +237,8 @@ export function useChatActions(
 	parentHelpersRef?: { current: ParentHelperPorts | null },
 	/** b3 delta-3 §14: the helper status block's ports, read at call time. */
 	helperStatusRef?: { current: HelperStatusPort | null },
+	/** I512 §1: the chat-ID mention port, read at call time. */
+	chatIdMentionsRef?: { current: ChatIdMentionPort | null },
 ): UseChatActionsReturn {
 	const logger = getLogger();
 
@@ -538,6 +541,7 @@ export function useChatActions(
 					isHelperTab: helperTabRef?.current?.isHelperTab() ?? false,
 					carryOverBlocks: carryOverForThisSend,
 					helperStatus: helperStatusRef?.current ?? undefined,
+					chatIdMentions: chatIdMentionsRef?.current ?? undefined,
 				});
 
 				// Save session metadata locally on first message

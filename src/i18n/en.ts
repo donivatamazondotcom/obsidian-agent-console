@@ -1246,6 +1246,9 @@ export const en = {
 	"chat.messages.helperUnasked_other":
 		"Kiro started a helper without asking. {count} helpers are working or starting.",
 	"chat.toolCall.runsInHelper": "Runs in helper {title}",
+	"chat.toolCall.targetIsChatIdNamed": "This is the chat ID of {title}. Kiro's session tools need its session ID:",
+	"chat.toolCall.targetIsChatId": "This is a chat ID. Kiro's session tools need its session ID:",
+	"chat.toolCall.targetUnknown": "No saved chat in this vault has this ID.",
 	"chat.toolCall.answer.allowed": "Allowed",
 	"chat.toolCall.answer.alwaysAllowed": "Always allowed",
 	"chat.toolCall.answer.denied": "Denied",

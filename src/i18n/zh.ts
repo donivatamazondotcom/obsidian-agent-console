@@ -895,6 +895,9 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.toolCall.audioNotSaved": "音频未保存（{size} MB）",
 	"chat.toolCall.unknownFileType": "未知类型",
 	"chat.toolCall.sizeBytes": "{count} 字节",
+	"chat.toolCall.targetIsChatIdNamed": "这是 {title} 的聊天 ID。Kiro 的会话工具需要它的会话 ID：",
+	"chat.toolCall.targetIsChatId": "这是一个聊天 ID。Kiro 的会话工具需要它的会话 ID：",
+	"chat.toolCall.targetUnknown": "此仓库中没有已保存的聊天使用这个 ID。",
 	"chat.mcpBanner.toolFailed": "服务器未登录，此工具失败。",
 	"chat.mcpBanner.toolFailedOpens":
 		"服务器未登录，此工具失败。将打开 {host}。",

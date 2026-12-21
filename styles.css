@@ -2388,6 +2388,24 @@ button.agent-client-message-tool-call-summary + .agent-client-tool-call-asked-by
 	margin-bottom: 12px;
 }
 
+/* I512 §2: under a send_message Kiro refused, what the target ID was. */
+.agent-client-tool-call-target-hint {
+	color: var(--text-muted);
+	font-size: 0.8em;
+	padding: 0 8px;
+}
+
+button.agent-client-message-tool-call-summary + .agent-client-tool-call-target-hint,
+.agent-client-tool-call-row + .agent-client-tool-call-target-hint {
+	margin-top: -10px;
+	margin-bottom: 12px;
+}
+
+.agent-client-tool-call-target-hint-id {
+	font-family: var(--font-monospace);
+	user-select: text;
+}
+
 /* b3 §6 Spawn approval row: the helper's task above the approval buttons. */
 .agent-client-tool-call-spawn-task {
 	margin: 4px 8px 8px;

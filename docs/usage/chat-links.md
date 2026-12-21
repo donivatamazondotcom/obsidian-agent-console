@@ -50,3 +50,7 @@ Links carry the vault's name, so renaming the vault breaks them, and Obsidian sh
 ## Exported chats
 
 An exported chat note has a `chat_id` property with the same ID its link uses, so you can tell which chat a note came from. See [Chat Export](./chat-export).
+
+## Messaging a chat by its link
+
+The ID in a chat link is Agent Console's chat ID. Kiro knows the same chat by a different ID, its session ID (it starts with `sess_`). You can paste a chat link or a chat ID into a Kiro CLI chat and ask it to message that chat: Agent Console tells the agent the session ID that goes with it. See [Messaging a chat by its chat ID](./session-tools.md#messaging-a-chat-by-its-chat-id).

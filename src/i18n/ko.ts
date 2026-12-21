@@ -1014,6 +1014,9 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.messages.helperUnasked_other":
 		"Kiro가 묻지 않고 도우미를 시작했습니다. 작업 중이거나 시작 중인 도우미는 {count}개입니다.",
 	"chat.toolCall.runsInHelper": "도우미 {title}에서 실행",
+	"chat.toolCall.targetIsChatIdNamed": "{title}의 채팅 ID입니다. Kiro 세션 도구에는 세션 ID가 필요합니다:",
+	"chat.toolCall.targetIsChatId": "채팅 ID입니다. Kiro 세션 도구에는 세션 ID가 필요합니다:",
+	"chat.toolCall.targetUnknown": "이 보관소에 이 ID로 저장된 채팅이 없습니다.",
 	"chat.toolCall.answer.allowed": "허용됨",
 	"chat.toolCall.answer.alwaysAllowed": "항상 허용",
 	"chat.toolCall.answer.denied": "거부됨",

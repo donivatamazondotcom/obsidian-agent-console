@@ -36,6 +36,19 @@ The composer has more session-tool chips:
 - **Conductor skill**, off by default, offers Kiro's bundled Conductor skill for coordinating your other sessions. Kiro offers the skill only when **Session awareness**, **Local sessions** and **Session messaging** are on too. With all four on when a chat's first message goes out, Agent Console leaves out its own helper guidance, because Conductor brings its own rules. To use the Conductor skill without Agent Console's helper guidance, turn the four on and start a new chat.
 - **Cloud sessions** shows only when a session already has it on, for example one started in another Kiro client, so you can turn it off. Agent Console doesn't support helpers that run as cloud sessions yet.
 
+## Messaging a chat by its chat ID
+
+A chat has two IDs. Its **chat ID** is the one in its chat link and in an exported note's `chat_id`; it's the one you can copy. Its **session ID** (starting with `sess_`) is the one Kiro's session tools take.
+
+When a message you send names a saved chat by its chat ID or its chat link, Agent Console tells the agent that chat's session ID along with your message, so asking "message the chat at ‹link›" works. This applies when the chat you're typing in has **Session awareness**, **Local sessions** or **Session messaging** on, and the chat you name is a Kiro CLI chat on the V3 engine. It covers only the words you type, not notes the agent reads.
+
+Kiro refuses a message to an ID it doesn't know with "Not authorized to target session …", the same words it uses for a real refusal. When that happens, Agent Console adds a line under the refused **Send Message** step:
+
+- **This is the chat ID of ‹chat›. Kiro's session tools need its session ID: ‹session ID›**: the agent used a chat ID. Tell it the session ID shown, which you can select and copy.
+- **No saved chat in this vault has this ID.**: no chat in this vault's history has that ID, as a chat ID or a session ID.
+
+There's no line when the ID is a session Agent Console knows; then the refusal is Kiro's own rule (see **Session messaging** above).
+
 ## Example
 
 Ask: "Which of my sessions is working on the `feature/export` branch?" The agent searches your sessions and names the one that is.
