@@ -878,8 +878,10 @@ export function createTurnAnchor(
 
 /**
  * I503: a rejoin continues the turn of `anchor.id`. The anchor reads live
- * again (its end fields go), and the calls the close interrupted after it
- * reopen: a running one stays interrupted (no time shown) until its first
+ * again (its end fields go), and the calls after it that the close
+ * interrupted, or that the saved transcript still shows pending or
+ * in progress (a save that landed before the close's end), reopen: a
+ * running one stays interrupted (no time shown) until its first
  * finished status, which `mergeToolCallContent` turns into its end; one whose
  * finish already arrived (the adopt queue) shows its status with no time.
  * A call closed by a cancelled permission, or another session's request,
