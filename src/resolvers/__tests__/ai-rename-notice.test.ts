@@ -44,4 +44,11 @@ describe("decideAiRenameNotice: a helper tab ([[Agent-Spawned Sessions]] §2)", 
 	it("stays silent when the tab closed", () => {
 		expect(decideAiRenameNotice("helper-tab", false)).toEqual({ kind: "silent" });
 	});
+
+	it("[[Claude Code sub-agent tabs]] R25: a sub-agent tab gets its own notice", () => {
+		expect(decideAiRenameNotice("subagent-tab", true)).toEqual({
+			kind: "notice",
+			key: "notices.aiRenameSubagentTab",
+		});
+	});
 });

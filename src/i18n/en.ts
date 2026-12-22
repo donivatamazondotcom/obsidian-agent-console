@@ -812,7 +812,7 @@ export const en = {
 	"chat.messages.messageTo": "Message to {recipient}",
 	"chat.messages.messageFromOther": "Message from another session",
 	"chat.messages.subagentTurnStarted": "Sub-agent started a turn",
-	"chat.messages.subagentContinued": "Work from before the agent restarted isn't shown here. This tab won't save, so the saved chat keeps it.",
+	"chat.messages.subagentContinued": "Work from before the agent restarted isn't shown here. This tab won't save, so its saved chat stays as it was.",
 	"chat.messages.subagentContinuedNoSave": "Work from before the agent restarted isn't shown here. This tab won't save.",
 	"chat.messages.subagentTrimmed": "This tab won't save, so its saved chat stays as it was.",
 	"chat.readOnlyTab.working": "This sub-agent can't take messages. Stop ends it.",
@@ -1330,6 +1330,7 @@ export const en = {
 		"Stopped {count} helper sessions because {parent}'s Kiro process loaded this session.",
 	"notices.aiRenameHelperTab":
 		"[Agent Console] Rename with AI isn't available in a helper tab.",
+	"notices.aiRenameSubagentTab": "[Agent Console] Rename with AI isn't available in a sub-agent tab.",
 	"notices.reloadSubagentTab": "[Agent Console] Reload isn't available in a sub-agent tab.",
 	"notices.chatNotOpenInTab": "[Agent Console] That chat isn't open in a tab.",
 	"chat.messages.helperParentStopped":

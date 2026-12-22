@@ -4672,10 +4672,10 @@ export function ChatPanel({
 			openHistory: () => handleOpenHistoryRef.current(),
 			// I387: an asleep tab wakes through the lazy owner, then asks.
 			// [[Claude Code sub-agent tabs]] §4 Actions: a read-only tab is
-			// refused with the helper-tab notice and nothing wakes.
+			// refused with the sub-agent-tab notice and nothing wakes.
 			requestAiTitle: () =>
 				readOnlyLatchRef.current
-					? Promise.resolve({ kind: "helper-tab" as const })
+					? Promise.resolve({ kind: "subagent-tab" as const })
 					: runAiRename(aiRenameDeps),
 			getAiRenameAffordance: (inFlight) =>
 				deriveAiRenameAffordance({

@@ -2582,6 +2582,13 @@ button.agent-client-helper-tray-title:hover {
 /* §5: a helper whose tab can't be opened shows its title as text. */
 .agent-client-helper-tray-title-text {
 	color: var(--text-normal);
+	/* Shrinks and truncates like the title button. */
+	display: block;
+	min-width: 0;
+	flex: 0 1 auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* Review (§12): the request row it went to, briefly. An outline in the
