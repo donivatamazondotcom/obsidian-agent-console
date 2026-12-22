@@ -430,3 +430,19 @@ describe("I535 v2.6.0 card: linked headings and Show tab list", () => {
 		expect(renders).toBe(0);
 	});
 });
+
+describe("I535 card links show a keyboard focus ring (smoke finding)", () => {
+	it("styles.css gives the heading link and Release notes a :focus-visible outline", () => {
+		const { readFileSync } = require("node:fs") as typeof import("node:fs");
+		const { resolve } = require("node:path") as typeof import("node:path");
+		const css = readFileSync(resolve(__dirname, "../../../styles.css"), "utf8");
+		const rule = /([^{}]+)\{([^}]*)\}/g;
+		const ringed = new Set<string>();
+		for (const m of css.matchAll(rule)) {
+			if (!/outline:\s*2px solid/.test(m[2])) continue;
+			for (const sel of m[1].split(",")) ringed.add(sel.trim());
+		}
+		expect(ringed).toContain(".agent-client-whats-new-title-link:focus-visible");
+		expect(ringed).toContain(".agent-client-whats-new-link:focus-visible");
+	});
+});

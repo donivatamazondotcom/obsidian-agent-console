@@ -3895,6 +3895,13 @@ a.agent-client-session-ref:hover {
 	text-decoration: underline;
 }
 
+.agent-client-whats-new-title-link:focus-visible,
+.agent-client-whats-new-link:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+	border-radius: var(--radius-s);
+}
+
 .agent-client-whats-new-body {
 	color: var(--text-muted);
 	line-height: var(--line-height-normal);
