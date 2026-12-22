@@ -203,3 +203,15 @@ describe("code review r1 M2: a reopen after the parent trimmed the history", () 
 		).toBe("trimmed");
 	});
 });
+
+describe("code review r2 N1: the trimmed baseline", () => {
+	const started = Date.parse("2026-12-21T10:00:00Z");
+	const rec = { recordCreatedAt: "2026-12-21T10:00:01Z", recordUpdatedAt: "2026-12-21T10:05:00Z" };
+	it("open past the bound, save, reopen with no new drops: fresh; with new drops: trimmed", () => {
+		expect(decideMirrorContinuation({ ...rec, history: { startedAt: started, fromReplay: false, dropped: 5, savedTakeDropped: 5 } })).toBe("fresh");
+		expect(decideMirrorContinuation({ ...rec, history: { startedAt: started, fromReplay: false, dropped: 7, savedTakeDropped: 5 } })).toBe("trimmed");
+	});
+	it("with no baseline in this process, any drop with a landed save is trimmed (conservative)", () => {
+		expect(decideMirrorContinuation({ ...rec, history: { startedAt: started, fromReplay: true, dropped: 1, savedTakeDropped: null } })).toBe("trimmed");
+	});
+});

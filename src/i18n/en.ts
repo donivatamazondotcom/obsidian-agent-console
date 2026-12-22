@@ -814,7 +814,7 @@ export const en = {
 	"chat.messages.subagentTurnStarted": "Sub-agent started a turn",
 	"chat.messages.subagentContinued": "Work from before the agent restarted isn't shown here. This tab won't save, so the saved chat keeps it.",
 	"chat.messages.subagentContinuedNoSave": "Work from before the agent restarted isn't shown here. This tab won't save.",
-	"chat.messages.subagentTrimmed": "Some earlier updates from this sub-agent weren't kept, so this tab won't save. The saved chat keeps them.",
+	"chat.messages.subagentTrimmed": "Some earlier updates from this sub-agent weren't kept here, so this tab won't save over its saved chat.",
 	"chat.readOnlyTab.working": "This sub-agent can't take messages. Stop ends it.",
 	"chat.readOnlyTab.cantTake": "This sub-agent can't take messages.",
 	"chat.readOnlyTab.done": "This sub-agent finished. It can't take messages.",

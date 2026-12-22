@@ -1953,6 +1953,11 @@ export class AcpHandler {
 		return this.childHistories.take(childId);
 	}
 
+	/** Code review r2 N1: a tab that saves took the child's history at `dropped`. */
+	noteMirrorSavedTake(childId: string, dropped: number): void {
+		this.childHistories.noteSavedTake(childId, dropped);
+	}
+
 	/** Sub-agent tabs §2: the facts the continuation guard reads. */
 	getMirrorHistoryFacts(childId: string): ChildHistoryFacts | null {
 		if (this.getHelperTraits(childId)?.transcript !== "mirror") return null;

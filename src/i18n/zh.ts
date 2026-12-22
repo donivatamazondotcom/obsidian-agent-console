@@ -1032,5 +1032,5 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"notices.reloadSubagentTab": "[Agent Console] 子代理标签页无法重新加载。",
 	"chat.a2ui.disabledReadOnly": "此子代理无法接收消息",
 	"notices.a2uiReadOnly": "此子代理无法接收消息。",
-	"chat.messages.subagentTrimmed": "此子代理的部分早期更新未保留，因此此标签页不会保存。已保存的聊天会保留它们。",
+	"chat.messages.subagentTrimmed": "此子代理的部分早期更新未在这里保留，因此此标签页不会覆盖其已保存的聊天。",
 });

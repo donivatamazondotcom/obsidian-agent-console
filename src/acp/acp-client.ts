@@ -419,6 +419,13 @@ export class AcpClient {
 	private attachMode: "adopt" | "load" = "adopt";
 	/** Sub-agent tabs §2: this `load` attach shows a mirror helper (recorded at attach). */
 	private attachedMirror = false;
+	/** Code review r2 N1: the panel decided this mirror open saves (`fresh`). */
+	private mirrorOpenSaves = false;
+
+	/** Code review r2 N1: set by the panel's continuation decision, before the load. */
+	setMirrorOpenSaves(saves: boolean): void {
+		this.mirrorOpenSaves = saves;
+	}
 	/** Sub-agent tabs §4 Banner: the `cwd` this client sent for its session. */
 	private sentSessionCwd: string | null = null;
 	/** Sub-agent tabs §4 Banner: realpath results, per path, for the connection. */
@@ -3175,6 +3182,9 @@ export class AcpClient {
 			this.releaseView();
 			throw new AttachedSessionError("loadSession");
 		}
+		// Code review r2 N1: this tab saves what it took, so the take is the
+		// baseline a later reopen's trimmed check compares against.
+		if (this.mirrorOpenSaves) parent.handler.noteMirrorSavedTake(helperId, history.dropped);
 		this.currentSessionId = helperId;
 		this.handler.clearRetiring();
 		// Sub-agent tabs §6: the child's own parent (a child of a child names
@@ -3209,7 +3219,12 @@ export class AcpClient {
 	}
 
 	/** Sub-agent tabs §2: the attached mirror helper's history facts (null: not linked). */
-	getMirrorHistoryFacts(): { startedAt: number; fromReplay: boolean; dropped: number } | null {
+	getMirrorHistoryFacts(): {
+		startedAt: number;
+		fromReplay: boolean;
+		dropped: number;
+		savedTakeDropped: number | null;
+	} | null {
 		const parent = this.attachedTo;
 		const helperId = this.attachedHelperId;
 		if (!parent || !helperId) return null;

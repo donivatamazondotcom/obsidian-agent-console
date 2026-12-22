@@ -45,6 +45,7 @@ interface History {
 	fromReplay: boolean;
 	/** When the child last reported `idle` (for the total's drop order); null while working. */
 	endedAt: number | null;
+	savedTakeDropped: number | null;
 }
 
 export interface ChildHistoryFacts {
@@ -52,6 +53,11 @@ export interface ChildHistoryFacts {
 	fromReplay: boolean;
 	/** Items the bounds dropped so far. */
 	dropped: number;
+	/**
+	 * Code review r2 N1: `dropped` when a tab that saves last took this
+	 * history in this process; null when none has.
+	 */
+	savedTakeDropped: number | null;
 }
 
 export interface TakenHistory extends ChildHistoryFacts {
@@ -94,6 +100,7 @@ export class ChildHistories {
 			startedAt: now,
 			fromReplay,
 			endedAt: null,
+			savedTakeDropped: null,
 		});
 	}
 
@@ -188,12 +195,21 @@ export class ChildHistories {
 			dropped: h.dropped,
 			startedAt: h.startedAt,
 			fromReplay: h.fromReplay,
+			savedTakeDropped: h.savedTakeDropped,
 		};
 	}
 
 	facts(childId: string): ChildHistoryFacts | null {
 		const h = this.histories.get(childId);
-		return h ? { startedAt: h.startedAt, fromReplay: h.fromReplay, dropped: h.dropped } : null;
+		return h
+			? { startedAt: h.startedAt, fromReplay: h.fromReplay, dropped: h.dropped, savedTakeDropped: h.savedTakeDropped }
+			: null;
+	}
+
+	/** Code review r2 N1: a tab that saves took the history at this drop count. */
+	noteSavedTake(childId: string, dropped: number): void {
+		const h = this.histories.get(childId);
+		if (h) h.savedTakeDropped = dropped;
 	}
 
 	/** §1 Cleared: where the child is unlinked. */

@@ -237,6 +237,7 @@ import {
 // Domain model imports
 import {
 	flattenConfigSelectOptions,
+	type SavedSessionInfo,
 	type SlashCommand,
 	type TeardownCause,
 } from "../types/session";
@@ -660,6 +661,49 @@ export function runHelperDetach(
 	ports.releaseHeldMessage();
 	ports.holdReconnect();
 	ports.commitAfterRender();
+}
+
+/**
+ * [[Claude Code sub-agent tabs]] §2: a mirror tab's open decides whether it
+ * may save. `continued` (a sub-agent the agent restored) and `trimmed` (the
+ * parent dropped items a saved transcript may hold) flush any pending save
+ * once, set the block, clear the transcript and write the row; an already
+ * blocked tab stays blocked. Returns "blocked", or "fresh" (the caller
+ * clears and replays as for any helper; this open saves). Not a mirror:
+ * "fresh" and nothing else.
+ */
+export function applyMirrorOpen(ports: {
+	mirror: boolean;
+	record: Pick<SavedSessionInfo, "createdAt" | "updatedAt"> | null;
+	facts: Parameters<typeof decideMirrorContinuation>[0]["history"];
+	saveBlocked: { current: boolean };
+	setOpenSaves: (saves: boolean) => void;
+	flush: () => void;
+	clearMessages: () => void;
+	appendNote: (text: string) => void;
+}): "blocked" | "fresh" {
+	if (!ports.mirror) return "fresh";
+	const continuation = decideMirrorContinuation({
+		recordCreatedAt: ports.record?.createdAt ?? null,
+		recordUpdatedAt: ports.record?.updatedAt ?? null,
+		history: ports.facts,
+	});
+	if (continuation === "fresh" && !ports.saveBlocked.current) {
+		ports.setOpenSaves(true);
+		return "fresh";
+	}
+	ports.setOpenSaves(false);
+	if (!ports.saveBlocked.current) ports.flush();
+	ports.saveBlocked.current = true;
+	ports.clearMessages();
+	ports.appendNote(
+		continuation === "trimmed"
+			? t("chat.messages.subagentTrimmed")
+			: ports.record && ports.record.updatedAt === ports.record.createdAt
+				? t("chat.messages.subagentContinuedNoSave")
+				: t("chat.messages.subagentContinued"),
+	);
+	return "blocked";
 }
 
 /** What the panel's own-process-exit step drives (I478). Ports, so the order is testable. */
@@ -2750,30 +2794,23 @@ export function ChatPanel({
 						// [[Claude Code sub-agent tabs]] §2: a sub-agent the agent
 						// restored after a restart keeps its saved chat: flush the
 						// pending save, then block every transcript write.
-						if (acpClient.getAttachedTraits()?.transcript === "mirror") {
-							const rec = findSessionRecord(plugin.settingsService.getSavedSessions(), {
-								by: "sessionId",
-								id: sessionId,
-							});
-							const continuation = decideMirrorContinuation({
-								recordCreatedAt: rec?.createdAt ?? null,
-								recordUpdatedAt: rec?.updatedAt ?? null,
-								history: acpClient.getMirrorHistoryFacts(),
-							});
-							if (continuation !== "fresh" || saveBlockedRef.current) {
-								if (!saveBlockedRef.current) void flushSessionSaveRef.current();
-								saveBlockedRef.current = true;
-								agent.clearMessages();
-								agent.appendSystemNote(
-									"subagent_continued",
-									continuation === "trimmed"
-										? t("chat.messages.subagentTrimmed")
-										: rec && rec.updatedAt === rec.createdAt
-											? t("chat.messages.subagentContinuedNoSave")
-											: t("chat.messages.subagentContinued"),
-								);
-								return;
-							}
+						if (
+							applyMirrorOpen({
+								mirror: acpClient.getAttachedTraits()?.transcript === "mirror",
+								record:
+									findSessionRecord(plugin.settingsService.getSavedSessions(), {
+										by: "sessionId",
+										id: sessionId,
+									}) ?? null,
+								facts: acpClient.getMirrorHistoryFacts(),
+								saveBlocked: saveBlockedRef,
+								setOpenSaves: (saves) => acpClient.setMirrorOpenSaves(saves),
+								flush: () => void flushSessionSaveRef.current(),
+								clearMessages: agent.clearMessages,
+								appendNote: (text) => agent.appendSystemNote("subagent_continued", text),
+							}) === "blocked"
+						) {
+							return;
 						}
 						agent.clearMessages();
 						sessionHistory.noteReplayStale(

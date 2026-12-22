@@ -107,7 +107,7 @@ describe("R1 child history", () => {
 		// c3 ended earliest: gone first; it keeps its facts and its count.
 		expect(h.take("c3")!.items).toEqual([]);
 		expect(h.take("c3")!.dropped).toBe(4);
-		expect(h.facts("c3")).toEqual({ startedAt: 3, fromReplay: true, dropped: 4 });
+		expect(h.facts("c3")).toEqual({ startedAt: 3, fromReplay: true, dropped: 4, savedTakeDropped: null });
 		expect(h.take("c0")!.items.length).toBeGreaterThan(0);
 		// Appended to again, it keeps startedAt and fromReplay.
 		h.append("c3", tool("again"));

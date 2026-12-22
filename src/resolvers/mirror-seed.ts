@@ -15,7 +15,13 @@ export function decideMirrorContinuation(input: {
 	 */
 	recordUpdatedAt?: string | null;
 	/** The parent's history facts, or null when the child isn't linked. */
-	history: { startedAt: number; fromReplay: boolean; dropped?: number } | null;
+	history: {
+		startedAt: number;
+		fromReplay: boolean;
+		dropped?: number;
+		/** The drop count when a saving tab last took it in this process (r2 N1). */
+		savedTakeDropped?: number | null;
+	} | null;
 }): MirrorContinuation {
 	if (input.history === null || input.recordCreatedAt === null) return "fresh";
 	const created = Date.parse(input.recordCreatedAt);
@@ -24,10 +30,17 @@ export function decideMirrorContinuation(input: {
 	}
 	// Code review r1 M2: the parent dropped items a saved transcript may
 	// still hold. Replaying the shorter history would save over it.
+	// r2 N1: with a baseline from a saving take in this process, only items
+	// dropped since then count; without one, any drop does (conservative).
+	const dropped = input.history.dropped ?? 0;
+	const baseline = input.history.savedTakeDropped;
+	if (baseline !== undefined && baseline !== null) {
+		return dropped > baseline ? "trimmed" : "fresh";
+	}
 	const saved =
 		input.recordUpdatedAt !== undefined &&
 		input.recordUpdatedAt !== null &&
 		input.recordUpdatedAt !== input.recordCreatedAt;
-	if ((input.history.dropped ?? 0) > 0 && saved) return "trimmed";
+	if (dropped > 0 && saved) return "trimmed";
 	return "fresh";
 }

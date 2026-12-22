@@ -19,6 +19,8 @@ import { useSessionHistory } from "../useSessionHistory";
 import { useDebouncedSessionSave } from "../useDebouncedSessionSave";
 import { useReadOnlyLatch } from "../useReadOnlyLatch";
 import { decideProcessHold } from "../../resolvers/process-hold";
+import { useEagerInitialize } from "../useEagerInitialize";
+import { applyMirrorOpen } from "../../ui/ChatPanel";
 import type { ISettingsAccess } from "../../services/settings-service";
 import type { AcpClient } from "../../acp/acp-client";
 import type { ChatSession, SavedSessionInfo } from "../../types/session";
@@ -144,26 +146,26 @@ describe("R11: the read-only latch from the first render", () => {
 		};
 	};
 
-	it("a restored subagentOf tab is latched on its first render, and that render's process hold defers even when active", () => {
+	it("a restored, active subagentOf tab never initializes (the latch and useEagerInitialize as ChatPanel wires them)", () => {
 		const c = client({ value: false, readOnly: false });
-		const firstRenders: boolean[] = [];
+		const initialize = vi.fn(async () => {});
 		renderHook(() => {
 			const { latched } = useReadOnlyLatch(c.api, "C", () => [record]);
-			if (firstRenders.length === 0) firstRenders.push(latched);
-			return latched;
+			useEagerInitialize({
+				decision: decideProcessHold({
+					isActive: true,
+					origin: "restored",
+					hasForkSource: false,
+					liveSession: false,
+					idleMs: 0,
+					busy: [],
+					readOnlyDetached: latched && !c.api.isAttached(),
+				}),
+				isInitialized: () => false,
+				initialize,
+			});
 		});
-		expect(firstRenders).toEqual([true]);
-		expect(
-			decideProcessHold({
-				isActive: true,
-				origin: "restored",
-				hasForkSource: false,
-				liveSession: false,
-				idleMs: 0,
-				busy: [],
-				readOnlyDetached: firstRenders[0] && !c.api.isAttached(),
-			}),
-		).toEqual({ kind: "defer", reason: "read-only" });
+		expect(initialize).not.toHaveBeenCalled();
 	});
 
 	it("an attach with readOnly sets it; a detach keeps it; a new session ID re-reads the record", () => {
@@ -181,5 +183,57 @@ describe("R11: the read-only latch from the first render", () => {
 		expect(result.current.latched).toBe(true);
 		rerender({ id: "other" });
 		expect(result.current.latched).toBe(false);
+	});
+});
+
+describe("code review r2 N2: applyMirrorOpen", () => {
+	function ports(over: Partial<Parameters<typeof applyMirrorOpen>[0]> = {}) {
+		const calls: string[] = [];
+		const saveBlocked = { current: false };
+		const p = {
+			mirror: true,
+			record: { createdAt: "2026-12-21T10:00:01Z", updatedAt: "2026-12-21T10:01:00Z" },
+			facts: { startedAt: Date.parse("2026-12-21T10:00:00Z"), fromReplay: false, dropped: 3, savedTakeDropped: null },
+			saveBlocked,
+			setOpenSaves: vi.fn(),
+			flush: vi.fn(() => calls.push(`flush blocked=${saveBlocked.current}`)),
+			clearMessages: vi.fn(() => calls.push(`clear blocked=${saveBlocked.current}`)),
+			appendNote: vi.fn((t: string) => calls.push(`note ${t}`)),
+			...over,
+		};
+		return { p, calls };
+	}
+
+	it("trimmed: flushes once, blocks before the clear, writes the trimmed row, and the open doesn't save", () => {
+		const { p, calls } = ports();
+		expect(applyMirrorOpen(p)).toBe("blocked");
+		expect(calls[0]).toBe("flush blocked=false");
+		expect(calls[1]).toBe("clear blocked=true");
+		expect(calls[2]).toContain("weren't kept here");
+		expect(p.setOpenSaves).toHaveBeenCalledWith(false);
+	});
+
+	it("continued: the same, with its row", () => {
+		const { p, calls } = ports({ record: { createdAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T01:00:00Z" } });
+		expect(applyMirrorOpen(p)).toBe("blocked");
+		expect(calls[2]).toContain("Work from before the agent restarted");
+	});
+
+	it("fresh doesn't block and marks the open as saving; an already blocked tab doesn't flush again", () => {
+		const { p } = ports({ facts: { startedAt: Date.parse("2026-12-21T10:00:00Z"), fromReplay: false, dropped: 0, savedTakeDropped: null } });
+		expect(applyMirrorOpen(p)).toBe("fresh");
+		expect(p.saveBlocked.current).toBe(false);
+		expect(p.setOpenSaves).toHaveBeenCalledWith(true);
+		const again = ports({ facts: p.facts });
+		again.p.saveBlocked.current = true;
+		expect(applyMirrorOpen(again.p)).toBe("blocked");
+		expect(again.p.flush).not.toHaveBeenCalled();
+	});
+
+	it("not a mirror: fresh and nothing else", () => {
+		const { p } = ports({ mirror: false });
+		expect(applyMirrorOpen(p)).toBe("fresh");
+		expect(p.clearMessages).not.toHaveBeenCalled();
+		expect(p.setOpenSaves).not.toHaveBeenCalled();
 	});
 });

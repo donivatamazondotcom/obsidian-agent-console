@@ -351,3 +351,22 @@ describe("code review r1 L1-L3", () => {
 		expect(effects(got)).toEqual(["start:noAnchor:", "anchor:msg:m1:"]);
 	});
 });
+
+describe("code review r2 N1: a saving open records the baseline", () => {
+	it("an open the panel marked as saving notes the drop count at its take; one that doesn't save notes nothing", async () => {
+		const parent = running(P);
+		await parent.c.handler.sessionUpdate(sub({ state: { state: "running" } }));
+		for (let i = 0; i < 1003; i++) await parent.c.handler.sessionUpdate(call(`t${i}`));
+		const blockedTab = new AcpClient(plugin());
+		blockedTab.setMirrorOpenSaves(false);
+		await blockedTab.attach(parent.client, C, { mode: "load" });
+		await blockedTab.loadSession(C, "/vault");
+		expect(parent.c.handler.getMirrorHistoryFacts(C)?.savedTakeDropped).toBeNull();
+		blockedTab.releaseView();
+		const savingTab = new AcpClient(plugin());
+		savingTab.setMirrorOpenSaves(true);
+		await savingTab.attach(parent.client, C, { mode: "load" });
+		await savingTab.loadSession(C, "/vault");
+		expect(parent.c.handler.getMirrorHistoryFacts(C)).toMatchObject({ dropped: 3, savedTakeDropped: 3 });
+	});
+});
