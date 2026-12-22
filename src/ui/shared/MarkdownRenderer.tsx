@@ -148,10 +148,14 @@ export function MarkdownRenderer({
 			// has the note; any other absolute path is outside the vault.
 			if (normalized.startsWith("/")) {
 				const rooted = normalized.slice(1);
-				const cache = plugin.app.metadataCache;
-				if (cache?.getFirstLinkpathDest?.(getLinkpath(rooted), "")) {
-					return rooted;
-				}
+				const linkpath = getLinkpath(rooted);
+				const dest = plugin.app.metadataCache?.getFirstLinkpathDest?.(
+					linkpath,
+					"",
+				);
+				// Keep the file the vault-root lookup found, plus the subpath,
+				// so the active note can't redirect the click or the marker.
+				if (dest) return dest.path + rooted.slice(linkpath.length);
 			}
 			return null;
 		};
