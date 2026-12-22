@@ -3183,9 +3183,6 @@ export class AcpClient {
 			this.releaseView();
 			throw new AttachedSessionError("loadSession");
 		}
-		// Code review r2 N1: this tab saves what it took, so the take is the
-		// baseline a later reopen's trimmed check compares against.
-		if (this.mirrorOpenSaves) parent.handler.noteMirrorSavedTake(helperId, history.dropped);
 		this.currentSessionId = helperId;
 		this.handler.clearRetiring();
 		// Sub-agent tabs §6: the child's own parent (a child of a child names
@@ -3202,15 +3199,30 @@ export class AcpClient {
 		});
 		const replayGeneration = this.handler.beginReplayCount(helperId);
 		parent.handler.addRoute(helperId, this.handler);
-		if (history.dropped > 0) this.handler.emitHistoryDropped(helperId, history.dropped);
-		const now = Date.now();
-		for (const update of history.items) {
-			this.handler.routedMirrorItem(
-				{ sessionId: helperId, update } as unknown as acp.SessionNotification,
-				now,
-			);
+		let replayedConversationUpdates = 0;
+		try {
+			if (history.dropped > 0) this.handler.emitHistoryDropped(helperId, history.dropped);
+			const now = Date.now();
+			for (const update of history.items) {
+				this.handler.routedMirrorItem(
+					{ sessionId: helperId, update } as unknown as acp.SessionNotification,
+					now,
+				);
+			}
+		} catch (error) {
+			// Spec delta r3 L3: a failed replay closes its load window and
+			// unwinds as loadAttachedHelper's catch does; no baseline is kept.
+			this.handler.endReplayCount(helperId, replayGeneration);
+			parent.handler.removeRoute(helperId, this.handler);
+			this.handler.setOpenTurnSource(null);
+			this.logger.error("Helper replay error:", error);
+			throw error;
 		}
-		const replayedConversationUpdates = this.handler.endReplayCount(helperId, replayGeneration);
+		replayedConversationUpdates = this.handler.endReplayCount(helperId, replayGeneration);
+		// Code review r2 N1: this tab saves what it took, so the take is the
+		// baseline a later reopen's trimmed check compares against. Recorded
+		// once the replay rendered.
+		if (this.mirrorOpenSaves) parent.handler.noteMirrorSavedTake(helperId, history.dropped);
 		const openTurnPromptId = this.handler.takeOpenTurnPromptId(helperId);
 		return {
 			sessionId: helperId,

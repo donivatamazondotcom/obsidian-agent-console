@@ -370,3 +370,30 @@ describe("code review r2 N1: a saving open records the baseline", () => {
 		expect(parent.c.handler.getMirrorHistoryFacts(C)).toMatchObject({ dropped: 3, savedTakeDropped: 3 });
 	});
 });
+
+describe("spec delta r3 L3 (I526 note): a replay that throws closes its load window", () => {
+	it("closes the replay count, removes the route, records no baseline, and a second load settles", async () => {
+		const parent = running(P);
+		await parent.c.handler.sessionUpdate(sub({ state: { state: "running" } }));
+		for (let i = 0; i < 1003; i++) await parent.c.handler.sessionUpdate(call(`t${i}`));
+		const tab = new AcpClient(plugin());
+		tab.setMirrorOpenSaves(true);
+		const th = (tab as unknown as Internals).handler;
+		const spy = vi.spyOn(th, "routedMirrorItem").mockImplementationOnce(() => {
+			throw new Error("boom");
+		});
+		await tab.attach(parent.client, C, { mode: "load" });
+		await expect(tab.loadSession(C, "/vault")).rejects.toThrow("boom");
+		const internals = th as unknown as { loadsOutstanding: Map<string, number> };
+		const parentRoutes = (parent.c.handler as unknown as { routes: Map<string, AcpHandler> }).routes;
+		expect(internals.loadsOutstanding.has(C)).toBe(false);
+		expect(parentRoutes.has(C)).toBe(false);
+		expect(parent.c.handler.getMirrorHistoryFacts(C)?.savedTakeDropped).toBeNull();
+		spy.mockRestore();
+		const again = await tab.loadSession(C, "/vault");
+		expect(again.sessionId).toBe(C);
+		expect(internals.loadsOutstanding.has(C)).toBe(false);
+		expect(parentRoutes.get(C)).toBe(th);
+		expect(parent.c.handler.getMirrorHistoryFacts(C)).toMatchObject({ dropped: 3, savedTakeDropped: 3 });
+	});
+});
