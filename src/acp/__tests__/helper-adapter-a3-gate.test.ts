@@ -256,6 +256,23 @@ describe("A3: Kiro V3 keeps today's paths", () => {
 		expect(settled[0]).toMatchObject({ sessionId: "P", permissionRequest: { isActive: false } });
 	});
 
+	it("code review r7 L1: on Kiro V3, a spawn ask from an unknown ID the agent withdraws settles cancelled", async () => {
+		const parent = handlerFor({ current: "P", v3: true });
+		const ctl = new AbortController();
+		const spawn = {
+			...ask("X1234567-aaaa", "spawn-x"),
+			_meta: { kiro: { toolId: "create_session" } },
+		} as unknown as acp.RequestPermissionRequest;
+		const answer = parent.handler.requestPermission(spawn, ctl.signal);
+		await flush();
+		ctl.abort();
+		await expect(answer).resolves.toEqual({ outcome: { outcome: "cancelled" } });
+		const settled = parent.received.filter(
+			(u) => u.type === "tool_call_update" && (u as { permissionRequest?: { isCancelled?: boolean } }).permissionRequest?.isCancelled,
+		);
+		expect(settled).toHaveLength(1);
+	});
+
 	it("with no current session, an unknown ID's request reaches the manager unlabelled", async () => {
 		const parent = handlerFor({ current: null, v3: true });
 		void parent.handler.requestPermission(ask("X1", "t1"));

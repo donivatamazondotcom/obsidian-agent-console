@@ -2526,7 +2526,7 @@ export class AcpHandler {
 		if (reserveNow) {
 			this.setRegistry(openSpawn(this.helperRegistry, owner, spawnToolCallId));
 		}
-		return this.routePermission(params).then((res) => {
+		return this.routePermission(params, signal).then((res) => {
 			if (generation !== this.trackingGeneration) return res;
 			const allowed = isAllowAnswer(params, res);
 			if (reserveNow && !allowed) {
