@@ -38,8 +38,10 @@ function decide(
 }
 
 describe("I470 decideSessionIntent: an agent switch retires like New chat", () => {
+	// [[Pending approvals when a chat clears]] §2: respawn either way, so the
+	// switch never waits on the agent being left.
 	it.each([
-		[true, "close"],
+		[true, "respawn"],
 		[false, "respawn"],
 	] as const)("switch with a bound session, closesSessions=%s → %s", (closesSessions, retire) => {
 		expect(

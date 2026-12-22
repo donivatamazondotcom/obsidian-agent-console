@@ -335,7 +335,10 @@ describe("decideSessionIntent — retire (I210)", () => {
 		{ intent: "switch-agent", requestedAgentId: CUR, hasSession: true, closesSessions: false, expected: { kind: "recreate-lazy", agentId: CUR, retire: "respawn" } },
 		// Different agent (I470): the old process keeps running until the new
 		// agent's first send, so the old session is retired the same way.
-		{ intent: "switch-agent", requestedAgentId: OTHER, hasSession: true, closesSessions: true, expected: { kind: "recreate-lazy", agentId: OTHER, retire: "close" } },
+		// [[Pending approvals when a chat clears]] §2: a different agent always
+		// respawns, so the switch never waits on the agent being left.
+		{ intent: "switch-agent", requestedAgentId: OTHER, hasSession: true, closesSessions: true, expected: { kind: "recreate-lazy", agentId: OTHER, retire: "respawn" } },
+		{ intent: "new-chat", requestedAgentId: OTHER, hasSession: true, closesSessions: true, expected: { kind: "recreate-eager", agentId: OTHER, retire: "respawn" } },
 		{ intent: "switch-agent", requestedAgentId: OTHER, hasSession: true, closesSessions: false, expected: { kind: "recreate-lazy", agentId: OTHER, retire: "respawn" } },
 		{ intent: "new-chat", requestedAgentId: OTHER, hasSession: true, closesSessions: false, expected: { kind: "recreate-eager", agentId: OTHER, retire: "respawn" } },
 	];
@@ -356,13 +359,15 @@ describe("decideSessionIntent — retire (I210)", () => {
 		},
 	);
 
-	it("property: a recreate with a live session never leaves it running (I470: agent switch included)", () => {
+	it("property: a recreate with a live session never leaves it running (I470: agent switch included; a different agent respawns)", () => {
 		fc.assert(
 			fc.property(paramsArb, (params) => {
 				const d = decideSessionIntent(params);
 				if (d.kind !== "recreate-lazy" && d.kind !== "recreate-eager") return;
 				if (params.hasSession) {
-					expect(d.retire).toBe(params.closesSessions ? "close" : "respawn");
+					const isSwitch =
+						(params.requestedAgentId || params.currentAgentId) !== params.currentAgentId;
+					expect(d.retire).toBe(params.closesSessions && !isSwitch ? "close" : "respawn");
 				} else {
 					expect(d.retire).toBe("none");
 				}

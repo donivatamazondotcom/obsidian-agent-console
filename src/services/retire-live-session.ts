@@ -10,7 +10,9 @@
  *
  * I259: before any of that, `discardUnsent` deletes a session this process
  * created and never sent to (see `decideUnsentDiscard`). It runs for every
- * retire value, including `none` (an agent switch), and never throws.
+ * retire value, including `none` (no live session, or an attached tab), and
+ * never throws. An agent switch to a different agent is a `respawn`
+ * ([[Pending approvals when a chat clears]] §2).
  */
 
 import type { SessionRetirement } from "../resolvers/agent-switch";
