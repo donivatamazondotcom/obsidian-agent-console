@@ -88,6 +88,7 @@ import {
 	oldestOpenedAt,
 	type HelperRequestLocation,
 	type HelperRowFacts,
+	type HelperTraits,
 	type NoReplyEntry,
 } from "./helper-sessions";
 import {
@@ -382,6 +383,8 @@ export class AcpClient {
 	private attachedHelperId: string | null = null;
 	/** I431: the attachment's facts at attach, for its detach signal. */
 	private attachedAsHelperAtAttach = false;
+	/** [[Helper adapter architecture]]: the attached helper's traits at attach. */
+	private attachedTraits: HelperTraits | null = null;
 	private attachedParentSessionId: string | null = null;
 	/** I518: the engine turn open for the attached session at attach. */
 	private attachedTurnId: string | null = null;
@@ -457,6 +460,8 @@ export class AcpClient {
 					wslMode: this.plugin.settings.windowsWslMode,
 				}),
 			() => this.launch().currentConfig?.kiroEngine === "v3",
+			// [[Helper adapter architecture]] § Connection fact.
+			() => this.holdsUnlinkedTraffic(),
 			// b3 §1 Terminals: each linked helper gets its own manager.
 			() => new TerminalManager(plugin),
 			// b3 §6: the limit, and a helper's request waiting here or in its
@@ -1226,6 +1231,32 @@ export class AcpClient {
 	}
 
 	/**
+	 * Kiro adapter, [[Helper adapter architecture]] § Connection fact: Kiro V3
+	 * links a helper only after its first updates and requests, so the
+	 * running launch holds traffic for IDs that aren't linked yet. Read per
+	 * item from the running launch's config, like the V3 check.
+	 */
+	private holdsUnlinkedTraffic(): boolean {
+		return this.launch().currentConfig?.kiroEngine === "v3";
+	}
+
+	/**
+	 * § Reading traits: a linked helper's traits, from the registry of the
+	 * process that runs this tab (the parent's for an attached client).
+	 */
+	getHelperTraits(sessionId: string): HelperTraits | null {
+		return (this.attachedTo ?? this).handler.getHelperTraits(sessionId);
+	}
+
+	/**
+	 * § Reading traits: the attached helper's traits as `beginAttached` read
+	 * them, kept until the attach ends; null for a §8 attach or no attach.
+	 */
+	getAttachedTraits(): HelperTraits | null {
+		return this.attachedTraits;
+	}
+
+	/**
 	 * b3 §2 (`findHelperParent`): `sessionId` is a linked helper on this
 	 * client's own running process. An attached client runs none.
 	 */
@@ -1398,6 +1429,8 @@ export class AcpClient {
 			for (const listener of [...this.helperInfoListeners]) listener(info);
 		});
 		this.attachedAsHelperAtAttach = isLinked(parent.handler.getHelperRegistry(), helperId);
+		// § Reading traits: one snapshot, kept until the attach ends.
+		this.attachedTraits = parent.handler.getHelperTraits(helperId);
 		this.attachedParentSessionId = parent.getSessionId();
 		this.attachedTurnId = parent.handler.getHelperRegistry().sessions[helperId]?.currentTurnId ?? null;
 		this.attachEpoch++;
@@ -1423,6 +1456,7 @@ export class AcpClient {
 			parentSessionId: this.attachedParentSessionId,
 		};
 		this.attachedAsHelperAtAttach = false;
+		this.attachedTraits = null;
 		this.attachedParentSessionId = null;
 		this.attachedTurnId = null;
 		return facts;

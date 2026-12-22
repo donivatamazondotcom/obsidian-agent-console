@@ -21,6 +21,7 @@ import {
 	type HelperRegistry,
 	type PendingItem,
 	type PendingQueue,
+	KIRO_V3_TRAITS,
 } from "../helper-sessions";
 import type { EngineInteractionEvent, EngineTurnEvent } from "../../types/session";
 
@@ -111,9 +112,9 @@ describe("helper registry: Working predicate (Agent-Spawned Sessions §1, T12/T1
 
 describe("helper registry: links and spawns (§1, §6, §8; T5, T19)", () => {
 	it("link marks a helper once; roster title is recorded", () => {
-		let reg = linkHelper(EMPTY_HELPER_REGISTRY, "h", "p");
+		let reg = linkHelper(EMPTY_HELPER_REGISTRY, "h", "p", undefined, KIRO_V3_TRAITS);
 		expect(isLinked(reg, "h")).toBe(true);
-		expect(linkHelper(reg, "h", "p")).toBe(reg);
+		expect(linkHelper(reg, "h", "p", undefined, KIRO_V3_TRAITS)).toBe(reg);
 		reg = recordRosterRow(reg, { sessionId: "h", title: "Run tests" });
 		expect(reg.sessions.h.title).toBe("Run tests");
 		expect(isLinked(reg, "x")).toBe(false);
@@ -149,7 +150,7 @@ describe("helper registry: links and spawns (§1, §6, §8; T5, T19)", () => {
 		let reg = apply(EMPTY_HELPER_REGISTRY, "p", [start("pt")]).reg;
 		reg = openSpawn(reg, "p", "c1");
 		reg = apply(reg, "h", [start("ht")]).reg; // helper turn_start before its link
-		reg = linkHelper(reg, "h", "p");
+		reg = linkHelper(reg, "h", "p", undefined, KIRO_V3_TRAITS);
 		reg = closeSpawn(reg, "c1");
 		expect(releaseHeldTurnStarts(reg, ["h"])).toEqual([]);
 	});

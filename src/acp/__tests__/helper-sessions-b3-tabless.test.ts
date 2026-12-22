@@ -60,6 +60,7 @@ function makeParent() {
 		logger,
 		() => "posix",
 		() => true,
+		() => true,
 		() => {
 			const m = fakeTerminals(`term-h${helperManagers.length + 1}`);
 			helperManagers.push(m);

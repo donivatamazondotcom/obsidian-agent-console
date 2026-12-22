@@ -77,6 +77,7 @@ function fakeAgent(opts: { v3?: boolean; withPicks?: boolean } = {}) {
 		{ log: () => {}, debug: () => {}, warn: () => {}, error: () => {} } as unknown as ConstructorParameters<typeof AcpHandler>[4],
 		() => "posix",
 		() => opts.v3 === true,
+		() => opts.v3 === true,
 	);
 	const listeners = new Set<(e: OwnProcessExit) => void>();
 	let n = 0;

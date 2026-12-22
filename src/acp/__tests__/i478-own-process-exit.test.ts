@@ -53,6 +53,7 @@ function makeHandler(current: string | null, v3 = true) {
 		logger,
 		() => "posix",
 		() => v3,
+		() => v3,
 	);
 	handler.onSessionUpdate((u) => received.push(u));
 	return { handler, received };

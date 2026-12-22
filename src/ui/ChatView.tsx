@@ -346,6 +346,13 @@ export type HelperLinkPlan =
 			kind: "record";
 			/** The engine's title, or "Helper of ‹parent tab label›". */
 			title: string;
+	  }
+	| {
+			/**
+			 * [[Helper adapter architecture]] § Records: the helper isn't
+			 * revivable, so no `helperOf` record and no attach in place.
+			 */
+			kind: "skip";
 	  };
 
 /**
@@ -361,7 +368,10 @@ export function planHelperLink(input: {
 	title: string | null;
 	/** The helper record's title when the user renamed it (`titleIsCustom`). */
 	renamedTitle?: string | null;
+	/** The helper's `revivable` trait; false writes nothing (§ Records). */
+	revivable?: boolean;
 }): HelperLinkPlan {
+	if (input.revivable === false) return { kind: "skip" };
 	const spawnedBy: SpawnedBy = {
 		tabId: input.parent.tabId,
 		sessionId: input.parent.sessionId,
@@ -1926,7 +1936,10 @@ function ChatComponent({
 				},
 				title: event.title,
 				renamedTitle,
+				revivable: parentClient.getHelperTraits(event.helperId)?.revivable,
 			});
+			// § Records: a helper that can't be loaded by ID gets no record.
+			if (plan.kind === "skip") return;
 			if (plan.kind === "attach-in-place") {
 				plan.holder.attachHelper(parentClient, event.helperId, plan.spawnedBy, {
 					parentGeneration,

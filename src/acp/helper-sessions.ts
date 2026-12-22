@@ -30,6 +30,46 @@ export interface OpenSpawn {
 	turnId: string | null;
 }
 
+/**
+ * [[Helper adapter architecture]] § Traits: how a linked helper is run,
+ * written by the agent's adapter in the same registry write as its link.
+ * Shared code reads these, never the agent.
+ */
+export interface HelperTraits {
+	/** `load`: `session/load` on the parent's process; `mirror`: the updates the parent kept. */
+	transcript: "load" | "mirror";
+	/** The tab can send to the helper. */
+	acceptsPrompts: boolean;
+	/** `tab-when-open`: routed to an open tab, else the parent; `parent`: always the parent. */
+	approvals: "tab-when-open" | "parent";
+	/** Its tool calls show in the parent chat, so a settle adds no status. */
+	callsInParent: boolean;
+	/** Stop sends `session/cancel` with its ID. */
+	canCancel: boolean;
+	/** The agent can load it later by ID: a `helperOf` record, else `subagentOf`. */
+	revivable: boolean;
+}
+
+/** The Kiro V3 adapter's trait set (both of its link sites). */
+export const KIRO_V3_TRAITS: Readonly<HelperTraits> = Object.freeze({
+	transcript: "load",
+	acceptsPrompts: true,
+	approvals: "tab-when-open",
+	callsInParent: false,
+	canCancel: true,
+	revivable: true,
+});
+
+/**
+ * § Valid combinations: a helper that isn't revivable is a `mirror` that
+ * takes no prompts; one whose calls show in the parent is a `mirror`.
+ */
+export function isValidTraitSet(t: HelperTraits): boolean {
+	if (!t.revivable && (t.transcript !== "mirror" || t.acceptsPrompts)) return false;
+	if (t.callsInParent && t.transcript !== "mirror") return false;
+	return true;
+}
+
 export interface TrackedSession {
 	/** The most recent `turn_start` with no matching `turn_end` yet. */
 	currentTurnId: string | null;
@@ -91,6 +131,16 @@ export interface TrackedSession {
 	 * before one doesn't subtract an end that came after it.
 	 */
 	noReplyEpoch?: number;
+	/**
+	 * [[Helper adapter architecture]] § Traits, set with the link (never
+	 * on an unlinked session). Read through {@link helperTraitsOf}.
+	 */
+	transcript?: HelperTraits["transcript"];
+	acceptsPrompts?: boolean;
+	approvals?: HelperTraits["approvals"];
+	callsInParent?: boolean;
+	canCancel?: boolean;
+	revivable?: boolean;
 }
 
 export type { HelperRequestLocation, HelperRowFacts } from "../types/session";
@@ -435,12 +485,16 @@ export function recordRosterRow(
 	});
 }
 
-/** Mark a session as a linked helper of `parentSessionId` (§1). */
+/**
+ * Mark a session as a linked helper of `parentSessionId` (§1), with the
+ * adapter's trait set in the same write ([[Helper adapter architecture]]).
+ */
 export function linkHelper(
 	reg: HelperRegistry,
 	helperId: string,
 	parentSessionId: string,
-	linkedAt?: number,
+	linkedAt: number | undefined,
+	traits: Readonly<HelperTraits>,
 ): HelperRegistry {
 	const s = get(reg, helperId);
 	if (s.parentSessionId === parentSessionId) return reg;
@@ -449,7 +503,38 @@ export function linkHelper(
 		parentSessionId,
 		tabId: s.tabId ?? null,
 		...(linkedAt !== undefined ? { linkedAt } : {}),
+		transcript: traits.transcript,
+		acceptsPrompts: traits.acceptsPrompts,
+		approvals: traits.approvals,
+		callsInParent: traits.callsInParent,
+		canCancel: traits.canCancel,
+		revivable: traits.revivable,
 	});
+}
+
+/** A linked helper's traits, or null for an ID that isn't linked. */
+export function helperTraitsOf(reg: HelperRegistry, id: string): HelperTraits | null {
+	const s = reg.sessions[id];
+	if (
+		!s ||
+		s.parentSessionId === undefined ||
+		s.transcript === undefined ||
+		s.acceptsPrompts === undefined ||
+		s.approvals === undefined ||
+		s.callsInParent === undefined ||
+		s.canCancel === undefined ||
+		s.revivable === undefined
+	) {
+		return null;
+	}
+	return {
+		transcript: s.transcript,
+		acceptsPrompts: s.acceptsPrompts,
+		approvals: s.approvals,
+		callsInParent: s.callsInParent,
+		canCancel: s.canCancel,
+		revivable: s.revivable,
+	};
 }
 
 /** Whether the helper's first roster row named this parent (§1, T12). */

@@ -68,6 +68,7 @@ function makeHandler(
 		logger,
 		() => "posix",
 		() => true,
+		() => true,
 		null,
 		() => ({ limit: state.limit, pendingFor: (id) => perm.hasPendingFor(id) }),
 	);
