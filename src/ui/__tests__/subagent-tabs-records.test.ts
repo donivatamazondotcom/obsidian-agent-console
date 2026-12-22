@@ -175,3 +175,31 @@ describe("R27 decideMirrorContinuation", () => {
 		expect(decideMirrorContinuation(input as never)).toBe(expected);
 	});
 });
+
+describe("code review r1 M2: a reopen after the parent trimmed the history", () => {
+	const started = Date.parse("2026-12-21T10:00:00Z");
+	it("is trimmed when items were dropped and a save landed; fresh otherwise", () => {
+		const history = { startedAt: started, fromReplay: false, dropped: 3 };
+		expect(
+			decideMirrorContinuation({ recordCreatedAt: "2026-12-21T10:00:01Z", recordUpdatedAt: "2026-12-21T10:01:00Z", history }),
+		).toBe("trimmed");
+		expect(
+			decideMirrorContinuation({ recordCreatedAt: "2026-12-21T10:00:01Z", recordUpdatedAt: "2026-12-21T10:00:01Z", history }),
+		).toBe("fresh");
+		expect(
+			decideMirrorContinuation({
+				recordCreatedAt: "2026-12-21T10:00:01Z",
+				recordUpdatedAt: "2026-12-21T10:01:00Z",
+				history: { ...history, dropped: 0 },
+			}),
+		).toBe("fresh");
+		// A fromReplay history with drops and saves is trimmed too.
+		expect(
+			decideMirrorContinuation({
+				recordCreatedAt: "2026-12-20T10:00:00Z",
+				recordUpdatedAt: "2026-12-20T11:00:00Z",
+				history: { ...history, fromReplay: true },
+			}),
+		).toBe("trimmed");
+	});
+});

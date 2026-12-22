@@ -50,11 +50,12 @@ interface History {
 export interface ChildHistoryFacts {
 	startedAt: number;
 	fromReplay: boolean;
+	/** Items the bounds dropped so far. */
+	dropped: number;
 }
 
 export interface TakenHistory extends ChildHistoryFacts {
 	items: ChildUpdate[];
-	dropped: number;
 }
 
 export function isKeptKind(kind: string): boolean {
@@ -192,7 +193,7 @@ export class ChildHistories {
 
 	facts(childId: string): ChildHistoryFacts | null {
 		const h = this.histories.get(childId);
-		return h ? { startedAt: h.startedAt, fromReplay: h.fromReplay } : null;
+		return h ? { startedAt: h.startedAt, fromReplay: h.fromReplay, dropped: h.dropped } : null;
 	}
 
 	/** §1 Cleared: where the child is unlinked. */

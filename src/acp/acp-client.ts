@@ -2196,8 +2196,9 @@ export class AcpClient {
 		// session's work, so the requests shown under it are answered
 		// `cancelled` (their rows are dropped while it retires).
 		this.permissionManager.cancelShownUnder(sessionId);
-		// [[Claude Code Helpers]] §2 Close: the agent forgot its children.
-		this.handler.discardMirrorChildren(sessionId);
+		// [[Claude Code Helpers]] §2 Close: the agent forgot its children, and
+		// §3 their open calls end.
+		this.handler.discardMirrorChildren(sessionId, { endCalls: true });
 		// §3: a session change on a live process ends its synthetic turn.
 		this.handler.reportTeardown(sessionId, "ended-by-plugin");
 		if (this.currentSessionId === sessionId) {
@@ -3176,7 +3177,13 @@ export class AcpClient {
 		}
 		this.currentSessionId = helperId;
 		this.handler.clearRetiring();
-		this.handler.setMirror(parent.getSessionId() ?? "");
+		// Sub-agent tabs §6: the child's own parent (a child of a child names
+		// its parent child, not the root tab).
+		this.handler.setMirror(
+			parent.handler.getHelperRegistry().sessions[helperId]?.parentSessionId ??
+				parent.getSessionId() ??
+				"",
+		);
 		this.handler.setOpenTurnSource(() => {
 			const s = parent.handler.getHelperRegistry().sessions[helperId];
 			if (!s?.currentTurnId) return null;
@@ -3202,7 +3209,7 @@ export class AcpClient {
 	}
 
 	/** Sub-agent tabs §2: the attached mirror helper's history facts (null: not linked). */
-	getMirrorHistoryFacts(): { startedAt: number; fromReplay: boolean } | null {
+	getMirrorHistoryFacts(): { startedAt: number; fromReplay: boolean; dropped: number } | null {
 		const parent = this.attachedTo;
 		const helperId = this.attachedHelperId;
 		if (!parent || !helperId) return null;

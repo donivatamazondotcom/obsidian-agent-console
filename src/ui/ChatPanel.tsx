@@ -6,6 +6,7 @@ import { ChatHelperTray, createHelperReviewPorts, runHelperReview } from "./Chat
 import { deriveHelperRow, resolveHelperChatSessionId } from "../resolvers/helper-tray";
 import { deriveReadOnlyTab } from "../resolvers/read-only-tab";
 import { decideMirrorContinuation } from "../resolvers/mirror-seed";
+import { useReadOnlyLatch } from "../hooks/useReadOnlyLatch";
 import {
 	createHelperStatusPort,
 	type HelperStatusPort,
@@ -2477,33 +2478,11 @@ export function ChatPanel({
 	// [[Claude Code sub-agent tabs]] §4 Composer: the read-only latch, keyed
 	// by the tab's session ID. Set by an attach with `readOnly` or a record
 	// with `subagentOf`; it holds until the session ID changes.
-	const [readOnlyLatch, setReadOnlyLatch] = useState(false);
-	const readOnlyLatchRef = useRef(false);
-	readOnlyLatchRef.current = readOnlyLatch;
-	useEffect(() => {
-		const record = restoredSessionId
-			? findSessionRecord(plugin.settingsService.getSavedSessions(), {
-					by: "sessionId",
-					id: restoredSessionId,
-				})
-			: null;
-		const initial = !!record?.subagentOf;
-		readOnlyLatchRef.current = initial;
-		setReadOnlyLatch(initial);
-		const sync = () => {
-			if (
-				!readOnlyLatchRef.current &&
-				acpClient.isAttached() &&
-				acpClient.getAttachedTraits()?.acceptsPrompts === false
-			) {
-				readOnlyLatchRef.current = true;
-				setReadOnlyLatch(true);
-			}
-		};
-		sync();
-		return acpClient.onAttachChange(sync);
-		// Keyed on the session ID only: the latch holds until it changes.
-	}, [acpClient, restoredSessionId, plugin]);
+	const { latched: readOnlyLatch, ref: readOnlyLatchRef } = useReadOnlyLatch(
+		acpClient,
+		restoredSessionId ?? null,
+		() => plugin.settingsService.getSavedSessions(),
+	);
 	// Sub-agent tabs §4: the parent's row for this sub-agent (state, Stop,
 	// folder), read on attach and on each row change; never in render.
 	const [readOnlyView, setReadOnlyView] = useState<{
@@ -2778,17 +2757,20 @@ export function ChatPanel({
 							});
 							const continuation = decideMirrorContinuation({
 								recordCreatedAt: rec?.createdAt ?? null,
+								recordUpdatedAt: rec?.updatedAt ?? null,
 								history: acpClient.getMirrorHistoryFacts(),
 							});
-							if (continuation === "continued" || saveBlockedRef.current) {
+							if (continuation !== "fresh" || saveBlockedRef.current) {
 								if (!saveBlockedRef.current) void flushSessionSaveRef.current();
 								saveBlockedRef.current = true;
 								agent.clearMessages();
 								agent.appendSystemNote(
 									"subagent_continued",
-									rec && rec.updatedAt === rec.createdAt
-										? t("chat.messages.subagentContinuedNoSave")
-										: t("chat.messages.subagentContinued"),
+									continuation === "trimmed"
+										? t("chat.messages.subagentTrimmed")
+										: rec && rec.updatedAt === rec.createdAt
+											? t("chat.messages.subagentContinuedNoSave")
+											: t("chat.messages.subagentContinued"),
 								);
 								return;
 							}

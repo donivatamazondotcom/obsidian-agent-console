@@ -225,6 +225,8 @@ export class AcpHandler {
 		pendingIncoming: string | null;
 		/** Incoming message IDs already shown (the first view decides). */
 		seen: Set<string>;
+		/** The child's outgoing message IDs. */
+		outgoing: Set<string>;
 	} | null = null;
 	private pendingQueue: PendingQueue<QueuedPayload> =
 		EMPTY_PENDING_QUEUE as PendingQueue<QueuedPayload>;
@@ -2089,6 +2091,7 @@ export class AcpHandler {
 						anchored: false,
 						pendingIncoming: null,
 						seen: new Set(),
+						outgoing: new Set(),
 					};
 	}
 
@@ -2123,14 +2126,36 @@ export class AcpHandler {
 				});
 				return;
 			}
-			m.anchored = true;
-			this.feedEngineTurn(childId, {
-				kind: "anchor",
-				turnId: m.turnId,
-				noteSentAt: m.startedAt ?? arrivedAt,
-			});
+			// The note anchors only before the child's own output (a tool call,
+			// text, a thought, a plan or an outgoing message), never before an
+			// incoming view that isn't the anchor.
+			if (this.isChildOutput(params.update, childId)) {
+				m.anchored = true;
+				this.feedEngineTurn(childId, {
+					kind: "anchor",
+					turnId: m.turnId,
+					noteSentAt: m.startedAt ?? arrivedAt,
+				});
+			}
 		}
 		this.deliverUpdate(params, replaying ? undefined : arrivedAt);
+	}
+
+	/** Sub-agent tabs §4: the item is the child's own output in its tab. */
+	private isChildOutput(update: acp.SessionUpdate, childId: string): boolean {
+		const m = this.mirror;
+		switch (update.sessionUpdate) {
+			case "session_message":
+				if (update.senderSessionId === childId) {
+					m?.outgoing.add(update.messageId);
+					return true;
+				}
+				return m?.outgoing.has(update.messageId) === true;
+			case "session_message_chunk":
+				return m?.outgoing.has(update.messageId) === true;
+			default:
+				return true;
+		}
 	}
 
 	/** The messageId of a child's incoming view seen for the first time, else null. */
@@ -2138,6 +2163,14 @@ export class AcpHandler {
 		if (update.sessionUpdate !== "session_message") return null;
 		const sender = update.senderSessionId;
 		if (sender === childId) return null;
+		// An empty first frame (no sender, recipient or content) writes no row.
+		if (
+			update.senderSessionId === undefined &&
+			update.recipientSessionId === undefined &&
+			update.content === undefined
+		) {
+			return null;
+		}
 		if (this.mirror?.seen.has(update.messageId)) return null;
 		return update.messageId;
 	}
@@ -2289,7 +2322,7 @@ export class AcpHandler {
 				.join("\n\n");
 		}
 		const direction: "from" | "to" | undefined =
-			first || named ? (outgoing ? "to" : "from") : undefined;
+			named || (first && update.content !== undefined) ? (outgoing ? "to" : "from") : undefined;
 		return {
 			type: "session_message",
 			sessionId,
@@ -2312,9 +2345,11 @@ export class AcpHandler {
 	 * §2 Load and resume, Close: forget `parentId`'s ACP children (load or
 	 * resume start, a failed load or resume, a successful close).
 	 */
-	discardMirrorChildren(parentId: string): void {
+	discardMirrorChildren(parentId: string, opts: { endCalls?: boolean } = {}): void {
 		const { registry, removed } = unlinkAcpChildren(this.helperRegistry, parentId);
 		if (removed.length === 0) return;
+		// §3: a successful close ends the children's open calls too.
+		if (opts.endCalls) this.emitCallsEnded(removed, "open");
 		this.childHistories.clear(removed);
 		this.setRegistry(registry);
 		this.emitHelperRows();

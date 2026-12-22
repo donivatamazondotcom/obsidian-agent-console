@@ -306,3 +306,48 @@ describe("R17 the banner's folder (client half)", () => {
 		expect(tab.getParentHelperRow()?.sameFolder).toBe(false);
 	});
 });
+
+describe("code review r1 L1-L3", () => {
+	it("L1 a nested child's tab names its own parent child as the peer", async () => {
+		const parent = running(P);
+		await parent.c.handler.sessionUpdate(sub({ title: "A", state: { state: "running" } }));
+		await parent.c.handler.sessionUpdate(
+			frame(C, { sessionUpdate: "subagent_update", sessionId: "G", title: "Grandchild", state: { state: "running" } }),
+		);
+		await parent.c.handler.sessionUpdate(
+			frame("G", { sessionUpdate: "session_message", messageId: "g1", senderSessionId: C, content: [{ type: "text", text: "go" }] }),
+		);
+		const tab = new AcpClient(plugin());
+		const got: SessionUpdate[] = [];
+		(tab as unknown as Internals).handler.onSessionUpdate((u) => got.push(u));
+		await tab.attach(parent.client, "G", { mode: "load" });
+		await tab.loadSession("G", "/vault");
+		const row = got.find((u) => u.type === "session_message") as { peerSessionId?: string };
+		expect(row.peerSessionId).toBe(C);
+	});
+
+	it("L2 a successful close ends the children's open calls", async () => {
+		const parent = running(P);
+		const got: SessionUpdate[] = [];
+		parent.c.handler.onSessionUpdate((u) => got.push(u));
+		await parent.c.handler.sessionUpdate(sub({ state: { state: "running" } }));
+		await parent.client.closeSession(P);
+		expect(got.find((u) => u.type === "helper_calls_ended")).toMatchObject({ childIds: [C], endedBy: "open" });
+	});
+
+	it("L3 an empty first incoming frame writes no row and doesn't anchor; the named frame after it does", async () => {
+		const parent = running(P);
+		await parent.c.handler.sessionUpdate(sub({ title: "A" }));
+		const { got } = await openTab(parent);
+		got.length = 0;
+		await parent.c.handler.sessionUpdate(sub({ state: { state: "running" } }));
+		await parent.c.handler.sessionUpdate(frame(C, { sessionUpdate: "session_message", messageId: "m1" }));
+		await parent.c.handler.sessionUpdate(
+			frame(C, { sessionUpdate: "session_message", messageId: "m1", senderSessionId: P, recipientSessionId: C }),
+		);
+		const rows = got.filter((u) => u.type === "session_message") as Array<{ direction?: string; promptsTurn?: boolean }>;
+		expect(rows[0].direction).toBeUndefined();
+		expect(rows[1]).toMatchObject({ direction: "from", promptsTurn: true });
+		expect(effects(got)).toEqual(["start:noAnchor:", "anchor:msg:m1:"]);
+	});
+});
