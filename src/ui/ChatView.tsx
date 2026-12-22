@@ -1,6 +1,5 @@
 import {
 	collectHelperTitleWrites,
-	decideHelperOpen,
 	decideNotLiveHelperOpen,
 	deriveHelperParent,
 	parseSpawnedBy,
@@ -38,6 +37,7 @@ import {
 	scheduleViewRefocus,
 } from "./composer-focus";
 import { commitTabRename } from "./tab-rename";
+import { runLiveHelperOpen } from "./helper-open";
 import { applyComposerFocus } from "../resolvers/composer-focus";
 import type {
 	IChatViewContainer,
@@ -432,46 +432,9 @@ export function planHelperTabOpen(input: {
 	};
 }
 
-/**
- * b3 §2, one tab per helper on every open path (`openRecordInTab`): a live
- * helper's tab is switched to (attached in place first when detached, its
- * failed load retried when attached), or opened in its parent's view.
- * Returns null when the helper isn't live, so the caller opens the record
- * as any chat.
- */
-export function runLiveHelperOpen(
-	helperId: string,
-	ports: {
-		findHelperParent: (id: string) => HelperParent | null;
-		findSessionHolder: (id: string) => SessionHolder | null;
-	},
-): "opened" | "switched" | null {
-	const parent = ports.findHelperParent(helperId);
-	const holder = parent ? ports.findSessionHolder(helperId) : null;
-	const decision = decideHelperOpen({
-		live: parent !== null,
-		holder: holder
-			? { attachedToHelper: holder.isAttachedHelper?.(helperId) === true }
-			: null,
-	});
-	if (decision.kind === "not-live" || !parent) return null;
-	if (decision.kind === "open-tab" || !holder) {
-		parent.openHelper(helperId);
-		return "opened";
-	}
-	if (decision.attachInPlace) {
-		holder.attachHelper(
-			parent.client,
-			helperId,
-			{ tabId: parent.tabId, sessionId: parent.sessionId, label: parent.label },
-			{ parentGeneration: parent.generation },
-		);
-	} else {
-		holder.retryHelperLoad?.();
-	}
-	holder.reveal();
-	return "switched";
-}
+// [[Claude Code sub-agent tabs]] §6: moved to helper-open.ts, so the
+// message rows' links can run it without importing this view.
+export { runLiveHelperOpen } from "./helper-open";
 
 /**
  * I420 part 1 §2: a tab just reopened for `sessionId` joins the Kiro
@@ -1808,10 +1771,26 @@ function ChatComponent({
 				},
 				attachHelper: (parent, helperId, spawnedBy, opts = {}) => {
 					const client = getOrCreateClient(tabId);
+					// [[Claude Code sub-agent tabs]] §2: the holder path writes
+					// the sub-agent's record too.
+					if (parent.getHelperTraits(helperId)?.revivable === false) {
+						void plugin.settingsService.sessionStore
+							.recordSubagentOpen({
+								sessionId: helperId,
+								parentSessionId: parent.getSessionId() ?? "",
+								agentId: tab.agentId,
+								cwd: getWorkingDirectoryForTab(tabId) ?? "",
+								title: tab.label,
+							})
+							.catch((err: unknown) =>
+								getLogger().warn("[ChatView] Sub-agent record write failed:", err),
+							);
+					}
 					void client
 						.attach(parent, helperId, {
 							tabId,
 							parentGeneration: opts.parentGeneration,
+							...(opts.mode ? { mode: opts.mode } : {}),
 						})
 						.then(() => {
 							// §2 Marking: only once the client reports the attach,
@@ -2033,6 +2012,27 @@ function ChatComponent({
 			);
 			// The user's rename sticks as a custom label (§2 Label).
 			if (plan.labelIsCustom) tabManager.setTabLabel(newTabId, plan.label, true);
+			// [[Claude Code sub-agent tabs]] §2 The record at open: a helper the
+			// agent can't load by ID gets its `subagentOf` record now, so the
+			// tab is read-only before its first save.
+			if (parentClient.getHelperTraits(helperId)?.revivable === false) {
+				void plugin.settingsService.sessionStore
+					.recordSubagentOpen({
+						sessionId: helperId,
+						parentSessionId: parentClient.getSessionId() ?? "",
+						agentId: parentTab.agentId,
+						cwd: getWorkingDirectoryForTab(parentTabId) ?? "",
+						title: plan.label,
+					})
+					.then((recordId) => {
+						if (recordId && !persistedRecordIdsRef.current.has(newTabId)) {
+							persistedRecordIdsRef.current.set(newTabId, recordId);
+						}
+					})
+					.catch((err: unknown) =>
+						getLogger().warn("[ChatView] Sub-agent record write failed:", err),
+					);
+			}
 			// Attach before the panel mounts, so it never spawns its own process.
 			const client = getOrCreateClient(newTabId, { trackMcpAuth: false });
 			void client

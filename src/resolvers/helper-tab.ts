@@ -228,9 +228,11 @@ export type HelperTabActionDecision = {
 export function decideHelperTabAction(input: {
 	attachedAsHelper: boolean;
 	spawnedBy: boolean;
+	/** [[Claude Code sub-agent tabs]] §4 Actions: a read-only tab, attached or restored. */
+	readOnly?: boolean;
 	action: HelperActionName;
 }): HelperTabActionDecision {
-	const helperTab = input.attachedAsHelper || input.spawnedBy;
+	const helperTab = input.attachedAsHelper || input.spawnedBy || input.readOnly === true;
 	return { kind: helperTab ? "open_new_tab" : "in_place", action: input.action };
 }
 

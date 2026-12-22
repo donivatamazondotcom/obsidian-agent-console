@@ -84,6 +84,8 @@ export interface ComposerAffordancesInput {
 	capabilities: ComposerCapabilities;
 	/** Whether the composer has any quick prompts to fire. */
 	hasQuickPrompts: boolean;
+	/** [[Claude Code sub-agent tabs]] §4: a sub-agent tab takes no input at all. */
+	readOnly?: boolean;
 }
 
 /** Where a send is dispatched. */
@@ -148,6 +150,17 @@ export function deriveComposerAffordances(
 			sendMode: "launch",
 			quickPromptFire: hasQuickPrompts ? "launch" : "none",
 			context: "carry",
+			showAttachments: false,
+			showAttachButton: false,
+			showConfigSelectors: false,
+		};
+	}
+
+	if (input.readOnly === true) {
+		return {
+			sendMode: "session",
+			quickPromptFire: "none",
+			context: "off",
 			showAttachments: false,
 			showAttachButton: false,
 			showConfigSelectors: false,

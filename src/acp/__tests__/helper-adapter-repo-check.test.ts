@@ -39,6 +39,9 @@ const SCANNED_FILES = [
 	"src/resolvers/notify-row.ts",
 	// [[Claude Code Helpers]] U26: the mirror host is shared code too.
 	"src/acp/child-history.ts",
+	"src/resolvers/read-only-tab.ts",
+	// runLiveHelperOpen moved here (sub-agent tabs §6).
+	"src/ui/helper-open.ts",
 ];
 
 /** Named functions scanned inside files that are not scanned whole. */
@@ -52,7 +55,7 @@ const SCANNED_FUNCTIONS: Record<string, readonly string[]> = {
 		"loadAttachedHelper",
 		"getHelperRows",
 	],
-	"src/ui/ChatView.tsx": ["handleHelperLinked", "openHelperTab", "runLiveHelperOpen", "planHelperLink"],
+	"src/ui/ChatView.tsx": ["handleHelperLinked", "openHelperTab", "planHelperLink"],
 };
 
 /**

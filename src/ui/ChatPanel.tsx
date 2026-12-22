@@ -3,7 +3,9 @@ import { findSessionRecord } from "../utils/session-record-key";
 import type { ReleaseCause, SpawnedBy } from "../types/tab";
 import { HelperBanner } from "./HelperBanner";
 import { ChatHelperTray, createHelperReviewPorts, runHelperReview } from "./ChatHelperTray";
-import { resolveHelperChatSessionId } from "../resolvers/helper-tray";
+import { deriveHelperRow, resolveHelperChatSessionId } from "../resolvers/helper-tray";
+import { deriveReadOnlyTab } from "../resolvers/read-only-tab";
+import { decideMirrorContinuation } from "../resolvers/mirror-seed";
 import {
 	createHelperStatusPort,
 	type HelperStatusPort,
@@ -598,6 +600,8 @@ export interface HelperDetachPorts {
 	/** I478: `useAgentSession.rearmPicks()`, so the reconnect keeps the tab's picks. */
 	rearmPicks: () => void;
 	appendRow: (noteKind: SystemNoteKind, text: string) => void;
+	/** Sub-agent tabs §4: the tab is read-only (no detached row). */
+	isReadOnly?: () => boolean;
 	/** The queue's `respawn` event: a held message becomes an editable draft. */
 	releaseHeldMessage: () => void;
 	/** Hold the reconnect gate on the client's `whenTornDown()` (I209 gate). */
@@ -647,7 +651,11 @@ export function runHelperDetach(
 	ports.rearmPicks();
 	ports.endTurn(change.cause);
 	ports.lazyDetach("ended");
-	ports.appendRow("detached", helperDetachRowText(change, ports.chatName));
+	// [[Claude Code sub-agent tabs]] §4 Leaving the parent: a read-only tab
+	// gets no "detached" row (it tells the user to send a message).
+	if (ports.isReadOnly?.() !== true) {
+		ports.appendRow("detached", helperDetachRowText(change, ports.chatName));
+	}
 	ports.releaseHeldMessage();
 	ports.holdReconnect();
 	ports.commitAfterRender();
@@ -960,6 +968,12 @@ export interface ReloadWithQueuePorts {
 	confirm: (request: IntentConfirmRequest) => Promise<string>;
 	dispatchQueue: (action: ReloadQueueAction) => void;
 	reload: (hard: boolean, opts?: { confirmed?: boolean }) => Promise<void>;
+	/**
+	 * [[Claude Code sub-agent tabs]] §4 Actions: a read-only tab refuses
+	 * Reload and Hard reload before anything runs.
+	 */
+	isReadOnly?: () => boolean;
+	refuseReadOnlyReload?: () => void;
 }
 
 /**
@@ -976,6 +990,10 @@ export function runReloadWithQueue(
 	hard: boolean,
 	ports: ReloadWithQueuePorts,
 ): Promise<void> {
+	if (ports.isReadOnly?.() === true) {
+		ports.refuseReadOnlyReload?.();
+		return Promise.resolve();
+	}
 	const entry = decideReloadEntry({
 		hard,
 		attached: ports.isAttached(),
@@ -1054,6 +1072,8 @@ export interface HelperTabEntryPorts {
 	hasSpawnedBy: () => boolean;
 	/** Open a new tab for the action; null when the host gives no port. */
 	openNewChat: (() => void) | null;
+	/** [[Claude Code sub-agent tabs]] §4 Actions: the tab is read-only. */
+	isReadOnly?: () => boolean;
 }
 
 /**
@@ -1070,6 +1090,7 @@ export function openInNewTabIfHelperTab(
 	const decision = decideHelperTabAction({
 		attachedAsHelper: ports.isAttachedAsHelper(),
 		spawnedBy: ports.hasSpawnedBy(),
+		readOnly: ports.isReadOnly?.() === true,
 		action,
 	});
 	if (decision.kind === "in_place") return false;
@@ -1379,6 +1400,15 @@ export function ChatPanel({
 		[selectionTracker.activeNotePath, selectionTracker.selection],
 	);
 
+	// [[Claude Code sub-agent tabs]] §2: the continued-sub-agent save block,
+	// keyed like the read-only latch (it holds until the session ID changes).
+	const saveBlockedRef = useRef(false);
+	const saveBlockedKeyRef = useRef(restoredSessionId ?? null);
+	if (saveBlockedKeyRef.current !== (restoredSessionId ?? null)) {
+		saveBlockedKeyRef.current = restoredSessionId ?? null;
+		saveBlockedRef.current = false;
+	}
+	const flushSessionSaveRef = useRef<() => unknown>(() => undefined);
 	const sessionHistory = useSessionHistory({
 		agentClient: acpClient,
 		session,
@@ -1388,6 +1418,7 @@ export function ChatPanel({
 		restoredSessionId: restoredSessionId ?? null,
 		restoredRecordId: restoredRecordId ?? null,
 		onRecordIdChange,
+		isSaveBlocked: () => saveBlockedRef.current,
 	});
 
 	// Seed restored history into the message list when the async disk read
@@ -1733,6 +1764,7 @@ export function ChatPanel({
 		(openNewChat: () => void): HelperTabEntryPorts => ({
 			isAttachedAsHelper: () => acpClient.isAttachedAsHelper(),
 			hasSpawnedBy: () => spawnedByRef.current != null,
+			isReadOnly: () => readOnlyLatchRef.current,
 			openNewChat: onOpenNewChatRef.current ? openNewChat : null,
 		}),
 		[acpClient],
@@ -1760,7 +1792,9 @@ export function ChatPanel({
 		onCloseTab,
 		onOpenSessionInTab,
 		onSetTabLabelCustom,
-		() => acpClient.getAttachedHelperId(),
+		// Sub-agent tabs §4 Actions: a sub-agent's fork is a local branch,
+		// so a read-only tab doesn't block Fork on its own row.
+		() => (readOnlyLatchRef.current ? null : acpClient.getAttachedHelperId()),
 	);
 
 	// Stable ref so the registered callback bundle doesn't churn on
@@ -2242,6 +2276,7 @@ export function ChatPanel({
 				helperTab: decideHelperTabAction({
 					attachedAsHelper: acpClient.isAttachedAsHelper(),
 					spawnedBy: spawnedByRef.current != null,
+					readOnly: readOnlyLatchRef.current,
 					action: "agentSwitch",
 				}).kind === "open_new_tab",
 				currentAgentIndex: indexOfCurrentAgent(
@@ -2439,6 +2474,63 @@ export function ChatPanel({
 	const firstRunGateRef = useRef(firstRunGate);
 	firstRunGateRef.current = firstRunGate;
 
+	// [[Claude Code sub-agent tabs]] §4 Composer: the read-only latch, keyed
+	// by the tab's session ID. Set by an attach with `readOnly` or a record
+	// with `subagentOf`; it holds until the session ID changes.
+	const [readOnlyLatch, setReadOnlyLatch] = useState(false);
+	const readOnlyLatchRef = useRef(false);
+	readOnlyLatchRef.current = readOnlyLatch;
+	useEffect(() => {
+		const record = restoredSessionId
+			? findSessionRecord(plugin.settingsService.getSavedSessions(), {
+					by: "sessionId",
+					id: restoredSessionId,
+				})
+			: null;
+		const initial = !!record?.subagentOf;
+		readOnlyLatchRef.current = initial;
+		setReadOnlyLatch(initial);
+		const sync = () => {
+			if (
+				!readOnlyLatchRef.current &&
+				acpClient.isAttached() &&
+				acpClient.getAttachedTraits()?.acceptsPrompts === false
+			) {
+				readOnlyLatchRef.current = true;
+				setReadOnlyLatch(true);
+			}
+		};
+		sync();
+		return acpClient.onAttachChange(sync);
+		// Keyed on the session ID only: the latch holds until it changes.
+	}, [acpClient, restoredSessionId, plugin]);
+	// Sub-agent tabs §4: the parent's row for this sub-agent (state, Stop,
+	// folder), read on attach and on each row change; never in render.
+	const [readOnlyView, setReadOnlyView] = useState<{
+		key: string;
+		decision: ReturnType<typeof deriveReadOnlyTab>;
+		sameFolder: boolean;
+	}>({ key: "", decision: { kind: "writable" }, sameFolder: true });
+	useEffect(() => {
+		const sync = () => {
+			const row = acpClient.getParentHelperRow();
+			const decision = deriveReadOnlyTab({
+				readOnly: readOnlyLatchRef.current,
+				attached: acpClient.isAttached(),
+				state: row ? deriveHelperRow(row, Date.now()).state : null,
+				stoppable: row?.stoppable !== false,
+			});
+			const sameFolder = row?.sameFolder ?? true;
+			const key = JSON.stringify([decision, sameFolder]);
+			setReadOnlyView((prev) => (prev.key === key ? prev : { key, decision, sameFolder }));
+		};
+		return acpClient.onParentHelperRowsChange(sync);
+	}, [acpClient, readOnlyLatch]);
+	const readOnlyDetachedPort = useCallback(
+		() => readOnlyLatchRef.current && !acpClient.isAttached(),
+		[acpClient],
+	);
+
 	useEagerInitialize({
 		// Spawn gate only: liveSession/idle/busy are fed by useIdleRelease,
 		// and useEagerInitialize acts on `hold` alone, so "no live session"
@@ -2454,6 +2546,8 @@ export function ChatPanel({
 			busy: [],
 			// Nothing starts the missing agent under a card (design C § 6).
 			setupNeeded: firstRunGate.setupNeeded,
+			// Sub-agent tabs §4: a restored or detached sub-agent tab starts nothing.
+			readOnlyDetached: readOnlyLatch && !acpClient.isAttached(),
 		}),
 		isInitialized: () => acpClient.isInitialized(),
 		initialize: async () => {
@@ -2513,6 +2607,8 @@ export function ChatPanel({
 	);
 
 	const lazySession = useLazySession({
+		// Sub-agent tabs §5 Never acquire.
+		readOnlyDetached: readOnlyDetachedPort,
 		// Restored sessionId from tab persistence. When non-null, the
 		// hook calls loadExistingSession on first keystroke instead of
 		// acquireNewSession.
@@ -2540,6 +2636,8 @@ export function ChatPanel({
 				queueDroppedText(acpClient.isAttachedAsHelper(), count),
 			),
 		onAttachedFailure: () =>
+			// Sub-agent tabs §2: a read-only tab shows its not-running hint.
+			!readOnlyLatchRef.current &&
 			agent.appendSystemNote(
 				"attach_failed",
 				t("chat.messages.helperAttachFailed"),
@@ -2670,6 +2768,31 @@ export function ChatPanel({
 					// (a retry drops the failure row), and the record's
 					// helperStale value is noted for this tab's saves.
 					onAttachedReplay: () => {
+						// [[Claude Code sub-agent tabs]] §2: a sub-agent the agent
+						// restored after a restart keeps its saved chat: flush the
+						// pending save, then block every transcript write.
+						if (acpClient.getAttachedTraits()?.transcript === "mirror") {
+							const rec = findSessionRecord(plugin.settingsService.getSavedSessions(), {
+								by: "sessionId",
+								id: sessionId,
+							});
+							const continuation = decideMirrorContinuation({
+								recordCreatedAt: rec?.createdAt ?? null,
+								history: acpClient.getMirrorHistoryFacts(),
+							});
+							if (continuation === "continued" || saveBlockedRef.current) {
+								if (!saveBlockedRef.current) void flushSessionSaveRef.current();
+								saveBlockedRef.current = true;
+								agent.clearMessages();
+								agent.appendSystemNote(
+									"subagent_continued",
+									rec && rec.updatedAt === rec.createdAt
+										? t("chat.messages.subagentContinuedNoSave")
+										: t("chat.messages.subagentContinued"),
+								);
+								return;
+							}
+						}
 						agent.clearMessages();
 						sessionHistory.noteReplayStale(
 							sessionId,
@@ -2762,7 +2885,13 @@ export function ChatPanel({
 						applyInitFailure: agent.applyInitFailure,
 						knownCapabilities: session.capabilities,
 					});
-					if (serverForks) {
+					// [[Claude Code sub-agent tabs]] §5: the agent can't fork a
+					// sub-agent, so its fork is a local branch.
+					const sourceIsSubagent = !!findSessionRecord(
+						plugin.settingsService.getSavedSessions(),
+						{ by: "sessionId", id: originalSessionId },
+					)?.subagentOf;
+					if (serverForks && !sourceIsSubagent) {
 						// I459 B4: the fork carries the source session's briefing.
 						const offered = agent.systemPromptForReconnect(
 							originalSessionId,
@@ -3454,6 +3583,7 @@ export function ChatPanel({
 		sessionHistory.saveSessionMessages,
 		sessionHistory.registerPendingFlush,
 	);
+	flushSessionSaveRef.current = flushSessionSave;
 
 	// ============================================================
 	// [[Agent-Spawned Sessions]] §2 Attach signal: one path for a new helper
@@ -3598,6 +3728,7 @@ export function ChatPanel({
 				releaseGateRef.current.hold(acpClient.whenTornDown()),
 			commitAfterRender: () => setDetachCommitSeq((n) => n + 1),
 			chatName: chatNames.nameOf,
+			isReadOnly: () => readOnlyLatchRef.current,
 		});
 	};
 	// I478: this tab's own agent process ended on its own.
@@ -4038,6 +4169,8 @@ export function ChatPanel({
 				isAttached: () => acpClient.isAttached(),
 				isHelperTab: () => spawnedByRef.current != null,
 				refuseHardReload: () => new Notice(t("notices.hardReloadHelperTab")),
+				isReadOnly: () => readOnlyLatchRef.current,
+				refuseReadOnlyReload: () => new Notice(t("notices.reloadSubagentTab")),
 				openNewTab: () => {
 					openInNewTabIfHelperTab(
 						"hardReload",
@@ -4429,6 +4562,7 @@ export function ChatPanel({
 					hasContent,
 					isRestoringSession: sessionHistoryLoadingRef.current,
 					setupNeeded: firstRunGateRef.current.isSetupNeeded(),
+					readOnly: readOnlyLatchRef.current,
 				}).canSend;
 			},
 			sendMessage: async () => {
@@ -4514,7 +4648,12 @@ export function ChatPanel({
 			getKiroEngine: () => keptKiroEngineRef.current ?? "",
 			openHistory: () => handleOpenHistoryRef.current(),
 			// I387: an asleep tab wakes through the lazy owner, then asks.
-			requestAiTitle: () => runAiRename(aiRenameDeps),
+			// [[Claude Code sub-agent tabs]] §4 Actions: a read-only tab is
+			// refused with the helper-tab notice and nothing wakes.
+			requestAiTitle: () =>
+				readOnlyLatchRef.current
+					? Promise.resolve({ kind: "helper-tab" as const })
+					: runAiRename(aiRenameDeps),
 			getAiRenameAffordance: (inFlight) =>
 				deriveAiRenameAffordance({
 					closesSessions: aiRenameDeps.closesSessions(),
@@ -4564,7 +4703,9 @@ export function ChatPanel({
 			}}
 			isReloading={isReloading}
 			hardReloadNote={
-				acpClient.isAttached()
+				readOnlyLatch
+					? t("chat.readOnlyTab.reloadNote")
+					: acpClient.isAttached()
 					? t("chat.helperSessions.hardReloadUnavailable")
 					: spawnedBy
 						? t("chat.helperSessions.hardReloadOpensNewTab")
@@ -4826,6 +4967,7 @@ export function ChatPanel({
 	const messageListElement = (
 		<MessageList
 			messages={displayMessages}
+			foldEngineAnchors={!readOnlyLatch}
 			isSending={isSending}
 			isUserSending={agent.promptSending}
 			lastTurnEnd={agent.lastTurnEnd}
@@ -4922,7 +5064,9 @@ export function ChatPanel({
 		surface: "tab",
 		capabilities: composerCapabilitiesFromSession(session),
 		hasQuickPrompts: quickPrompts.prompts.length > 0,
+		readOnly: readOnlyLatch,
 	});
+	const readOnlyDecision = readOnlyLatch ? readOnlyView.decision : null;
 
 	const inputAreaElement = (
 		<InputArea
@@ -4933,6 +5077,10 @@ export function ChatPanel({
 			launches={composerAffordances.sendMode === "launch"}
 			isRestoringSession={sessionHistory.loading}
 			setupNeeded={firstRunGate.setupNeeded}
+			readOnlyHint={
+				readOnlyDecision?.kind === "read-only" ? t(readOnlyDecision.hint) : null
+			}
+			readOnlyStop={readOnlyDecision?.kind === "read-only" ? readOnlyDecision.stop : "none"}
 			agentLabel={activeAgentLabel}
 			availableCommands={session.availableCommands || []}
 			restoredMessage={restoredMessage}
@@ -5083,6 +5231,7 @@ export function ChatPanel({
 					onRevealParent={() => onRevealHelperParent?.()}
 					reportedStatus={helperStatus}
 					waitingInParent={helperWaitsInParent}
+					sameFolder={readOnlyView.sameFolder}
 					onReviewInParent={() =>
 						(onReviewInHelperParent ?? onRevealHelperParent)?.()
 					}

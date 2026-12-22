@@ -94,6 +94,7 @@ function passesThrough(kind: SystemNoteKind): boolean {
 		case "now_runs_in":
 		case "helpers_stopped":
 		case "process_ended":
+		case "subagent_continued":
 			return false;
 	}
 }
@@ -115,11 +116,23 @@ export function findStreamingMessageIndex(messages: readonly ChatMessage[]): num
  */
 export function findFoldedAnchors(
 	messages: readonly ChatMessage[],
+	/**
+	 * [[Claude Code sub-agent tabs]] §4: false in a mirror tab, whose turn
+	 * anchors are rows of their own. Default true.
+	 */
+	opts: { foldEngineAnchors?: boolean } = {},
 ): Map<number, ChatMessage> {
 	const folded = new Map<number, ChatMessage>();
+	if (opts.foldEngineAnchors === false) return folded;
 	for (let i = 0; i + 1 < messages.length; i++) {
 		const next = messages[i + 1];
-		if (isNotifyRow(messages[i]) && next.role === "system" && isTurnPrompt(next)) {
+		if (
+			isNotifyRow(messages[i]) &&
+			next.role === "system" &&
+			isTurnPrompt(next) &&
+			// Only an engine-turn note folds, never another message row.
+			next.content[0]?.type === "system_note"
+		) {
 			folded.set(i, next);
 		}
 	}

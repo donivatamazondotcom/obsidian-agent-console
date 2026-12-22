@@ -44,7 +44,9 @@ export type SystemNoteKind =
 	/** I500: that row, rewritten when the session's turn ended (`workingEnded`). */
 	| "session_working_ended"
 	/** I415 fix (a): a helper ended a turn this chat started without messaging it. */
-	| "helper_no_reply";
+	| "helper_no_reply"
+	/** [[Claude Code sub-agent tabs]] §2: a continued sub-agent's tab shows only new work. */
+	| "subagent_continued";
 
 /** The helper's task on a `create_session` approval (b3 §6). */
 export interface SpawnTask {

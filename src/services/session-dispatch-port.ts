@@ -45,6 +45,7 @@ const REFUSAL_COPY_KEYS: Record<A2uiTabRefuseReason, TranslationKey> = {
 	permission: "notices.a2uiPermission",
 	queued: "notices.a2uiQueued",
 	restoring: "notices.a2uiRestoring",
+	"read-only": "notices.a2uiReadOnly",
 };
 
 /**

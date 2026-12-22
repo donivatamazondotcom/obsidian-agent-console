@@ -509,6 +509,7 @@ export const en = {
 		"You already have a message waiting to send. Send or delete it first, then pick an option.",
 	"notices.a2uiRestoring":
 		"Still loading this conversation — try again in a moment.",
+	"notices.a2uiReadOnly": "This sub-agent can't take messages.",
 	"notices.prefixed": "[Agent Console] {message}",
 	"notices.unknownError": "Unknown error",
 	// --- Phase 2: modals ---
@@ -1029,6 +1030,7 @@ export const en = {
 	"chat.a2ui.disabledPermission": "Answer the agent's request first",
 	"chat.a2ui.disabledQueued": "A message is already waiting to send",
 	"chat.a2ui.disabledRestoring": "Loading the conversation first",
+	"chat.a2ui.disabledReadOnly": "This sub-agent can't take messages",
 	"chat.a2ui.disabledPending": "Sending your choice…",
 	"chat.a2ui.disabledAnswered": "Already answered",
 	"chat.a2ui.disabledSuperseded": "Newer choices are below",

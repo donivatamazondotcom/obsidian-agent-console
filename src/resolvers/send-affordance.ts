@@ -43,6 +43,7 @@ export type SendAffordanceReason =
 	| "restoring" // session history is loading
 	| "setup-needed" // a first-run card shows: the agent can't start yet
 	| "error" // the lazy session is in the error state
+	| "read-only" // [[Claude Code sub-agent tabs]] §4: the tab can't take messages
 	| "sending"; // a turn is in flight (button shows Stop, not disabled)
 
 export interface SendAffordanceInput {
@@ -62,6 +63,8 @@ export interface SendAffordanceInput {
 	 * agent. Typing stays allowed. Ranked after `sending` and `restoring`.
 	 */
 	setupNeeded?: boolean;
+	/** [[Claude Code sub-agent tabs]] §4: a sub-agent tab, which takes no messages. */
+	readOnly?: boolean;
 }
 
 export interface SendAffordance {
@@ -85,9 +88,12 @@ export function deriveSendAffordance(
 
 	// Reason — priority order. `sending` first: a live turn means the button is
 	// the Stop control (enabled), and a new send is not possible.
+	const readOnly = input.readOnly === true;
 	let reason: SendAffordanceReason;
 	if (isSending) {
 		reason = "sending";
+	} else if (readOnly) {
+		reason = "read-only";
 	} else if (isRestoringSession) {
 		reason = "restoring";
 	} else if (setupNeeded) {
@@ -107,6 +113,7 @@ export function deriveSendAffordance(
 	// on `isQueued` — preserves prior ChatPanel.canSend behavior; the queue cap
 	// is a downstream guard and broadcast filters queued tabs separately.
 	const canSend =
+		!readOnly &&
 		hasContent &&
 		!setupNeeded &&
 		lazyState !== "error" &&
@@ -121,7 +128,7 @@ export function deriveSendAffordance(
 	// false in error, so broadcast/programmatic sends never retry on their own.
 	const buttonDisabled =
 		!isSending &&
-		(isQueued || !hasContent || isRestoringSession || setupNeeded);
+		(readOnly || isQueued || !hasContent || isRestoringSession || setupNeeded);
 
 	return { canSend, buttonDisabled, reason };
 }

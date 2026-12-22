@@ -79,6 +79,11 @@ export interface UseSessionHistoryOptions {
 	 * persists it with the tab state.
 	 */
 	onRecordIdChange?: (recordId: string | null) => void;
+	/**
+	 * [[Claude Code sub-agent tabs]] §2: true while a continued sub-agent's
+	 * tab must not write its transcript. Read at call time (a ref).
+	 */
+	isSaveBlocked?: () => boolean;
 }
 
 /**
@@ -312,7 +317,10 @@ export function useSessionHistory(
 		restoredSessionId,
 		restoredRecordId,
 		onRecordIdChange,
+		isSaveBlocked,
 	} = options;
+	const isSaveBlockedRef = useRef(isSaveBlocked);
+	isSaveBlockedRef.current = isSaveBlocked;
 
 	// Consume the normalized capability record produced once at the acp/ edge.
 	// Never reads the raw SDK capability bag; defaults to the all-false record
@@ -913,6 +921,8 @@ export function useSessionHistory(
 			suggestedTitle?: string | null,
 			options?: { turnEnded?: boolean },
 		): Promise<void> => {
+			// Sub-agent tabs §2: a continued sub-agent's tab writes nothing.
+			if (isSaveBlockedRef.current?.() === true) return Promise.resolve();
 			if (!session.agentId || messages.length === 0)
 				return Promise.resolve();
 

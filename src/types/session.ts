@@ -1113,6 +1113,12 @@ export interface SavedSessionInfo {
 	 */
 	helperOf?: string;
 	/**
+	 * [[Claude Code sub-agent tabs]] §5: the record is a sub-agent's (an ACP
+	 * child of this parent session). It opens read-only and never acquires a
+	 * session; unlike `helperOf`, nothing wakes, marks stale or lists it.
+	 */
+	subagentOf?: string;
+	/**
 	 * b3: raised by one at every link and every release of the helper's tab;
 	 * values never repeat. With `helperSynced`, says whether the record has
 	 * caught up with the engine's copy (§2 "When the record is replaced").

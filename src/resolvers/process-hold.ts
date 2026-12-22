@@ -98,17 +98,22 @@ export interface ProcessHoldInput {
 	thresholdMs?: number;
 	/** A first-run card is visible for this tab (design C § 6). */
 	setupNeeded?: boolean;
+	/** Sub-agent tabs §4: a read-only tab that isn't attached. */
+	readOnlyDetached?: boolean;
 }
 
 export type ProcessHoldDecision =
 	| { kind: "hold"; reason: "active" | "fresh" | "fork" | "helper-load" | "attached" }
 	| { kind: "hold"; reason: "busy"; signal: BusySignal }
 	| { kind: "hold"; reason: "warm"; remainingMs: number }
-	| { kind: "defer"; reason: "background-restored" | "setup-needed" }
+	| { kind: "defer"; reason: "background-restored" | "setup-needed" | "read-only" }
 	| { kind: "release"; reason: "idle" };
 
 export function decideProcessHold(input: ProcessHoldInput): ProcessHoldDecision {
 	if (input.setupNeeded === true) return { kind: "defer", reason: "setup-needed" };
+	// [[Claude Code sub-agent tabs]] §4: a sub-agent tab that isn't attached
+	// can't start anything, so focusing it starts no process.
+	if (input.readOnlyDetached === true) return { kind: "defer", reason: "read-only" };
 	if (input.isActive) return { kind: "hold", reason: "active" };
 	const signal = input.busy[0];
 	if (signal !== undefined) return { kind: "hold", reason: "busy", signal };

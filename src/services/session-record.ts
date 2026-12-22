@@ -146,6 +146,11 @@ function dropInvalidHelperFields(
 		warn("[SessionRecord] Dropped an invalid helperOf", raw);
 		delete record.helperOf;
 	}
+	// [[Claude Code sub-agent tabs]] §5: validated at the edge as helperOf is.
+	if (raw.subagentOf !== undefined && !isNonEmptyString(raw.subagentOf)) {
+		warn("[SessionRecord] Dropped an invalid subagentOf", raw);
+		delete record.subagentOf;
+	}
 	for (const key of [
 		"helperStale",
 		"helperSynced",
@@ -240,6 +245,7 @@ export function isHelperRecordStale(
 export function withoutHelperFields(record: SavedSessionInfo): SavedSessionInfo {
 	const next = { ...record };
 	delete next.helperOf;
+	delete next.subagentOf;
 	delete next.helperStale;
 	delete next.helperSynced;
 	delete next.helperLinks;

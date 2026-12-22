@@ -23,6 +23,11 @@ export interface HelperBannerProps {
 	waitingInParent?: boolean;
 	/** Go to that request in the parent tab (the label button). */
 	onReviewInParent?: () => void;
+	/**
+	 * [[Claude Code sub-agent tabs]] §4 Banner: the helper works in the
+	 * parent's folder. False drops " · Works in the same folder…".
+	 */
+	sameFolder?: boolean;
 }
 
 export function HelperBanner({
@@ -32,6 +37,7 @@ export function HelperBanner({
 	reportedStatus,
 	waitingInParent = false,
 	onReviewInParent,
+	sameFolder = true,
 }: HelperBannerProps) {
 	const MARK = "\u0000";
 	const [before, after = ""] = t("chat.helperSessions.startedBy", {
@@ -67,8 +73,12 @@ export function HelperBanner({
 					</span>
 				)}
 				{after}
-				<span aria-hidden="true">{" · "}</span>
-				{t("chat.helperSessions.sameFolder")}
+				{sameFolder && (
+					<>
+						<span aria-hidden="true">{" · "}</span>
+						{t("chat.helperSessions.sameFolder")}
+					</>
+				)}
 			</div>
 			{waitingInParent && (
 				<div className="agent-client-helper-banner-line" role="status">

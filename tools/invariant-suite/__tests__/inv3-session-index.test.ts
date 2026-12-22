@@ -30,6 +30,12 @@ describe("isTablessHelperRecord", () => {
 		expect(isTablessHelperRecord(rec("h", { helperOf: "s-p", helperSynced: 1 }))).toBe(false);
 		expect(isTablessHelperRecord(rec("h", { helperOf: "s-p", lastTurnAt: "2026-12-16T10:00:00Z" }))).toBe(false);
 	});
+	it("sub-agent tabs: is true for a subagentOf record no save has reached, false after a save or a rename", () => {
+		const t = "2026-12-21T10:00:00Z";
+		expect(isTablessHelperRecord(rec("c", { subagentOf: "s-p", createdAt: t, updatedAt: t }))).toBe(true);
+		expect(isTablessHelperRecord(rec("c", { subagentOf: "s-p", createdAt: t, updatedAt: "2026-12-21T10:00:05Z" }))).toBe(false);
+		expect(isTablessHelperRecord(rec("c", { createdAt: t, updatedAt: t }))).toBe(false);
+	});
 	it("is false for a record that isn't a helper", () => {
 		expect(isTablessHelperRecord(rec("a"))).toBe(false);
 		expect(isTablessHelperRecord(rec("a", { helperOf: "" }))).toBe(false);
