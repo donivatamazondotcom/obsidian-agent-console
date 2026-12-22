@@ -448,3 +448,22 @@ describe("Claude Code Helpers U20: New chat with a working acp child", () => {
 		await expect(answer).resolves.toMatchObject({ outcome: { outcome: "cancelled" } });
 	});
 });
+
+describe("smoke finding: an approval from a session this connection doesn't know", () => {
+	it("shows in the tab, labelled, so the turn can't hang (claude-agent-acp 0.89.x child-session form)", async () => {
+		const parent = running(P);
+		const got: SessionUpdate[] = [];
+		parent.c.handler.onSessionUpdate((u) => got.push(u));
+		void parent.c.handler.requestPermission({
+			sessionId: "afda5435-0000-0000-0000-000000000000",
+			toolCall: { toolCallId: "t-old", title: "echo hello > marker.txt" },
+			options: [{ optionId: "a", name: "Allow", kind: "allow_once" }],
+		} as unknown as acp.RequestPermissionRequest);
+		await Promise.resolve();
+		const asked = got.find((u) => u.type === "tool_call" && (u as { permissionRequest?: unknown }).permissionRequest) as
+			| { sessionId: string; title?: string }
+			| undefined;
+		expect(asked?.sessionId).toBe(P);
+		expect(asked?.title).toContain("wants to: echo hello > marker.txt");
+	});
+});

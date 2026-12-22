@@ -8,8 +8,10 @@
  * - For Kiro V2 and agents that aren't Kiro, with nothing linked, every
  *   update and request takes the tab's own path, as the `!isKiroV3()`
  *   branch did: own-session updates render in order, a foreign ID's update
- *   is counted and dropped by the emit filter (never queued), and every
- *   request reaches the manager unlabelled. Frames are the shapes those
+ *   is counted and dropped by the emit filter (never queued). A request for
+ *   the tab's own ID reaches the manager unlabelled; one for a stray ID is
+ *   labelled in this tab, so it can't wait unseen (smoke 2026-12-22: the
+ *   child-session form of claude-agent-acp 0.89.x). Frames are the shapes those
  *   agents send (Kiro V2, Codex 1.1.0, Gemini, Claude Code and Codex 2.16.1
  *   without the `subagents` capability: children roll into the parent).
  * - With `feedEngineTurn` ungated, a full prompt, a load, a stop, a
@@ -174,7 +176,7 @@ describe("A3: agents with nothing linked take the tab's own path", () => {
 		expect(received.some((u) => u.type === "engine_turn_effect")).toBe(false);
 	});
 
-	it.each(Object.keys(FRAMES))("%s: requests reach the manager unlabelled, own ID and stray ID alike", async () => {
+	it.each(Object.keys(FRAMES))("%s: an own-ID request is unlabelled; a stray ID's is labelled in this tab (Claude Code Helpers Known issues)", async () => {
 		const { handler, perm, received } = handlerFor({ current: "S", v3: false });
 		void handler.requestPermission(ask("S", "p1"));
 		void handler.requestPermission(ask("CHILD", "p2"));
@@ -182,8 +184,10 @@ describe("A3: agents with nothing linked take the tab's own path", () => {
 		expect(perm.hasPendingFor("S")).toBe(true);
 		expect(perm.hasPendingFor("CHILD")).toBe(true);
 		const rows = received.filter((u) => u.type === "tool_call");
-		expect(rows).toHaveLength(1);
+		expect(rows).toHaveLength(2);
 		expect(rows[0]).toMatchObject({ sessionId: "S", toolCallId: "p1" });
+		expect(rows[1]).toMatchObject({ sessionId: "S" });
+		expect((rows[1] as { title?: string }).title).toMatch(/^Session \S+ wants to: /);
 	});
 
 	it("a full prompt, a load, a stop, a teardown and a process reset emit no engine_turn_effect", async () => {

@@ -2570,8 +2570,15 @@ export class AcpHandler {
 	): Promise<PermissionAnswer> {
 		const id = params.sessionId;
 		const current = this.getCurrentSessionId();
-		if (id === current || !this.takesHelperPath(id)) {
-			return this.permissionManager.request(params);
+		if (id === current) return this.permissionManager.request(params);
+		// [[Claude Code Helpers]] Known issues: a session this connection
+		// doesn't know (an older adapter's child-session form, which no
+		// `subagent_update` links) asks in this tab, labelled, so its turn
+		// can't hang on a request nobody sees.
+		if (!this.takesHelperPath(id)) {
+			return current === null
+				? this.permissionManager.request(params)
+				: this.requestForUnknownSession(params, current);
 		}
 		const arrivedAt = Date.now();
 		// § Order (1): a helper whose approvals go to the parent (slice 2).
@@ -2609,6 +2616,15 @@ export class AcpHandler {
 		// (4) An unlinked ID on a connection that holds unlinked traffic:
 		// labelled in this tab, or unlabelled while the tab has no session.
 		if (current === null) return this.permissionManager.request(params);
+		return this.requestForUnknownSession(params, current);
+	}
+
+	/** Step (4) and an unknown session: ask in this tab with the session's short ID. */
+	private requestForUnknownSession(
+		params: acp.RequestPermissionRequest,
+		current: string,
+	): Promise<PermissionAnswer> {
+		const id = params.sessionId;
 		return this.permissionManager.request(params, {
 			sessionId: current,
 			title: t("helperSessions.unknownSessionAsks", {
