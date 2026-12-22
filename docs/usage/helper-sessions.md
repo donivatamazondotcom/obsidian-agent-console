@@ -130,7 +130,7 @@ A sub-agent tab can't take messages: the message box is turned off and says what
 
 After a restart, or once the chat's agent process has ended, a sub-agent tab keeps the transcript it saved and says it isn't running here. Focusing it starts nothing. If the agent later sends that sub-agent more work, its row comes back as **Working**, and its tab shows the new work with a note that earlier work isn't shown there; that tab doesn't save, so the saved transcript stays as it was.
 
-If a sub-agent did so much that the chat that started it couldn't keep all of it, reopening its tab later shows a note that some earlier updates weren't kept there. That tab doesn't save either, so its saved transcript stays as it was.
+If the chat that started a sub-agent had to drop some of its updates after its tab last saved, reopening the tab shows a note that some earlier updates weren't kept there. That tab doesn't save, so its saved transcript stays as it was, and the new work it shows isn't saved.
 
 After a restart the Helpers list starts empty for these chats: the agent doesn't report sub-agents from before. Forking a sub-agent's chat from Session History starts an ordinary chat with its transcript.
 

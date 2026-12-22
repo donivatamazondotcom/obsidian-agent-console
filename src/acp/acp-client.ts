@@ -1490,6 +1490,7 @@ export class AcpClient {
 		this.attachedAsHelperAtAttach = false;
 		this.attachedTraits = null;
 		this.attachedMirror = false;
+		this.mirrorOpenSaves = false;
 		this.handler.setMirror(null);
 		this.attachedParentSessionId = null;
 		this.attachedTurnId = null;
