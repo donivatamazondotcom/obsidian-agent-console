@@ -64,6 +64,7 @@ import {
 	applyTurnEnd,
 	appendNotifyRow,
 	closeChildCalls,
+	closeOpenCalls,
 	upsertSessionMessageRow,
 	createSystemNote,
 	createTurnAnchor,
@@ -181,6 +182,10 @@ function syntheticEndFor(
 	u: EngineTurnEffectUpdate,
 	attached: boolean,
 ): SyntheticEnd {
+	// [[Claude Code sub-agent tabs]] §4: an end nobody observed settles with no stamp.
+	if (u.cause === "turn_end" && u.unobserved) {
+		return { kind: null, outcome: "unknown", flush: true, reason: "ended" };
+	}
 	switch (u.cause) {
 		case "stop":
 			return { kind: "stopped", outcome: "cancelled", flush: false, reason: "stopped" };
@@ -683,8 +688,12 @@ export function useAgentMessages(
 				(openStretch !== null ? Math.max(0, now - openStretch) : 0);
 			waitStartedAtRef.current = null;
 			turnWaitMsRef.current = 0;
+			// Sub-agent tabs §4: a mirror turn with no anchor closes its calls
+			// the way a turn end does, with no stamp.
 			setMessages((prev) =>
-				applyTurnEnd(prev, { promptId, now, kind, waitMs }),
+				promptId === ""
+					? closeOpenCalls(prev, now)
+					: applyTurnEnd(prev, { promptId, now, kind, waitMs }),
 			);
 		},
 		[],
@@ -713,6 +722,8 @@ export function useAgentMessages(
 			continuesRun = false,
 			/** b3 §2 step 5: a replayed prompt starts the turn; no anchor. */
 			adoptPromptId: string | null = null,
+			/** Sub-agent tabs §4: start with no anchor row (an `anchor` effect may set one). */
+			noAnchor = false,
 		): void => {
 			const prior = syntheticTurnRef.current;
 			// A wake on its own starts a new run; one held behind a prompt, or
@@ -724,7 +735,10 @@ export function useAgentMessages(
 			// §11 Writing a row: the pending batch goes first.
 			flushPendingUpdates();
 			let promptId: string;
-			if (adoptPromptId !== null) {
+			if (noAnchor) {
+				promptId = "";
+				lastTurnAnchorRef.current = null;
+			} else if (adoptPromptId !== null) {
 				// The replayed user prompt is the chat's last turn prompt.
 				promptId = adoptPromptId;
 				lastTurnAnchorRef.current = null;
@@ -830,7 +844,35 @@ export function useAgentMessages(
 					heldStartRef.current = { turnId: u.turnId, sessionId: u.sessionId, sentAt };
 					return;
 				}
-				startSyntheticTurn(u.turnId, u.sessionId, sentAt, false, u.promptId ?? null);
+				startSyntheticTurn(
+					u.turnId,
+					u.sessionId,
+					sentAt,
+					false,
+					u.promptId ?? null,
+					u.noAnchor === true,
+				);
+				return;
+			}
+			// Sub-agent tabs §4: the live turn's prompt arrived late. The
+			// note is written first when the effect carries one.
+			if (u.effect === "anchor") {
+				if (!slot || slot.turnId !== u.turnId || slot.uiEnded) return;
+				flushPendingUpdates();
+				if (u.noteSentAt !== undefined) {
+					const id = crypto.randomUUID();
+					const note = createTurnAnchor(
+						id,
+						u.turnId,
+						t("chat.messages.subagentTurnStarted"),
+						u.noteSentAt,
+					);
+					setMessages((prev) => [...prev, note]);
+					slot.promptId = id;
+					slot.sentAt = u.noteSentAt;
+				} else if (u.promptId) {
+					slot.promptId = u.promptId;
+				}
 				return;
 			}
 			if (held?.turnId === u.turnId) {
@@ -979,6 +1021,18 @@ export function useAgentMessages(
 				appendNotify(update);
 				return;
 			}
+			// Sub-agent tabs §2: a mirror tab's history passed a bound.
+			if (update.type === "history_dropped") {
+				flushPendingUpdates();
+				const row = createSystemNote(
+					crypto.randomUUID(),
+					"queue_dropped",
+					t("chat.messages.helperQueueDropped", { count: update.count }),
+					update.arrivedAt ?? Date.now(),
+				);
+				setMessages((prev) => [row, ...prev]);
+				return;
+			}
 			// [[Claude Code Helpers]] §4: one row per ACP session message.
 			if (update.type === "session_message") {
 				flushPendingUpdates();
@@ -1003,6 +1057,7 @@ export function useAgentMessages(
 							...(update.text !== undefined ? { text: update.text } : {}),
 							...(update.appendText !== undefined ? { appendText: update.appendText } : {}),
 							...(update.promptsTurn ? { promptsTurn: true } : {}),
+							...(update.sentAt !== undefined ? { sentAt: update.sentAt } : {}),
 						},
 						at,
 					),

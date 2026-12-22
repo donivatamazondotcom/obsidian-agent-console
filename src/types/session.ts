@@ -661,7 +661,7 @@ export type EngineTurnEndCause = "turn_end" | "stop" | "superseded" | "teardown"
  */
 export interface EngineTurnEffectUpdate extends SessionUpdateBase {
 	type: "engine_turn_effect";
-	effect: "start" | "end" | "settle";
+	effect: "start" | "end" | "settle" | "anchor";
 	turnId: string;
 	/** On `end`. */
 	cause?: EngineTurnEndCause;
@@ -673,6 +673,21 @@ export interface EngineTurnEffectUpdate extends SessionUpdateBase {
 	startedAt?: number;
 	/** b3, with `startedAt`: the replayed prompt's message ID (no anchor). */
 	promptId?: string;
+	/** Sub-agent tabs §4, on a `start`: no anchor row yet. */
+	noAnchor?: boolean;
+	/** Sub-agent tabs §4, on an `end`: not observed (no stamp). */
+	unobserved?: boolean;
+	/** Sub-agent tabs §4, on an `anchor`: write the note first, at this time. */
+	noteSentAt?: number;
+}
+
+/**
+ * Sub-agent tabs §2: a mirror tab's history passed a bound before it was
+ * opened; the row goes above the replay.
+ */
+export interface HistoryDroppedUpdate extends SessionUpdateBase {
+	type: "history_dropped";
+	count: number;
 }
 
 /**
@@ -694,6 +709,8 @@ export interface SessionMessageUpdate extends SessionUpdateBase {
 	appendText?: string;
 	/** Sub-agent tabs §4: the row anchors a mirror tab's turn. */
 	promptsTurn?: boolean;
+	/** Sub-agent tabs §4: the anchor's start time (its stamp's duration). */
+	sentAt?: number;
 }
 
 /**
@@ -905,7 +922,8 @@ export type SessionUpdate =
 	| SessionWorkingHereUpdate
 	| SessionWorkingEndedUpdate
 	| SessionMessageUpdate
-	| HelperCallsEndedUpdate;
+	| HelperCallsEndedUpdate
+	| HistoryDroppedUpdate;
 
 /**
  * Session metadata from session/list response.

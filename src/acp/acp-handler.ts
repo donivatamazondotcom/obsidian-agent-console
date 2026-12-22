@@ -73,7 +73,13 @@ import {
 	type EngineTurnInput,
 	type EngineTurnState,
 } from "./engine-turn";
-import { applySubagentUpdate, unlinkAcpChildren } from "./subagent-sessions";
+import {
+	applySubagentUpdate,
+	setSameFolder,
+	unlinkAcpChildren,
+	type SubagentStateChange,
+} from "./subagent-sessions";
+import { ChildHistories, isKeptKind, type ChildHistoryFacts, type TakenHistory } from "./child-history";
 
 /**
  * A connection-scoped helper-session event ([[Agent-Spawned Sessions]] §1
@@ -200,6 +206,26 @@ export class AcpHandler {
 	 * unchanged. b2 routes the queue to helper tabs.
 	 */
 	private helperRegistry: HelperRegistry = EMPTY_HELPER_REGISTRY;
+	/** [[Claude Code sub-agent tabs]] §1: each mirror helper's kept history. */
+	private childHistories = new ChildHistories();
+	/** Sub-agent tabs §4 Banner: the parent client's same-folder check. */
+	private sameFolderResolver: ((childId: string, cwd: string) => Promise<boolean>) | null = null;
+	/**
+	 * Sub-agent tabs §2–§4, on a mirror tab's own handler: the parent's
+	 * session and the child's turn as this tab follows it.
+	 */
+	private mirror: {
+		parentId: string;
+		turnId: string | null;
+		startedAt: number | null;
+		/** The turn started live in this tab (not adopted mid-way). */
+		startedHere: boolean;
+		anchored: boolean;
+		/** An incoming row written while no turn was open; the next running adopts it. */
+		pendingIncoming: string | null;
+		/** Incoming message IDs already shown (the first view decides). */
+		seen: Set<string>;
+	} | null = null;
 	private pendingQueue: PendingQueue<QueuedPayload> =
 		EMPTY_PENDING_QUEUE as PendingQueue<QueuedPayload>;
 	/**
@@ -1112,6 +1138,7 @@ export class AcpHandler {
 			cause === "ended-by-plugin" ? "stopped" : "open",
 		);
 		this.helperRegistry = EMPTY_HELPER_REGISTRY;
+		this.childHistories.clearAll();
 		this.expectedRoutes.clear();
 		for (const m of this.helperTerminals.values()) m.killAllTerminals();
 		this.helperTerminals.clear();
@@ -1173,6 +1200,7 @@ export class AcpHandler {
 					? {
 							startedAt: e.adopt.startedAt,
 							...(e.adopt.promptId ? { promptId: e.adopt.promptId } : {}),
+							...(e.adopt.noAnchor ? { noAnchor: true } : {}),
 						}
 					: {}),
 				...(e.kind === "end"
@@ -1180,6 +1208,13 @@ export class AcpHandler {
 							cause: e.cause,
 							...(e.stopKind ? { stopKind: e.stopKind } : {}),
 							...(e.teardownCause ? { teardownCause: e.teardownCause } : {}),
+							...(e.unobserved ? { unobserved: true } : {}),
+						}
+					: {}),
+				...(e.kind === "anchor"
+					? {
+							...(e.promptId ? { promptId: e.promptId } : {}),
+							...(e.noteSentAt !== undefined ? { noteSentAt: e.noteSentAt } : {}),
 						}
 					: {}),
 			};
@@ -1599,11 +1634,21 @@ export class AcpHandler {
 			const open = this.openTurnSource?.() ?? null;
 			if (open) {
 				if (prompt) this.openTurnPrompts.set(sessionId, prompt);
+				// Sub-agent tabs §4: a mirror tab's adopted turn is anchored by
+				// the last replayed incoming row, else by nothing (never a
+				// Kiro row, and nothing anchors it later).
+				if (this.mirror) {
+					this.mirror.turnId = open.turnId;
+					this.mirror.startedAt = open.startedAt;
+					this.mirror.startedHere = false;
+					this.mirror.anchored = true;
+					this.mirror.pendingIncoming = null;
+				}
 				this.feedEngineTurn(sessionId, {
 					kind: "adopt_open",
 					turnId: open.turnId,
 					startedAt: open.startedAt,
-					...(prompt ? { promptId: prompt } : {}),
+					...(prompt ? { promptId: prompt } : this.mirror ? { noAnchor: true } : {}),
 				});
 			}
 		}
@@ -1885,8 +1930,42 @@ export class AcpHandler {
 		});
 	}
 
-	/** Sub-agent tabs §1, §3: keep and route a mirror helper's item (slice 2b). */
-	private mirrorToChild(_params: acp.SessionNotification, _arrivedAt: number): void {}
+	/**
+	 * Sub-agent tabs §1, §3: keep a mirror helper's item in its history and
+	 * deliver it to its open tab, in arrival order. Kinds it doesn't keep
+	 * reach neither.
+	 */
+	private mirrorToChild(params: acp.SessionNotification, arrivedAt: number): void {
+		const traits = this.getHelperTraits(params.sessionId);
+		if (traits?.transcript !== "mirror" || !isKeptKind(params.update.sessionUpdate)) return;
+		this.childHistories.append(
+			params.sessionId,
+			params.update,
+		);
+		this.routes.get(params.sessionId)?.routedMirrorItem(params, arrivedAt);
+	}
+
+	/** Sub-agent tabs §2: what a mirror tab replays, or null when the child isn't linked. */
+	takeChildHistory(childId: string): TakenHistory | null {
+		if (this.getHelperTraits(childId)?.transcript !== "mirror") return null;
+		return this.childHistories.take(childId);
+	}
+
+	/** Sub-agent tabs §2: the facts the continuation guard reads. */
+	getMirrorHistoryFacts(childId: string): ChildHistoryFacts | null {
+		if (this.getHelperTraits(childId)?.transcript !== "mirror") return null;
+		return this.childHistories.facts(childId);
+	}
+
+	/** Sub-agent tabs §4 Banner: the parent client's realpath comparison. */
+	setSameFolderResolver(fn: ((childId: string, cwd: string) => Promise<boolean>) | null): void {
+		this.sameFolderResolver = fn;
+	}
+
+	/** Sub-agent tabs §4 Banner: a same-folder result for `cwd` (dropped when stale). */
+	setChildSameFolder(childId: string, cwd: string, value: boolean): void {
+		this.setRegistry(setSameFolder(this.helperRegistry, childId, cwd, value));
+	}
 
 	/**
 	 * §3: a mirror helper's request, shown in the root parent's approval
@@ -1954,6 +2033,10 @@ export class AcpHandler {
 		);
 		this.setRegistry(r.registry);
 		const childId = update.sessionId;
+		// Sub-agent tabs §1 Starts: at the child's first link.
+		if (r.linkedNow) this.childHistories.start(childId, Date.now(), replaying);
+		if (r.state.kind === "idle") this.childHistories.markEnded(childId, Date.now());
+		else if (r.state.kind === "running") this.childHistories.markEnded(childId, null);
 		this.onMirrorChildState(childId, r.prevTurnId, r.state, r.resolveCwd);
 		// §6: work ended. Its open requests settle and its open calls close.
 		if (r.state.kind === "idle") {
@@ -1963,13 +2046,143 @@ export class AcpHandler {
 		}
 	}
 
-	/** Sub-agent tabs §4: feed an open tab's turn and the banner (slice 2b). */
+	/** Sub-agent tabs §4: feed an open tab's turn, and check the banner's folder. */
 	private onMirrorChildState(
-		_childId: string,
-		_prevTurnId: string | null,
-		_state: ReturnType<typeof applySubagentUpdate>["state"],
-		_resolveCwd: string | undefined,
-	): void {}
+		childId: string,
+		prevTurnId: string | null,
+		state: SubagentStateChange,
+		resolveCwd: string | undefined,
+	): void {
+		if (state.kind !== "none") {
+			const startedAt = this.helperRegistry.sessions[childId]?.turnStartedAt ?? Date.now();
+			this.routes.get(childId)?.mirrorChildState(prevTurnId, state, startedAt);
+		}
+		if (resolveCwd !== undefined && this.sameFolderResolver) {
+			const resolver = this.sameFolderResolver;
+			const generation = this.trackingGeneration;
+			void resolver(childId, resolveCwd).then(
+				(same) => {
+					if (generation === this.trackingGeneration) {
+						this.setChildSameFolder(childId, resolveCwd, same);
+					}
+				},
+				(error: unknown) => this.logger.warn("same-folder check failed:", error),
+			);
+		}
+	}
+
+	// ----------------------------------------- a mirror tab's own handler
+
+	/**
+	 * Sub-agent tabs §2: this handler shows a mirror helper whose parent is
+	 * `parentId` (null: not a mirror tab). Starts the child's turn state.
+	 */
+	setMirror(parentId: string | null): void {
+		this.mirror =
+			parentId === null
+				? null
+				: {
+						parentId,
+						turnId: null,
+						startedAt: null,
+						startedHere: false,
+						anchored: false,
+						pendingIncoming: null,
+						seen: new Set(),
+					};
+	}
+
+	isMirror(): boolean {
+		return this.mirror !== null;
+	}
+
+	/** Sub-agent tabs §2: the "weren't kept" row, above the replay (not counted). */
+	emitHistoryDropped(sessionId: string, count: number): void {
+		this.emitSessionUpdate({ type: "history_dropped", sessionId, count });
+	}
+
+	/**
+	 * Sub-agent tabs §3, §4: the parent's live forwarding of one kept child
+	 * item. A live turn with no anchor yet gets one first: the incoming row
+	 * itself, or the "Sub-agent started a turn" note before any other item.
+	 */
+	routedMirrorItem(params: acp.SessionNotification, arrivedAt: number): void {
+		const m = this.mirror;
+		const childId = params.sessionId;
+		if (!m || childId !== this.getCurrentSessionId()) return;
+		const incoming = this.isIncomingView(params.update, childId);
+		const replaying = this.replayCounts.has(childId);
+		if (!replaying && m.turnId !== null && !m.anchored && m.startedHere) {
+			if (incoming) {
+				this.deliverUpdate(params, arrivedAt);
+				m.anchored = true;
+				this.feedEngineTurn(childId, {
+					kind: "anchor",
+					turnId: m.turnId,
+					promptId: rowIdFor(incoming),
+				});
+				return;
+			}
+			m.anchored = true;
+			this.feedEngineTurn(childId, {
+				kind: "anchor",
+				turnId: m.turnId,
+				noteSentAt: m.startedAt ?? arrivedAt,
+			});
+		}
+		this.deliverUpdate(params, replaying ? undefined : arrivedAt);
+	}
+
+	/** The messageId of a child's incoming view seen for the first time, else null. */
+	private isIncomingView(update: acp.SessionUpdate, childId: string): string | null {
+		if (update.sessionUpdate !== "session_message") return null;
+		const sender = update.senderSessionId;
+		if (sender === childId) return null;
+		if (this.mirror?.seen.has(update.messageId)) return null;
+		return update.messageId;
+	}
+
+	/**
+	 * Sub-agent tabs §4 Working: the parent's feed of the child's state
+	 * into this tab's engine-turn tracker.
+	 */
+	mirrorChildState(prevTurnId: string | null, state: SubagentStateChange, startedAt: number): void {
+		const m = this.mirror;
+		const childId = this.getCurrentSessionId();
+		if (!m || !childId) return;
+		if (state.kind === "running") {
+			if (m.turnId === state.turnId) return;
+			const promptId = m.pendingIncoming;
+			m.turnId = state.turnId;
+			m.startedAt = startedAt;
+			m.startedHere = true;
+			m.anchored = promptId !== null;
+			m.pendingIncoming = null;
+			this.feedEngineTurn(childId, {
+				kind: "adopt_open",
+				turnId: state.turnId,
+				startedAt,
+				...(promptId ? { promptId } : { noAnchor: true }),
+			});
+			return;
+		}
+		if (state.kind === "none") return;
+		const turnId = prevTurnId ?? m.turnId;
+		m.turnId = null;
+		m.startedAt = null;
+		m.anchored = false;
+		m.startedHere = false;
+		if (!turnId) return;
+		if (state.kind === "idle" && state.stopReason !== null) {
+			this.feedEngineTurn(childId, {
+				kind: "turn_end",
+				turnId,
+				stopKind: toEngineStopKind(state.stopReason),
+			});
+		} else {
+			this.feedEngineTurn(childId, { kind: "turn_end", turnId, unobserved: true });
+		}
+	}
 
 	/** §3: the linked helpers whose calls show in this tab's transcript. */
 	private mirroredChildren(): string[] {
@@ -1998,6 +2211,12 @@ export class AcpHandler {
 		}
 		const sender = update.senderSessionId;
 		const recipient = update.recipientSessionId;
+		// Sub-agent tabs §6: in a mirror tab, the child's own views. The
+		// incoming one (sender the parent, or none) is from the parent; the
+		// outgoing one (sender the child) is to the parent.
+		if (this.mirror && sessionId === this.getCurrentSessionId()) {
+			return this.toMirrorMessageUpdate(sessionId, update);
+		}
 		let direction: "from" | "to" | "other" | undefined;
 		let peer: string | null | undefined;
 		const known = (id: string | null | undefined) =>
@@ -2030,6 +2249,58 @@ export class AcpHandler {
 		};
 	}
 
+	/**
+	 * Sub-agent tabs §4, §6: a child's own message view in its mirror tab.
+	 * An incoming view anchors the turn when no turn is open (the next
+	 * `running` adopts it) or while the open turn started here has none;
+	 * every replayed incoming view is marked.
+	 */
+	private toMirrorMessageUpdate(
+		sessionId: string,
+		update: acp.SessionUpdate & { sessionUpdate: "session_message" },
+	): SessionUpdate {
+		const m = this.mirror!;
+		const first = !m.seen.has(update.messageId);
+		const named = update.senderSessionId !== undefined || update.recipientSessionId !== undefined;
+		const outgoing = update.senderSessionId === sessionId;
+		let promptsTurn = false;
+		let sentAt: number | undefined;
+		if (first && !outgoing && (named || update.content !== undefined)) {
+			m.seen.add(update.messageId);
+			const replaying = this.replayCounts.has(sessionId);
+			if (replaying) {
+				promptsTurn = true;
+				const t2 = this.replayPrompts.get(sessionId);
+				if (t2) t2.current = rowIdFor(update.messageId);
+			} else if (m.turnId === null) {
+				promptsTurn = true;
+				m.pendingIncoming = rowIdFor(update.messageId);
+				sentAt = Date.now();
+			} else if (!m.anchored && m.startedHere) {
+				promptsTurn = true;
+				sentAt = m.startedAt ?? Date.now();
+			}
+		}
+		let text: string | undefined;
+		if (update.content !== undefined) {
+			text = (update.content ?? [])
+				.map(contentBlockText)
+				.filter((x): x is string => x !== null && x !== "")
+				.join("\n\n");
+		}
+		const direction: "from" | "to" | undefined =
+			first || named ? (outgoing ? "to" : "from") : undefined;
+		return {
+			type: "session_message",
+			sessionId,
+			messageId: update.messageId,
+			...(direction ? { direction, peerSessionId: m.parentId } : {}),
+			...(text !== undefined ? { text } : {}),
+			...(promptsTurn ? { promptsTurn: true } : {}),
+			...(sentAt !== undefined ? { sentAt } : {}),
+		};
+	}
+
 	/** §3: `helper_calls_ended` for the tab's own transcript. */
 	private emitCallsEnded(childIds: string[], endedBy: "stopped" | "open"): void {
 		const own = this.getCurrentSessionId();
@@ -2044,6 +2315,7 @@ export class AcpHandler {
 	discardMirrorChildren(parentId: string): void {
 		const { registry, removed } = unlinkAcpChildren(this.helperRegistry, parentId);
 		if (removed.length === 0) return;
+		this.childHistories.clear(removed);
 		this.setRegistry(registry);
 		this.emitHelperRows();
 	}
@@ -2519,6 +2791,11 @@ const TOOL_OUTPUT_META_KEYS = [
 ] as const;
 
 /** True when `_meta` is a plain object with an own tool-output key. Never throws. */
+/** Sub-agent tabs §4: a session message row's ID. */
+function rowIdFor(messageId: string): string {
+	return `msg:${messageId}`;
+}
+
 /**
  * [[Claude Code Helpers]] §4: a message block's text. Text joins as is, a
  * `resource_link` shows as its name, other blocks are skipped (null).

@@ -101,16 +101,16 @@ const callOf = (m: ChatMessage[]) =>
 
 describe("U15 a mirrored child's calls across turn ends", () => {
 	it("a child call open at the parent's turn end isn't interrupted", () => {
-		const m = applyTurnEnd(withChildCall(), { promptId: "p1", now: 20, kind: "completed", waitMs: 0 });
+		const m = applyTurnEnd(withChildCall(), { promptId: "p1", now: 20, kind: "done", waitMs: 0 });
 		expect(callOf(m).interrupted).toBeUndefined();
 	});
 
 	it("after the child's idle cancelled it reads Stopped after a normal parent end", () => {
-		let m = applyTurnEnd(withChildCall(), { promptId: "p1", now: 20, kind: "completed", waitMs: 0 });
+		let m = applyTurnEnd(withChildCall(), { promptId: "p1", now: 20, kind: "done", waitMs: 0 });
 		m = closeChildCalls(m, [C], "stopped", 30);
 		const call = callOf(m);
 		expect(call.interrupted).toBe(true);
-		expect(deriveToolRowTime(call, "completed")).toMatchObject({ kind: "interrupted", label: "stopped" });
+		expect(deriveToolRowTime(call, "done")).toMatchObject({ kind: "interrupted", label: "stopped" });
 	});
 
 	it("after the child's idle end_turn an open call reads Open at turn end after a parent Stop", () => {

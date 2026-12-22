@@ -21,11 +21,11 @@ export function isTurnPrompt(message: ChatMessage): boolean {
 	if (message.role === "user") return true;
 	if (message.role !== "system") return false;
 	const item = message.content[0];
-	return (
-		message.content.length === 1 &&
-		item?.type === "system_note" &&
-		item.noteKind === "engine_turn"
-	);
+	if (message.content.length !== 1) return false;
+	// [[Claude Code sub-agent tabs]] §4: a mirror tab's incoming message
+	// that anchors a turn. Rows in the parent never carry `promptsTurn`.
+	if (item?.type === "session_notification") return item.promptsTurn === true;
+	return item?.type === "system_note" && item.noteKind === "engine_turn";
 }
 
 /** I503: the chat's current engine-turn anchor, by the engine's turnId. */

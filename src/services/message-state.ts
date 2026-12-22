@@ -1181,6 +1181,8 @@ export interface SessionMessageRowInput {
 	text?: string;
 	appendText?: string;
 	promptsTurn?: boolean;
+	/** Sub-agent tabs §4: an anchor's start time, written on a new row. */
+	sentAt?: number;
 }
 
 /**
@@ -1223,6 +1225,7 @@ export function upsertSessionMessageRow(
 				},
 			],
 			timestamp: new Date(at),
+			...(u.sentAt !== undefined ? { sentAt: u.sentAt } : {}),
 		};
 		return [...prev, row];
 	}
@@ -1250,10 +1253,34 @@ export function upsertSessionMessageRow(
 		nextItem.promptsTurn = true;
 		changed = true;
 	}
-	if (!changed) return prev;
+	const addSentAt = u.sentAt !== undefined && typeof message.sentAt !== "number";
+	if (!changed && !addSentAt) return prev;
 	const next = prev.slice();
-	next[idx] = { ...message, content: [nextItem, ...message.content.slice(1)] };
+	next[idx] = {
+		...message,
+		content: [nextItem, ...message.content.slice(1)],
+		...(addSentAt ? { sentAt: u.sentAt } : {}),
+	};
 	return next;
+}
+
+/**
+ * Sub-agent tabs §4: a mirror turn that ended with no anchor row closes the
+ * tab's open calls the way {@link applyTurnEnd} does after a prompt.
+ * Returns the same array when nothing was open.
+ */
+export function closeOpenCalls(prev: ChatMessage[], now: number): ChatMessage[] {
+	let next: ChatMessage[] | null = null;
+	for (let i = 0; i < prev.length; i++) {
+		const message = prev[i];
+		if (!message.content.some((c) => c.type === "tool_call" && isOpenCall(c))) continue;
+		next ??= prev.slice();
+		next[i] = {
+			...message,
+			content: message.content.map((c) => (c.type === "tool_call" && isOpenCall(c) ? closeCall(c, now) : c)),
+		};
+	}
+	return next ?? prev;
 }
 
 /** The fields of a `session_notification` row, as written. */
