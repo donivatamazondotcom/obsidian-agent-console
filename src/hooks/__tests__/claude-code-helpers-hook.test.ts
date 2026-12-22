@@ -167,3 +167,25 @@ describe("§4 session-message rows through the hook", () => {
 		]);
 	});
 });
+
+describe("U20 New chat with a held mirrored request from a working child", () => {
+	it("the new transcript has no tool row after clearMessages", async () => {
+		const { result } = setup(new Set([C]));
+		act(() => {
+			result.current.enqueueUpdate({
+				type: "tool_call",
+				sessionId: "P",
+				toolCallId: "toolu_held",
+				title: "Bash",
+				status: "pending",
+				askedBy: C,
+				permissionRequest: { requestId: "r1", options: [{ optionId: "a", name: "Allow", kind: "allow_once" }], isActive: true },
+			} as unknown as SessionUpdate);
+		});
+		await flushBatch();
+		expect(result.current.messages.length).toBe(1);
+		act(() => result.current.clearMessages());
+		await flushBatch();
+		expect(result.current.messages).toEqual([]);
+	});
+});

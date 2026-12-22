@@ -420,3 +420,31 @@ describe("spec delta r3 L3 (I526 note): a replay that throws closes its load win
 		expect(parent.c.handler.getMirrorHistoryFacts(C)).toMatchObject({ dropped: 3, savedTakeDropped: 3 });
 	});
 });
+
+describe("Claude Code Helpers U20: New chat with a working acp child", () => {
+	it("the respawn reports Stopped 1 once, empties the rows and settles the child's held request", async () => {
+		const { retireLiveSession } = await import("../../services/retire-live-session");
+		const parent = running(P);
+		await parent.c.handler.sessionUpdate(sub({ title: "Write marker", state: { state: "running" } }));
+		const answer = parent.c.handler.requestPermission({
+			sessionId: C,
+			toolCall: { toolCallId: "t9", title: "Bash" },
+			options: [{ optionId: "a", name: "Allow", kind: "allow_once" }],
+		} as unknown as acp.RequestPermissionRequest);
+		expect(parent.client.countWorkingHelpers()).toBe(1);
+		const stopped = vi.fn();
+		const outcome = await retireLiveSession("respawn", {
+			closeLiveSession: () => Promise.resolve(),
+			respawn: () => parent.client.disconnect(),
+			warn: () => {},
+			countWorkingHelpers: () => parent.client.countWorkingHelpers(),
+			onHelpersStopped: stopped,
+		});
+		expect(outcome).toBe("respawned");
+		expect(stopped).toHaveBeenCalledTimes(1);
+		expect(stopped).toHaveBeenCalledWith(1);
+		expect(parent.client.getHelperRows()).toEqual([]);
+		expect(parent.client.countWorkingHelpers()).toBe(0);
+		await expect(answer).resolves.toMatchObject({ outcome: { outcome: "cancelled" } });
+	});
+});
