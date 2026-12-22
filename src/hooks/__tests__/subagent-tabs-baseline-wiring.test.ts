@@ -162,6 +162,7 @@ describe("R27 baseline through the attach path (spec delta r1 M2)", () => {
 		const first = await openAndSave(parent, settings);
 		expect(first.saved).toBe(true);
 		const facts = parent.c.handler.getMirrorHistoryFacts(C)!;
+		expect(facts.dropped).toBeGreaterThan(0);
 		expect(facts.savedTakeDropped).toBe(facts.dropped);
 		const t0 = Date.now() + 1000;
 		settings.set([

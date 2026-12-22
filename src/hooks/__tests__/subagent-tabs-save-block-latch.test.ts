@@ -222,6 +222,20 @@ describe("code review r2 N2: applyMirrorOpen", () => {
 		expect(again.calls).toEqual(["clear blocked=trimmed", "note This tab won't save, so its saved chat stays as it was."]);
 	});
 
+	it("spec delta r2 M1: a trimmed latch that loads a continued history writes the continuation row, and a fresh load after it too", () => {
+		const first = ports();
+		expect(applyMirrorOpen(first.p)).toBe("blocked");
+		const cont = ports({ record: { createdAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T01:00:00Z" }, facts: { startedAt: Date.parse("2026-12-21T12:00:00Z"), fromReplay: false, dropped: 0, savedTakeDropped: null } });
+		cont.p.saveBlocked.current = first.p.saveBlocked.current;
+		expect(applyMirrorOpen(cont.p)).toBe("blocked");
+		expect(cont.p.flush).not.toHaveBeenCalled();
+		expect(cont.calls[1]).toContain("Work from before the agent restarted");
+		const fresh = ports({ facts: { startedAt: Date.parse("2026-12-21T13:00:00Z"), fromReplay: true, dropped: 0, savedTakeDropped: null } });
+		fresh.p.saveBlocked.current = cont.p.saveBlocked.current;
+		expect(applyMirrorOpen(fresh.p)).toBe("blocked");
+		expect(fresh.calls[1]).toContain("Work from before the agent restarted");
+	});
+
 	it("continued: the same, with its row", () => {
 		const { p, calls } = ports({ record: { createdAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T01:00:00Z" } });
 		expect(applyMirrorOpen(p)).toBe("blocked");

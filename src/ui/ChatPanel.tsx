@@ -694,12 +694,11 @@ export function applyMirrorOpen(ports: {
 		return "fresh";
 	}
 	ports.setOpenSaves(false);
-	if (ports.saveBlocked.current === false) {
-		ports.flush();
-		ports.saveBlocked.current = continuation === "trimmed" ? "trimmed" : "continued";
-	}
+	if (ports.saveBlocked.current === false) ports.flush();
+	// A continued or trimmed load becomes the latch's reason; a fresh load
+	// on a blocked tab writes the row of the reason already latched.
+	if (continuation !== "fresh") ports.saveBlocked.current = continuation;
 	ports.clearMessages();
-	// An already blocked tab writes the row of the reason that set the latch.
 	ports.appendNote(
 		ports.saveBlocked.current === "trimmed"
 			? t("chat.messages.subagentTrimmed")
