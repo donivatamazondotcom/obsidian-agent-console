@@ -13,8 +13,9 @@ import { PermissionManager } from "../permission-handler";
  * One iteration sends 1,000 chunk updates through a handler with a no-op
  * listener, so per-update cost = mean / 1000.
  *
- * Run: `npm run bench`. The perf gate (`npm run perf:gate`) diffs hz against
- * its committed baseline on the maintainer's machine.
+ * Run: `npm run bench`, here and on `origin/main`, and compare means. The
+ * perf gate reports these as NEW until its baseline is ratcheted, and then
+ * checks a % change against that baseline, not the +25 ns bar.
  */
 
 type Logger = ConstructorParameters<typeof AcpHandler>[4];
