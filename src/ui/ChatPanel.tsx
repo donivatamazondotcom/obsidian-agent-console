@@ -1124,11 +1124,6 @@ export interface EngineTitlePorts {
 }
 
 /**
- * One applier per panel for every engine title (roster title, titled
- * `session_info_update`): it reads the ports at call time and skips a title
- * it already applied.
- */
-/**
  * I526: run a kept-id reconnect with this tab's load replay held, so the
  * history commits once when the load settles (success or failure) instead of
  * painting per frame. The release runs on every exit.
@@ -1145,6 +1140,11 @@ export async function reconnectHoldingReplay<T>(
 	}
 }
 
+/**
+ * One applier per panel for every engine title (roster title, titled
+ * `session_info_update`): it reads the ports at call time and skips a title
+ * it already applied.
+ */
 export function makeEngineTitleApplier(
 	ports: EngineTitlePorts,
 ): (title: string | null | undefined) => void {

@@ -137,6 +137,7 @@ function loadingClient(notes: Record<string, unknown>[], answer: "ok" | "reject"
 	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	const onFrame: string[][] = [];
+	const heldOnFrame: boolean[] = [];
 	let hook: ReturnType<typeof hookFor> | null = null;
 	const request = vi.fn(async (method: string) => {
 		if (method !== acp.methods.agent.session.load) return {};
@@ -144,6 +145,7 @@ function loadingClient(notes: Record<string, unknown>[], answer: "ok" | "reject"
 			await c.handler.sessionUpdate({ sessionId: SID, update } as unknown as acp.SessionNotification);
 			await frame();
 			onFrame.push(shape(hook?.result.current.messages ?? []));
+			heldOnFrame.push(hold(hook!.result).replayHeld === true);
 		}
 		if (answer === "reject") throw new Error("ACP connection closed");
 		return {};
@@ -156,7 +158,7 @@ function loadingClient(notes: Record<string, unknown>[], answer: "ok" | "reject"
 	c.currentAgentId = "kiro-cli";
 	hook = hookFor(client);
 	client.onSessionUpdate((u) => hook!.result.current.enqueueUpdate(u));
-	return { client, hook, onFrame };
+	return { client, hook, onFrame, heldOnFrame };
 }
 
 const HISTORY = [
@@ -169,7 +171,7 @@ const HISTORY_SHAPE = ["user:Build slice 2", "tool:t1:completed+assistant:Slice 
 
 /** The panel's runner around the load. Not inside act: each replayed frame commits on its own. */
 async function heldLoad(client: AcpClient, h: ReturnType<typeof hookFor>["result"]) {
-	// On a build without the hold the port does nothing, so this shows today's behaviour.
+	// On a build without the hold the port does nothing, so this shows today's behavior.
 	const port = {
 		beginReplayHold: () => {
 			const release = hold(h).beginReplayHold?.() ?? (() => {});
@@ -187,10 +189,12 @@ async function heldLoad(client: AcpClient, h: ReturnType<typeof hookFor>["result
 
 describe("I526: a helper's history replay lands in one commit", () => {
 	it("no row shows while the replay streams; the whole history shows at the answer, in order", async () => {
-		const { client, hook, onFrame } = loadingClient(HISTORY);
+		const { client, hook, onFrame, heldOnFrame } = loadingClient(HISTORY);
 		await heldLoad(client, hook.result);
 		// Fails on main: rows appear after the first replayed frame.
 		expect(onFrame).toEqual([[], [], [], []]);
+		// Meanwhile the empty state reads "Restoring session...".
+		expect(heldOnFrame).toEqual([true, true, true, true]);
 		expect(shape(hook.result.current.messages)).toEqual(HISTORY_SHAPE);
 		expect(hold(hook.result).replayHeld).toBe(false);
 	});
@@ -462,7 +466,7 @@ describe("I526 hold paths", () => {
 		act(() => again());
 	});
 
-	it("with no hold open, replayed items still paint per frame (live behaviour unchanged)", async () => {
+	it("with no hold open, replayed items still paint per frame (live behavior unchanged)", async () => {
 		const { result } = hookFor(fakeClient());
 		act(() => result.current.enqueueUpdate(userChunk("Replayed")));
 		await frame();
