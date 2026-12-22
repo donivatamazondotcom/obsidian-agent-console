@@ -22,6 +22,7 @@ import {
 	recordHelperNotify,
 	recordMarker,
 	type HelperRegistry,
+	KIRO_V3_TRAITS,
 } from "../../acp/helper-sessions";
 import type { PromptContent } from "../../types/chat";
 import type { SavedSessionInfo } from "../../types/session";
@@ -101,7 +102,7 @@ function mount(opts: Opts = {}) {
 		});
 	};
 	const link = (h: string, parent = "P") => {
-		proc.reg = linkHelper(proc.reg, h, parent, ++proc.t);
+		proc.reg = linkHelper(proc.reg, h, parent, ++proc.t, KIRO_V3_TRAITS);
 	};
 	/** `from` messages h, h's turn runs and ends without messaging `from`. */
 	const silent = (h: string, from = "P") => {

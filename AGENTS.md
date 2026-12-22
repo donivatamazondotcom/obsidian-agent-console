@@ -51,11 +51,13 @@ src/
 │   ├── update-kinds.ts          # Stable session/update kinds; drops other kinds from the incoming stream (I459)
 │   ├── permission-handler.ts    # Permission queue, auto-approve, Promise resolution
 │   ├── engine-turn.ts           # Agent-Spawned Sessions §3: pure reducer for engine-started turns from Kiro V3 turn markers (turn_start/turn_end by turnId), prompt and load windows, Stop vs settle
-│   ├── helper-sessions.ts       # Agent-Spawned Sessions §1/§8: pure helper registry (current turn, interactions, spawns, links, isWorking, owed replies for I415's no-reply row and the agent's no-reply count), bounded pending queue, decideUnownedTurnStart
+│   ├── helper-sessions.ts       # Agent-Spawned Sessions §1/§8: pure helper registry (current turn, interactions, spawns, links, isWorking, owed replies for I415's no-reply row and the agent's no-reply count), bounded pending queue, decideUnownedTurnStart; Helper adapter architecture: per-helper adapter traits (HelperTraits, KIRO_V3_TRAITS, isValidTraitSet, helperTraitsOf), written at link
 │   ├── kiro-session-parsers.ts  # Kiro V3 session-tool wire shapes: turn/interaction markers, spawn link and permission, _kiro/session/notify, _kiro/sessions/changed parsers; readKiroOutputId (per-output chunk ID, I429)
 │   ├── stop-kind.ts             # toTurnStopKind — ACP StopReason → TurnStopKind at the acp/ edge; an unknown or missing value maps to `unknown` (Tab Attention States)
 │   ├── process-teardown.ts      # teardownProcessTree — single owner of agent teardown (I211): snapshot tree, stdin EOF, group SIGTERM, grace, SIGKILL snapshot survivors incl. own-group MCP servers
-│   └── terminal-handler.ts      # Terminal process create/output/kill; per-terminal timing (last output, exit, release) for tool-row times
+│   ├── terminal-handler.ts      # Terminal process create/output/kill; per-terminal timing (last output, exit, release) for tool-row times
+│   └── __benchmarks__/
+│       └── session-update.bench.ts  # Helper adapter architecture hot-path bar: sessionUpdate per-update cost (non-Kiro, Kiro V3, Kiro V3 with a routed helper)
 ├── i18n/                        # UI string localization boundary ([[Agent Console I18N]])
 │   ├── index.ts                 # t(key, params) + initLocale + resolveLocale; locale resolved once at load (getLanguage or the Advanced language override)
 │   ├── en.ts                    # Canonical English catalog (the key contract; as const)

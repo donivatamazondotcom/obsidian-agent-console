@@ -21,6 +21,7 @@ import {
 	recordHelperNotify,
 	recordMarker,
 	type HelperRegistry,
+	KIRO_V3_TRAITS,
 } from "../helper-sessions";
 
 type Logger = ConstructorParameters<typeof AcpHandler>[4];
@@ -41,7 +42,7 @@ function silentEnd(reg: HelperRegistry, h: string, turn: string): HelperRegistry
 }
 
 describe("the no-reply count (pure)", () => {
-	const linked = (h = "H", at = 1) => linkHelper(EMPTY_HELPER_REGISTRY, h, "P", at);
+	const linked = (h = "H", at = 1) => linkHelper(EMPTY_HELPER_REGISTRY, h, "P", at, KIRO_V3_TRAITS);
 
 	it("an owing end raises the count; a second owing end raises it again", () => {
 		let reg = silentEnd(linked(), "H", "t1");
@@ -67,8 +68,8 @@ describe("the no-reply count (pure)", () => {
 	});
 
 	it("lists only direct helpers of the given chat, newest link first", () => {
-		let reg = linkHelper(linked("A", 10), "B", "P", 20);
-		reg = linkHelper(reg, "C", "A", 30);
+		let reg = linkHelper(linked("A", 10), "B", "P", 20, KIRO_V3_TRAITS);
+		reg = linkHelper(reg, "C", "A", 30, KIRO_V3_TRAITS);
 		reg = silentEnd(reg, "A", "a1");
 		reg = silentEnd(reg, "B", "b1");
 		reg = recordHelperNotify(reg, "A", "C");
@@ -113,6 +114,7 @@ function makeHandler(current: string | null) {
 		() => current,
 		logger,
 		() => "posix",
+		() => true,
 		() => true,
 		null,
 		() => ({ limit: null, pendingFor: () => false }),

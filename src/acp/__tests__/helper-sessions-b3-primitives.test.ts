@@ -24,6 +24,7 @@ import {
 	recordMarker,
 	setLastActivity,
 	type HelperRegistry,
+	KIRO_V3_TRAITS,
 } from "../helper-sessions";
 import { PermissionManager } from "../permission-handler";
 import type { SessionUpdate, ToolCall, ToolCallUpdate } from "../../types/session";
@@ -65,7 +66,7 @@ const requestIdOf = (updates: SessionUpdate[], toolCallId: string): string => {
 
 describe("registry facts for the Helpers tray", () => {
 	it("records the current turn's start, and the last turn_end with its reason and time", () => {
-		let reg: HelperRegistry = linkHelper(EMPTY_HELPER_REGISTRY, "h1", "p", 1);
+		let reg: HelperRegistry = linkHelper(EMPTY_HELPER_REGISTRY, "h1", "p", 1, KIRO_V3_TRAITS);
 		reg = recordMarker(
 			reg,
 			"h1",
@@ -100,7 +101,7 @@ describe("registry facts for the Helpers tray", () => {
 	});
 
 	it("keeps the last tool or approval title as lastActivity", () => {
-		let reg = linkHelper(EMPTY_HELPER_REGISTRY, "h1", "p");
+		let reg = linkHelper(EMPTY_HELPER_REGISTRY, "h1", "p", undefined, KIRO_V3_TRAITS);
 		reg = setLastActivity(reg, "h1", "Read src/a.ts");
 		expect(reg.sessions.h1.lastActivity).toBe("Read src/a.ts");
 		expect(setLastActivity(reg, "h1", "Read src/a.ts")).toBe(reg);
@@ -115,7 +116,7 @@ describe("countWorkingHelpers (T33)", () => {
 	it("counts linked helpers with an open turn, an open interaction or a pending request", () => {
 		let reg = EMPTY_HELPER_REGISTRY;
 		for (const id of ["working", "asking", "waiting", "idle"]) {
-			reg = linkHelper(reg, id, "p");
+			reg = linkHelper(reg, id, "p", undefined, KIRO_V3_TRAITS);
 		}
 		reg = turn(reg, "working");
 		reg = recordMarker(reg, "waiting", {

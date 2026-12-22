@@ -14,7 +14,7 @@ type Perm = ConstructorParameters<typeof AcpHandler>[0];
 function makeHandler(v3: boolean) {
 	const logger = { log: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as ConstructorParameters<typeof AcpHandler>[4];
 	const perm = { request: vi.fn(), cancelForSession: vi.fn() } as unknown as Perm;
-	const handler = new AcpHandler(perm, {} as ConstructorParameters<typeof AcpHandler>[1], () => "", () => "P", logger, () => "posix", () => v3);
+	const handler = new AcpHandler(perm, {} as ConstructorParameters<typeof AcpHandler>[1], () => "", () => "P", logger, () => "posix", () => v3, () => v3);
 	const received: SessionUpdate[] = [];
 	handler.onSessionUpdate((u) => received.push(u));
 	return { handler, received };

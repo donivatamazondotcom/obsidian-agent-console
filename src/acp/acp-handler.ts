@@ -40,10 +40,13 @@ import {
 	firstRowNamedParent,
 	hasOpenSpawn,
 	hasOpenSpawnIn,
+	helperTraitsOf,
 	isLinked,
 	isSpawnOpen,
 	isWorking,
+	KIRO_V3_TRAITS,
 	linkHelper,
+	type HelperTraits,
 	openSpawn,
 	openSpawnCount,
 	recordHelperNotify,
@@ -278,6 +281,13 @@ export class AcpHandler {
 		/** Agent-Spawned Sessions: track Kiro V3 session facts (b1). */
 		private isKiroV3: () => boolean = () => false,
 		/**
+		 * [[Helper adapter architecture]] § Connection fact: the running
+		 * launch's adapter links a helper only after its first updates and
+		 * requests arrive (Kiro V3), so traffic for an ID that isn't linked
+		 * yet is held. Read per item, so a respawn or agent switch follows it.
+		 */
+		private holdsUnlinkedTraffic: () => boolean = () => false,
+		/**
 		 * b3 §1 Terminals: makes a linked helper's own terminal manager.
 		 * Without one, a helper's terminals use this client's manager.
 		 */
@@ -322,6 +332,14 @@ export class AcpHandler {
 	/** Read-only view for tests and b2 consumers. */
 	getHelperRegistry(): HelperRegistry {
 		return this.helperRegistry;
+	}
+
+	/**
+	 * [[Helper adapter architecture]] § Reading traits: a linked helper's
+	 * traits, written by its adapter at link; null for an ID that isn't linked.
+	 */
+	getHelperTraits(sessionId: string): HelperTraits | null {
+		return helperTraitsOf(this.helperRegistry, sessionId);
 	}
 
 	/** I504: a helper's name by the title rule, for a joined chat's moved row. */
@@ -1123,7 +1141,9 @@ export class AcpHandler {
 	 */
 	/** Returns whether an `end` effect was emitted (I478). */
 	private feedEngineTurn(sessionId: string, input: EngineTurnInput): boolean {
-		if (!this.isKiroV3()) return false;
+		// [[Helper adapter architecture]]: no agent gate. Turn inputs come only
+		// from `feedKiroMarker` (and, with slice 2, the mirror feed); without
+		// them no turn goes live, so the reducer emits nothing.
 		const prev = this.engineTurns.get(sessionId) ?? INITIAL_ENGINE_TURN_STATE;
 		const { state, effects } = reduceEngineTurn(prev, input);
 		this.engineTurns.set(sessionId, state);
@@ -1174,13 +1194,20 @@ export class AcpHandler {
 		helperId: string,
 		parentSessionId: string,
 		reserved: boolean,
+		traits: Readonly<HelperTraits>,
 	): void {
 		if (isLinked(this.helperRegistry, helperId)) return;
 		this.setRegistry(
-			linkHelper(this.helperRegistry, helperId, parentSessionId, Date.now()),
+			linkHelper(this.helperRegistry, helperId, parentSessionId, Date.now(), traits),
 		);
 		this.heldTurnStarts.delete(helperId);
-		if (this.createHelperTerminals && !this.helperTerminals.has(helperId)) {
+		// § Rule: only a `load` helper runs its own commands; a `mirror`
+		// helper's requests use this tab's manager.
+		if (
+			traits.transcript === "load" &&
+			this.createHelperTerminals &&
+			!this.helperTerminals.has(helperId)
+		) {
 			this.helperTerminals.set(helperId, this.createHelperTerminals());
 		}
 		const event: HelperEvent = {
@@ -1355,13 +1382,12 @@ export class AcpHandler {
 
 	/**
 	 * Record Kiro V3 facts from one `session/update`; emits only the §8 row
-	 * updates and the no-reply row.
+	 * updates and the no-reply row. Returns the arrival time it recorded, or
+	 * null on a connection that isn't Kiro V3 (which reads no clock).
 	 */
-	private trackKiroUpdate(
-		sessionId: string,
-		update: unknown,
-		arrivedAt: number,
-	): void {
+	private trackKiroUpdate(sessionId: string, update: unknown): number | null {
+		if (!this.isKiroV3()) return null;
+		const arrivedAt = Date.now();
 		const marker = readEngineMarker(update);
 		if (marker) {
 			const owned = this.isOwned(sessionId);
@@ -1420,13 +1446,14 @@ export class AcpHandler {
 				// b3 §6: the spawn's reservation is released in this same step.
 				const reserved =
 					closed !== null && isSpawnOpen(this.helperRegistry, closed.toolCallId);
-				this.link(helperId, sessionId, reserved);
+				this.link(helperId, sessionId, reserved, KIRO_V3_TRAITS);
 			}
 			if (closed) {
 				this.setRegistry(closeSpawn(this.helperRegistry, closed.toolCallId));
 				this.releaseHeld();
 			}
 		}
+		return arrivedAt;
 	}
 
 	/** `_kiro/sessions/changed` (V3): registry facts and roster links. */
@@ -1452,6 +1479,7 @@ export class AcpHandler {
 					row.sessionId,
 					row.parentSessionId,
 					hasOpenSpawnIn(this.helperRegistry, row.parentSessionId),
+					KIRO_V3_TRAITS,
 				);
 			}
 		}
@@ -1620,49 +1648,55 @@ export class AcpHandler {
 			}
 			return Promise.resolve();
 		}
-		if (this.isKiroV3()) {
-			const arrivedAt = Date.now();
-			this.trackKiroUpdate(sessionId, update, arrivedAt);
-			// Helper traffic, linked or not, doesn't count toward this tab's
-			// empty-response check (Agent-Spawned Sessions § Hot-path cost).
-			if (sessionId !== this.getCurrentSessionId()) {
-				const route = this.routes.get(sessionId);
-				if (route) route.routedSessionUpdate(params, arrivedAt);
-				else if (this.isTabless(sessionId)) {
-					// §1: a tab-less helper's conversation reaches no tab; the
-					// engine replays it when a tab opens. A tool call's title
-					// is the tray row's tooltip.
-					if (update.sessionUpdate === "tool_call" && update.title) {
-						this.setRegistry(
-							setLastActivity(this.helperRegistry, sessionId, update.title),
-						);
-					}
-					// A titled session_info_update names the helper, as a roster
-					// title does; the parent's view writes it to the record.
-					if (
-						update.sessionUpdate === "session_info_update" &&
-						typeof update.title === "string" &&
-						update.title.trim()
-					) {
-						this.setRegistry(
-							setHelperTitle(this.helperRegistry, sessionId, update.title),
-						);
-					}
-				} else {
-					// I420 part 1 §1: tag turn markers for the cap's pinning.
-					const m = readEngineMarker(update);
-					const turnMarker =
-						m?.type === "engine_turn" ? (m.phase === "start" ? "start" : "end") : undefined;
-					this.enqueue(sessionId, {
-						kind: "update",
-						payload: { params, arrivedAt },
-						...(turnMarker && m?.type === "engine_turn"
-							? { turnMarker, ...(m.turnId ? { turnId: m.turnId } : {}) }
-							: {}),
-					});
+		const tracked = this.trackKiroUpdate(sessionId, update);
+		// Helper traffic, linked or not, doesn't count toward this tab's
+		// empty-response check (Agent-Spawned Sessions § Hot-path cost).
+		if (sessionId !== this.getCurrentSessionId() && this.takesHelperPath(sessionId)) {
+			const arrivedAt = tracked ?? Date.now();
+			// (1) A mirror helper takes the mirror step (slice 2 fills it).
+			const mirrored = this.routeMirrorHelper("update", params, arrivedAt);
+			if (mirrored !== null) return mirrored;
+			// (2) A route takes its route.
+			const route = this.routes.get(sessionId);
+			if (route) route.routedSessionUpdate(params, arrivedAt);
+			// (3) A linked helper with no route, tab-less: as today.
+			else if (this.isTabless(sessionId)) {
+				// §1: a tab-less helper's conversation reaches no tab; the
+				// engine replays it when a tab opens. A tool call's title
+				// is the tray row's tooltip.
+				if (update.sessionUpdate === "tool_call" && update.title) {
+					this.setRegistry(
+						setLastActivity(this.helperRegistry, sessionId, update.title),
+					);
 				}
-				return Promise.resolve();
+				// A titled session_info_update names the helper, as a roster
+				// title does; the parent's view writes it to the record.
+				if (
+					update.sessionUpdate === "session_info_update" &&
+					typeof update.title === "string" &&
+					update.title.trim()
+				) {
+					this.setRegistry(
+						setHelperTitle(this.helperRegistry, sessionId, update.title),
+					);
+				}
+			} else {
+				// (3) A linked helper whose tab is attaching, or (4) an
+				// unlinked ID on a connection that holds unlinked traffic:
+				// the pending queue. I420 part 1 §1: tag turn markers for
+				// the cap's pinning.
+				const m = readEngineMarker(update);
+				const turnMarker =
+					m?.type === "engine_turn" ? (m.phase === "start" ? "start" : "end") : undefined;
+				this.enqueue(sessionId, {
+					kind: "update",
+					payload: { params, arrivedAt },
+					...(turnMarker && m?.type === "engine_turn"
+						? { turnMarker, ...(m.turnId ? { turnId: m.turnId } : {}) }
+						: {}),
+				});
 			}
+			return Promise.resolve();
 		}
 		this.deliverUpdate(params);
 		return Promise.resolve();
@@ -1703,6 +1737,70 @@ export class AcpHandler {
 	}
 
 	/**
+	 * Kiro adapter: the tab's own session's engine turn markers feed its
+	 * turn resolver (§3). Other agents send none.
+	 */
+	private feedKiroMarker(sessionId: string, update: unknown): void {
+		if (!this.isKiroV3() || sessionId !== this.getCurrentSessionId()) return;
+		const marker = readEngineMarker(update);
+		if (marker?.type !== "engine_turn") return;
+		this.feedEngineTurn(
+			sessionId,
+			marker.phase === "start"
+				? { kind: "turn_start", turnId: marker.turnId }
+				: {
+						kind: "turn_end",
+						turnId: marker.turnId,
+						stopKind: toEngineStopKind(marker.stopReason),
+					},
+		);
+	}
+
+	/** Kiro adapter, I429: the per-output marker, read on V3 only (probed there). */
+	private kiroOutputIdOf(meta: unknown): string | null {
+		return this.isKiroV3() ? readKiroOutputId(meta) : null;
+	}
+
+	/**
+	 * [[Helper adapter architecture]] § Order: a session other than the tab's
+	 * own takes the helper path when it is a linked helper, has a route, or
+	 * the connection holds unlinked traffic. Otherwise it takes the tab's
+	 * own path, as every agent that isn't Kiro V3 did before.
+	 */
+	private takesHelperPath(sessionId: string): boolean {
+		return (
+			isLinked(this.helperRegistry, sessionId) ||
+			this.routes.has(sessionId) ||
+			this.holdsUnlinkedTraffic()
+		);
+	}
+
+	/**
+	 * § Order step (1), the mirror seam: a helper whose traits say
+	 * `callsInParent` or `transcript: mirror` (updates), or `approvals:
+	 * "parent"` (requests). Empty in this PR, so it returns null (not
+	 * handled) and the order goes on to step (2); [[Claude Code Helpers]] §3
+	 * fills it with slice 2.
+	 */
+	private routeMirrorHelper(
+		kind: "update",
+		params: acp.SessionNotification,
+		arrivedAt: number,
+	): Promise<void> | null;
+	private routeMirrorHelper(
+		kind: "request",
+		params: acp.RequestPermissionRequest,
+		arrivedAt: number,
+	): Promise<PermissionAnswer> | null;
+	private routeMirrorHelper(
+		_kind: "update" | "request",
+		_params: acp.SessionNotification | acp.RequestPermissionRequest,
+		_arrivedAt: number,
+	): Promise<void> | Promise<PermissionAnswer> | null {
+		return null;
+	}
+
+	/**
 	 * Everything `sessionUpdate` does after its routing step: the update
 	 * count, replay tagging, the turn resolver, conversion and emit. A
 	 * helper's handler runs this for routed items and skips the registry
@@ -1715,21 +1813,7 @@ export class AcpHandler {
 	): void {
 		const update = params.update;
 		const sessionId = params.sessionId;
-		if (this.isKiroV3() && sessionId === this.getCurrentSessionId()) {
-			const marker = readEngineMarker(update);
-			if (marker?.type === "engine_turn") {
-				this.feedEngineTurn(
-					sessionId,
-					marker.phase === "start"
-						? { kind: "turn_start", turnId: marker.turnId }
-						: {
-								kind: "turn_end",
-								turnId: marker.turnId,
-								stopKind: toEngineStopKind(marker.stopReason),
-							},
-				);
-			}
-		}
+		this.feedKiroMarker(sessionId, update);
 		this.promptSessionUpdateCount++;
 		const replayed = this.replayCounts.get(sessionId);
 		if (replayed !== undefined && isConversationUpdate(update.sessionUpdate)) {
@@ -1756,7 +1840,7 @@ export class AcpHandler {
 			case "agent_thought_chunk":
 				if (update.content.type === "text") {
 					// I429: the per-output marker, read on V3 only (probed there).
-					const outputId = this.isKiroV3() ? readKiroOutputId(update._meta) : null;
+					const outputId = this.kiroOutputIdOf(update._meta);
 					emit({
 						type: update.sessionUpdate,
 						sessionId,
@@ -1936,12 +2020,18 @@ export class AcpHandler {
 	): Promise<PermissionAnswer> {
 		const id = params.sessionId;
 		const current = this.getCurrentSessionId();
-		if (!this.isKiroV3() || id === current) {
+		if (id === current || !this.takesHelperPath(id)) {
 			return this.permissionManager.request(params);
 		}
 		const arrivedAt = Date.now();
+		// § Order (1): a helper whose approvals go to the parent (slice 2).
+		const mirrored = this.routeMirrorHelper("request", params, arrivedAt);
+		if (mirrored !== null) return mirrored;
+		// (2) A route takes its route.
 		const route = this.routes.get(id);
 		if (route) return route.routedRequestPermission(params, arrivedAt);
+		// (3) A linked helper with no route: tab-less as today; else its tab
+		// is attaching, so the request waits for the route.
 		if (this.isTabless(id)) {
 			const title = params.toolCall?.title;
 			if (title) {
@@ -1966,6 +2056,8 @@ export class AcpHandler {
 				});
 			});
 		}
+		// (4) An unlinked ID on a connection that holds unlinked traffic:
+		// labelled in this tab, or unlabelled while the tab has no session.
 		if (current === null) return this.permissionManager.request(params);
 		return this.permissionManager.request(params, {
 			sessionId: current,
@@ -1978,12 +2070,13 @@ export class AcpHandler {
 
 	/** A routed helper's handler for a terminal request, if any (§1). */
 	private terminalRoute(sessionId: string): AcpHandler | undefined {
-		if (!this.isKiroV3() || sessionId === this.getCurrentSessionId()) {
-			return undefined;
-		}
+		if (sessionId === this.getCurrentSessionId()) return undefined;
 		// b3 §1 Terminals: a non-current session's own manager, tab or not
 		// (I492). Without a manager factory, a route still takes it.
 		if (this.helperTerminals.has(sessionId)) return undefined;
+		// [[Helper adapter architecture]] § Rule: a mirror helper's requests
+		// use this tab's manager even while a mirror tab holds its route.
+		if (this.getHelperTraits(sessionId)?.transcript === "mirror") return undefined;
 		return this.routes.get(sessionId);
 	}
 
@@ -2109,9 +2202,10 @@ export class AcpHandler {
 	): Promise<acp.CreateTerminalResponse> {
 		// I492: a non-current session's command belongs to this process.
 		if (
-			this.isKiroV3() &&
 			params.sessionId !== this.getCurrentSessionId() &&
-			!this.sideSessions.has(params.sessionId)
+			!this.sideSessions.has(params.sessionId) &&
+			this.takesHelperPath(params.sessionId) &&
+			this.getHelperTraits(params.sessionId)?.transcript !== "mirror"
 		) {
 			this.ensureSessionTerminals(params.sessionId);
 		}

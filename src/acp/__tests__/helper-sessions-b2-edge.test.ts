@@ -41,7 +41,7 @@ function makeClientHandler(current: string | null, opts: { autoAllow?: boolean }
 		{ onSessionUpdate: (u) => handler.emitSessionUpdate(u) },
 		opts.autoAllow ?? false,
 	);
-	handler = new AcpHandler(perm, terminals as unknown as Terminals, () => "/w", () => cur, logger, () => "posix", () => true);
+	handler = new AcpHandler(perm, terminals as unknown as Terminals, () => "/w", () => cur, logger, () => "posix", () => true, () => true);
 	handler.onSessionUpdate((u) => received.push(u));
 	return { handler, perm, received, terminals, setCurrent: (s: string | null) => (cur = s) };
 }

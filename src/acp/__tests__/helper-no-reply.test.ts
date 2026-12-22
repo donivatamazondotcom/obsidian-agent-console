@@ -21,6 +21,7 @@ import {
 	linkHelper,
 	recordHelperNotify,
 	recordMarker,
+	KIRO_V3_TRAITS,
 } from "../helper-sessions";
 import type { SessionUpdate } from "../../types/session";
 
@@ -51,6 +52,7 @@ function makeHandler(current: string | null) {
 		() => current,
 		logger,
 		() => "posix",
+		() => true,
 		() => true,
 		null,
 		() => ({ limit: null, pendingFor: (id) => perm.hasPendingFor(id) }),
@@ -93,7 +95,7 @@ async function spawned(h: AcpHandler, helper = "H", parent = "P", turn = "t1") {
 }
 
 describe("recordHelperNotify / recordMarker (T1)", () => {
-	const linked = () => linkHelper(EMPTY_HELPER_REGISTRY, "H", "P");
+	const linked = () => linkHelper(EMPTY_HELPER_REGISTRY, "H", "P", undefined, KIRO_V3_TRAITS);
 	const start = { type: "engine_turn", phase: "start", turnId: "t1" } as const;
 	const end = (turnId = "t1", stopReason = "end_turn") =>
 		({ type: "engine_turn", phase: "end", turnId, stopReason }) as const;
@@ -117,11 +119,11 @@ describe("recordHelperNotify / recordMarker (T1)", () => {
 	it("a notify and a reply before the link both count", () => {
 		let reg = recordHelperNotify(EMPTY_HELPER_REGISTRY, "P", "H");
 		reg = recordMarker(reg, "H", start).registry;
-		reg = linkHelper(reg, "H", "P");
+		reg = linkHelper(reg, "H", "P", undefined, KIRO_V3_TRAITS);
 		expect(recordMarker(reg, "H", end(), 1).endedOwing).not.toBeNull();
 		let reg2 = recordHelperNotify(EMPTY_HELPER_REGISTRY, "P", "H");
 		reg2 = recordHelperNotify(recordMarker(reg2, "H", start).registry, "H", "P");
-		reg2 = linkHelper(reg2, "H", "P");
+		reg2 = linkHelper(reg2, "H", "P", undefined, KIRO_V3_TRAITS);
 		expect(recordMarker(reg2, "H", end(), 1).endedOwing).toBeNull();
 	});
 
@@ -265,6 +267,7 @@ describe("helper_no_reply from the handler (T2–T6, T9–T11, T13–T14)", () =
 			() => state.current,
 			logger,
 			() => "posix",
+			() => true,
 			() => true,
 			null,
 			() => ({ limit: null, pendingFor: () => false }),

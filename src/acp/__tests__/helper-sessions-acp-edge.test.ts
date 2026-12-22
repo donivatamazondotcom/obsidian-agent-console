@@ -20,7 +20,7 @@ function makeHandler(opts: { v3?: boolean; current?: string; answer?: acp.Reques
 		cancelForSession: vi.fn(),
 	} as unknown as Perm;
 	let current: string | null = opts.current ?? "P";
-	const handler = new AcpHandler(perm, {} as ConstructorParameters<typeof AcpHandler>[1], () => "", () => current, logger, () => "posix", () => opts.v3 ?? true);
+	const handler = new AcpHandler(perm, {} as ConstructorParameters<typeof AcpHandler>[1], () => "", () => current, logger, () => "posix", () => opts.v3 ?? true, () => opts.v3 ?? true);
 	const received: SessionUpdate[] = [];
 	handler.onSessionUpdate((u) => received.push(u));
 	return { handler, received, setCurrent: (s: string | null) => (current = s) };
