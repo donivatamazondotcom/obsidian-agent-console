@@ -9,7 +9,17 @@ import * as semver from "semver";
 import type { TranslationKey } from "../i18n";
 
 /** A closed set of things a highlight's button can do. Data, not callbacks. */
-export type WhatsNewAction = { kind: "toggleTabDisplay" };
+export type WhatsNewAction =
+	| { kind: "toggleTabDisplay" }
+	| { kind: "openTabList" };
+
+/** A highlight's docs page: its heading links there (I535). */
+export interface WhatsNewDocsLink {
+	/** The docs page's title, used in the heading's tooltip ("Helper Sessions"). */
+	labelKey: TranslationKey;
+	/** Path under the docs site root, no leading slash: "usage/tabbed-sessions#find-any-tab". */
+	path: string;
+}
 
 export interface WhatsNewHighlight {
 	id: string;
@@ -18,10 +28,19 @@ export interface WhatsNewHighlight {
 	titleKey: TranslationKey;
 	bodyKey: TranslationKey;
 	action?: WhatsNewAction;
+	docs?: WhatsNewDocsLink;
 }
 
 /** At most this many highlights show at once (internal, not a setting). */
 const MAX_SHOWN = 3;
+
+const DOCS_URL =
+	"https://donivatamazondotcom.github.io/obsidian-agent-console/";
+
+/** A docs page on the public site, from a path under its root. */
+export function docsUrl(path: string): string {
+	return `${DOCS_URL}${path}`;
+}
 
 const RELEASES_URL =
 	"https://github.com/donivatamazondotcom/obsidian-agent-console/releases/tag/";

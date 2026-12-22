@@ -8,6 +8,7 @@ import {
 	releaseCore,
 	releaseNotesUrl,
 	nextLastSeenVersion,
+	docsUrl,
 	type WhatsNewHighlight,
 } from "../whats-new";
 import { FIRST_TRACKED, HIGHLIGHTS } from "../../whats-new/highlights";
@@ -86,7 +87,9 @@ describe("I300 deriveWhatsNewHighlights", () => {
 	});
 	it("the shipped registry carries the vertical-tabs entry for 2.5.0", () => {
 		expect(run(HIGHLIGHTS, "2.5.0", undefined)).toEqual(["vertical-tabs"]);
-		expect(HIGHLIGHTS[0].action).toEqual({ kind: "toggleTabDisplay" });
+		expect(HIGHLIGHTS.find((x) => x.id === "vertical-tabs")!.action).toEqual({
+			kind: "toggleTabDisplay",
+		});
 	});
 });
 
@@ -158,5 +161,39 @@ describe("I300 the shipped registry is valid (review F1)", () => {
 			expect(seen.has(e.id)).toBe(false);
 			seen.add(e.id);
 		}
+	});
+});
+
+describe("I535 v2.6.0 entries: order and docs links", () => {
+	it("T1: two entries with the same version keep registry order", () => {
+		const a = h("a", "2.6.0");
+		const b = h("b", "2.6.0");
+		expect(run([a, b, VT], "2.6.0", undefined)).toEqual(["a", "b", "vertical-tabs"]);
+		expect(run([b, a, VT], "2.6.0", "2.5.0")).toEqual(["b", "a"]);
+	});
+
+	it("T1: the shipped registry gives helpers, tab-list, vertical-tabs from 2.4 and the two 2.6.0 entries from 2.5", () => {
+		expect(run(HIGHLIGHTS, "2.6.0", undefined)).toEqual([
+			"helpers",
+			"tab-list",
+			"vertical-tabs",
+		]);
+		expect(run(HIGHLIGHTS, "2.6.0", "2.5.0")).toEqual(["helpers", "tab-list"]);
+	});
+
+	it("docsUrl joins the docs site root and a page path", () => {
+		expect(docsUrl("usage/tabbed-sessions#find-any-tab")).toBe(
+			"https://donivatamazondotcom.github.io/obsidian-agent-console/usage/tabbed-sessions#find-any-tab",
+		);
+	});
+
+	it("the 2.6.0 entries carry the spec's docs links and action", () => {
+		const byId = Object.fromEntries(HIGHLIGHTS.map((x) => [x.id, x]));
+		expect(byId["helpers"].docs?.path).toBe("usage/helper-sessions");
+		expect(byId["helpers"].action).toBeUndefined();
+		expect(byId["tab-list"].docs?.path).toBe(
+			"usage/tabbed-sessions#find-any-tab",
+		);
+		expect(byId["tab-list"].action).toEqual({ kind: "openTabList" });
 	});
 });

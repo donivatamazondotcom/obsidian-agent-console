@@ -3885,6 +3885,16 @@ a.agent-client-session-ref:hover {
 	font-size: var(--font-ui-medium);
 }
 
+.agent-client-whats-new-title-link {
+	color: var(--link-color);
+	text-decoration: none;
+}
+
+.agent-client-whats-new-title-link:hover {
+	color: var(--link-color-hover);
+	text-decoration: underline;
+}
+
 .agent-client-whats-new-body {
 	color: var(--text-muted);
 	line-height: var(--line-height-normal);

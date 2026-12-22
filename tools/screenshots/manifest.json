@@ -2150,11 +2150,12 @@
 				"clickRibbon": true,
 				"tabLabel": "Plan the week"
 			},
-			"purpose": "After an update, a one-time card tells existing users about vertical tabs, with a one-click way to try them and a way back.",
+			"purpose": "After an update, a one-time card tells existing users what's new, with each heading linking to its docs page and a button to try a feature.",
+			"pending": true,
 			"differentiator": "In-panel What's new card after an update",
 			"mustShow": ".agent-client-whats-new",
 			"caption": "Try new features in one click after an update",
-			"altText": "Agent Console chat view with a What's new card above the chat offering Try vertical tabs and Release notes",
+			"altText": "Agent Console chat view with a What's new card above the chat listing new features, with headings that link to the docs, a Show tab list button and Release notes",
 			"captureNote": "whatsNew \"latest\" makes this an existing user who just updated to the newest release in src/whats-new/highlights.ts, on the top tab strip. No per-release edits: add the release's highlight entry and reshoot."
 		},
 		{

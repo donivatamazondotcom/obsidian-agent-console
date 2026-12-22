@@ -1244,6 +1244,16 @@ export const en = {
 		"See every chat's status at a glance in a narrow column on the right. Drag it wider to see names.",
 	"chat.whatsNew.tryVerticalTabs": "Try vertical tabs",
 	"chat.whatsNew.switchBackToTopTabs": "Switch back to top tabs",
+	"chat.whatsNew.helpers.title": "Helper sessions",
+	"chat.whatsNew.helpers.body":
+		"Make one chat the coordinator: it can hand parts of a job to helpers and get the results back (Kiro CLI, Claude Code and Codex).",
+	"chat.whatsNew.tabList.title": "Tab list",
+	"chat.whatsNew.tabList.body":
+		"Lost a chat among a dozen tabs? Type part of its name, folder or agent to find it, or sort the list by last activity, status or title.",
+	"chat.whatsNew.showTabList": "Show tab list",
+	"chat.whatsNew.docs.helperSessions": "Helper Sessions",
+	"chat.whatsNew.docs.tabbedSessions": "Tabbed Sessions",
+	"chat.whatsNew.docsTooltip": "Open {page} in the docs",
 	"chat.whatsNew.releaseNotes": "Release notes",
 	"chat.whatsNew.dismiss": "Dismiss",
 	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",

@@ -59,9 +59,16 @@ function Panel() {
 const notices: React.ReactElement[] = [];
 // Stands in for ChatView's useCallback([view]) – stable for the view's life.
 const stableRefocus = () => {};
+// Stands in for the ChatView instance ChatView passes as the tab list host.
+const stableView = { showTabList: () => {} };
 function ChatViewShape({ host, tabs }: { host: Host; tabs: string[] }) {
 	const tabDisplay = useTabDisplay(host.settingsService);
-	const notice = useWhatsNewNotice(host, stableRefocus);
+	const notice = useWhatsNewNotice(
+		host,
+		stableRefocus,
+		stableView,
+		tabs.length > 0,
+	);
 	notices.push(notice);
 	if (tabs.length === 0) {
 		return <div className="landing">{notice}</div>;
@@ -221,5 +228,61 @@ describe("I300 Show what's new command (8)", () => {
 		);
 		expect(host.whatsNewForced.get()).toBe(false);
 		expect(d.activateView).not.toHaveBeenCalled();
+	});
+});
+
+describe("I535 Show tab list wiring (T8, T9)", () => {
+	class FakeView {
+		calls = 0;
+		showTabList(): void {
+			this.calls++;
+		}
+	}
+	const seen: React.ReactElement[] = [];
+	function Shape26({
+		host,
+		view,
+		hasTabs,
+	}: {
+		host: Host;
+		view: FakeView;
+		hasTabs: boolean;
+	}) {
+		const notice = useWhatsNewNotice(host, stableRefocus, view, hasTabs);
+		seen.push(notice);
+		return <div>{notice}</div>;
+	}
+
+	it("T8: the button calls the view's method on the view (this is kept)", async () => {
+		const host = makeHost({ lastSeenVersion: "2.5.0" }, "2.6.0");
+		const view = new FakeView();
+		const { container } = render(<Shape26 host={host} view={view} hasTabs />);
+		const btn = Array.from(
+			container.querySelectorAll<HTMLButtonElement>(
+				".agent-client-whats-new-action",
+			),
+		).find((b) => b.textContent === "Show tab list")!;
+		await act(async () => fireEvent.click(btn));
+		expect(view.calls).toBe(1);
+	});
+
+	it("T8: ChatView passes the view itself, not an inline arrow", () => {
+		const src = readFileSync(resolve(__dirname, "../ChatView.tsx"), "utf8");
+		expect(src).toMatch(
+			/useWhatsNewNotice\(\s*plugin,\s*refocusViewAfterWhatsNew,\s*view,/,
+		);
+	});
+
+	it("T9: same element across 20 re-renders; a new one only when hasTabs flips", () => {
+		const host = makeHost({ lastSeenVersion: "2.5.0" }, "2.6.0");
+		const view = new FakeView();
+		seen.length = 0;
+		const { rerender } = render(<Shape26 host={host} view={view} hasTabs />);
+		for (let i = 0; i < 20; i++) {
+			rerender(<Shape26 host={host} view={view} hasTabs />);
+		}
+		expect(new Set(seen).size).toBe(1);
+		rerender(<Shape26 host={host} view={view} hasTabs={false} />);
+		expect(new Set(seen).size).toBe(2);
 	});
 });
