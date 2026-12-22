@@ -331,7 +331,7 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 				return content.text + "\n\n";
 
 			case "session_notification":
-				return `Message from ${content.senderLabel}\n\n${content.text}\n\n`;
+				return `${notifyHeader(content)}\n\n${content.text}\n\n`;
 
 			case "plan":
 				return this.convertPlanToMarkdown(content);
@@ -616,4 +616,11 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 		}
 		return bytes.buffer;
 	}
+}
+
+/** [[Claude Code Helpers]] §4: a message row's header in an export. */
+function notifyHeader(content: { senderLabel: string; direction?: "from" | "to" | "other" }): string {
+	if (content.direction === "to") return `Message to ${content.senderLabel}`;
+	if (content.direction === "other") return "Message from another session";
+	return `Message from ${content.senderLabel}`;
 }

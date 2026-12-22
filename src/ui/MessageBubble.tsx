@@ -710,11 +710,28 @@ function ContentBlock({
 }
 
 /** "Message from ‹sender›" around the sender node (§4, I422 §1, I433). */
-function NotifyFrom({ sender }: { sender: React.ReactNode }) {
+function NotifyFrom({
+	sender,
+	direction,
+}: {
+	sender: React.ReactNode;
+	direction?: "from" | "to" | "other";
+}) {
+	// [[Claude Code Helpers]] §4: a message this session sent, or one from a
+	// session that isn't known here.
+	if (direction === "other") {
+		return (
+			<span className="agent-client-system-notify-from">
+				{t("chat.messages.messageFromOther")}
+			</span>
+		);
+	}
 	const MARK = "\u0000";
-	const [before, after = ""] = t("chat.messages.messageFrom", {
-		sender: MARK,
-	}).split(MARK);
+	const [before, after = ""] = (
+		direction === "to"
+			? t("chat.messages.messageTo", { recipient: MARK })
+			: t("chat.messages.messageFrom", { sender: MARK })
+	).split(MARK);
 	return (
 		<span className="agent-client-system-notify-from">
 			{before}
@@ -864,7 +881,7 @@ function NotifyRow({
 							/>
 							<div id={textId} className="agent-client-notify-row-text">
 								<div>
-									<NotifyFrom sender={sender} />
+									<NotifyFrom sender={sender} direction={content.direction} />
 								</div>
 								{!open && excerpt && (
 									<div className="agent-client-notify-row-excerpt">{excerpt}</div>
@@ -875,7 +892,7 @@ function NotifyRow({
 					</div>
 				) : (
 					<span className="agent-client-notify-row-text">
-						<NotifyFrom sender={sender} />
+						<NotifyFrom sender={sender} direction={content.direction} />
 						{description}
 					</span>
 				)}

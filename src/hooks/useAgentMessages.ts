@@ -63,6 +63,8 @@ import {
 	cancelActivePermissions,
 	applyTurnEnd,
 	appendNotifyRow,
+	closeChildCalls,
+	upsertSessionMessageRow,
 	createSystemNote,
 	createTurnAnchor,
 	reopenTurnAnchor,
@@ -108,6 +110,19 @@ function countsAsActivity(update: SessionUpdate): boolean {
 }
 
 /** A batched update with the turn's last-update time from when it arrived. */
+/**
+ * [[Claude Code Helpers]] §6: a Stop's queue wipe keeps the items a helper
+ * asked or ran (`askedBy`): parent Stop doesn't stop a helper.
+ */
+function keepHelperItems(queue: QueuedUpdate[]): QueuedUpdate[] {
+	if (queue.length === 0) return queue;
+	return queue.filter(
+		(q) =>
+			(q.update.type === "tool_call" || q.update.type === "tool_call_update") &&
+			q.update.askedBy !== undefined,
+	);
+}
+
 interface QueuedUpdate {
 	update: SessionUpdate;
 	lastUpdateBefore: number | null;
@@ -772,7 +787,7 @@ export function useAgentMessages(
 		(slot: SyntheticTurn, end: SyntheticEnd): void => {
 			if (slot.uiEnded) return;
 			if (end.flush) flushPendingUpdates();
-			else pendingUpdatesRef.current = [];
+			else pendingUpdatesRef.current = keepHelperItems(pendingUpdatesRef.current);
 			resetTurnClocks();
 			slot.uiEnded = true;
 			slot.endReason = end.reason;
@@ -899,6 +914,15 @@ export function useAgentMessages(
 				handleEngineTurnEffect(update);
 				return;
 			}
+			// [[Claude Code Helpers]] §3: a child's open calls end. Applied at
+			// once, ahead of the suppression check, never queued: a Stop can't
+			// wipe it, and the flush lands a call queued in the same frame first.
+			if (update.type === "helper_calls_ended") {
+				flushPendingUpdates();
+				const now = update.arrivedAt ?? Date.now();
+				setMessages((prev) => closeChildCalls(prev, update.childIds, update.endedBy, now));
+				return;
+			}
 			// I415 fix (a): live state the engine never replays, so it is
 			// written even during a load's replay suppression.
 			if (update.type === "helper_no_reply") {
@@ -953,6 +977,36 @@ export function useAgentMessages(
 			if (ignoreUpdatesRef.current) return;
 			if (update.type === "session_notification") {
 				appendNotify(update);
+				return;
+			}
+			// [[Claude Code Helpers]] §4: one row per ACP session message.
+			if (update.type === "session_message") {
+				flushPendingUpdates();
+				const lookups = senderLabelResolverRef.current;
+				const label =
+					update.direction && update.direction !== "other" && update.peerSessionId
+						? deriveSenderLabel(
+								update.peerSessionId,
+								lookups ?? { tabLabel: () => null, engineTitle: () => null },
+								t("chat.messages.unknownSender"),
+							)
+						: undefined;
+				const at = update.arrivedAt ?? Date.now();
+				setMessages((prev) =>
+					upsertSessionMessageRow(
+						prev,
+						{
+							messageId: update.messageId,
+							...(update.direction ? { direction: update.direction } : {}),
+							...(update.peerSessionId !== undefined ? { peerSessionId: update.peerSessionId } : {}),
+							...(label !== undefined ? { label } : {}),
+							...(update.text !== undefined ? { text: update.text } : {}),
+							...(update.appendText !== undefined ? { appendText: update.appendText } : {}),
+							...(update.promptsTurn ? { promptsTurn: true } : {}),
+						},
+						at,
+					),
+				);
 				return;
 			}
 			// b3 §6: the helper-limit rows.
@@ -1169,13 +1223,18 @@ export function useAgentMessages(
 
 	/** Discard any pending batched updates and reset the streaming flag. */
 	const clearPendingUpdates = useCallback((): void => {
-		pendingUpdatesRef.current = [];
+		// [[Claude Code Helpers]] §6: a helper's queued items survive a Stop.
+		pendingUpdatesRef.current = keepHelperItems(pendingUpdatesRef.current);
 		// Scheduler flag intentionally untouched: its parked flush no-ops on
 		// the emptied queue and self-resets when it fires (I168 scheduler).
 		// I174: wiping the queue may discard PermissionManager.cancelAll()'s
 		// in-flight `isActive: false` cancellation — deactivate directly in the
 		// source of truth so hasActivePermission deterministically resets.
-		setMessages((prev) => cancelActivePermissions(prev));
+		setMessages((prev) =>
+			cancelActivePermissions(prev, undefined, {
+				keepAskedBy: (id) => agentClient.hasPendingFor(id),
+			}),
+		);
 		// A prompted turn still live here wasn't reported (§3).
 		if (liveTurnRef.current?.livePromptId != null) closeTurn(false, "cancelled", false);
 		setIsSending(false);
@@ -1183,7 +1242,7 @@ export function useAgentMessages(
 		// head buffer too (held head text belongs to the cancelled turn).
 		titleBufferRef.current = null;
 		heldChunkRef.current = null;
-	}, [closeTurn]);
+	}, [closeTurn, agentClient]);
 
 	/**
 	 * Discard the in-flight turn's outcome on a user-initiated interrupt
@@ -1234,9 +1293,14 @@ export function useAgentMessages(
 			});
 			cancelledTurnRef.current = gate;
 		}
-		pendingUpdatesRef.current = [];
+		pendingUpdatesRef.current = keepHelperItems(pendingUpdatesRef.current);
 		// I174: same deterministic permission deactivation as clearPendingUpdates.
-		setMessages((prev) => cancelActivePermissions(prev));
+		// §6: a helper's request the manager still holds stays answerable.
+		setMessages((prev) =>
+			cancelActivePermissions(prev, undefined, {
+				keepAskedBy: (id) => agentClient.hasPendingFor(id),
+			}),
+		);
 		// Chat Timestamps: record the stop before liveTurnRef is reset. The
 		// queue is discarded, not flushed: Stop is meant to drop it.
 		const promptLive = liveTurnRef.current?.livePromptId != null;
@@ -1260,7 +1324,7 @@ export function useAgentMessages(
 		// gate instead).
 		sendPromiseRef.current = null;
 		},
-		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn],
+		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn, agentClient],
 	);
 
 	const endTurnForDetach = useCallback(

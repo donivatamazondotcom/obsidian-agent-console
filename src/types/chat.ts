@@ -361,6 +361,12 @@ export type MessageContent = (
 			 * this chat's own calls.
 			 */
 			askedBy?: string;
+			/**
+			 * [[Claude Code Helpers]] §3: how a mirrored child's call was
+			 * closed (its own `idle`, the parent's close, the process end).
+			 * Read before the parent prompt's end kind.
+			 */
+			endedBy?: "stopped" | "open";
 			/** b3 §6: on a `create_session` request row, the helper's task. */
 			spawnTask?: SpawnTask;
 	  }
@@ -417,6 +423,17 @@ export type MessageContent = (
 			severity: string | null;
 			text: string;
 			notifyId: string | null;
+			/**
+			 * [[Claude Code Helpers]] §4: an ACP session message. `to`: this
+			 * session sent it to `callerSessionId`; `other`: the peer isn't
+			 * known. Absent: a message from `callerSessionId` (a Kiro notify,
+			 * or a row written by an older build).
+			 */
+			direction?: "from" | "to" | "other";
+			/** §4: the ACP message ID the row is keyed by. */
+			messageId?: string;
+			/** Sub-agent tabs §4: the row anchors a mirror tab's turn. */
+			promptsTurn?: boolean;
 	  }
 ) &
 	ContentTiming;
