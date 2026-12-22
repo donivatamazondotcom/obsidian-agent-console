@@ -142,7 +142,18 @@ export function MarkdownRenderer({
 			) {
 				return normalized.slice(normalizedVaultBase.length + 1);
 			}
-			return isAbsolutePath(href) ? null : href;
+			if (!isAbsolutePath(href)) return href;
+			// Obsidian reads a leading `/` as the vault root
+			// (`[x](/Folder/Note.md)`), so keep that reading when the vault
+			// has the note; any other absolute path is outside the vault.
+			if (normalized.startsWith("/")) {
+				const rooted = normalized.slice(1);
+				const cache = plugin.app.metadataCache;
+				if (cache?.getFirstLinkpathDest?.(getLinkpath(rooted), "")) {
+					return rooted;
+				}
+			}
+			return null;
 		};
 
 		// Render into a detached staging element, then swap atomically once
