@@ -141,6 +141,21 @@ export interface TrackedSession {
 	callsInParent?: boolean;
 	canCancel?: boolean;
 	revivable?: boolean;
+	/**
+	 * [[Claude Code Helpers]] §2: which adapter linked it (`acp` for an ACP
+	 * child). Logs and diagnostics only; behavior reads the traits.
+	 */
+	source?: "kiro" | "acp";
+	/** §2: the child's agent type (`subagent_update.description`), a tooltip line. */
+	role?: string;
+	/** §2: the agent reported no current state (`unknown`, a cleared state, a replay). */
+	observed?: "unknown";
+	/** Sub-agent tabs §4: the child's reported `cwd`, when the adapter sent one. */
+	cwd?: string;
+	/** Sub-agent tabs §4: the child works in the parent's folder (default true). */
+	sameFolder?: boolean;
+	/** §2: the last `acp:‹n›` turn number issued for this child. */
+	acpTurnSeq?: number;
 }
 
 export type { HelperRequestLocation, HelperRowFacts } from "../types/session";

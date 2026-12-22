@@ -2573,6 +2573,17 @@ button.agent-client-helper-tray-title:hover {
 	color: var(--text-faint);
 }
 
+/* [[Claude Code Helpers]] §5: State unknown and Idle, static and muted. */
+.agent-client-helper-tray-unknown,
+.agent-client-helper-tray-idle {
+	color: var(--text-faint);
+}
+
+/* §5: a helper whose tab can't be opened shows its title as text. */
+.agent-client-helper-tray-title-text {
+	color: var(--text-normal);
+}
+
 /* Review (§12): the request row it went to, briefly. An outline in the
  * accent, no red or green. */
 .agent-client-review-highlight {

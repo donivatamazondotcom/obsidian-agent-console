@@ -1782,6 +1782,14 @@ export class AcpClient {
 					heldByOwner: this.helperHeldHere(id),
 					startedBy,
 					tabless: this.handler.isTabless(id),
+					// [[Claude Code Helpers]] §5: every linked helper has a
+					// transcript trait, so its tab can be opened.
+					openable: s.transcript !== undefined,
+					stoppable: s.canCancel !== false,
+					role: s.role?.trim() ? s.role : null,
+					observedUnknown: s.observed === "unknown",
+					endedIdle: s.lastTurnEnd?.reason === "idle",
+					sameFolder: s.sameFolder !== false,
 				};
 			})
 			.sort((a, b) => (a.linkedAt ?? 0) - (b.linkedAt ?? 0));

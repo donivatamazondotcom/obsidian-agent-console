@@ -2370,6 +2370,11 @@ function rowFactsChanged(a: TrackedSession, b: TrackedSession): boolean {
 		a.title !== b.title ||
 		a.reportedStatus !== b.reportedStatus ||
 		a.lastActivity !== b.lastActivity ||
-		a.parentSessionId !== b.parentSessionId
+		a.parentSessionId !== b.parentSessionId ||
+		// [[Claude Code Helpers]] §5, sub-agent tabs §4: the ACP child facts.
+		a.canCancel !== b.canCancel ||
+		a.observed !== b.observed ||
+		a.role !== b.role ||
+		a.sameFolder !== b.sameFolder
 	);
 }

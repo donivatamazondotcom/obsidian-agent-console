@@ -1397,6 +1397,21 @@ export interface HelperRowFacts {
 	 * a joined chat's or the helper's own tab.
 	 */
 	heldByOwner: boolean;
+	/**
+	 * [[Claude Code Helpers]] §5: a helper tab can be opened for it. Omitted
+	 * means true (every helper the registry lists has a transcript trait).
+	 */
+	openable?: boolean;
+	/** §5: Stop can cancel it (`canCancel`). Omitted means true. */
+	stoppable?: boolean;
+	/** §2: the agent type, a tooltip line. */
+	role?: string | null;
+	/** §5: the agent reported no current state ("State unknown"). */
+	observedUnknown?: boolean;
+	/** §5: the last end was `idle` with no stop reason ("Idle"). */
+	endedIdle?: boolean;
+	/** Sub-agent tabs §4 Banner: the child works in the parent's folder. Omitted means true. */
+	sameFolder?: boolean;
 }
 
 /** Where a helper's held request is, read from the parent client (b3 §12 Review). */
