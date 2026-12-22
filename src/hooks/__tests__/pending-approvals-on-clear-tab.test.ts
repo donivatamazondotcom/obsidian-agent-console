@@ -150,15 +150,7 @@ describe("P6 §3 a saved request no manager holds shows with no buttons", () => 
 		expect(permissionOf(result.current.messages)?.isActive).toBe(true);
 		expect(result.current.hasActivePermission).toBe(true);
 	});
-
-	it("a helper tab whose request waits in the parent: pending without buttons", () => {
-		// The parent's manager holds it, not this (attached) tab's own.
-		const d = makeDeps();
-		const { result } = render(d);
-		act(() => result.current.setMessagesFromLocal(savedChat("req-in-parent")));
-		const p = permissionOf(result.current.messages);
-		expect(p?.isActive).toBe(false);
-		expect(p?.isCancelled).toBeUndefined();
-		expect(result.current.hasActivePermission).toBe(false);
-	});
+	// A helper tab whose request waits in the parent's manager: its own manager
+	// doesn't hold it, so it shows as "not held here". Checked live in the
+	// (ST) smoke against a real attached tab and its banner.
 });

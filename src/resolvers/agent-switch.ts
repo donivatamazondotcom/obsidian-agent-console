@@ -230,9 +230,8 @@ export function decideSessionIntent(
 		!clientHoldsSession &&
 		!reconnectInFlight;
 	// I210: a recreate must not leave the old session loaded on the old
-	// process. I470: an agent switch retires it the same way (close, else
-	// respawn), because the old process runs until the new agent's first
-	// send and would keep it loaded there. With no bound session but one
+	// process. I470: an agent switch retires it too; a different agent
+	// always respawns (see below). With no bound session but one
 	// held by the client (a load in flight or failed), only a respawn ends
 	// it. §7: with a linked helper, end the process whatever the agent can do.
 	// [[Pending approvals when a chat clears]] §2: a different agent respawns,
