@@ -504,6 +504,11 @@ describe("smoke finding: an approval from a session this connection doesn't know
 		await Promise.resolve();
 		ctl.abort();
 		await expect(answer).resolves.toMatchObject({ outcome: { outcome: "cancelled" } });
+		const settled = got.filter(
+			(u) => u.type === "tool_call_update" && (u as { permissionRequest?: { isCancelled?: boolean } }).permissionRequest?.isCancelled,
+		);
+		expect(settled).toHaveLength(1);
+		expect(settled[0]).toMatchObject({ sessionId: P, permissionRequest: { isActive: false } });
 		const gone = new AbortController();
 		gone.abort();
 		await expect(parent.c.handler.requestPermission(stray("t-x", "echo x"), gone.signal)).resolves.toMatchObject({

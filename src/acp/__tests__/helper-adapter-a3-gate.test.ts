@@ -242,6 +242,20 @@ describe("A3: Kiro V3 keeps today's paths", () => {
 		await expect(answer).resolves.toEqual({ outcome: { outcome: "cancelled" } });
 	});
 
+	it("spec delta r2 L4: on Kiro V3, a labelled ask the agent withdraws settles cancelled and its row goes inactive", async () => {
+		const parent = handlerFor({ current: "P", v3: true });
+		const ctl = new AbortController();
+		const answer = parent.handler.requestPermission(ask("X1234567-aaaa", "t1"), ctl.signal);
+		await flush();
+		ctl.abort();
+		await expect(answer).resolves.toEqual({ outcome: { outcome: "cancelled" } });
+		const settled = parent.received.filter(
+			(u) => u.type === "tool_call_update" && (u as { permissionRequest?: { isCancelled?: boolean } }).permissionRequest?.isCancelled,
+		);
+		expect(settled).toHaveLength(1);
+		expect(settled[0]).toMatchObject({ sessionId: "P", permissionRequest: { isActive: false } });
+	});
+
 	it("with no current session, an unknown ID's request reaches the manager unlabelled", async () => {
 		const parent = handlerFor({ current: null, v3: true });
 		void parent.handler.requestPermission(ask("X1", "t1"));
