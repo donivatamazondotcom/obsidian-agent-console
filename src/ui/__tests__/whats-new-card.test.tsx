@@ -402,7 +402,9 @@ describe("I535 v2.6.0 card: linked headings and Show tab list", () => {
 		expect(focusables.map((e) => e.tagName)).toEqual(["A", "BUTTON"]);
 		expect(r.contains(document.activeElement)).toBe(false);
 		// The dismiss button plus one per linked heading.
-		expect(r.querySelectorAll("[aria-label]")).toHaveLength(3);
+		const linked = r.querySelectorAll("a.agent-client-whats-new-title-link").length;
+		expect(linked).toBe(2);
+		expect(r.querySelectorAll("[aria-label]")).toHaveLength(1 + linked);
 		const notes = r.querySelector<HTMLAnchorElement>(".agent-client-whats-new-link")!;
 		expect(r.lastElementChild).toBe(notes);
 	});

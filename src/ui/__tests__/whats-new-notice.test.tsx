@@ -273,6 +273,19 @@ describe("I535 Show tab list wiring (T8, T9)", () => {
 		);
 	});
 
+	it("T10: after a dismiss, Show what's new re-shows the card with Show tab list", async () => {
+		const host = makeHost({ lastSeenVersion: "2.6.0" }, "2.6.0");
+		const view = new FakeView();
+		const { container } = render(<Shape26 host={host} view={view} hasTabs />);
+		expect(container.querySelector(".agent-client-whats-new")).toBeNull();
+		await act(async () => host.whatsNewForced.set(true));
+		const btn = Array.from(
+			container.querySelectorAll<HTMLButtonElement>(".agent-client-whats-new-action"),
+		).find((b) => b.textContent === "Show tab list")!;
+		await act(async () => fireEvent.click(btn));
+		expect(view.calls).toBe(1);
+	});
+
 	it("T9: same element across 20 re-renders; a new one only when hasTabs flips", () => {
 		const host = makeHost({ lastSeenVersion: "2.5.0" }, "2.6.0");
 		const view = new FakeView();
