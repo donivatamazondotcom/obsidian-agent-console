@@ -3,8 +3,8 @@ import type { TabSessionState } from "../types/tab";
 /**
  * What the empty conversation area of a tab says (I40, I249, I282).
  *
- * Precedence: restoring, then a session the agent no longer has (I282), then
- * the lazy state. Pure and total.
+ * Precedence: restoring (a history load, or a held replay, I526), then a
+ * session the agent no longer has (I282), then the lazy state. Pure and total.
  */
 export type ConversationEmptyState =
 	| { kind: "restoring" }
@@ -18,8 +18,15 @@ export function deriveConversationEmptyState(input: {
 	isRestoringSession: boolean;
 	lazyState: TabSessionState;
 	sessionGone: boolean;
+	/**
+	 * I526: the tab holds history from its own load in flight. A fact, so it
+	 * reads as restoring. Never folded into `isRestoringSession`, which also
+	 * gates sending.
+	 */
+	replayHeld?: boolean;
 }): ConversationEmptyState {
 	if (input.isRestoringSession) return { kind: "restoring" };
+	if (input.replayHeld) return { kind: "restoring" };
 	if (input.sessionGone) return { kind: "session-gone" };
 	switch (input.lazyState) {
 		case "idle":

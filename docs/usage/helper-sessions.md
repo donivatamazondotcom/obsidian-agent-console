@@ -69,7 +69,7 @@ A chat can run on another chat's Kiro process: a message from that chat woke it,
 
 ## Opening a helper as a tab
 
-A helper doesn't open a tab on its own. To read its work or talk to it, click its title in the Helpers list, or **Open helper** on the request that started it. The tab shows a robot icon and a banner naming the chat that started it.
+A helper doesn't open a tab on its own. To read its work or talk to it, click its title in the Helpers list, or **Open helper** on the request that started it. The tab shows a robot icon and a banner naming the chat that started it. While Kiro sends the helper's history, the tab shows **Restoring session...**. Then the whole conversation appears at once, scrolled to the end.
 
 After a restart or reload, a helper's tab that was open comes back with its icon and banner. If its Kiro session isn't on this computer, your first message starts a new session there and the tab becomes an ordinary chat.
 

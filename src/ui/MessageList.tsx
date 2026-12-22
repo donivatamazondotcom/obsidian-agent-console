@@ -173,6 +173,8 @@ export interface MessageListProps {
 	lazyState: TabSessionState;
 	/** Whether a session is being restored (load/resume/fork) */
 	isRestoringSession: boolean;
+	/** I526: the tab holds its load's replay; the empty state reads restoring. */
+	replayHeld?: boolean;
 	/** Display name of the active agent */
 	agentLabel: string;
 	/** Plugin instance */
@@ -294,6 +296,7 @@ export function MessageList({
 	lastTurnEnd,
 	lazyState,
 	isRestoringSession,
+	replayHeld = false,
 	agentLabel,
 	plugin,
 	view,
@@ -480,6 +483,7 @@ export function MessageList({
 			isRestoringSession,
 			lazyState,
 			sessionGone,
+			replayHeld,
 		});
 		return (
 			<div ref={listRef} className="agent-client-chat-view-messages">
