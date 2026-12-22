@@ -2155,7 +2155,7 @@
 			"differentiator": "In-panel What's new card after an update",
 			"mustShow": ".agent-client-whats-new",
 			"caption": "Try new features in one click after an update",
-			"altText": "Agent Console chat view with a What's new card above the chat listing new features, with headings that link to the docs, a Show tab list button and Release notes",
+			"altText": "Agent Console chat view with a What's new card: headings that link to the docs, a Show tab list button and Release notes",
 			"captureNote": "whatsNew \"latest\" makes this an existing user who just updated to the newest release in src/whats-new/highlights.ts, on the top tab strip. No per-release edits: add the release's highlight entry and reshoot."
 		},
 		{
