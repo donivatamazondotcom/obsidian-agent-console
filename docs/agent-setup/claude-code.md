@@ -83,6 +83,10 @@ Follow the prompts to authenticate with your Anthropic account.
 The Claude Desktop app uses a different authentication system. Having Claude Desktop running does **not** authenticate the plugin — you must log in via the CLI.
 :::
 
+## Sub-agents
+
+When Claude Code starts a sub-agent, it shows in the chat's Helpers list, with its state, **Stop** and its approval requests, and you can open it as a read-only tab. See [Claude Code and Codex sub-agents](../usage/helper-sessions.md#claude-code-and-codex-sub-agents).
+
 ## Verify Setup
 
 1. Click the robot icon in the ribbon or use the command palette: **"Open chat"**

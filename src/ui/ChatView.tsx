@@ -432,6 +432,75 @@ export function planHelperTabOpen(input: {
 	};
 }
 
+/**
+ * b3 §1 and [[Helper adapter architecture]] § Records: what the view does
+ * at a helper's link. Exported, so the wiring (the `revivable` read and the
+ * `skip` plan) is tested through the view's own step.
+ */
+export function runHelperLinked(
+	emitterTabId: string,
+	parentClient: AcpClient,
+	event: HelperEvent,
+	ports: {
+		findHolderTabId: (sessionId: string) => string | null;
+		tabs: () => readonly { tabId: string; label: string; agentId: string }[];
+		savedSessions: () => SavedSessionInfo[];
+		findSessionHolder: (id: string) => SessionHolder | null;
+		sessionStore: Parameters<typeof writeHelperLinkRecord>[0];
+		cwdFor: (tabId: string) => string | null | undefined;
+	},
+): void {
+	if (event.kind !== "linked") return;
+	// §1 recheck: the attach compares it after its own awaits.
+	const parentGeneration = parentClient.getProcessGeneration();
+	const parentTabId =
+		ports.findHolderTabId(event.parentSessionId) ?? emitterTabId;
+	const parentTab = ports.tabs().find((t) => t.tabId === parentTabId);
+	if (!parentTab) return;
+	// The local record that holds the helper's ID: its rename (§2
+	// Label) for the tab an attach in place marks.
+	const record = findSessionRecord(
+		ports.savedSessions(),
+		{ by: "sessionId", id: event.helperId },
+	);
+	const renamedTitle =
+		record?.titleIsCustom === true ? (record.title ?? null) : null;
+	const plan = planHelperLink({
+		holder: ports.findSessionHolder(event.helperId),
+		parent: {
+			tabId: parentTabId,
+			sessionId: event.parentSessionId,
+			label: parentTab.label,
+		},
+		title: event.title,
+		renamedTitle,
+		revivable: parentClient.getHelperTraits(event.helperId)?.revivable,
+	});
+	// § Records: a helper that can't be loaded by ID gets no record.
+	if (plan.kind === "skip") return;
+	if (plan.kind === "attach-in-place") {
+		plan.holder.attachHelper(parentClient, event.helperId, plan.spawnedBy, {
+			parentGeneration,
+			renamedTitle: plan.renamedTitle,
+		});
+	}
+	// b3 §1: with no tab, the record lets "Open helper" and Session
+	// History open the helper later; every link marks it stale.
+	// b3 delta-3: an attach in place counts the link too.
+	void writeHelperLinkRecord(
+		ports.sessionStore,
+		helperLinkRecordWrite(plan.kind, {
+			helperId: event.helperId,
+			parentSessionId: event.parentSessionId,
+			agentId: parentTab.agentId,
+			cwd: ports.cwdFor(parentTabId) ?? "",
+			title: plan.kind === "attach-in-place" ? "" : plan.title,
+		}),
+	).catch((err: unknown) =>
+		getLogger().warn("[ChatView] Helper record failed:", err),
+	);
+}
+
 // [[Claude Code sub-agent tabs]] §6: moved to helper-open.ts, so the
 // message rows' links can run it without importing this view.
 export { runLiveHelperOpen } from "./helper-open";
@@ -1890,57 +1959,15 @@ function ChatComponent({
 	 * the helper's history record (b3 §1).
 	 */
 	const handleHelperLinked = useCallback(
-		(emitterTabId: string, parentClient: AcpClient, event: HelperEvent) => {
-			if (event.kind !== "linked") return;
-			// §1 recheck: the attach compares it after its own awaits.
-			const parentGeneration = parentClient.getProcessGeneration();
-			const parentTabId =
-				findHolderTabId(event.parentSessionId) ?? emitterTabId;
-			const parentTab = tabsRef.current.find((t) => t.tabId === parentTabId);
-			if (!parentTab) return;
-			// The local record that holds the helper's ID: its rename (§2
-			// Label) for the tab an attach in place marks.
-			const record = findSessionRecord(
-				plugin.settingsService.getSavedSessions(),
-				{ by: "sessionId", id: event.helperId },
-			);
-			const renamedTitle =
-				record?.titleIsCustom === true ? (record.title ?? null) : null;
-			const plan = planHelperLink({
-				holder: plugin.viewRegistry.findSessionHolder(event.helperId),
-				parent: {
-					tabId: parentTabId,
-					sessionId: event.parentSessionId,
-					label: parentTab.label,
-				},
-				title: event.title,
-				renamedTitle,
-				revivable: parentClient.getHelperTraits(event.helperId)?.revivable,
-			});
-			// § Records: a helper that can't be loaded by ID gets no record.
-			if (plan.kind === "skip") return;
-			if (plan.kind === "attach-in-place") {
-				plan.holder.attachHelper(parentClient, event.helperId, plan.spawnedBy, {
-					parentGeneration,
-					renamedTitle: plan.renamedTitle,
-				});
-			}
-			// b3 §1: with no tab, the record lets "Open helper" and Session
-			// History open the helper later; every link marks it stale.
-			// b3 delta-3: an attach in place counts the link too.
-			void writeHelperLinkRecord(
-				plugin.settingsService.sessionStore,
-				helperLinkRecordWrite(plan.kind, {
-					helperId: event.helperId,
-					parentSessionId: event.parentSessionId,
-					agentId: parentTab.agentId,
-					cwd: getWorkingDirectoryForTab(parentTabId) ?? "",
-					title: plan.kind === "attach-in-place" ? "" : plan.title,
-				}),
-			).catch((err: unknown) =>
-				getLogger().warn("[ChatView] Helper record failed:", err),
-			);
-		},
+		(emitterTabId: string, parentClient: AcpClient, event: HelperEvent) =>
+			runHelperLinked(emitterTabId, parentClient, event, {
+				findHolderTabId,
+				tabs: () => tabsRef.current,
+				savedSessions: () => plugin.settingsService.getSavedSessions(),
+				findSessionHolder: (id) => plugin.viewRegistry.findSessionHolder(id),
+				sessionStore: plugin.settingsService.sessionStore,
+				cwdFor: getWorkingDirectoryForTab,
+			}),
 		[plugin, findHolderTabId, getWorkingDirectoryForTab],
 	);
 	// b3 §8: attach the tab that holds the session, in any view, through the

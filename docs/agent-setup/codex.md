@@ -71,6 +71,10 @@ Follow the prompts to authenticate with your OpenAI account.
 The ChatGPT app and Codex app use a different authentication system. Having ChatGPT running does **not** authenticate the plugin — you must log in via the CLI.
 :::
 
+## Sub-agents
+
+With `codex-acp` 2.16.1 or later, Codex's sub-agents show in the chat's Helpers list and open as read-only tabs. See [Claude Code and Codex sub-agents](../usage/helper-sessions.md#claude-code-and-codex-sub-agents).
+
 ## Verify Setup
 
 1. Click the robot icon in the ribbon or use the command palette: **"Open chat"**

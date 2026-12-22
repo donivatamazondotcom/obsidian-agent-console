@@ -55,7 +55,7 @@ const SCANNED_FUNCTIONS: Record<string, readonly string[]> = {
 		"loadAttachedHelper",
 		"getHelperRows",
 	],
-	"src/ui/ChatView.tsx": ["handleHelperLinked", "openHelperTab", "planHelperLink"],
+	"src/ui/ChatView.tsx": ["handleHelperLinked", "runHelperLinked", "openHelperTab", "planHelperLink"],
 };
 
 /**
