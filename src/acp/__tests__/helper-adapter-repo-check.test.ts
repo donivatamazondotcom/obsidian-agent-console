@@ -127,8 +127,11 @@ function isLoggerArg(node: ts.Node): boolean {
 
 function isTrackedSessionType(t: ts.Type): boolean {
 	if (t.isUnion()) return t.types.some(isTrackedSessionType);
-	const sym = t.aliasSymbol ?? t.getSymbol();
-	return sym?.getName() === "TrackedSession";
+	if (t.aliasSymbol?.getName() === "TrackedSession" || t.getSymbol()?.getName() === "TrackedSession") {
+		return true;
+	}
+	// Readonly<TrackedSession>, Partial<…>, Pick<…>: a wrapped alias.
+	return (t.aliasTypeArguments ?? []).some(isTrackedSessionType);
 }
 
 /**
@@ -190,6 +193,26 @@ function scanFile(
 		if (checker && ts.isPropertyAccessExpression(node) && node.name.text === "source") {
 			const t = checker.getTypeAtLocation(node.expression);
 			if (isTrackedSessionType(checker.getNonNullableType(t)) && !isLoggerArg(node)) add(node, "source");
+		}
+		if (
+			checker &&
+			ts.isElementAccessExpression(node) &&
+			ts.isStringLiteralLike(node.argumentExpression) &&
+			node.argumentExpression.text === "source"
+		) {
+			const t = checker.getTypeAtLocation(node.expression);
+			if (isTrackedSessionType(checker.getNonNullableType(t)) && !isLoggerArg(node)) add(node, "source");
+		}
+		if (checker && ts.isObjectBindingPattern(node)) {
+			const decl = node.parent;
+			const init = ts.isVariableDeclaration(decl) ? decl.initializer : undefined;
+			const t = init ? checker.getTypeAtLocation(init) : checker.getTypeAtLocation(node);
+			if (isTrackedSessionType(checker.getNonNullableType(t))) {
+				for (const el of node.elements) {
+					const key = el.propertyName ?? el.name;
+					if (ts.isIdentifier(key) && key.text === "source") add(el, "source");
+				}
+			}
 		}
 		ts.forEachChild(node, visit);
 		if (fn) stack.pop();
@@ -270,6 +293,11 @@ describe("repo check: the scanner detects each kind (red probe of the guard)", (
 				switch (agentId) { default: break; }
 				logger.log("src", s.source);
 				const pass = { agentId };
+				const { source } = s;
+				void source;
+				if (s["source"] === "acp") return 5;
+				const r: Readonly<TrackedSession> = s;
+				if (r.source) return 6;
 				return [k, pass];
 			}
 			adapter() { return this.isKiroV3(); }
@@ -288,6 +316,9 @@ describe("repo check: the scanner detects each kind (red probe of the guard)", (
 			"shared:source",
 			"shared:agentId",
 			"shared:agentId",
+			"shared:source",
+			"shared:source",
+			"shared:source",
 			"viaCallback:kiroEngine",
 		]);
 		expect(f.some((x) => x.fn === "adapter")).toBe(false);

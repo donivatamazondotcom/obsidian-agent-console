@@ -374,6 +374,13 @@ describe("A3: the parent's process ends while a Kiro helper tab is open", () => 
 		expect(tab.getSessionId()).toBe("H");
 		expect(tab.getAttachedTraits()).toBeNull();
 		expect(parent.client.getHelperTraits("H")).toBeNull();
+		// Every route belongs to an attached client, and every reset path
+		// takes the attached clients (removing their routes) first.
+		expect(parent.c.handler.hasRoute("H")).toBe(false);
+		// Promptable: not retired and not initialized, so its next send
+		// starts its own process (as today).
+		expect(tab.isRetired()).toBe(false);
+		expect(tab.isInitialized()).toBe(false);
 	});
 
 	it("between addRoute and the session/load reply: the tab detaches and the late reply changes nothing", async () => {
@@ -393,5 +400,8 @@ describe("A3: the parent's process ends while a Kiro helper tab is open", () => 
 		await loading;
 		expect(tab.isAttached()).toBe(false);
 		expect(tab.getSessionId()).toBe("H");
+		expect(parent.c.handler.hasRoute("H")).toBe(false);
+		expect(tab.isRetired()).toBe(false);
+		expect(tab.isInitialized()).toBe(false);
 	});
 });
