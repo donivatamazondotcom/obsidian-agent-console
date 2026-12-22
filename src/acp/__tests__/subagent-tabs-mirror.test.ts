@@ -292,9 +292,17 @@ describe("R9 Stop in a mirror tab", () => {
 
 describe("R17 the banner's folder (client half)", () => {
 	it("a child cwd equal to the sent parent cwd through a symlink is the same folder; a different one isn't", async () => {
+		// A real folder and a symlink to it, so the check runs on any OS
+		// (macOS's /tmp -> /private/tmp doesn't exist on Linux CI).
+		const fs = await import("node:fs");
+		const os = await import("node:os");
+		const path = await import("node:path");
+		const real = fs.mkdtempSync(path.join(os.tmpdir(), "r17-"));
+		const link = `${real}-link`;
+		fs.symlinkSync(real, link);
 		const parent = running(P);
-		parent.c.sentSessionCwd = "/tmp";
-		await parent.c.handler.sessionUpdate(sub({ cwd: "/private/tmp", state: { state: "running" } }));
+		parent.c.sentSessionCwd = link;
+		await parent.c.handler.sessionUpdate(sub({ cwd: real, state: { state: "running" } }));
 		await new Promise((r) => setTimeout(r, 20));
 		const row = () => parent.client.getHelperRows().find((r) => r.sessionId === C)!;
 		expect(row().sameFolder).toBe(true);
@@ -304,6 +312,8 @@ describe("R17 the banner's folder (client half)", () => {
 		const tab = new AcpClient(plugin());
 		await tab.attach(parent.client, C, { mode: "load" });
 		expect(tab.getParentHelperRow()?.sameFolder).toBe(false);
+		fs.rmSync(link);
+		fs.rmSync(real, { recursive: true });
 	});
 });
 
