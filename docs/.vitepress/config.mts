@@ -119,6 +119,7 @@ export default defineConfig({
         items: [
           { text: "ACP Protocol Support", link: "/reference/acp-support" },
           { text: "Compared with Agent Client and Claudian", link: "/reference/comparison" },
+          { text: "Built with Agent Console badge", link: "/reference/badge" },
         ],
       },
     ],
@@ -131,7 +132,10 @@ export default defineConfig({
     ],
 
     footer: {
-      message: "Released under the Apache 2.0 License.",
+      message:
+        '<a href="https://kiro.dev/cli/"><img src="/obsidian-agent-console/badges/built-with-kiro-cli.svg" alt="Built with Kiro CLI" class="ac-footer-badge"></a> ' +
+        '<a href="/obsidian-agent-console/reference/badge"><img src="/obsidian-agent-console/badges/built-with-agent-console.svg" alt="Built with Agent Console" class="ac-footer-badge"></a><br>' +
+        "Released under the Apache 2.0 License.",
       copyright: "Copyright © 2026-present Vinod Panicker. Original work © 2025 RAIT-09 (Apache-2.0).",
     },
 

@@ -11,6 +11,8 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-8b5cf6)](LICENSE)
 [![Build](https://img.shields.io/github/actions/workflow/status/donivatamazondotcom/obsidian-agent-console/ci.yaml?branch=main&label=build&color=8b5cf6)](https://github.com/donivatamazondotcom/obsidian-agent-console/actions/workflows/ci.yaml)
 [![Docs](https://img.shields.io/badge/docs-online-8b5cf6)](https://donivatamazondotcom.github.io/obsidian-agent-console/)
+[![Built with Kiro CLI](docs/public/badges/built-with-kiro-cli.svg)](https://kiro.dev/cli/)
+[![Built with Agent Console](docs/public/badges/built-with-agent-console.svg)](https://community.obsidian.md/plugins/agent-console)
 
 <img src="docs/public/images/multi-session.webp" alt="Agent Console in Obsidian – a Claude Code chat beside a Reading list dashboard, with the tabs as status icons in a slim column on the right" width="800">
 
@@ -241,6 +243,14 @@ A plugin that runs live agent sessions in your vault has to be dependable. A few
 Issues and pull requests are welcome on the [GitHub repo](https://github.com/donivatamazondotcom/obsidian-agent-console).
 
 For a big new feature, please file an issue first so we can talk about scope. Bug fixes can go straight to a pull request.
+
+## Built with Agent Console?
+
+If you build a project or keep a vault with Agent Console, you can show it with this badge:
+
+[![Built with Agent Console](docs/public/badges/built-with-agent-console.svg)](https://community.obsidian.md/plugins/agent-console)
+
+Copy the Markdown from [Built with Agent Console badge](https://donivatamazondotcom.github.io/obsidian-agent-console/reference/badge) in the docs. It works in a README and in an Obsidian note.
 
 ## License and Attribution
 

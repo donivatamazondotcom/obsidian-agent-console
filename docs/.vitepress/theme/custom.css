@@ -164,3 +164,11 @@ html:not(.js) .HomeFeatureList .hfl-chev {
 .vp-doc p[align="center"] img.inline-shot {
   height: auto;
 }
+
+/* "Built with" badges in the home page footer */
+.VPFooter .ac-footer-badge {
+  display: inline-block;
+  height: 20px;
+  margin: 0 2px 8px;
+  vertical-align: middle;
+}
