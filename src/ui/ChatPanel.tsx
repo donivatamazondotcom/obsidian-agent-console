@@ -2884,14 +2884,14 @@ export function ChatPanel({
 						initialize: () => initializeAgentForTab(agentCwd),
 						applyInitFailure: agent.applyInitFailure,
 						knownCapabilities: session.capabilities,
+						// [[Claude Code sub-agent tabs]] §5: the agent can't fork a
+						// sub-agent, so its fork is a local branch.
+						sourceIsSubagent: !!findSessionRecord(
+							plugin.settingsService.getSavedSessions(),
+							{ by: "sessionId", id: originalSessionId },
+						)?.subagentOf,
 					});
-					// [[Claude Code sub-agent tabs]] §5: the agent can't fork a
-					// sub-agent, so its fork is a local branch.
-					const sourceIsSubagent = !!findSessionRecord(
-						plugin.settingsService.getSavedSessions(),
-						{ by: "sessionId", id: originalSessionId },
-					)?.subagentOf;
-					if (serverForks && !sourceIsSubagent) {
+					if (serverForks) {
 						// I459 B4: the fork carries the source session's briefing.
 						const offered = agent.systemPromptForReconnect(
 							originalSessionId,
