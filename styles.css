@@ -5597,9 +5597,12 @@ a.agent-client-session-ref:hover {
 	flex: none;
 }
 
-/* The list scrolls on its own; don't scroll the page behind it. */
+/* The list scrolls on its own; don't scroll the page behind it. Its side
+   padding is 4 px, not Obsidian's 12 px, so with the rows' 8 px the row icon
+   and ✕ line up with the search icon and ✕ in the top row (I522). */
 .agent-client-tab-list .prompt-results {
 	overscroll-behavior: contain;
+	padding-inline: var(--size-4-1);
 }
 
 /* Rows: one line, 26 px. */
@@ -5608,7 +5611,7 @@ a.agent-client-session-ref:hover {
 	align-items: center;
 	gap: var(--size-4-2);
 	min-height: 26px;
-	padding: 3px var(--size-4-3);
+	padding: 3px var(--size-4-2);
 	font-size: var(--font-ui-small);
 }
 
