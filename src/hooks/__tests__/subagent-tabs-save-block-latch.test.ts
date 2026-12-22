@@ -189,7 +189,7 @@ describe("R11: the read-only latch from the first render", () => {
 describe("code review r2 N2: applyMirrorOpen", () => {
 	function ports(over: Partial<Parameters<typeof applyMirrorOpen>[0]> = {}) {
 		const calls: string[] = [];
-		const saveBlocked = { current: false };
+		const saveBlocked: { current: false | "continued" | "trimmed" } = { current: false };
 		const p = {
 			mirror: true,
 			record: { createdAt: "2026-12-21T10:00:01Z", updatedAt: "2026-12-21T10:01:00Z" },
@@ -208,9 +208,18 @@ describe("code review r2 N2: applyMirrorOpen", () => {
 		const { p, calls } = ports();
 		expect(applyMirrorOpen(p)).toBe("blocked");
 		expect(calls[0]).toBe("flush blocked=false");
-		expect(calls[1]).toBe("clear blocked=true");
-		expect(calls[2]).toContain("weren't kept here");
+		expect(calls[1]).toBe("clear blocked=trimmed");
+		expect(calls[2]).toBe("note This tab won't save, so its saved chat stays as it was.");
 		expect(p.setOpenSaves).toHaveBeenCalledWith(false);
+	});
+
+	it("spec delta r1 L4: a trimmed latch that loads a fresh history writes the trimmed row again, not the continuation row", () => {
+		const first = ports();
+		expect(applyMirrorOpen(first.p)).toBe("blocked");
+		const again = ports({ facts: { startedAt: Date.parse("2026-12-21T11:00:00Z"), fromReplay: true, dropped: 0, savedTakeDropped: null } });
+		again.p.saveBlocked.current = first.p.saveBlocked.current;
+		expect(applyMirrorOpen(again.p)).toBe("blocked");
+		expect(again.calls).toEqual(["clear blocked=trimmed", "note This tab won't save, so its saved chat stays as it was."]);
 	});
 
 	it("continued: the same, with its row", () => {
@@ -225,7 +234,7 @@ describe("code review r2 N2: applyMirrorOpen", () => {
 		expect(p.saveBlocked.current).toBe(false);
 		expect(p.setOpenSaves).toHaveBeenCalledWith(true);
 		const again = ports({ facts: p.facts });
-		again.p.saveBlocked.current = true;
+		again.p.saveBlocked.current = "continued";
 		expect(applyMirrorOpen(again.p)).toBe("blocked");
 		expect(again.p.flush).not.toHaveBeenCalled();
 	});

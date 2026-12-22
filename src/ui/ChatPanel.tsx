@@ -676,7 +676,8 @@ export function applyMirrorOpen(ports: {
 	mirror: boolean;
 	record: Pick<SavedSessionInfo, "createdAt" | "updatedAt"> | null;
 	facts: Parameters<typeof decideMirrorContinuation>[0]["history"];
-	saveBlocked: { current: boolean };
+	/** The latch and the reason that set it (spec delta r1 L4). */
+	saveBlocked: { current: false | "continued" | "trimmed" };
 	setOpenSaves: (saves: boolean) => void;
 	flush: () => void;
 	clearMessages: () => void;
@@ -688,16 +689,19 @@ export function applyMirrorOpen(ports: {
 		recordUpdatedAt: ports.record?.updatedAt ?? null,
 		history: ports.facts,
 	});
-	if (continuation === "fresh" && !ports.saveBlocked.current) {
+	if (continuation === "fresh" && ports.saveBlocked.current === false) {
 		ports.setOpenSaves(true);
 		return "fresh";
 	}
 	ports.setOpenSaves(false);
-	if (!ports.saveBlocked.current) ports.flush();
-	ports.saveBlocked.current = true;
+	if (ports.saveBlocked.current === false) {
+		ports.flush();
+		ports.saveBlocked.current = continuation === "trimmed" ? "trimmed" : "continued";
+	}
 	ports.clearMessages();
+	// An already blocked tab writes the row of the reason that set the latch.
 	ports.appendNote(
-		continuation === "trimmed"
+		ports.saveBlocked.current === "trimmed"
 			? t("chat.messages.subagentTrimmed")
 			: ports.record && ports.record.updatedAt === ports.record.createdAt
 				? t("chat.messages.subagentContinuedNoSave")
@@ -1447,7 +1451,7 @@ export function ChatPanel({
 
 	// [[Claude Code sub-agent tabs]] §2: the continued-sub-agent save block,
 	// keyed like the read-only latch (it holds until the session ID changes).
-	const saveBlockedRef = useRef(false);
+	const saveBlockedRef = useRef<false | "continued" | "trimmed">(false);
 	const saveBlockedKeyRef = useRef(restoredSessionId ?? null);
 	if (saveBlockedKeyRef.current !== (restoredSessionId ?? null)) {
 		saveBlockedKeyRef.current = restoredSessionId ?? null;
@@ -1463,7 +1467,7 @@ export function ChatPanel({
 		restoredSessionId: restoredSessionId ?? null,
 		restoredRecordId: restoredRecordId ?? null,
 		onRecordIdChange,
-		isSaveBlocked: () => saveBlockedRef.current,
+		isSaveBlocked: () => saveBlockedRef.current !== false,
 	});
 
 	// Seed restored history into the message list when the async disk read
