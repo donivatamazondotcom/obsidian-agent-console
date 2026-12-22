@@ -2331,7 +2331,7 @@ export class AcpHandler {
 		// The named other end is the peer (a middle child's own child), else
 		// the tab's parent.
 		const peerSessionId =
-			(outgoing ? update.recipientSessionId : update.senderSessionId) ?? m.parentId;
+			(outgoing ? update.recipientSessionId : update.senderSessionId) || m.parentId;
 		return {
 			type: "session_message",
 			sessionId,
