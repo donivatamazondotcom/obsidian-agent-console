@@ -1128,6 +1128,23 @@ export interface EngineTitlePorts {
  * `session_info_update`): it reads the ports at call time and skips a title
  * it already applied.
  */
+/**
+ * I526: run a kept-id reconnect with this tab's load replay held, so the
+ * history commits once when the load settles (success or failure) instead of
+ * painting per frame. The release runs on every exit.
+ */
+export async function reconnectHoldingReplay<T>(
+	hold: { beginReplayHold: () => () => void },
+	run: () => Promise<T>,
+): Promise<T> {
+	const release = hold.beginReplayHold();
+	try {
+		return await run();
+	} finally {
+		release();
+	}
+}
+
 export function makeEngineTitleApplier(
 	ports: EngineTitlePorts,
 ): (title: string | null | undefined) => void {
@@ -2656,10 +2673,8 @@ export function ChatPanel({
 				// resume where advertised, then load.
 				// I526: the load's replay is history, committed once when the
 				// load settles (success or failure), not painted per frame.
-				const releaseReplay = agent.beginReplayHold();
-				let result: Awaited<ReturnType<typeof reconnectExistingSession>>;
-				try {
-					result = await reconnectExistingSession({
+				const result = await reconnectHoldingReplay(agent, () =>
+					reconnectExistingSession({
 						sessionId,
 						cwd: agentCwd,
 						client: acpClient,
@@ -2734,10 +2749,8 @@ export function ChatPanel({
 									showRecord: (held) => agent.setMessagesFromLocal(held),
 								}
 							: undefined,
-					});
-				} finally {
-					releaseReplay();
-				}
+					}),
+				);
 				if (!result.ok && result.failure === "superseded") {
 					logger.log("[Lazy] reconnect superseded by a reset:", sessionId);
 				} else if (!result.ok) {

@@ -642,12 +642,16 @@ export function useAgentMessages(
 		replayFactsRef.current = addReplayFact(replayFactsRef.current, queued.update.type);
 		if (heldReplayRef.current.length === 1) setReplayHeld(true);
 	}, []);
-	/** Take the held list and empty it, flag on the edge. */
-	const holdTake = useCallback((): QueuedUpdate[] => {
+	/**
+	 * Take the held list and empty it. `commit` (the default) clears the flag
+	 * on the edge; a move into the queue keeps it until the flush commits
+	 * the items, so the empty state doesn't flip to the lazy text between.
+	 */
+	const holdTake = useCallback((commit = true): QueuedUpdate[] => {
 		const held = heldReplayRef.current;
 		if (held.length === 0) return held;
 		heldReplayRef.current = [];
-		setReplayHeld(false);
+		if (commit) setReplayHeld(false);
 		return held;
 	}, []);
 
@@ -657,6 +661,10 @@ export function useAgentMessages(
 		if (pending.length === 0 && held.length === 0) return;
 		pendingUpdatesRef.current = [];
 		const updates = held.length === 0 ? pending : pending.concat(held);
+		// I526: replayed items moved into the queue are committed now.
+		if (held.length === 0 && pending.some((q) => q.update.replayed === true)) {
+			setReplayHeld(false);
+		}
 		// Chat Timestamps: one clock read per flush, passed into the updater
 		// (which React may call twice), never read inside it.
 		const now = Date.now();
@@ -1158,7 +1166,7 @@ export function useAgentMessages(
 			}
 			// I526: a queued item keeps arrival order behind the history held.
 			if (heldReplayRef.current.length > 0) {
-				pendingUpdatesRef.current.push(...holdTake());
+				pendingUpdatesRef.current = pendingUpdatesRef.current.concat(holdTake(false));
 			}
 			pendingUpdatesRef.current.push(queued);
 			// Visibility-immune scheduling (I168): rAF never fires in a hidden
@@ -1235,6 +1243,7 @@ export function useAgentMessages(
 	useEffect(() => {
 		return () => {
 			pendingUpdatesRef.current = [];
+			// I526: the one write outside holdTake; replayHeld no longer renders.
 			heldReplayRef.current = [];
 			flushSchedulerRef.current?.dispose();
 			flushSchedulerRef.current = null;
@@ -1405,6 +1414,7 @@ export function useAgentMessages(
 		// I526: nor a held replay. A load-mode attach clears first and then
 		// needs its replay, so the replaced mark clears too.
 		holdTake();
+		setReplayHeld(false);
 		holdReplacedRef.current = false;
 		replayFactsRef.current = NO_REPLAY_FACTS;
 		lastTurnAnchorRef.current = null;
@@ -1458,6 +1468,11 @@ export function useAgentMessages(
 			// I526: the restored record is the transcript. Drop a held replay,
 			// and drop the rest of an open hold's replay until it releases.
 			holdTake();
+			setReplayHeld(false);
+			// Replayed items moved into the queue are history too (code review M1).
+			pendingUpdatesRef.current = pendingUpdatesRef.current.filter(
+				(q) => q.update.replayed !== true,
+			);
 			if (holdCountRef.current > 0) holdReplacedRef.current = true;
 			replayFactsRef.current = replayFactsOf(restored);
 			lastTurnAnchorRef.current = lastTurnAnchor(restored);

@@ -5,9 +5,9 @@
  * Reported path (first describe): a real `AcpClient` whose ACP wire is
  * faked (R4). Its `session/load` request streams replayed notifications
  * through the real handler across several animation frames, then answers.
- * The real `useAgentMessages` hook listens, as the panel does. The caller
- * holds the replay around the load exactly as ChatPanel's kept-id reconnect
- * does. Assertions are on message state (R3), with literal texts (R5).
+ * The real `useAgentMessages` hook listens, as the panel does. The load runs
+ * through `reconnectHoldingReplay`, the runner ChatPanel's kept-id reconnect
+ * calls. Assertions are on message state (R3), with literal texts (R5).
  *
  * The rest pin the hold's paths at the hook's public API: untagged items,
  * sends, Stop, resets, local restores, nesting, the held flag and the facts.
@@ -16,7 +16,13 @@ import * as acp from "@agentclientprotocol/sdk";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("obsidian", async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return { ...actual, ItemView: class ItemView {} };
+});
+
 import { AcpClient, type AgentConfig } from "../../acp/acp-client";
+import { reconnectHoldingReplay } from "../../ui/ChatPanel";
 import { useAgentMessages } from "../useAgentMessages";
 import type AgentClientPlugin from "../../plugin";
 import type { ISettingsAccess } from "../../services/settings-service";
@@ -161,16 +167,19 @@ const HISTORY = [
 ];
 const HISTORY_SHAPE = ["user:Build slice 2", "tool:t1:completed+assistant:Slice 2 is built."];
 
-/** The panel's caller: hold the replay for exactly the load. */
+/** The panel's runner around the load. Not inside act: each replayed frame commits on its own. */
 async function heldLoad(client: AcpClient, h: ReturnType<typeof hookFor>["result"]) {
-	const release = hold(h).beginReplayHold?.();
+	// On a build without the hold the port does nothing, so this shows today's behaviour.
+	const port = {
+		beginReplayHold: () => {
+			const release = hold(h).beginReplayHold?.() ?? (() => {});
+			return () => act(() => release());
+		},
+	};
 	try {
-		// Not inside act: each replayed frame commits on its own, as in the plugin.
-		await client.loadSession(SID, "/vault");
+		await reconnectHoldingReplay(port, () => client.loadSession(SID, "/vault"));
 	} catch {
-		// a failed load still releases below
-	} finally {
-		act(() => release?.());
+		// a failed load still released
 	}
 	// Let any frame-scheduled flush (the unheld path) land before asserting.
 	await frame();
@@ -240,6 +249,29 @@ describe("I526 hold paths", () => {
 		]);
 	});
 
+	it("T2: an untagged permission row inside the window commits the history held so far first", async () => {
+		const { result } = hookFor(fakeClient());
+		const release = hold(result).beginReplayHold!();
+		act(() => {
+			result.current.enqueueUpdate(userChunk("Build slice 2"));
+			result.current.enqueueUpdate({
+				type: "tool_call",
+				sessionId: SID,
+				toolCallId: "p1",
+				title: "Run p1",
+				status: "pending",
+				permissionRequest: { requestId: "r1", options: [], isActive: true },
+			} as SessionUpdate);
+			result.current.enqueueUpdate(agentChunk("Done."));
+		});
+		// The queued request's frame flush commits everything held, in arrival order.
+		await frame();
+		expect(shape(result.current.messages)).toEqual(["user:Build slice 2", "tool:p1:pending+assistant:Done."]);
+		expect(hold(result).replayHeld).toBe(false);
+		act(() => release());
+		expect(shape(result.current.messages)).toEqual(["user:Build slice 2", "tool:p1:pending+assistant:Done."]);
+	});
+
 	it("T3: a send inside the window lands below the history held so far; later replayed items land at release", async () => {
 		const { result } = hookFor(fakeClient());
 		const release = hold(result).beginReplayHold!();
@@ -262,11 +294,11 @@ describe("I526 hold paths", () => {
 		]);
 	});
 
-	it("T4: an engine-turn start inside the window (adopt at load settle) finds the history committed", () => {
+	it("T4: an engine-turn start inside the window (adopt at load settle) finds the history committed and adopts the replayed prompt, no anchor row", () => {
 		const { result } = hookFor(fakeClient());
 		const release = hold(result).beginReplayHold!();
 		act(() => {
-			result.current.enqueueUpdate(userChunk("Open turn prompt"));
+			result.current.enqueueUpdate(r({ type: "user_message_chunk", sessionId: SID, text: "Open turn prompt", messageId: "m1" } as SessionUpdate));
 			result.current.enqueueUpdate(tool("t1"));
 			result.current.enqueueUpdate({
 				type: "engine_turn_effect",
@@ -274,10 +306,14 @@ describe("I526 hold paths", () => {
 				effect: "start",
 				turnId: "k1",
 				startedAt: 1_000,
+				promptId: "m1",
 			} as SessionUpdate);
 		});
-		expect(shape(result.current.messages).slice(0, 2)).toEqual(["user:Open turn prompt", "tool:t1:pending"]);
+		expect(shape(result.current.messages)).toEqual(["user:Open turn prompt", "tool:t1:pending"]);
+		expect(result.current.messages[0]?.id).toBe("m1");
+		expect(result.current.isSending).toBe(true);
 		act(() => release());
+		expect(shape(result.current.messages)).toEqual(["user:Open turn prompt", "tool:t1:pending"]);
 	});
 
 	it("T6/T14: a local restore during the hold replaces the transcript; later replayed items are dropped; facts follow the record", async () => {
@@ -299,6 +335,36 @@ describe("I526 hold paths", () => {
 		act(() => result.current.enqueueUpdate({ type: "agent_message_chunk", sessionId: SID, text: "live" } as SessionUpdate));
 		await frame();
 		expect(shape(result.current.messages)).toEqual(["user:Saved prompt", "assistant:live"]);
+	});
+
+	it("T14 (code review M1): replayed items moved into the queue by a live item, then a local restore before the frame: only the record and the live item show", async () => {
+		const { result } = hookFor(fakeClient());
+		const release = hold(result).beginReplayHold!();
+		const record: ChatMessage[] = [
+			{ id: "u1", role: "user", content: [{ type: "text", text: "Saved prompt" }], timestamp: new Date(0) },
+		];
+		act(() => {
+			result.current.enqueueUpdate(tool("stale"));
+			result.current.enqueueUpdate({ type: "agent_message_chunk", sessionId: SID, text: "live" } as SessionUpdate);
+			result.current.setMessagesFromLocal(record);
+		});
+		await frame();
+		act(() => release());
+		expect(shape(result.current.messages)).toEqual(["user:Saved prompt", "assistant:live"]);
+		expect(hold(result).replayHeld).toBe(false);
+	});
+
+	it("Stop with history still held (nothing moved yet) commits it; the rest of the replay is held again", async () => {
+		const { result } = hookFor(fakeClient());
+		const release = hold(result).beginReplayHold!();
+		act(() => result.current.enqueueUpdate(userChunk("Old prompt")));
+		act(() => result.current.clearPendingUpdates());
+		expect(shape(result.current.messages)).toEqual(["user:Old prompt"]);
+		act(() => result.current.enqueueUpdate(agentChunk("Old answer.")));
+		await frame();
+		expect(shape(result.current.messages)).toEqual(["user:Old prompt"]);
+		act(() => release());
+		expect(shape(result.current.messages)).toEqual(["user:Old prompt", "assistant:Old answer."]);
 	});
 
 	it("T14: a clear after the restore, still inside the hold, holds and commits later replayed items again", () => {
@@ -350,6 +416,8 @@ describe("I526 hold paths", () => {
 		});
 		expect(hold(result).replayHeld).toBe(true);
 		act(() => result.current.enqueueUpdate({ type: "agent_message_chunk", sessionId: SID, text: "live" } as SessionUpdate));
+		// Moved into the queue but not committed yet: still reads as held (code review L6).
+		expect(hold(result).replayHeld).toBe(true);
 		await frame();
 		expect(hold(result).replayHeld).toBe(false);
 		expect(shape(result.current.messages)).toEqual(["assistant:live"]);
