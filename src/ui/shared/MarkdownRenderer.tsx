@@ -3,6 +3,7 @@ const { useRef, useEffect } = React;
 import {
 	Component,
 	FileSystemAdapter,
+	getLinkpath,
 	MarkdownRenderer as ObsidianMarkdownRenderer,
 	Platform,
 	setTooltip,
@@ -12,6 +13,19 @@ import { isAbsolutePath } from "../../utils/paths";
 import { deriveNewLeaf, HOVER_LINK_SOURCE } from "../../utils/link-leaf";
 import type AgentClientPlugin from "../../plugin";
 import { revealSessionTab } from "../helper-link-ports";
+
+/**
+ * I534: `data-href` holds raw linktext, so `decodeURIComponent` throws on a
+ * bare `%` (`[[50% rollout]]`). Fall back to the raw text instead of letting
+ * the throw stop the dead-link loop or swallow a click.
+ */
+function safeDecode(s: string): string {
+	try {
+		return decodeURIComponent(s);
+	} catch {
+		return s;
+	}
+}
 
 /** I422 §3: the helper a session-ID code span names, or null to keep it. */
 export type ResolveSessionName = (token: string) => { id: string; name: string } | null;
@@ -144,8 +158,11 @@ export function MarkdownRenderer({
 			el.querySelectorAll("a.internal-link").forEach((a) => {
 				const href = a.getAttribute("data-href");
 				if (!href) return;
+				// I534: `data-href` is linktext (`Note#Heading`, `#Heading`);
+				// the cache resolves a linkpath, so strip the subpath first.
+				// An empty linkpath resolves to `sourcePath`, like reading view.
 				const dest = cache.getFirstLinkpathDest(
-					decodeURIComponent(href),
+					getLinkpath(safeDecode(href)),
 					sourcePath,
 				);
 				if (!dest) a.classList.add("is-unresolved");
@@ -175,7 +192,7 @@ export function MarkdownRenderer({
 				e.preventDefault();
 				const rawHref = link.getAttribute("data-href");
 				if (rawHref) {
-					let href = decodeURIComponent(rawHref);
+					let href = safeDecode(rawHref);
 
 					// WSL mode: convert /mnt/c/... paths to Windows format
 					if (isWslMode && href.startsWith("/mnt/")) {
@@ -230,7 +247,7 @@ export function MarkdownRenderer({
 				source: HOVER_LINK_SOURCE,
 				hoverParent: { hoverPopover: null },
 				targetEl: link,
-				linktext: decodeURIComponent(linktext),
+				linktext: safeDecode(linktext),
 				sourcePath,
 			});
 		};

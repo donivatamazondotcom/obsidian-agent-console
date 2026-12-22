@@ -33,6 +33,7 @@ vi.mock("obsidian", () => ({
 			return Promise.resolve();
 		}),
 	},
+	getLinkpath: (linktext: string) => linktext.split("#")[0],
 	Component: class {
 		load() {}
 		unload() {}
