@@ -2172,6 +2172,8 @@ export class AcpClient {
 		// session's work, so the requests shown under it are answered
 		// `cancelled` (their rows are dropped while it retires).
 		this.permissionManager.cancelShownUnder(sessionId);
+		// [[Claude Code Helpers]] §2 Close: the agent forgot its children.
+		this.handler.discardMirrorChildren(sessionId);
 		// §3: a session change on a live process ends its synthetic turn.
 		this.handler.reportTeardown(sessionId, "ended-by-plugin");
 		if (this.currentSessionId === sessionId) {
@@ -3023,6 +3025,9 @@ export class AcpClient {
 			this.logger.log(`Loading session: ${sessionId}...`);
 
 			let replayedConversationUpdates = 0;
+			// [[Claude Code Helpers]] §2 Load and resume: the client discards
+			// the state it holds for the session's children first.
+			this.handler.discardMirrorChildren(sessionId);
 			// Count the replay while the request is in flight: agents send the
 			// conversation before the response (I264).
 			const replayGeneration = this.handler.beginReplayCount(sessionId);
@@ -3057,6 +3062,8 @@ export class AcpClient {
 			}
 			return result;
 		} catch (error) {
+			// §2 Failure: the children the load linked go again.
+			this.handler.discardMirrorChildren(sessionId);
 			this.logger.error("Load Session Error:", error);
 			throw error;
 		}
@@ -3144,6 +3151,7 @@ export class AcpClient {
 
 		try {
 			this.logger.log(`Resuming session: ${sessionId}...`);
+			this.handler.discardMirrorChildren(sessionId);
 
 			// B6: a refused systemPrompt is retried here, as a resume, so the
 			// caller never falls through to load for it.
@@ -3171,6 +3179,7 @@ export class AcpClient {
 			}
 			return result;
 		} catch (error) {
+			this.handler.discardMirrorChildren(sessionId);
 			this.logger.error("Resume Session Error:", error);
 			throw error;
 		}
@@ -3272,8 +3281,9 @@ export function registerClientHandlers(
 			parseSessionNotify,
 			(ctx) => handler.sessionNotify(ctx.params),
 		)
+		// [[Claude Code Helpers]] §6: the signal settles a withdrawn request.
 		.onRequest(acp.methods.client.session.requestPermission, (ctx) =>
-			handler.requestPermission(ctx.params),
+			handler.requestPermission(ctx.params, ctx.signal),
 		)
 		.onRequest(acp.methods.client.fs.readTextFile, (ctx) =>
 			handler.readTextFile(ctx.params),

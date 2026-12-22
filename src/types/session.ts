@@ -574,6 +574,11 @@ export interface ToolCallUpdate extends SessionUpdateBase {
 	requestedAt?: number;
 	/** When the permission was answered (epoch ms). Cancel paths set none. */
 	answeredAt?: number;
+	/**
+	 * [[Claude Code Helpers]] §3: a mirrored child's update names its asker,
+	 * so a row first created by an update is marked too.
+	 */
+	askedBy?: string;
 }
 
 /**
@@ -668,6 +673,38 @@ export interface EngineTurnEffectUpdate extends SessionUpdateBase {
 	startedAt?: number;
 	/** b3, with `startedAt`: the replayed prompt's message ID (no anchor). */
 	promptId?: string;
+}
+
+/**
+ * [[Claude Code Helpers]] §4: an ACP `session_message` or
+ * `session_message_chunk` on the tab's session, one message row keyed by
+ * `messageId`. The handler decides the direction and the peer at the
+ * `acp/` edge; fields the frame didn't carry are absent.
+ */
+export interface SessionMessageUpdate extends SessionUpdateBase {
+	type: "session_message";
+	messageId: string;
+	/** Set when the frame named a sender or a recipient. */
+	direction?: "from" | "to" | "other";
+	/** The other session: the sender of a "from" row, the recipient of a "to" row. */
+	peerSessionId?: string | null;
+	/** The joined text of a `session_message` that carried content (replaces). */
+	text?: string;
+	/** A chunk's text (appends). */
+	appendText?: string;
+	/** Sub-agent tabs §4: the row anchors a mirror tab's turn. */
+	promptsTurn?: boolean;
+}
+
+/**
+ * [[Claude Code Helpers]] §3: the listed children's open calls in this
+ * transcript end. `endedBy` decides their label ("Stopped" or "Open at
+ * turn end"). Applied before the queue, never wiped by a Stop.
+ */
+export interface HelperCallsEndedUpdate extends SessionUpdateBase {
+	type: "helper_calls_ended";
+	childIds: string[];
+	endedBy: "stopped" | "open";
 }
 
 /** A `_kiro/session/notify` for the tab's session (§4). */
@@ -866,7 +903,9 @@ export type SessionUpdate =
 	| HelperSpawnNoteUpdate
 	| HelperNoReplyUpdate
 	| SessionWorkingHereUpdate
-	| SessionWorkingEndedUpdate;
+	| SessionWorkingEndedUpdate
+	| SessionMessageUpdate
+	| HelperCallsEndedUpdate;
 
 /**
  * Session metadata from session/list response.

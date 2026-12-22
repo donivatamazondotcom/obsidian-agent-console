@@ -80,7 +80,7 @@ export function applySubagentUpdate(
 	if (!linkedBefore) {
 		next = linkHelper(next, id, parentId, now, ACP_CHILD_TRAITS);
 	}
-	const before = next.sessions[id] as TrackedSession;
+	const before = next.sessions[id];
 	const s: TrackedSession = { ...before, source: "acp" };
 	const prevTurnId = before.currentTurnId;
 

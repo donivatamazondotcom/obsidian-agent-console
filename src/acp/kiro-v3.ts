@@ -300,6 +300,9 @@ export function buildClientCapabilities(
 	return {
 		fs: { readTextFile: false, writeTextFile: false },
 		terminal: true,
+		// [[Claude Code Helpers]] §1: ACP child sessions, for every agent. An
+		// agent that doesn't know the field ignores it.
+		subagents: {},
 		_meta: meta,
 	};
 }

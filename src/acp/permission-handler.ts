@@ -26,6 +26,17 @@ export interface PermissionDisplay {
 	sessionId: string;
 	/** The row's title, when the tab should say who is asking. */
 	title?: string;
+	/**
+	 * [[Claude Code Helpers]] §3: key the row by the raw `toolCallId`, so it
+	 * merges into the asker's mirrored tool call row in this transcript.
+	 */
+	rawToolCallId?: boolean;
+	/**
+	 * §3: the asker's calls are mirrored in this transcript, so its own
+	 * `tool_call_update` sets the row's status: an answer or a settle adds
+	 * none. Recorded at enqueue.
+	 */
+	mirrored?: boolean;
 }
 
 interface PendingPermission {
@@ -45,6 +56,10 @@ interface PendingPermission {
 	params: acp.RequestPermissionRequest;
 	/** When the request first arrived (epoch ms), kept across a move. */
 	arrivedAt: number;
+	/** §3: the asker's calls are mirrored here; settles add no status. */
+	mirrored: boolean;
+	/** §6: removes the request's abort listener (answered or settled). */
+	detachAbort?: () => void;
 }
 
 /**
@@ -120,7 +135,16 @@ export class PermissionManager {
 	async request(
 		params: acp.RequestPermissionRequest,
 		display?: PermissionDisplay,
+		/**
+		 * [[Claude Code Helpers]] §6: the incoming request's signal. A
+		 * `mirrored` request the agent withdraws is settled `cancelled`.
+		 */
+		signal?: AbortSignal,
 	): Promise<acp.RequestPermissionResponse> {
+		if (display?.mirrored && signal?.aborted) {
+			// Withdrawn before it reached the manager: answer it, show nothing.
+			return { outcome: { outcome: "cancelled" } };
+		}
 		this.logger.log(
 			"[PermissionManager] Permission request received:",
 			params,
@@ -151,8 +175,32 @@ export class PermissionManager {
 		}
 
 		return new Promise((resolve) => {
-			this.enqueue(params, display, resolve, Date.now());
+			const requestId = this.enqueue(params, display, resolve, Date.now());
+			if (display?.mirrored && signal) this.settleOnAbort(requestId, signal);
 		});
+	}
+
+	/**
+	 * §6: when the agent withdraws a `mirrored` request (`$/cancel_request`,
+	 * or the connection closing), answer it `cancelled` and settle its row
+	 * with no status. Does nothing once another path answered it.
+	 */
+	private settleOnAbort(requestId: string, signal: AbortSignal): void {
+		const onAbort = () => {
+			const request = this.pendingRequests.get(requestId);
+			if (!request) return;
+			const activeId = this.requestQueue[0]?.requestId;
+			this.settleCancelled(requestId, request);
+			this.pendingRequests.delete(requestId);
+			this.requestQueue = this.requestQueue.filter((e) => e.requestId !== requestId);
+			if (activeId === requestId) this.activateNext();
+			this.notifyPending([request.askedBy]);
+		};
+		signal.addEventListener("abort", onAbort, { once: true });
+		const request = this.pendingRequests.get(requestId);
+		if (request) {
+			request.detachAbort = () => signal.removeEventListener("abort", onAbort);
+		}
 	}
 
 	/**
@@ -262,7 +310,7 @@ export class PermissionManager {
 		display: PermissionDisplay | undefined,
 		resolve: (response: acp.RequestPermissionResponse) => void,
 		arrivedAt: number,
-	): void {
+	): string {
 		const requestId = crypto.randomUUID();
 		const { sessionId, toolCallId } = rowKey(params, display);
 		const normalizedOptions = normalizeOptions(params);
@@ -299,8 +347,10 @@ export class PermissionManager {
 			requestMeta: params._meta,
 			params,
 			arrivedAt,
+			mirrored: display?.mirrored === true,
 		});
 		this.notifyPending([params.sessionId]);
+		return requestId;
 	}
 
 	/**
@@ -379,7 +429,7 @@ export class PermissionManager {
 			type: "tool_call_update",
 			sessionId,
 			toolCallId,
-			...(sessionId !== request.askedBy && { status: "completed" as const }),
+			...(sessionId !== request.askedBy && !request.mirrored && { status: "completed" as const }),
 			permissionRequest: {
 				requestId,
 				options,
@@ -389,6 +439,7 @@ export class PermissionManager {
 			answeredAt: Date.now(),
 		});
 
+		request.detachAbort?.();
 		const consent = kiroConsentForChoice(rawKinds.get(optionId), requestMeta, choice);
 		resolve({
 			outcome: {
@@ -509,11 +560,13 @@ export class PermissionManager {
 
 	/** Show one request as cancelled and answer it `cancelled`. */
 	private settleCancelled(requestId: string, request: PendingPermission): void {
+		request.detachAbort?.();
 		this.callbacks.onSessionUpdate({
 			type: "tool_call_update",
 			sessionId: request.sessionId,
 			toolCallId: request.toolCallId,
-			status: "completed",
+			// §3: a mirrored asker's own update sets the status.
+			...(!request.mirrored && { status: "completed" as const }),
 			permissionRequest: {
 				requestId,
 				options: request.options,
@@ -565,7 +618,9 @@ function rowKey(
 	return {
 		sessionId,
 		toolCallId:
-			sessionId === params.sessionId ? rawId : `${params.sessionId}:${rawId}`,
+			sessionId === params.sessionId || display?.rawToolCallId
+				? rawId
+				: `${params.sessionId}:${rawId}`,
 	};
 }
 
