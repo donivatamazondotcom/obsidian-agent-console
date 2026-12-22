@@ -283,7 +283,7 @@ A half-typed prompt you never sent is restored with its tab. Whether you switch 
 
 ### Reload history that wasn't saved locally
 
-Once in a while a restored tab can't find its saved messages on disk – rare, but it can happen if a write was interrupted while Obsidian was closing. When that happens the tab no longer comes back blank. It shows a short note, **"History for this tab is not stored locally,"** with a **Reload from agent** button. Click it and the agent replays the earlier conversation, so your history comes back. Nothing reconnects on its own – the reload happens only when you ask for it.
+Once in a while a restored tab can't find its saved messages on disk – rare, but it can happen if a write was interrupted while Obsidian was closing. When that happens the tab no longer comes back blank. It shows a short note, **"History for this tab is not stored locally,"** with a **Reload from agent** button. Click it and the agent replays the earlier conversation, so your history comes back. The tab shows **Restoring session...** while the agent sends it. Nothing reconnects on its own – the reload happens only when you ask for it.
 
 ## When chats connect
 

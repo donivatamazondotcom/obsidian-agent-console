@@ -27,3 +27,35 @@ describe("I282 deriveConversationEmptyState", () => {
 		},
 	);
 });
+
+describe("I526 replayHeld", () => {
+	it("a held replay with no messages reads as restoring", () => {
+		expect(
+			deriveConversationEmptyState({
+				isRestoringSession: false,
+				lazyState: "connecting",
+				sessionGone: false,
+				replayHeld: true,
+			}).kind,
+		).toBe("restoring");
+	});
+
+	it("restoring still wins over sessionGone and the lazy state, and no hold changes nothing", () => {
+		expect(
+			deriveConversationEmptyState({
+				isRestoringSession: false,
+				lazyState: "error",
+				sessionGone: true,
+				replayHeld: true,
+			}).kind,
+		).toBe("restoring");
+		expect(
+			deriveConversationEmptyState({
+				isRestoringSession: false,
+				lazyState: "error",
+				sessionGone: false,
+				replayHeld: false,
+			}).kind,
+		).toBe("connect-failed");
+	});
+});

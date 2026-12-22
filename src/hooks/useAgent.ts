@@ -34,6 +34,7 @@ export type { AgentDisplayInfo } from "../services/session-helpers";
 
 import type { ChatMessage, ActivePermission } from "../types/chat";
 import { hasConversation } from "../resolvers/turn-prompt";
+import type { ReplayFacts } from "../resolvers/replay-hold";
 
 import type { ChatSession } from "../types/session";
 import type { AgentDisplayInfo } from "../services/session-helpers";
@@ -131,6 +132,12 @@ export interface UseAgentReturn {
 	/** I259: forget the send attempt. */
 	resetSendAttempt: () => void;
 	setMessagesFromLocal: (localMessages: ChatMessage[]) => void;
+	/** I526: hold this tab's load replay (see useAgentMessages). */
+	beginReplayHold: () => () => void;
+	/** I526: replayed items are held. */
+	replayHeld: boolean;
+	/** I526: what the current hold's replay contains. */
+	replayFacts: () => ReplayFacts;
 	clearError: () => void;
 	setIgnoreUpdates: (ignore: boolean) => void;
 	/** §2 Detach: end the tab's own live prompted turn (see useAgentMessages). */
@@ -332,6 +339,9 @@ export function useAgent(
 			hasAttemptedSend: agentMessages.hasAttemptedSend,
 			resetSendAttempt: agentMessages.resetSendAttempt,
 			setMessagesFromLocal: agentMessages.setMessagesFromLocal,
+			beginReplayHold: agentMessages.beginReplayHold,
+			replayHeld: agentMessages.replayHeld,
+			replayFacts: agentMessages.replayFacts,
 			clearError: agentMessages.clearError,
 			setIgnoreUpdates: agentMessages.setIgnoreUpdates,
 			endTurnForDetach: agentMessages.endTurnForDetach,
@@ -388,6 +398,9 @@ export function useAgent(
 			agentMessages.hasAttemptedSend,
 			agentMessages.resetSendAttempt,
 			agentMessages.setMessagesFromLocal,
+			agentMessages.beginReplayHold,
+			agentMessages.replayHeld,
+			agentMessages.replayFacts,
 			agentMessages.clearError,
 			agentMessages.setIgnoreUpdates,
 			agentMessages.endTurnForDetach,

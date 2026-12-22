@@ -88,6 +88,7 @@ import { deriveTabState, hasFailedTurnBanner } from "../resolvers/tab-state";
 import { useWorkingHelperCount } from "../hooks/useWorkingHelperCount";
 import { decideKeepSessionId } from "../resolvers/keep-session-id";
 import { shouldShowRecoverableHistory } from "../resolvers/conversation-empty-state";
+import { seenAtLoad } from "../resolvers/replay-hold";
 import { useTabUnseen } from "../hooks/useTabUnseen";
 import { extractLinks, type SharedLink } from "../utils/link-extract";
 import {
@@ -1120,6 +1121,23 @@ export interface EngineTitlePorts {
 	applyLabel: (title: string) => void;
 	/** The record title, through `applySessionTitle` with `keepCustom`. */
 	applyRecordTitle: (title: string) => void;
+}
+
+/**
+ * I526: run a kept-id reconnect with this tab's load replay held, so the
+ * history commits once when the load settles (success or failure) instead of
+ * painting per frame. The release runs on every exit.
+ */
+export async function reconnectHoldingReplay<T>(
+	hold: { beginReplayHold: () => () => void },
+	run: () => Promise<T>,
+): Promise<T> {
+	const release = hold.beginReplayHold();
+	try {
+		return await run();
+	} finally {
+		release();
+	}
 }
 
 /**
@@ -2414,6 +2432,20 @@ export function ChatPanel({
 	// I459 B3: any user message, with or without sentAt.
 	const hasAnyUserMessageRef = useRef(false);
 	hasAnyUserMessageRef.current = messages.some((m) => m.role === "user");
+	// I526: post-load readers run before React renders the held replay's
+	// commit, so the rendered refs alone would read an empty transcript.
+	const replayFactsRead = agent.replayFacts;
+	const seenAtLoadNow = useCallback(
+		() =>
+			seenAtLoad(
+				{
+					hasConversation: hasConversationRef.current,
+					hasUserMessage: hasAnyUserMessageRef.current,
+				},
+				replayFactsRead(),
+			),
+		[replayFactsRead],
+	);
 
 	// I209: a reconnect that starts while an idle release is in flight waits
 	// for the old tree to exit (Kiro V2 rejects session/load until then).
@@ -2639,79 +2671,86 @@ export function ChatPanel({
 				// I209: one seam for every kept-id reconnect (restored tab or
 				// released tab): initialize a disconnected client first, prefer
 				// resume where advertised, then load.
-				const result = await reconnectExistingSession({
-					sessionId,
-					cwd: agentCwd,
-					client: acpClient,
-					initialize: async () => {
-						try {
-							if (!(await initializeAgentForTab(agentCwd, stillCurrent))) {
-								throw new Error("No agent configured for this tab");
+				// I526: the load's replay is history, committed once when the
+				// load settles (success or failure), not painted per frame.
+				const result = await reconnectHoldingReplay(agent, () =>
+					reconnectExistingSession({
+						sessionId,
+						cwd: agentCwd,
+						client: acpClient,
+						initialize: async () => {
+							try {
+								if (!(await initializeAgentForTab(agentCwd, stillCurrent))) {
+									throw new Error("No agent configured for this tab");
+								}
+							} catch (e) {
+								// I302: clear the old process's fallback (and show a
+								// startup error's reason, as eager init does).
+								// I470: not on a tab a reset already moved on.
+								if (stillCurrent()) agent.applyInitFailure(e);
+								throw e;
 							}
-						} catch (e) {
-							// I302: clear the old process's fallback (and show a
-							// startup error's reason, as eager init does).
-							// I470: not on a tab a reset already moved on.
-							if (stillCurrent()) agent.applyInitFailure(e);
-							throw e;
-						}
-					},
-					// Suppress the agent's replay only when a transcript is on
-					// screen; otherwise let it through (I43 #12). Read now, not
-					// from the mount snapshot (I209: a fresh tab that released
-					// has messages but no restoredMessages).
-					haveLocalHistory: () => hasConversationRef.current,
-					// I282: without a record, opening the row is the import, so
-					// a load that replays nothing is empty.
-					hasLocalRecord: () => sessionHistory.getRecordId() !== null,
-					// I280: a new attempt ends an earlier failure.
-					onAttemptStart: agent.clearError,
-					// b3 §2 step 4: the replay renders from an empty transcript
-					// (a retry drops the failure row), and the record's
-					// helperStale value is noted for this tab's saves.
-					onAttachedReplay: () => {
-						agent.clearMessages();
-						sessionHistory.noteReplayStale(
-							sessionId,
-							record?.helperStale ?? 0,
-						);
-					},
-					onResumeError: (e) =>
-						logger.log("[Lazy] resume failed, trying load:", e),
-					onLoaded: (r) =>
-						void agent.updateSessionFromLoad(
-							r.sessionId,
-							r.modes,
-							r.models,
-							r.configOptions,
-							agent.settleSystemPrompt({
-								kind: "load",
-								offered: offeredSystemPrompt,
-								result: r,
-								hasAnyUserMessage: hasAnyUserMessageRef.current,
-							}),
-							// I502: a reset during the re-apply supersedes it.
-							stillCurrent,
-						),
-					systemPrompt:
-						offeredSystemPrompt.kind === "none"
-							? undefined
-							: offeredSystemPrompt.value.text,
-					setIgnoreUpdates: agent.setIgnoreUpdates,
-					stillCurrent,
-					storedEngine,
-					helperRecordLoad: helperLoad
-						? {
-								held: helperLoad.held,
-								onReplayStart: () =>
-									sessionHistory.noteReplayStale(
-										sessionId,
-										record?.helperStale ?? 0,
-									),
-								showRecord: (held) => agent.setMessagesFromLocal(held),
-							}
-						: undefined,
-				});
+						},
+						// Suppress the agent's replay only when a transcript is on
+						// screen; otherwise let it through (I43 #12). Read now, not
+						// from the mount snapshot (I209: a fresh tab that released
+						// has messages but no restoredMessages).
+						// I526: the held replay counts (harmless here: the facts reset
+						// when the hold opened, just before this pre-load read).
+						haveLocalHistory: () => seenAtLoadNow().hasConversation,
+						// I282: without a record, opening the row is the import, so
+						// a load that replays nothing is empty.
+						hasLocalRecord: () => sessionHistory.getRecordId() !== null,
+						// I280: a new attempt ends an earlier failure.
+						onAttemptStart: agent.clearError,
+						// b3 §2 step 4: the replay renders from an empty transcript
+						// (a retry drops the failure row), and the record's
+						// helperStale value is noted for this tab's saves.
+						onAttachedReplay: () => {
+							agent.clearMessages();
+							sessionHistory.noteReplayStale(
+								sessionId,
+								record?.helperStale ?? 0,
+							);
+						},
+						onResumeError: (e) =>
+							logger.log("[Lazy] resume failed, trying load:", e),
+						onLoaded: (r) =>
+							void agent.updateSessionFromLoad(
+								r.sessionId,
+								r.modes,
+								r.models,
+								r.configOptions,
+								agent.settleSystemPrompt({
+									kind: "load",
+									offered: offeredSystemPrompt,
+									result: r,
+									// I526: onLoaded runs while the replay is still held.
+									hasAnyUserMessage: seenAtLoadNow().hasUserMessage,
+								}),
+								// I502: a reset during the re-apply supersedes it.
+								stillCurrent,
+							),
+						systemPrompt:
+							offeredSystemPrompt.kind === "none"
+								? undefined
+								: offeredSystemPrompt.value.text,
+						setIgnoreUpdates: agent.setIgnoreUpdates,
+						stillCurrent,
+						storedEngine,
+						helperRecordLoad: helperLoad
+							? {
+									held: helperLoad.held,
+									onReplayStart: () =>
+										sessionHistory.noteReplayStale(
+											sessionId,
+											record?.helperStale ?? 0,
+										),
+									showRecord: (held) => agent.setMessagesFromLocal(held),
+								}
+							: undefined,
+					}),
+				);
 				if (!result.ok && result.failure === "superseded") {
 					logger.log("[Lazy] reconnect superseded by a reset:", sessionId);
 				} else if (!result.ok) {
@@ -2735,6 +2774,8 @@ export function ChatPanel({
 				agent.settleSystemPrompt,
 				agent.setIgnoreUpdates,
 				agent.setMessagesFromLocal,
+				agent.beginReplayHold,
+				seenAtLoadNow,
 				sessionHistory.getRecordId,
 				sessionHistory.noteReplayStale,
 				logger,
@@ -2893,7 +2934,8 @@ export function ChatPanel({
 		// and nothing on screen has no transcript to carry over, so a failed
 		// load says the session is gone instead of falling back.
 		hasLocalRecord: () => sessionHistory.getRecordId() !== null,
-		haveLocalHistory: () => hasConversationRef.current,
+		// I526: read after the load, before React renders its held commit.
+		haveLocalHistory: () => seenAtLoadNow().hasConversation,
 
 		sendPrompt: useCallback(async () => {
 			// Queue flush is owned by ChatPanel's connect-flush effect
@@ -4831,6 +4873,7 @@ export function ChatPanel({
 			lastTurnEnd={agent.lastTurnEnd}
 			lazyState={lazySession.state}
 			isRestoringSession={sessionHistory.loading}
+			replayHeld={agent.replayHeld}
 			agentLabel={activeAgentLabel}
 			plugin={plugin}
 			view={viewHost}
