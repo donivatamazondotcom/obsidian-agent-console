@@ -51,6 +51,13 @@ import {
 import type { HelperStatusPort } from "../services/helper-status-port";
 import { sendsHelperBlock, sessionToolOn } from "../services/session-helpers";
 import type { ChatIdMentionPort } from "../resolvers/chat-id-mentions";
+import {
+	NO_REPLAY_FACTS,
+	addReplayFact,
+	decideQueueTarget,
+	replayFactsOf,
+	type ReplayFacts,
+} from "../resolvers/replay-hold";
 import { extractErrorMessage } from "../utils/error-utils";
 import { classifyPromptError, type PromptErrorKind } from "../acp/load-error";
 import { Platform } from "obsidian";
@@ -313,6 +320,16 @@ export interface UseAgentMessagesReturn {
 	/** I259: forget the send attempt (an idle release discarded the id). */
 	resetSendAttempt: () => void;
 	setMessagesFromLocal: (localMessages: ChatMessage[]) => void;
+	/**
+	 * I526: hold this tab's `session/load` replay for the load in flight.
+	 * Returns the release; the replay commits once when the last open hold
+	 * is released. Calling a release twice does nothing.
+	 */
+	beginReplayHold: () => () => void;
+	/** I526: replayed items are held (the empty state reads as restoring). */
+	replayHeld: boolean;
+	/** I526: what the current hold's replay contains, before React renders it. */
+	replayFacts: () => ReplayFacts;
 	clearError: () => void;
 	/** I478: clear a banner the own-process exit caused (connection-closed rejection only). */
 	clearTurnFailureBanner: () => void;
@@ -610,10 +627,36 @@ export function useAgentMessages(
 	const pendingUpdatesRef = useRef<QueuedUpdate[]>([]);
 	const flushSchedulerRef = useRef<UpdateFlushScheduler | null>(null);
 
+	// I526: the tab's own load replay, held until the load settles. Every
+	// item here arrived after every item in pendingUpdatesRef (a queued item
+	// moves the held ones into the queue first), so a flush applies the queue,
+	// then the held list.
+	const heldReplayRef = useRef<QueuedUpdate[]>([]);
+	const holdCountRef = useRef(0);
+	const holdReplacedRef = useRef(false);
+	const replayFactsRef = useRef<ReplayFacts>(NO_REPLAY_FACTS);
+	const [replayHeld, setReplayHeld] = useState(false);
+	/** One writer for the held list: push in place, flag on the edge. */
+	const holdPush = useCallback((queued: QueuedUpdate): void => {
+		heldReplayRef.current.push(queued);
+		replayFactsRef.current = addReplayFact(replayFactsRef.current, queued.update.type);
+		if (heldReplayRef.current.length === 1) setReplayHeld(true);
+	}, []);
+	/** Take the held list and empty it, flag on the edge. */
+	const holdTake = useCallback((): QueuedUpdate[] => {
+		const held = heldReplayRef.current;
+		if (held.length === 0) return held;
+		heldReplayRef.current = [];
+		setReplayHeld(false);
+		return held;
+	}, []);
+
 	const flushPendingUpdates = useCallback(() => {
-		const updates = pendingUpdatesRef.current;
-		if (updates.length === 0) return;
+		const pending = pendingUpdatesRef.current;
+		const held = holdTake();
+		if (pending.length === 0 && held.length === 0) return;
 		pendingUpdatesRef.current = [];
+		const updates = held.length === 0 ? pending : pending.concat(held);
 		// Chat Timestamps: one clock read per flush, passed into the updater
 		// (which React may call twice), never read inside it.
 		const now = Date.now();
@@ -638,7 +681,36 @@ export function useAgentMessages(
 			}
 			return result;
 		});
-	}, []);
+	}, [holdTake]);
+
+	/**
+	 * I526 (Stop and other discards): drop the live items still queued but
+	 * commit the replayed history, held or queued. Only a reset, a local
+	 * restore or unmount drops history.
+	 */
+	const dropQueuedLive = useCallback((): void => {
+		const history = pendingUpdatesRef.current.filter((q) => q.update.replayed === true);
+		pendingUpdatesRef.current = history;
+		flushPendingUpdates();
+	}, [flushPendingUpdates]);
+
+	const beginReplayHold = useCallback((): (() => void) => {
+		if (holdCountRef.current === 0) {
+			replayFactsRef.current = NO_REPLAY_FACTS;
+			holdReplacedRef.current = false;
+		}
+		holdCountRef.current++;
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			holdCountRef.current = Math.max(0, holdCountRef.current - 1);
+			if (holdCountRef.current > 0) return;
+			holdReplacedRef.current = false;
+			flushPendingUpdates();
+		};
+	}, [flushPendingUpdates]);
+	const replayFacts = useCallback((): ReplayFacts => replayFactsRef.current, []);
 
 	/** The turn is over: content between turns gets no gap stamp. */
 	const resetTurnClocks = useCallback((): void => {
@@ -772,7 +844,7 @@ export function useAgentMessages(
 		(slot: SyntheticTurn, end: SyntheticEnd): void => {
 			if (slot.uiEnded) return;
 			if (end.flush) flushPendingUpdates();
-			else pendingUpdatesRef.current = [];
+			else dropQueuedLive();
 			resetTurnClocks();
 			slot.uiEnded = true;
 			slot.endReason = end.reason;
@@ -785,7 +857,7 @@ export function useAgentMessages(
 			recordTurnEnd(end.outcome, undefined, true);
 			slot.resolveUiEnded(end.reason);
 		},
-		[flushPendingUpdates, resetTurnClocks, writeTurnEndAt, recordTurnEnd, closeTurn, appendProcessEndedRow],
+		[flushPendingUpdates, dropQueuedLive, resetTurnClocks, writeTurnEndAt, recordTurnEnd, closeTurn, appendProcessEndedRow],
 	);
 
 	/** Drop the synthetic slot and any held start (New chat, local restore). */
@@ -951,6 +1023,14 @@ export function useAgentMessages(
 				return;
 			}
 			if (ignoreUpdatesRef.current) return;
+			// I526: hold this tab's load replay, or drop it once a local restore
+			// replaced the transcript (no side effects, as with suppression).
+			const target = decideQueueTarget({
+				replayed: update.replayed === true,
+				holdOpen: holdCountRef.current > 0,
+				replaced: holdReplacedRef.current,
+			});
+			if (target === "drop") return;
 			if (update.type === "session_notification") {
 				appendNotify(update);
 				return;
@@ -1071,6 +1151,15 @@ export function useAgentMessages(
 				heldChunkRef.current = null;
 			}
 
+			if (target === "hold") {
+				// I526: committed when the tab's load settles, not per frame.
+				holdPush(queued);
+				return;
+			}
+			// I526: a queued item keeps arrival order behind the history held.
+			if (heldReplayRef.current.length > 0) {
+				pendingUpdatesRef.current.push(...holdTake());
+			}
 			pendingUpdatesRef.current.push(queued);
 			// Visibility-immune scheduling (I168): rAF never fires in a hidden
 			// window, which froze permission-request commits until refocus —
@@ -1084,7 +1173,7 @@ export function useAgentMessages(
 			}
 			flushSchedulerRef.current.schedule();
 		},
-		[flushPendingUpdates, handleEngineTurnEffect, appendNotify],
+		[flushPendingUpdates, handleEngineTurnEffect, appendNotify, holdPush, holdTake],
 	);
 
 	/**
@@ -1146,6 +1235,7 @@ export function useAgentMessages(
 	useEffect(() => {
 		return () => {
 			pendingUpdatesRef.current = [];
+			heldReplayRef.current = [];
 			flushSchedulerRef.current?.dispose();
 			flushSchedulerRef.current = null;
 			toolCallIndexRef.current.clear();
@@ -1169,7 +1259,8 @@ export function useAgentMessages(
 
 	/** Discard any pending batched updates and reset the streaming flag. */
 	const clearPendingUpdates = useCallback((): void => {
-		pendingUpdatesRef.current = [];
+		// I526: replayed history stays; only live items still queued drop.
+		dropQueuedLive();
 		// Scheduler flag intentionally untouched: its parked flush no-ops on
 		// the emptied queue and self-resets when it fires (I168 scheduler).
 		// I174: wiping the queue may discard PermissionManager.cancelAll()'s
@@ -1183,7 +1274,7 @@ export function useAgentMessages(
 		// head buffer too (held head text belongs to the cancelled turn).
 		titleBufferRef.current = null;
 		heldChunkRef.current = null;
-	}, [closeTurn]);
+	}, [closeTurn, dropQueuedLive]);
 
 	/**
 	 * Discard the in-flight turn's outcome on a user-initiated interrupt
@@ -1234,7 +1325,8 @@ export function useAgentMessages(
 			});
 			cancelledTurnRef.current = gate;
 		}
-		pendingUpdatesRef.current = [];
+		// I526: replayed history stays; only live items still queued drop.
+		dropQueuedLive();
 		// I174: same deterministic permission deactivation as clearPendingUpdates.
 		setMessages((prev) => cancelActivePermissions(prev));
 		// Chat Timestamps: record the stop before liveTurnRef is reset. The
@@ -1260,7 +1352,7 @@ export function useAgentMessages(
 		// gate instead).
 		sendPromiseRef.current = null;
 		},
-		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn],
+		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn, dropQueuedLive],
 	);
 
 	const endTurnForDetach = useCallback(
@@ -1310,6 +1402,11 @@ export function useAgentMessages(
 		setMessages([]);
 		// §1: an item queued for the cleared chat doesn't flush into the new one.
 		pendingUpdatesRef.current = [];
+		// I526: nor a held replay. A load-mode attach clears first and then
+		// needs its replay, so the replaced mark clears too.
+		holdTake();
+		holdReplacedRef.current = false;
+		replayFactsRef.current = NO_REPLAY_FACTS;
 		lastTurnAnchorRef.current = null;
 		toolCallIndexRef.current.clear();
 		streamContinuityRef.current = createStreamContinuity();
@@ -1337,7 +1434,7 @@ export function useAgentMessages(
 		// live turn's late result or error from landing on it.
 		resetEpochRef.current++;
 		generationRef.current++;
-	}, [agentClient, setErrorInfo, clearSyntheticSlot, closeTurn]);
+	}, [agentClient, setErrorInfo, clearSyntheticSlot, closeTurn, holdTake]);
 
 	const setMessagesFromLocal = useCallback(
 		(localMessages: ChatMessage[]): void => {
@@ -1358,6 +1455,11 @@ export function useAgentMessages(
 				{ markCancelled: false },
 			);
 			setMessages(restored);
+			// I526: the restored record is the transcript. Drop a held replay,
+			// and drop the rest of an open hold's replay until it releases.
+			holdTake();
+			if (holdCountRef.current > 0) holdReplacedRef.current = true;
+			replayFactsRef.current = replayFactsOf(restored);
 			lastTurnAnchorRef.current = lastTurnAnchor(restored);
 			rebuildToolCallIndex(restored, toolCallIndexRef.current);
 			streamContinuityRef.current = createStreamContinuity();
@@ -1365,7 +1467,7 @@ export function useAgentMessages(
 			setErrorInfo(null);
 			failedBannerRef.current = null;
 		},
-		[agentClient, setErrorInfo, clearSyntheticSlot, closeTurn],
+		[agentClient, setErrorInfo, clearSyntheticSlot, closeTurn, holdTake],
 	);
 
 	const clearError = useCallback((): void => {
@@ -1934,6 +2036,9 @@ export function useAgentMessages(
 		hasAttemptedSend,
 		resetSendAttempt,
 		setMessagesFromLocal,
+		beginReplayHold,
+		replayHeld,
+		replayFacts,
 		clearError,
 		clearTurnFailureBanner,
 		setIgnoreUpdates,
