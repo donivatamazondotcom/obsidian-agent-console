@@ -16,6 +16,7 @@ import {
 	createHelperTitleRule,
 	createPanelChatNames,
 	revealOrOpenSession,
+	liveHelperOpener,
 } from "./helper-link-ports";
 import { HelperLinkContext, type HelperLinkPorts } from "./ToolCallBlock";
 import {
@@ -4871,6 +4872,7 @@ export function ChatPanel({
 			...helperLinkPorts,
 			revealOrOpenSession: (id) =>
 				revealOrOpenSession(id, {
+					openLiveHelper: liveHelperOpener(plugin.viewRegistry),
 					findSessionHolder: (sid) => plugin.viewRegistry.findSessionHolder(sid),
 					hasRecord: (sid) =>
 						!!findSessionRecord(plugin.settingsService.getSavedSessions(), {

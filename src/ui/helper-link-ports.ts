@@ -165,16 +165,35 @@ export function useSessionSaved(ports: HelperLinkPorts | null, sessionId: string
 export function revealOrOpenSession(
 	sessionId: string,
 	deps: {
+		/**
+		 * [[Claude Code sub-agent tabs]] §6: open a live helper (or attach its
+		 * holder in place) first, as `revealSessionTab` does. True when it did.
+		 */
+		openLiveHelper?(id: string): boolean;
 		findSessionHolder(id: string): { reveal(): void } | null;
 		hasRecord(id: string): boolean;
 		open(id: string): void;
 		notice(): void;
 	},
 ): void {
+	if (deps.openLiveHelper?.(sessionId)) return;
 	const holder = deps.findSessionHolder(sessionId);
 	if (holder) holder.reveal();
 	else if (deps.hasRecord(sessionId)) deps.open(sessionId);
 	else deps.notice();
+}
+
+/** §6: the live-helper step of a panel's `revealOrOpenSession` deps. */
+export function liveHelperOpener(registry: {
+	findHelperParent?(id: string): HelperParent | null;
+	findSessionHolder(id: string): SessionHolder | null;
+}): (id: string) => boolean {
+	return (id) =>
+		!!registry.findHelperParent &&
+		runLiveHelperOpen(id, {
+			findHelperParent: (sid) => registry.findHelperParent?.(sid) ?? null,
+			findSessionHolder: (sid) => registry.findSessionHolder(sid),
+		}) !== null;
 }
 
 /**
