@@ -101,7 +101,7 @@ export default defineConfig({
           { text: "Context Files", link: "/usage/context-files" },
           { text: "MCP Tools", link: "/usage/mcp-tools" },
           { text: "Finding Other Kiro Sessions", link: "/usage/session-tools" },
-          { text: "Helper Sessions (Kiro)", link: "/usage/helper-sessions" },
+          { text: "Helper Sessions", link: "/usage/helper-sessions" },
         ],
       },
       {

@@ -70,6 +70,9 @@ import {
 	cancelActivePermissions,
 	applyTurnEnd,
 	appendNotifyRow,
+	closeChildCalls,
+	closeOpenCalls,
+	upsertSessionMessageRow,
 	createSystemNote,
 	createTurnAnchor,
 	reopenTurnAnchor,
@@ -115,6 +118,19 @@ function countsAsActivity(update: SessionUpdate): boolean {
 }
 
 /** A batched update with the turn's last-update time from when it arrived. */
+/**
+ * [[Claude Code Helpers]] §6: a Stop's queue wipe keeps the items a helper
+ * asked or ran (`askedBy`): parent Stop doesn't stop a helper.
+ */
+function keepHelperItems(queue: QueuedUpdate[]): QueuedUpdate[] {
+	if (queue.length === 0) return queue;
+	return queue.filter(
+		(q) =>
+			(q.update.type === "tool_call" || q.update.type === "tool_call_update") &&
+			q.update.askedBy !== undefined,
+	);
+}
+
 interface QueuedUpdate {
 	update: SessionUpdate;
 	lastUpdateBefore: number | null;
@@ -173,6 +189,10 @@ function syntheticEndFor(
 	u: EngineTurnEffectUpdate,
 	attached: boolean,
 ): SyntheticEnd {
+	// [[Claude Code sub-agent tabs]] §4: an end nobody observed settles with no stamp.
+	if (u.cause === "turn_end" && u.unobserved) {
+		return { kind: null, outcome: "unknown", flush: true, reason: "ended" };
+	}
 	switch (u.cause) {
 		case "stop":
 			return { kind: "stopped", outcome: "cancelled", flush: false, reason: "stopped" };
@@ -693,11 +713,15 @@ export function useAgentMessages(
 
 	/**
 	 * I526 (Stop and other discards): drop the live items still queued but
-	 * commit the replayed history, held or queued. Only a reset, a local
-	 * restore or unmount drops history.
+	 * commit the replayed history, held or queued, and a helper's queued
+	 * items ([[Claude Code Helpers]] §6). Only a reset, a local restore or
+	 * unmount drops history.
 	 */
 	const dropQueuedLive = useCallback((): void => {
-		const history = pendingUpdatesRef.current.filter((q) => q.update.replayed === true);
+		// I526: replayed history stays; [[Claude Code Helpers]] §6: a
+		// helper's queued items survive a Stop too. Both flush now.
+		const helper = new Set(keepHelperItems(pendingUpdatesRef.current));
+		const history = pendingUpdatesRef.current.filter((q) => q.update.replayed === true || helper.has(q));
 		pendingUpdatesRef.current = history;
 		flushPendingUpdates();
 	}, [flushPendingUpdates]);
@@ -748,8 +772,12 @@ export function useAgentMessages(
 				(openStretch !== null ? Math.max(0, now - openStretch) : 0);
 			waitStartedAtRef.current = null;
 			turnWaitMsRef.current = 0;
+			// Sub-agent tabs §4: a mirror turn with no anchor closes its calls
+			// the way a turn end does, with no stamp.
 			setMessages((prev) =>
-				applyTurnEnd(prev, { promptId, now, kind, waitMs }),
+				promptId === ""
+					? closeOpenCalls(prev, now)
+					: applyTurnEnd(prev, { promptId, now, kind, waitMs }),
 			);
 		},
 		[],
@@ -778,6 +806,8 @@ export function useAgentMessages(
 			continuesRun = false,
 			/** b3 §2 step 5: a replayed prompt starts the turn; no anchor. */
 			adoptPromptId: string | null = null,
+			/** Sub-agent tabs §4: start with no anchor row (an `anchor` effect may set one). */
+			noAnchor = false,
 		): void => {
 			const prior = syntheticTurnRef.current;
 			// A wake on its own starts a new run; one held behind a prompt, or
@@ -789,7 +819,10 @@ export function useAgentMessages(
 			// §11 Writing a row: the pending batch goes first.
 			flushPendingUpdates();
 			let promptId: string;
-			if (adoptPromptId !== null) {
+			if (noAnchor) {
+				promptId = "";
+				lastTurnAnchorRef.current = null;
+			} else if (adoptPromptId !== null) {
 				// The replayed user prompt is the chat's last turn prompt.
 				promptId = adoptPromptId;
 				lastTurnAnchorRef.current = null;
@@ -895,7 +928,35 @@ export function useAgentMessages(
 					heldStartRef.current = { turnId: u.turnId, sessionId: u.sessionId, sentAt };
 					return;
 				}
-				startSyntheticTurn(u.turnId, u.sessionId, sentAt, false, u.promptId ?? null);
+				startSyntheticTurn(
+					u.turnId,
+					u.sessionId,
+					sentAt,
+					false,
+					u.promptId ?? null,
+					u.noAnchor === true,
+				);
+				return;
+			}
+			// Sub-agent tabs §4: the live turn's prompt arrived late. The
+			// note is written first when the effect carries one.
+			if (u.effect === "anchor") {
+				if (!slot || slot.turnId !== u.turnId || slot.uiEnded) return;
+				flushPendingUpdates();
+				if (u.noteSentAt !== undefined) {
+					const id = crypto.randomUUID();
+					const note = createTurnAnchor(
+						id,
+						u.turnId,
+						t("chat.messages.subagentTurnStarted"),
+						u.noteSentAt,
+					);
+					setMessages((prev) => [...prev, note]);
+					slot.promptId = id;
+					slot.sentAt = u.noteSentAt;
+				} else if (u.promptId) {
+					slot.promptId = u.promptId;
+				}
 				return;
 			}
 			if (held?.turnId === u.turnId) {
@@ -979,6 +1040,15 @@ export function useAgentMessages(
 				handleEngineTurnEffect(update);
 				return;
 			}
+			// [[Claude Code Helpers]] §3: a child's open calls end. Applied at
+			// once, ahead of the suppression check, never queued: a Stop can't
+			// wipe it, and the flush lands a call queued in the same frame first.
+			if (update.type === "helper_calls_ended") {
+				flushPendingUpdates();
+				const now = update.arrivedAt ?? Date.now();
+				setMessages((prev) => closeChildCalls(prev, update.childIds, update.endedBy, now));
+				return;
+			}
 			// I415 fix (a): live state the engine never replays, so it is
 			// written even during a load's replay suppression.
 			if (update.type === "helper_no_reply") {
@@ -1041,6 +1111,49 @@ export function useAgentMessages(
 			if (target === "drop") return;
 			if (update.type === "session_notification") {
 				appendNotify(update);
+				return;
+			}
+			// Sub-agent tabs §2: a mirror tab's history passed a bound.
+			if (update.type === "history_dropped") {
+				flushPendingUpdates();
+				const row = createSystemNote(
+					crypto.randomUUID(),
+					"queue_dropped",
+					t("chat.messages.helperQueueDropped", { count: update.count }),
+					update.arrivedAt ?? Date.now(),
+				);
+				setMessages((prev) => [row, ...prev]);
+				return;
+			}
+			// [[Claude Code Helpers]] §4: one row per ACP session message.
+			if (update.type === "session_message") {
+				flushPendingUpdates();
+				const lookups = senderLabelResolverRef.current;
+				const label =
+					update.direction && update.direction !== "other" && update.peerSessionId
+						? deriveSenderLabel(
+								update.peerSessionId,
+								lookups ?? { tabLabel: () => null, engineTitle: () => null },
+								t("chat.messages.unknownSender"),
+							)
+						: undefined;
+				const at = update.arrivedAt ?? Date.now();
+				setMessages((prev) =>
+					upsertSessionMessageRow(
+						prev,
+						{
+							messageId: update.messageId,
+							...(update.direction ? { direction: update.direction } : {}),
+							...(update.peerSessionId !== undefined ? { peerSessionId: update.peerSessionId } : {}),
+							...(label !== undefined ? { label } : {}),
+							...(update.text !== undefined ? { text: update.text } : {}),
+							...(update.appendText !== undefined ? { appendText: update.appendText } : {}),
+							...(update.promptsTurn ? { promptsTurn: true } : {}),
+							...(update.sentAt !== undefined ? { sentAt: update.sentAt } : {}),
+						},
+						at,
+					),
+				);
 				return;
 			}
 			// b3 §6: the helper-limit rows.
@@ -1275,7 +1388,11 @@ export function useAgentMessages(
 		// I174: wiping the queue may discard PermissionManager.cancelAll()'s
 		// in-flight `isActive: false` cancellation — deactivate directly in the
 		// source of truth so hasActivePermission deterministically resets.
-		setMessages((prev) => cancelActivePermissions(prev));
+		setMessages((prev) =>
+			cancelActivePermissions(prev, undefined, {
+				keepAskedBy: (id) => agentClient.hasPendingFor(id),
+			}),
+		);
 		// A prompted turn still live here wasn't reported (§3).
 		if (liveTurnRef.current?.livePromptId != null) closeTurn(false, "cancelled", false);
 		setIsSending(false);
@@ -1283,7 +1400,7 @@ export function useAgentMessages(
 		// head buffer too (held head text belongs to the cancelled turn).
 		titleBufferRef.current = null;
 		heldChunkRef.current = null;
-	}, [closeTurn, dropQueuedLive]);
+	}, [closeTurn, dropQueuedLive, agentClient]);
 
 	/**
 	 * Discard the in-flight turn's outcome on a user-initiated interrupt
@@ -1337,9 +1454,15 @@ export function useAgentMessages(
 		// I526: replayed history stays; only live items still queued drop.
 		dropQueuedLive();
 		// I174: same deterministic permission deactivation as clearPendingUpdates.
-		setMessages((prev) => cancelActivePermissions(prev));
-		// Chat Timestamps: record the stop before liveTurnRef is reset. The
-		// queue is discarded, not flushed: Stop is meant to drop it.
+		// §6: a helper's request the manager still holds stays answerable.
+		setMessages((prev) =>
+			cancelActivePermissions(prev, undefined, {
+				keepAskedBy: (id) => agentClient.hasPendingFor(id),
+			}),
+		);
+		// Chat Timestamps: record the stop before liveTurnRef is reset. Live
+		// items queued for this turn were dropped above; history and a
+		// helper's items were committed (dropQueuedLive).
 		const promptLive = liveTurnRef.current?.livePromptId != null;
 		writeTurnEnd("stopped");
 		if (synthetic) {
@@ -1361,7 +1484,7 @@ export function useAgentMessages(
 		// gate instead).
 		sendPromiseRef.current = null;
 		},
-		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn, dropQueuedLive],
+		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn, dropQueuedLive, agentClient],
 	);
 
 	const endTurnForDetach = useCallback(

@@ -1,6 +1,6 @@
-# Helper Sessions (Kiro)
+# Helper Sessions
 
-Let a Kiro CLI chat hand parts of a job to helper sessions that work at the same time, and keep an eye on all of them from the chat that started them.
+Let one chat hand parts of a job to helpers that work at the same time, and keep an eye on all of them from the chat that started them. Kiro CLI starts helper sessions; Claude Code and Codex start sub-agents. Both show in the chat's Helpers list, and you can open each one as its own tab. The setup and controls below are for Kiro CLI; see [Claude Code and Codex sub-agents](#claude-code-and-codex-sub-agents) for what's different there.
 
 ## Turn it on or off
 
@@ -112,3 +112,27 @@ Set **Session messaging** to **On** in the composer to let a chat message sessio
 ## A session working in this chat's process
 
 Sometimes Kiro wakes a session that no open tab follows, for example an older helper after a restart. If a tab already holds that session, it connects to this chat's process and shows "This chat now runs in ‹tab›'s Kiro process." Otherwise this chat shows "Session ‹name› is working in this tab's Kiro process." with a **Stop** button, until that turn ends. The row then says how it ended, for example "Session ‹name› stopped." after you click **Stop**.
+
+## Claude Code and Codex sub-agents
+
+When Claude Code (or Codex 2.16.1 or later) starts a sub-agent, it shows in the chat's Helpers list too. There's nothing to turn on.
+
+Sub-agent rows need a `claude-agent-acp` build that sends sub-agent updates: 0.90.0 or later (checked with 0.93.0). With an older Claude Code adapter (0.89, for example), a sub-agent's tool calls may not show, and its approval requests can show in the chat as **Session ‹id› wants to: …** (or **Session ‹id› asks for approval**); answer them there. To update, run `npm install -g @agentclientprotocol/claude-agent-acp@latest`.
+
+- The chat shows a **Message to ‹sub-agent›** row with the task, the sub-agent's tool calls, then a **Message from ‹sub-agent›** row with its answer.
+- Its row shows **Working**, **Needs approval**, **Done**, **Stopped**, **Error**, **Idle** (it stopped with no reason given) or **State unknown** (the agent hasn't said what it's doing). Hover the row to see its agent type.
+- **Stop** stops just that sub-agent, when the agent allows it. Stopping the chat stops sub-agents that were working in the foreground; a background sub-agent keeps working and its requests stay answerable.
+- Its approval requests show in the chat, as **Helper ‹title› wants to: ‹action›**. **Review** scrolls to the request.
+
+### Opening a sub-agent as a tab
+
+Click a sub-agent's title in the Helpers list, or its name in a **Message to** or **Message from** row, to open what it has done in a helper tab. The tab shows its messages, thinking and tool calls, and keeps up while it works.
+
+A sub-agent tab can't take messages: the message box is turned off and says what the sub-agent is doing. While it works you can stop it there. Reload isn't available in a sub-agent tab, and New chat or an agent pick opens a new tab. Its approval requests stay in the chat that started it; the tab's banner links to them.
+
+After a restart, or once the chat's agent process has ended, a sub-agent tab keeps the transcript it saved and says it isn't running here. Focusing it starts nothing. If the agent later sends that sub-agent more work, its row comes back as **Working**, and its tab shows the new work with a note that earlier work isn't shown there; that tab doesn't save, so the saved transcript stays as it was.
+
+If the chat that started a sub-agent had to drop some of its updates after you first opened its tab, reopening the tab shows a note that this tab won't save. Its saved transcript stays as it was, and the new work it shows isn't saved.
+
+After a restart the Helpers list starts empty for these chats: the agent doesn't report sub-agents from before. Forking a sub-agent's chat from Session History starts an ordinary chat with its transcript.
+

@@ -207,6 +207,15 @@ export function deriveToolRowTime(item: ToolItem, state: ToolRunState): ToolRowT
 	const runMs =
 		isTime(startedAt) && isTime(endedAt) ? Math.max(0, endedAt - startedAt - waitMs) : null;
 	if (item.interrupted) {
+		// [[Claude Code Helpers]] §3: a mirrored child's call says how its
+		// own work ended, whatever the parent's turn did.
+		if (item.endedBy) {
+			return {
+				kind: "interrupted",
+				label: item.endedBy === "stopped" ? "stopped" : "openAtTurnEnd",
+				durationMs: runMs,
+			};
+		}
 		if (state === undefined || state === "live") return { kind: "none" };
 		return {
 			kind: "interrupted",

@@ -224,6 +224,14 @@ export interface UseLazySessionOptions {
 	canStart?: (opts: { clearedChat?: boolean }) => boolean;
 
 	/**
+	 * [[Claude Code sub-agent tabs]] §5 Never acquire: the tab is read-only
+	 * and not attached (a restored or detached sub-agent tab). Every
+	 * acquisition then returns `"skipped"` before it claims anything. Read
+	 * at call time.
+	 */
+	readOnlyDetached?: () => boolean;
+
+	/**
 	 * The tab's client when it may run a helper on a parent's process
 	 * ([[Agent-Spawned Sessions]] §2 Adopt). After an ok load on an attached
 	 * client, the owner delivers the helper's held items under the epoch the
@@ -567,6 +575,8 @@ export function useLazySession(
 	// Latest gate, read at call time (design C § 6).
 	const canStartRef = useRef(options.canStart);
 	canStartRef.current = options.canStart;
+	const readOnlyDetachedRef = useRef(options.readOnlyDetached);
+	readOnlyDetachedRef.current = options.readOnlyDetached;
 	const startAllowed = useCallback(
 		(opts: { clearedChat?: boolean } = {}) =>
 			canStartRef.current ? canStartRef.current(opts) : true,
@@ -859,6 +869,9 @@ export function useLazySession(
 			bypassGate?: boolean;
 		}): Promise<AcquisitionOutcome> => {
 			if (isAcquiringRef.current) return Promise.resolve("skipped");
+			// Sub-agent tabs §5: a sub-agent tab that isn't attached starts
+			// nothing (the agent can't load or resume a child).
+			if (readOnlyDetachedRef.current?.() === true) return Promise.resolve("skipped");
 			// First-run gate (design C § 6), before anything is published or
 			// claimed, so a blocked call leaves the tab exactly as it was.
 			if (

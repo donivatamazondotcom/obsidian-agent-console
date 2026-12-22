@@ -26,7 +26,9 @@ export type A2uiTabRefuseReason =
 	| "sending"
 	| "permission"
 	| "queued"
-	| "restoring";
+	| "restoring"
+	/** [[Claude Code sub-agent tabs]] §4: a sub-agent tab takes no messages. */
+	| "read-only";
 
 /**
  * What activating a control would DO.
@@ -48,6 +50,8 @@ export interface A2uiTabDispatchInput {
 	isQueued: boolean;
 	/** Session history is being restored/loaded. */
 	isRestoringSession: boolean;
+	/** Sub-agent tabs §4: a read-only tab. */
+	readOnly?: boolean;
 }
 
 export function deriveA2uiTabDispatch(
@@ -55,6 +59,7 @@ export function deriveA2uiTabDispatch(
 ): A2uiTabDispatchMode {
 	// A live turn anywhere in the tab blocks activation (actions never queue
 	// behind a running turn — they disable in place with a reason).
+	if (input.readOnly === true) return { kind: "refuse", reason: "read-only" };
 	if (input.isSending) return { kind: "refuse", reason: "sending" };
 	// Queue-of-one: the slot holds exactly one message, whoever asked first.
 	// This outranks reconnect — a held message must not be displaced.

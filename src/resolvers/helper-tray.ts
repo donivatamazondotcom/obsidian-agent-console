@@ -81,6 +81,10 @@ export type HelperRowState =
 	/** I434: a stop reason Agent Console doesn't name. */
 	| "ended"
 	| "no_turn"
+	/** [[Claude Code Helpers]] §5: the agent reported no current state. */
+	| "unknown"
+	/** §5: the last end was `idle` with no stop reason. */
+	| "idle"
 	/** b3 delta-3: a saved helper of this chat that no process for it runs. */
 	| "not_running";
 
@@ -101,6 +105,8 @@ export interface HelperRowView {
 	canStop: boolean;
 	/** Review shows while a request from the helper is held in a manager. */
 	canReview: boolean;
+	/** [[Claude Code Helpers]] §5: the title opens a tab (false: plain text). */
+	openable?: boolean;
 	/** b3 delta-3: Clear shows on a "Not running here" row only. */
 	canClear?: boolean;
 	/** Latest activity, reported status, nested parent; one per line. */
@@ -139,15 +145,18 @@ export function deriveHelperRow(
 	// engine-only interaction is due, it reads Working).
 	const working = record.currentTurnId !== null || record.openInteractions > 0;
 	let state: HelperRowState;
+	// §5 precedence: approval, working, unknown, then the ended states.
 	if (waiting) state = "approval";
 	else if (working) state = "working";
+	else if (record.observedUnknown) state = "unknown";
+	else if (record.lastTurnEnd && record.endedIdle) state = "idle";
 	else if (record.lastTurnEnd) state = endState(record.lastTurnEnd.stopKind);
 	else state = "no_turn";
 
 	let since: number | null;
 	if (state === "approval" || state === "working") {
 		since = record.turnStartedAt ?? record.lastTurnEnd?.at ?? record.linkedAt;
-	} else if (state === "no_turn") {
+	} else if (state === "no_turn" || (state === "unknown" && !record.lastTurnEnd)) {
 		since = record.linkedAt;
 	} else {
 		since = record.lastTurnEnd?.at ?? null;
@@ -155,6 +164,9 @@ export function deriveHelperRow(
 
 	const lines: string[] = [];
 	if (record.lastActivity?.trim()) lines.push(record.lastActivity.trim());
+	if (record.role?.trim()) {
+		lines.push(t("chat.helperSessions.role", { role: record.role.trim() }));
+	}
 	if (record.reportedStatus?.trim()) {
 		lines.push(t("chat.helperSessions.reportedStatus", { status: record.reportedStatus.trim() }));
 	}
@@ -177,8 +189,9 @@ export function deriveHelperRow(
 		state,
 		since,
 		elapsedMs: since === null ? 0 : Math.max(0, now - since),
-		canStop: state === "approval" || state === "working",
+		canStop: record.stoppable !== false && (state === "approval" || state === "working"),
 		canReview: record.pending,
+		openable: record.openable !== false,
 		tooltip: lines.length > 0 ? lines.join("\n") : null,
 	};
 }

@@ -250,6 +250,13 @@ export interface InputAreaProps {
 	isRestoringSession: boolean;
 	/** A first-run card is visible: typing stays, sending doesn't (design C § 6). */
 	setupNeeded?: boolean;
+	/**
+	 * [[Claude Code sub-agent tabs]] §4: a sub-agent tab. The textarea is
+	 * disabled with this hint as its placeholder; `readOnlyStop` sets the
+	 * square Stop while the sub-agent works.
+	 */
+	readOnlyHint?: string | null;
+	readOnlyStop?: "active" | "disabled" | "none";
 	/** Display name of the active agent */
 	agentLabel: string;
 	/** Available slash commands */
@@ -407,6 +414,8 @@ export function InputArea({
 	sessionGone = false,
 	isRestoringSession,
 	setupNeeded = false,
+	readOnlyHint = null,
+	readOnlyStop = "none",
 	agentLabel,
 	availableCommands,
 	restoredMessage,
@@ -689,6 +698,14 @@ export function InputArea({
 	 * Images are embedded as Base64 if agent supports it, otherwise sent as resource_link.
 	 * Non-image files are sent as resource_link.
 	 */
+	const handlePasteGuarded = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+		// Sub-agent tabs §4: nothing pastes into a tab that takes no messages.
+		if (readOnly) {
+			e.preventDefault();
+			return;
+		}
+		void handlePaste(e);
+	};
 	const handlePaste = useCallback(
 		async (e: React.ClipboardEvent) => {
 			const items = e.clipboardData?.items;
@@ -1399,14 +1416,18 @@ export function InputArea({
 
 	// Button disabled state — single source of truth (deriveSendAffordance).
 	// Files-attached counts as content; idle/connecting are sendable (I40/I41).
-	const { buttonDisabled: isButtonDisabled } = deriveSendAffordance({
+	const readOnly = readOnlyHint !== null;
+	const { buttonDisabled: sendDisabled } = deriveSendAffordance({
 		lazyState,
 		isSending,
 		isQueued,
 		hasContent: inputValue.trim() !== "" || attachedFiles.length > 0,
 		isRestoringSession,
 		setupNeeded,
+		readOnly,
 	});
+	// Sub-agent tabs §4: a sub-agent that can't be stopped shows its Stop disabled.
+	const isButtonDisabled = sendDisabled || (readOnly && isSending && readOnlyStop !== "active");
 
 	/**
 	 * The send key's action, shared by Enter, the send button and Paste and
@@ -1429,6 +1450,7 @@ export function InputArea({
 							hasContent,
 							isRestoringSession,
 							setupNeeded,
+							readOnly,
 						}).buttonDisabled;
 			const action = decideComposerEnterAction({
 				isStreaming,
@@ -2027,7 +2049,13 @@ export function InputArea({
 				onDragOver={handleDragOver}
 				onDragEnter={handleDragEnter}
 				onDragLeave={handleDragLeave}
-				onDrop={(e) => void handleDrop(e)}
+				onDrop={(e) => {
+					if (readOnly) {
+						e.preventDefault();
+						return;
+					}
+					void handleDrop(e);
+				}}
 			>
 				{/* Queued banner (#82). Not shown during a steer (#81): the
 				    steer window is instant, so the transient "stopping…" banner
@@ -2142,8 +2170,9 @@ export function InputArea({
 						onKeyUp={handleKeyUp}
 						onFocus={clearEnterPress}
 						onBlur={clearEnterPress}
-						onPaste={(e) => void handlePaste(e)}
-						placeholder={placeholder}
+						onPaste={handlePasteGuarded}
+						placeholder={readOnlyHint ?? placeholder}
+						disabled={readOnly}
 						className="agent-client-chat-input-textarea"
 						rows={1}
 						spellCheck={obsidianSpellcheck}

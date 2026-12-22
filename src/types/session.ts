@@ -574,6 +574,11 @@ export interface ToolCallUpdate extends SessionUpdateBase {
 	requestedAt?: number;
 	/** When the permission was answered (epoch ms). Cancel paths set none. */
 	answeredAt?: number;
+	/**
+	 * [[Claude Code Helpers]] §3: a mirrored child's update names its asker,
+	 * so a row first created by an update is marked too.
+	 */
+	askedBy?: string;
 }
 
 /**
@@ -656,7 +661,7 @@ export type EngineTurnEndCause = "turn_end" | "stop" | "superseded" | "teardown"
  */
 export interface EngineTurnEffectUpdate extends SessionUpdateBase {
 	type: "engine_turn_effect";
-	effect: "start" | "end" | "settle";
+	effect: "start" | "end" | "settle" | "anchor";
 	turnId: string;
 	/** On `end`. */
 	cause?: EngineTurnEndCause;
@@ -668,6 +673,55 @@ export interface EngineTurnEffectUpdate extends SessionUpdateBase {
 	startedAt?: number;
 	/** b3, with `startedAt`: the replayed prompt's message ID (no anchor). */
 	promptId?: string;
+	/** Sub-agent tabs §4, on a `start`: no anchor row yet. */
+	noAnchor?: boolean;
+	/** Sub-agent tabs §4, on an `end`: not observed (no stamp). */
+	unobserved?: boolean;
+	/** Sub-agent tabs §4, on an `anchor`: write the note first, at this time. */
+	noteSentAt?: number;
+}
+
+/**
+ * Sub-agent tabs §2: a mirror tab's history passed a bound before it was
+ * opened; the row goes above the replay.
+ */
+export interface HistoryDroppedUpdate extends SessionUpdateBase {
+	type: "history_dropped";
+	count: number;
+}
+
+/**
+ * [[Claude Code Helpers]] §4: an ACP `session_message` or
+ * `session_message_chunk` on the tab's session, one message row keyed by
+ * `messageId`. The handler decides the direction and the peer at the
+ * `acp/` edge; fields the frame didn't carry are absent.
+ */
+export interface SessionMessageUpdate extends SessionUpdateBase {
+	type: "session_message";
+	messageId: string;
+	/** Set when the frame named a sender or a recipient. */
+	direction?: "from" | "to" | "other";
+	/** The other session: the sender of a "from" row, the recipient of a "to" row. */
+	peerSessionId?: string | null;
+	/** The joined text of a `session_message` that carried content (replaces). */
+	text?: string;
+	/** A chunk's text (appends). */
+	appendText?: string;
+	/** Sub-agent tabs §4: the row anchors a mirror tab's turn. */
+	promptsTurn?: boolean;
+	/** Sub-agent tabs §4: the anchor's start time (its stamp's duration). */
+	sentAt?: number;
+}
+
+/**
+ * [[Claude Code Helpers]] §3: the listed children's open calls in this
+ * transcript end. `endedBy` decides their label ("Stopped" or "Open at
+ * turn end"). Applied before the queue, never wiped by a Stop.
+ */
+export interface HelperCallsEndedUpdate extends SessionUpdateBase {
+	type: "helper_calls_ended";
+	childIds: string[];
+	endedBy: "stopped" | "open";
 }
 
 /** A `_kiro/session/notify` for the tab's session (§4). */
@@ -866,7 +920,10 @@ export type SessionUpdate =
 	| HelperSpawnNoteUpdate
 	| HelperNoReplyUpdate
 	| SessionWorkingHereUpdate
-	| SessionWorkingEndedUpdate;
+	| SessionWorkingEndedUpdate
+	| SessionMessageUpdate
+	| HelperCallsEndedUpdate
+	| HistoryDroppedUpdate;
 
 /**
  * Session metadata from session/list response.
@@ -1055,6 +1112,12 @@ export interface SavedSessionInfo {
 	 * record to another session.
 	 */
 	helperOf?: string;
+	/**
+	 * [[Claude Code sub-agent tabs]] §5: the record is a sub-agent's (an ACP
+	 * child of this parent session). It opens read-only and never acquires a
+	 * session; unlike `helperOf`, nothing wakes, marks stale or lists it.
+	 */
+	subagentOf?: string;
 	/**
 	 * b3: raised by one at every link and every release of the helper's tab;
 	 * values never repeat. With `helperSynced`, says whether the record has
@@ -1397,6 +1460,21 @@ export interface HelperRowFacts {
 	 * a joined chat's or the helper's own tab.
 	 */
 	heldByOwner: boolean;
+	/**
+	 * [[Claude Code Helpers]] §5: a helper tab can be opened for it. Omitted
+	 * means true (every helper the registry lists has a transcript trait).
+	 */
+	openable?: boolean;
+	/** §5: Stop can cancel it (`canCancel`). Omitted means true. */
+	stoppable?: boolean;
+	/** §2: the agent type, a tooltip line. */
+	role?: string | null;
+	/** §5: the agent reported no current state ("State unknown"). */
+	observedUnknown?: boolean;
+	/** §5: the last end was `idle` with no stop reason ("Idle"). */
+	endedIdle?: boolean;
+	/** Sub-agent tabs §4 Banner: the child works in the parent's folder. Omitted means true. */
+	sameFolder?: boolean;
 }
 
 /** Where a helper's held request is, read from the parent client (b3 §12 Review). */

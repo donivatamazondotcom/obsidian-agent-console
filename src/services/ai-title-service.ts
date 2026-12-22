@@ -151,6 +151,8 @@ export type AiTitleResult =
 	| { kind: "superseded" }
 	/** The tab runs on another tab's process ([[Agent-Spawned Sessions]] §2). */
 	| { kind: "helper-tab" }
+	/** A read-only sub-agent tab ([[Claude Code sub-agent tabs]] §4). */
+	| { kind: "subagent-tab" }
 	| { kind: "failed"; error: unknown };
 
 /**

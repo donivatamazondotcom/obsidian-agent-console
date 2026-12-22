@@ -37,6 +37,11 @@ const SCANNED_FILES = [
 	"src/resolvers/helper-tab.ts",
 	"src/ui/helper-link-ports.ts",
 	"src/resolvers/notify-row.ts",
+	// [[Claude Code Helpers]] U26: the mirror host is shared code too.
+	"src/acp/child-history.ts",
+	"src/resolvers/read-only-tab.ts",
+	// runLiveHelperOpen moved here (sub-agent tabs §6).
+	"src/ui/helper-open.ts",
 ];
 
 /** Named functions scanned inside files that are not scanned whole. */
@@ -50,7 +55,7 @@ const SCANNED_FUNCTIONS: Record<string, readonly string[]> = {
 		"loadAttachedHelper",
 		"getHelperRows",
 	],
-	"src/ui/ChatView.tsx": ["handleHelperLinked", "openHelperTab", "runLiveHelperOpen", "planHelperLink"],
+	"src/ui/ChatView.tsx": ["handleHelperLinked", "runHelperLinked", "openHelperTab", "planHelperLink"],
 };
 
 /**
@@ -83,6 +88,8 @@ const AGENT_KEYS = new Set([
 ]);
 const AGENT_ID_NAMES = new Set(["agentId", "currentAgentId"]);
 const LOGGER_METHODS = new Set(["log", "debug", "info", "warn", "error"]);
+/** Type wrappers whose argument is still a session ({@link isTrackedSessionType}). */
+const WRAPPER_ALIASES = new Set(["Readonly", "Partial", "Required", "Pick", "Omit"]);
 
 interface Finding {
 	file: string;
@@ -130,7 +137,11 @@ function isTrackedSessionType(t: ts.Type): boolean {
 	if (t.aliasSymbol?.getName() === "TrackedSession" || t.getSymbol()?.getName() === "TrackedSession") {
 		return true;
 	}
-	// Readonly<TrackedSession>, Partial<…>, Pick<…>: a wrapped alias.
+	// Readonly<TrackedSession>, Partial<…>, Pick<…>: a wrapped alias. Only
+	// these wrappers: a `Record<string, TrackedSession>` is a map, and its
+	// `source` property is not a session's.
+	const wrapper = t.aliasSymbol?.getName();
+	if (!wrapper || !WRAPPER_ALIASES.has(wrapper)) return false;
 	return (t.aliasTypeArguments ?? []).some(isTrackedSessionType);
 }
 
@@ -298,8 +309,12 @@ describe("repo check: the scanner detects each kind (red probe of the guard)", (
 				if (s["source"] === "acp") return 5;
 				const r: Readonly<TrackedSession> = s;
 				if (r.source) return 6;
+				for (const { source: src } of [s]) void src;
+				const m: Record<string, TrackedSession> = {};
+				void m.source;
 				return [k, pass];
 			}
+			param({ source }: TrackedSession) { return source; }
 			adapter() { return this.isKiroV3(); }
 		}
 		const useCallback = <T,>(f: T) => f;
@@ -319,6 +334,8 @@ describe("repo check: the scanner detects each kind (red probe of the guard)", (
 			"shared:source",
 			"shared:source",
 			"shared:source",
+			"shared:source",
+			"param:source",
 			"viaCallback:kiroEngine",
 		]);
 		expect(f.some((x) => x.fn === "adapter")).toBe(false);

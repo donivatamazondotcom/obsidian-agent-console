@@ -20,6 +20,8 @@ describe("initialize message cap (T1, T1b)", () => {
 			JSON.stringify({
 				fs: { readTextFile: false, writeTextFile: false },
 				terminal: true,
+				// [[Claude Code Helpers]] U11: every agent declares ACP child sessions.
+				subagents: {},
 				_meta: { a2ui: 1, kiro: { hooks: { enabled: true, v2: true }, openExternalUrl: true } },
 			}),
 		);

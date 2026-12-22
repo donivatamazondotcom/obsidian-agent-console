@@ -440,6 +440,45 @@ export class SessionStore {
 	}
 
 	/**
+	 * [[Claude Code sub-agent tabs]] §2 The record at open: a sub-agent tab's
+	 * record, written in the same step as the attach, so the tab is known to
+	 * be read-only before its first save. Creates one with no messages,
+	 * `subagentOf` and the tab label as title (`createdAt === updatedAt`), or
+	 * sets a missing `subagentOf`, keeping the title and recency.
+	 */
+	recordSubagentOpen(params: {
+		sessionId: string;
+		parentSessionId: string;
+		agentId: string;
+		cwd: string;
+		title: string;
+		now?: string;
+	}): Promise<string | null> {
+		return this.enqueue(async () => {
+			if (!params.sessionId || !params.agentId) return null;
+			const existing = this.find({ sessionId: params.sessionId });
+			if (existing) {
+				if (existing.subagentOf) return existing.recordId;
+				await this.port.saveSession({ ...existing, subagentOf: params.parentSessionId });
+				return existing.recordId;
+			}
+			const now = params.now ?? new Date().toISOString();
+			const recordId = newRecordId();
+			await this.port.saveSession({
+				recordId,
+				sessionId: params.sessionId,
+				agentId: params.agentId,
+				cwd: params.cwd,
+				title: params.title,
+				createdAt: now,
+				updatedAt: now,
+				subagentOf: params.parentSessionId,
+			});
+			return recordId;
+		});
+	}
+
+	/**
 	 * b3 delta-3: a link that attached a tab in place (no `recordHelperLink`
 	 * write): raise `helperLinks` and set `helperOf` when it is missing.
 	 * Keeps recency. Writes nothing when no record holds the session.

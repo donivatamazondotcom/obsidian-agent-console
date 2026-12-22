@@ -85,6 +85,7 @@ const DISABLED_COPY_KEYS: Record<
 	permission: "chat.a2ui.disabledPermission",
 	queued: "chat.a2ui.disabledQueued",
 	restoring: "chat.a2ui.disabledRestoring",
+	"read-only": "chat.a2ui.disabledReadOnly",
 	pending: "chat.a2ui.disabledPending",
 	answered: "chat.a2ui.disabledAnswered",
 	superseded: "chat.a2ui.disabledSuperseded",

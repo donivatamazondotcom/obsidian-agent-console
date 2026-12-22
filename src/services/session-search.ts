@@ -74,7 +74,12 @@ function extractBlockText(
 		case "system_note":
 			return block.text;
 		case "session_notification":
-			return `${block.senderLabel} ${block.text}`;
+			// [[Claude Code Helpers]] §4: indexed with its header.
+			return block.direction === "to"
+				? `Message to ${block.senderLabel} ${block.text}`
+				: block.direction === "other"
+					? `Message from another session ${block.text}`
+					: `${block.senderLabel} ${block.text}`;
 		case "tool_call": {
 			if (!opts.includeToolCalls) return "";
 			const parts: string[] = [];

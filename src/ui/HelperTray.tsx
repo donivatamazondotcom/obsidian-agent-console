@@ -63,7 +63,15 @@ export interface HelperTrayProps {
 }
 
 /** The tab-strip state each row state borrows its icon and class from. */
-const ICON_STATE: Record<Exclude<HelperRowState, "not_running">, TabState> = {
+/** Row states with their own static, muted icon and class (no tab-strip state). */
+const OWN_ICON: Partial<Record<HelperRowState, { name: string; className: string }>> = {
+	not_running: { name: "circle-off", className: "agent-client-helper-tray-not-running" },
+	// [[Claude Code Helpers]] §5: static, not the spinning `connecting` icon.
+	unknown: { name: "circle-dashed", className: "agent-client-helper-tray-unknown" },
+	idle: { name: "circle-dashed", className: "agent-client-helper-tray-idle" },
+};
+
+const ICON_STATE: Record<Exclude<HelperRowState, "not_running" | "unknown" | "idle">, TabState> = {
 	approval: "permission",
 	working: "busy",
 	done: "doneUnseen",
@@ -102,6 +110,10 @@ function stateWord(state: HelperRowState): string {
 			return t("chat.helperTray.state.no_turn");
 		case "not_running":
 			return t("chat.helperTray.state.not_running");
+		case "unknown":
+			return t("chat.helperTray.state.unknown");
+		case "idle":
+			return t("chat.helperTray.state.idle");
 	}
 }
 
@@ -315,26 +327,33 @@ function HelperTrayRow({
 	}, [row.tooltip]);
 	// b3 delta-3: a "Not running here" row has its own muted icon and no time.
 	const notRunning = row.state === "not_running";
-	const iconState = notRunning ? null : ICON_STATE[row.state as Exclude<HelperRowState, "not_running">];
+	const own = OWN_ICON[row.state];
+	const iconState = own
+		? null
+		: ICON_STATE[row.state as Exclude<HelperRowState, "not_running" | "unknown" | "idle">];
 	return (
 		<div ref={rowRef} className="agent-client-helper-tray-row">
 			<LucideIcon
-				name={iconState ? stateIcon(iconState) : "circle-off"}
+				name={iconState ? stateIcon(iconState) : (own?.name ?? "circle-off")}
 				className={
 					iconState
 						? stateIconClass(iconState)
-						: "agent-client-tab-state-icon agent-client-helper-tray-not-running"
+						: `agent-client-tab-state-icon ${own?.className ?? ""}`
 				}
 				decorative
 			/>
-			<button
-				type="button"
-				className="agent-client-helper-tray-title"
-				data-helper-id={row.sessionId}
-				onClick={() => onOpenHelper(row.sessionId)}
-			>
-				{row.title}
-			</button>
+			{row.openable === false ? (
+				<span className="agent-client-helper-tray-title-text">{row.title}</span>
+			) : (
+				<button
+					type="button"
+					className="agent-client-helper-tray-title"
+					data-helper-id={row.sessionId}
+					onClick={() => onOpenHelper(row.sessionId)}
+				>
+					{row.title}
+				</button>
+			)}
 			<span className="agent-client-helper-tray-sep" aria-hidden="true">
 				·
 			</span>

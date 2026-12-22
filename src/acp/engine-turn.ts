@@ -58,13 +58,35 @@ export type EngineTurnInput =
 	| { kind: "load_start" }
 	| { kind: "load_settle" }
 	| { kind: "turn_start"; turnId: string }
-	| { kind: "turn_end"; turnId: string; stopKind?: EngineStopKind }
+	| {
+			kind: "turn_end";
+			turnId: string;
+			stopKind?: EngineStopKind;
+			/**
+			 * [[Claude Code sub-agent tabs]] §4: the end wasn't observed (idle
+			 * with no stop reason, unknown): the UI ends with no stamp.
+			 */
+			unobserved?: boolean;
+	  }
 	/**
 	 * b3 §2 step 5: a helper tab's load ended while the engine's turn is
 	 * open. Starts the synthetic turn for it, clocked from its `turn_start`
 	 * and, when the replay ended inside it, with its prompt's message ID.
 	 */
-	| { kind: "adopt_open"; turnId: string; startedAt: number; promptId?: string }
+	| {
+			kind: "adopt_open";
+			turnId: string;
+			startedAt: number;
+			promptId?: string;
+			/** Sub-agent tabs §4: start with no anchor row yet (a mirror tab). */
+			noAnchor?: boolean;
+	  }
+	/**
+	 * Sub-agent tabs §4: the live turn's prompt arrived late. `promptId`
+	 * names a row already written; `noteSentAt` asks the tab to write the
+	 * "Sub-agent started a turn" note first.
+	 */
+	| { kind: "anchor"; turnId: string; promptId?: string; noteSentAt?: number }
 	| { kind: "stop" }
 	/** Process exit, connection close, detach, retire or restore. */
 	| { kind: "teardown"; cause: TeardownCause };
@@ -74,8 +96,9 @@ export type EngineTurnEffect =
 			kind: "start";
 			turnId: string;
 			/** On a start from `adopt_open`: no anchor when `promptId` is set. */
-			adopt?: { startedAt: number; promptId?: string };
+			adopt?: { startedAt: number; promptId?: string; noAnchor?: boolean };
 	  }
+	| { kind: "anchor"; turnId: string; promptId?: string; noteSentAt?: number }
 	| {
 			kind: "end";
 			turnId: string;
@@ -84,6 +107,8 @@ export type EngineTurnEffect =
 			stopKind?: EngineStopKind;
 			/** On `cause: "teardown"`. */
 			teardownCause?: TeardownCause;
+			/** Sub-agent tabs §4: an unobserved end (no stamp). */
+			unobserved?: boolean;
 	  }
 	| { kind: "settle"; turnId: string };
 
@@ -100,7 +125,7 @@ function without(list: readonly string[], id: string): string[] {
 function closeLive(
 	live: NonNullable<EngineTurnState["live"]>,
 	cause: EngineTurnEndCause,
-	detail: { stopKind?: EngineStopKind; teardownCause?: TeardownCause } = {},
+	detail: { stopKind?: EngineStopKind; teardownCause?: TeardownCause; unobserved?: boolean } = {},
 ): EngineTurnEffect[] {
 	const out: EngineTurnEffect[] = [];
 	if (!live.uiEnded) {
@@ -172,11 +197,10 @@ export function reduceEngineTurn(
 			if (state.live?.turnId === input.turnId) {
 				return {
 					state: { ...state, open, live: null },
-					effects: closeLive(
-						state.live,
-						"turn_end",
-						input.stopKind ? { stopKind: input.stopKind } : {},
-					),
+					effects: closeLive(state.live, "turn_end", {
+						...(input.stopKind ? { stopKind: input.stopKind } : {}),
+						...(input.unobserved ? { unobserved: true } : {}),
+					}),
 				};
 			}
 			return { state: { ...state, open }, effects: [] };
@@ -192,12 +216,29 @@ export function reduceEngineTurn(
 			const adopt = {
 				startedAt: input.startedAt,
 				...(input.promptId ? { promptId: input.promptId } : {}),
+				...(input.noAnchor && !input.promptId ? { noAnchor: true } : {}),
 			};
 			return {
 				state: r.state,
 				effects: r.effects.map((e) =>
 					e.kind === "start" && e.turnId === input.turnId ? { ...e, adopt } : e,
 				),
+			};
+		}
+		case "anchor": {
+			if (!state.live || state.live.uiEnded || state.live.turnId !== input.turnId) {
+				return { state, effects: [] };
+			}
+			return {
+				state,
+				effects: [
+					{
+						kind: "anchor",
+						turnId: input.turnId,
+						...(input.promptId ? { promptId: input.promptId } : {}),
+						...(input.noteSentAt !== undefined ? { noteSentAt: input.noteSentAt } : {}),
+					},
+				],
 			};
 		}
 		case "stop": {

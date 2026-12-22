@@ -1039,6 +1039,8 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.helperTray.state.refused": "거부됨",
 	"chat.helperTray.state.ended": "종료됨",
 	"chat.helperTray.state.no_turn": "아직 턴 없음",
+	"chat.helperTray.state.unknown": "상태 알 수 없음",
+	"chat.helperTray.state.idle": "유휴",
 	"chat.helperTray.state.not_running": "여기서 실행 중 아님",
 	"chat.helperTray.notRunningTooltip": "이 채팅의 Kiro 프로세스는 이 도우미를 실행하지 않습니다. 열어서 무엇을 했는지 확인하세요.",
 	"chat.helperTray.clear": "지우기",

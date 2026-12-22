@@ -22,6 +22,11 @@ export interface PrepareForkArgs {
 	applyInitFailure: (error: unknown) => void;
 	/** Capabilities last seen on this tab, used before any initialize. */
 	knownCapabilities: AgentCapabilities | null | undefined;
+	/**
+	 * [[Claude Code sub-agent tabs]] §5: the source record is a sub-agent's
+	 * (`subagentOf`). The agent can't fork it, so the fork is a local branch.
+	 */
+	sourceIsSubagent?: boolean;
 }
 
 /** Resolves to whether the agent forks server-side; throws if it can't start. */
@@ -40,5 +45,6 @@ export async function prepareForkAcquisition(
 	}
 	const caps =
 		args.client.getInitializeResult()?.capabilities ?? args.knownCapabilities;
+	if (args.sourceIsSubagent === true) return { serverForks: false };
 	return { serverForks: caps?.forks ?? false };
 }

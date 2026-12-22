@@ -24,6 +24,7 @@ import {
 	type InitialSessionTools,
 } from "./kiro-v3";
 import { Platform } from "obsidian";
+import { promises as fsPromises } from "fs";
 
 import type {
 	InitializeResult,
@@ -288,6 +289,13 @@ export type AttachChange =
 			 * it, so a rejoin in the same turn writes no second row.
 			 */
 			turnId: string | null;
+			/**
+			 * [[Claude Code sub-agent tabs]] §2: the tab shows a mirror helper
+			 * (its transcript comes from the parent's kept history).
+			 */
+			mirror?: boolean;
+			/** Sub-agent tabs §4: the helper takes no prompts (`acceptsPrompts: false`). */
+			readOnly?: boolean;
 	  }
 	| {
 			attached: false;
@@ -409,6 +417,19 @@ export class AcpClient {
 	 * the queue; `load` (an on-demand open) sends `session/load`.
 	 */
 	private attachMode: "adopt" | "load" = "adopt";
+	/** Sub-agent tabs §2: this `load` attach shows a mirror helper (recorded at attach). */
+	private attachedMirror = false;
+	/** Code review r2 N1: the panel decided this mirror open saves (`fresh`). */
+	private mirrorOpenSaves = false;
+
+	/** Code review r2 N1: set by the panel's continuation decision, before the load. */
+	setMirrorOpenSaves(saves: boolean): void {
+		this.mirrorOpenSaves = saves;
+	}
+	/** Sub-agent tabs §4 Banner: the `cwd` this client sent for its session. */
+	private sentSessionCwd: string | null = null;
+	/** Sub-agent tabs §4 Banner: realpath results, per path, for the connection. */
+	private realpathCache = new Map<string, Promise<string>>();
 	/** b3 §1 Terminals: this client's own manager, when a helper's is lent. */
 	private ownTerminalManager: TerminalManager;
 	/** b3 §12: tray listeners for pending changes in attached helpers' managers. */
@@ -471,6 +492,9 @@ export class AcpClient {
 				pendingFor: (id) => this.helperPending(id),
 			}),
 		);
+		// [[Claude Code sub-agent tabs]] §4 Banner: this client owns the
+		// registry, so it compares a child's folder with the one it sent.
+		this.handler.setSameFolderResolver((_childId, cwd) => this.resolveSameFolder(cwd));
 	}
 
 	/**
@@ -1434,6 +1458,9 @@ export class AcpClient {
 		this.attachedAsHelperAtAttach = isLinked(parent.handler.getHelperRegistry(), helperId);
 		// § Reading traits: one snapshot, kept until the attach ends.
 		this.attachedTraits = parent.handler.getHelperTraits(helperId);
+		// Sub-agent tabs §2: a `load` attach of a mirror helper replays the
+		// parent's kept history instead of `session/load`.
+		this.attachedMirror = mode === "load" && this.attachedTraits?.transcript === "mirror";
 		this.attachedParentSessionId = parent.getSessionId();
 		this.attachedTurnId = parent.handler.getHelperRegistry().sessions[helperId]?.currentTurnId ?? null;
 		this.attachEpoch++;
@@ -1444,6 +1471,8 @@ export class AcpClient {
 			stoppedHelpers,
 			parentSessionId: parent.getSessionId(),
 			turnId: this.attachedTurnId,
+			...(this.attachedMirror ? { mirror: true } : {}),
+			...(this.attachedTraits?.acceptsPrompts === false ? { readOnly: true } : {}),
 		});
 	}
 
@@ -1460,6 +1489,9 @@ export class AcpClient {
 		};
 		this.attachedAsHelperAtAttach = false;
 		this.attachedTraits = null;
+		this.attachedMirror = false;
+		this.mirrorOpenSaves = false;
+		this.handler.setMirror(null);
 		this.attachedParentSessionId = null;
 		this.attachedTurnId = null;
 		return facts;
@@ -1782,6 +1814,14 @@ export class AcpClient {
 					heldByOwner: this.helperHeldHere(id),
 					startedBy,
 					tabless: this.handler.isTabless(id),
+					// [[Claude Code Helpers]] §5: every linked helper has a
+					// transcript trait, so its tab can be opened.
+					openable: s.transcript !== undefined,
+					stoppable: s.canCancel !== false,
+					role: s.role?.trim() ? s.role : null,
+					observedUnknown: s.observed === "unknown",
+					endedIdle: s.lastTurnEnd?.reason === "idle",
+					sameFolder: s.sameFolder !== false,
 				};
 			})
 			.sort((a, b) => (a.linkedAt ?? 0) - (b.linkedAt ?? 0));
@@ -1990,7 +2030,7 @@ export class AcpClient {
 				options?.systemPrompt,
 				(extra) =>
 					connection.agent.request(acp.methods.agent.session.new, {
-						cwd: this.toSessionCwd(workingDirectory),
+						cwd: (this.sentSessionCwd = this.toSessionCwd(workingDirectory)),
 						mcpServers: [],
 						// Kiro V3 selects the agent (and model/effort) per session.
 						...kiroV3SessionMeta(
@@ -2164,6 +2204,9 @@ export class AcpClient {
 		// session's work, so the requests shown under it are answered
 		// `cancelled` (their rows are dropped while it retires).
 		this.permissionManager.cancelShownUnder(sessionId);
+		// [[Claude Code Helpers]] §2 Close: the agent forgot its children, and
+		// §3 their open calls end.
+		this.handler.discardMirrorChildren(sessionId, { endCalls: true });
 		// §3: a session change on a live process ends its synthetic turn.
 		this.handler.reportTeardown(sessionId, "ended-by-plugin");
 		if (this.currentSessionId === sessionId) {
@@ -2354,6 +2397,15 @@ export class AcpClient {
 	 * Cancel the current operation in a session.
 	 */
 	async cancel(sessionId: string): Promise<void> {
+		// [[Claude Code sub-agent tabs]] §4 Stop: a mirror tab stops its
+		// helper through the parent, as the tray's Stop does, when it can.
+		const parent = this.attachedTo;
+		if (parent && this.attachedMirror && sessionId === this.attachedHelperId) {
+			if (parent.handler.getHelperTraits(sessionId)?.canCancel === true) {
+				await parent.cancelHelper(sessionId);
+			}
+			return;
+		}
 		// §3: Stop ends a synthetic turn's UI at once; its settle waits for
 		// the engine's `cancelled` turn_end.
 		this.handler.reportStop(sessionId);
@@ -3015,6 +3067,9 @@ export class AcpClient {
 			this.logger.log(`Loading session: ${sessionId}...`);
 
 			let replayedConversationUpdates = 0;
+			// [[Claude Code Helpers]] §2 Load and resume: the client discards
+			// the state it holds for the session's children first.
+			this.handler.discardMirrorChildren(sessionId);
 			// Count the replay while the request is in flight: agents send the
 			// conversation before the response (I264).
 			const replayGeneration = this.handler.beginReplayCount(sessionId);
@@ -3024,7 +3079,7 @@ export class AcpClient {
 				(extra) =>
 					connection.agent.request(acp.methods.agent.session.load, {
 						sessionId,
-						cwd: this.toSessionCwd(cwd),
+						cwd: (this.sentSessionCwd = this.toSessionCwd(cwd)),
 						mcpServers: [],
 						...extra,
 					}),
@@ -3049,6 +3104,8 @@ export class AcpClient {
 			}
 			return result;
 		} catch (error) {
+			// §2 Failure: the children the load linked go again.
+			this.handler.discardMirrorChildren(sessionId);
 			this.logger.error("Load Session Error:", error);
 			throw error;
 		}
@@ -3069,6 +3126,7 @@ export class AcpClient {
 	): Promise<SessionResult> {
 		const connection = parent.conn();
 		if (!connection) throw new Error("The helper's parent process isn't running");
+		if (this.attachedMirror) return this.loadMirrorHelper(parent, helperId);
 		this.currentSessionId = helperId;
 		this.handler.clearRetiring(); // a session starts here; nothing retires (§1)
 		this.lendTerminals(parent, helperId);
@@ -3113,6 +3171,129 @@ export class AcpClient {
 	}
 
 	/**
+	 * [[Claude Code sub-agent tabs]] §2 The attach: a mirror helper's tab
+	 * sends no request. In one synchronous step it binds the session, adds
+	 * the route and replays the parent's kept history, so no live item is
+	 * lost or shown twice. Fails (and detaches, as a release does) when the
+	 * child is no longer linked.
+	 */
+	private loadMirrorHelper(parent: AcpClient, helperId: string): SessionResult {
+		const history = parent.handler.takeChildHistory(helperId);
+		if (!history) {
+			this.releaseView();
+			throw new AttachedSessionError("loadSession");
+		}
+		this.currentSessionId = helperId;
+		this.handler.clearRetiring();
+		// Sub-agent tabs §6: the child's own parent (a child of a child names
+		// its parent child, not the root tab).
+		this.handler.setMirror(
+			parent.handler.getHelperRegistry().sessions[helperId]?.parentSessionId ??
+				parent.getSessionId() ??
+				"",
+		);
+		this.handler.setOpenTurnSource(() => {
+			const s = parent.handler.getHelperRegistry().sessions[helperId];
+			if (!s?.currentTurnId) return null;
+			return { turnId: s.currentTurnId, startedAt: s.turnStartedAt ?? Date.now() };
+		});
+		const replayGeneration = this.handler.beginReplayCount(helperId);
+		parent.handler.addRoute(helperId, this.handler);
+		let replayedConversationUpdates = 0;
+		try {
+			if (history.dropped > 0) this.handler.emitHistoryDropped(helperId, history.dropped);
+			const now = Date.now();
+			for (const update of history.items) {
+				this.handler.routedMirrorItem(
+					{ sessionId: helperId, update } as unknown as acp.SessionNotification,
+					now,
+				);
+			}
+		} catch (error) {
+			// Spec delta r3 L3: a failed replay closes its load window and
+			// unwinds as loadAttachedHelper's catch does; no baseline is kept.
+			this.handler.endReplayCount(helperId, replayGeneration);
+			parent.handler.removeRoute(helperId, this.handler);
+			this.handler.setOpenTurnSource(null);
+			this.logger.error("Helper replay error:", error);
+			throw error;
+		}
+		replayedConversationUpdates = this.handler.endReplayCount(helperId, replayGeneration);
+		// Code review r2 N1: this tab saves what it took, so the take is the
+		// baseline a later reopen's trimmed check compares against. Recorded
+		// once the replay rendered.
+		if (this.mirrorOpenSaves) parent.handler.noteMirrorSavedTake(helperId, history.dropped);
+		const openTurnPromptId = this.handler.takeOpenTurnPromptId(helperId);
+		return {
+			sessionId: helperId,
+			replayedConversationUpdates,
+			...(openTurnPromptId ? { openTurnPromptId } : {}),
+		};
+	}
+
+	/** Sub-agent tabs §2: the attached mirror helper's history facts (null: not linked). */
+	getMirrorHistoryFacts(): {
+		startedAt: number;
+		fromReplay: boolean;
+		dropped: number;
+		savedTakeDropped: number | null;
+	} | null {
+		const parent = this.attachedTo;
+		const helperId = this.attachedHelperId;
+		if (!parent || !helperId) return null;
+		return parent.handler.getMirrorHistoryFacts(helperId);
+	}
+
+	/** Sub-agent tabs §4 Banner: the parent's tray row for the attached helper. */
+	getParentHelperRow(): HelperRowFacts | null {
+		const parent = this.attachedTo;
+		const helperId = this.attachedHelperId;
+		if (!parent || !helperId) return null;
+		return parent.getHelperRows().find((r) => r.sessionId === helperId) ?? null;
+	}
+
+	/**
+	 * Sub-agent tabs §4 Banner: the parent client's row changes, re-bound on
+	 * each attach. Returns the unsubscribe.
+	 */
+	onParentHelperRowsChange(callback: () => void): () => void {
+		let off: (() => void) | null = null;
+		const bind = () => {
+			off?.();
+			off = this.attachedTo ? this.attachedTo.onHelperRowsChange(callback) : null;
+			callback();
+		};
+		bind();
+		const offAttach = this.onAttachChange(bind);
+		return () => {
+			offAttach();
+			off?.();
+			off = null;
+		};
+	}
+
+	/**
+	 * Sub-agent tabs §4 Banner: whether a child's `cwd` is the folder this
+	 * client sent for its session, both resolved through symlinks (the
+	 * string when a path doesn't resolve). Cached per path.
+	 */
+	private async resolveSameFolder(cwd: string): Promise<boolean> {
+		const sent = this.sentSessionCwd;
+		if (sent === null) return true;
+		const [a, b] = await Promise.all([this.realpathOf(cwd), this.realpathOf(sent)]);
+		return a === b;
+	}
+
+	private realpathOf(p: string): Promise<string> {
+		let hit = this.realpathCache.get(p);
+		if (!hit) {
+			hit = fsPromises.realpath(p).catch(() => p);
+			this.realpathCache.set(p, hit);
+		}
+		return hit;
+	}
+
+	/**
 	 * Resume a session without history replay (unstable).
 	 *
 	 * Use when client manages its own history storage.
@@ -3136,6 +3317,7 @@ export class AcpClient {
 
 		try {
 			this.logger.log(`Resuming session: ${sessionId}...`);
+			this.handler.discardMirrorChildren(sessionId);
 
 			// B6: a refused systemPrompt is retried here, as a resume, so the
 			// caller never falls through to load for it.
@@ -3145,7 +3327,7 @@ export class AcpClient {
 				(extra) =>
 					connection.agent.request(acp.methods.agent.session.resume, {
 						sessionId,
-						cwd: this.toSessionCwd(cwd),
+						cwd: (this.sentSessionCwd = this.toSessionCwd(cwd)),
 						mcpServers: [],
 						...extra,
 					}),
@@ -3163,6 +3345,7 @@ export class AcpClient {
 			}
 			return result;
 		} catch (error) {
+			this.handler.discardMirrorChildren(sessionId);
 			this.logger.error("Resume Session Error:", error);
 			throw error;
 		}
@@ -3264,8 +3447,9 @@ export function registerClientHandlers(
 			parseSessionNotify,
 			(ctx) => handler.sessionNotify(ctx.params),
 		)
+		// [[Claude Code Helpers]] §6: the signal settles a withdrawn request.
 		.onRequest(acp.methods.client.session.requestPermission, (ctx) =>
-			handler.requestPermission(ctx.params),
+			handler.requestPermission(ctx.params, ctx.signal),
 		)
 		.onRequest(acp.methods.client.fs.readTextFile, (ctx) =>
 			handler.readTextFile(ctx.params),

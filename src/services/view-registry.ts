@@ -47,6 +47,11 @@ export interface SessionHolder {
 			parentGeneration?: number;
 			/** The helper record's rename, applied as a custom label with the mark. */
 			renamedTitle?: string | null;
+			/**
+			 * [[Claude Code sub-agent tabs]] §2: `load` for a mirror helper,
+			 * whose holder replays the parent's kept history; `adopt` otherwise.
+			 */
+			mode?: "adopt" | "load";
 		},
 	): void;
 	/** b3 §2: this tab's client is attached as `helperId`'s tab. */

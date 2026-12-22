@@ -41,7 +41,8 @@ import type { AcpClient } from "../../acp/acp-client";
 
 afterEach(cleanup);
 
-const client = {} as AcpClient;
+// The parent's client reports no traits (a Kiro helper's tests read none).
+const client = { getHelperTraits: () => null } as unknown as AcpClient;
 
 function parentIn(viewId: string, tabId = "tab-P"): HelperParent {
 	return { viewId, tabId, label: "Plan", sessionId: "P", generation: 4, client, openHelper: vi.fn() };
@@ -122,6 +123,21 @@ describe("runLiveHelperOpen: one tab per helper on every open path (T29)", () =>
 		);
 		expect(h.reveal).toHaveBeenCalled();
 		expect(parent.openHelper).not.toHaveBeenCalled();
+	});
+
+	it("R18 a mirror helper's holder attaches with mode load; a Kiro helper's still adopts", () => {
+		const mirrorClient = {
+			getHelperTraits: () => ({ transcript: "mirror", acceptsPrompts: false, approvals: "parent", callsInParent: true, canCancel: true, revivable: false }),
+		} as unknown as AcpClient;
+		const parent = { ...parentIn("v2"), client: mirrorClient };
+		const h = holder(null);
+		runLiveHelperOpen("H", { findHelperParent: () => parent, findSessionHolder: () => h });
+		expect(h.attachHelper).toHaveBeenCalledWith(
+			mirrorClient,
+			"H",
+			{ tabId: "tab-P", sessionId: "P", label: "Plan" },
+			{ parentGeneration: 4, mode: "load" },
+		);
 	});
 
 	it("not live: returns null so the caller takes the ordinary open", () => {

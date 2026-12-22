@@ -17,6 +17,8 @@ import { deriveChatName, deriveHelperTitle } from "../resolvers/helper-tray";
 import { deriveSenderLabel, type SenderLabelLookups } from "../resolvers/helper-tab";
 import { findSessionRecord } from "../utils/session-record-key";
 import type { HelperLinkPorts } from "./ToolCallBlock";
+import type { HelperParent, SessionHolder } from "../services/view-registry";
+import { runLiveHelperOpen } from "./helper-open";
 
 /** The settings store's saved records and change subscription. */
 export interface SavedRecordsSource {
@@ -114,7 +116,12 @@ export function useHelperTitle(ports: HelperLinkPorts, sessionId: string): strin
 /** The one holder lookup the §4 sender link and an inline helper name share. */
 export interface SessionHolderLookup {
 	viewRegistry?: {
-		findSessionHolder(id: string): { reveal(): void } | null;
+		findSessionHolder(id: string): SessionHolder | null;
+		/**
+		 * [[Claude Code sub-agent tabs]] §6: the tab whose process runs a
+		 * live helper, so a row's link can open the helper's tab.
+		 */
+		findHelperParent?(id: string): HelperParent | null;
 		/** I433: fires when which tabs hold which sessions may have changed. */
 		subscribeHolders?: (this: void, listener: () => void) => () => void;
 	} | null;
@@ -131,7 +138,10 @@ export function useSessionHeld(plugin: SessionHolderLookup, sessionId: string): 
 	const registry = plugin.viewRegistry ?? null;
 	const subscribe = registry?.subscribeHolders ?? NO_SUBSCRIBE;
 	const snapshot = useCallback(
-		() => (registry?.findSessionHolder(sessionId) ?? null) !== null,
+		() =>
+			(registry?.findSessionHolder(sessionId) ?? null) !== null ||
+			// Sub-agent tabs §6: a live helper no tab holds links too.
+			(registry?.findHelperParent?.(sessionId) ?? null) !== null,
 		[registry, sessionId],
 	);
 	return useSyncExternalStore(subscribe, snapshot, snapshot);
@@ -155,16 +165,35 @@ export function useSessionSaved(ports: HelperLinkPorts | null, sessionId: string
 export function revealOrOpenSession(
 	sessionId: string,
 	deps: {
+		/**
+		 * [[Claude Code sub-agent tabs]] §6: open a live helper (or attach its
+		 * holder in place) first, as `revealSessionTab` does. True when it did.
+		 */
+		openLiveHelper?(id: string): boolean;
 		findSessionHolder(id: string): { reveal(): void } | null;
 		hasRecord(id: string): boolean;
 		open(id: string): void;
 		notice(): void;
 	},
 ): void {
+	if (deps.openLiveHelper?.(sessionId)) return;
 	const holder = deps.findSessionHolder(sessionId);
 	if (holder) holder.reveal();
 	else if (deps.hasRecord(sessionId)) deps.open(sessionId);
 	else deps.notice();
+}
+
+/** §6: the live-helper step of a panel's `revealOrOpenSession` deps. */
+export function liveHelperOpener(registry: {
+	findHelperParent?(id: string): HelperParent | null;
+	findSessionHolder(id: string): SessionHolder | null;
+}): (id: string) => boolean {
+	return (id) =>
+		!!registry.findHelperParent &&
+		runLiveHelperOpen(id, {
+			findHelperParent: (sid) => registry.findHelperParent?.(sid) ?? null,
+			findSessionHolder: (sid) => registry.findSessionHolder(sid),
+		}) !== null;
 }
 
 /**
@@ -172,7 +201,18 @@ export function revealOrOpenSession(
  * click), or say the chat isn't open in a tab.
  */
 export function revealSessionTab(plugin: SessionHolderLookup, sessionId: string): void {
-	const holder = plugin.viewRegistry?.findSessionHolder(sessionId) ?? null;
+	const registry = plugin.viewRegistry ?? null;
+	// [[Claude Code sub-agent tabs]] §6: a live helper opens (or its holder
+	// attaches in place) first, as Session History's Restore does; then a
+	// tab that holds the session; then the notice.
+	if (registry?.findHelperParent) {
+		const opened = runLiveHelperOpen(sessionId, {
+			findHelperParent: (id) => registry.findHelperParent?.(id) ?? null,
+			findSessionHolder: (id) => registry.findSessionHolder(id),
+		});
+		if (opened !== null) return;
+	}
+	const holder = registry?.findSessionHolder(sessionId) ?? null;
 	if (holder) holder.reveal();
 	else new Notice(t("notices.chatNotOpenInTab"));
 }

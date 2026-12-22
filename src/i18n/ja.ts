@@ -1089,6 +1089,8 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.helperTray.state.refused": "拒否",
 	"chat.helperTray.state.ended": "終了",
 	"chat.helperTray.state.no_turn": "まだターンなし",
+	"chat.helperTray.state.unknown": "状態不明",
+	"chat.helperTray.state.idle": "アイドル",
 	"chat.helperTray.state.not_running": "ここでは実行されていません",
 	"chat.helperTray.notRunningTooltip": "このチャットの Kiro プロセスはこのヘルパーを実行していません。開くと、何をしたか確認できます。",
 	"chat.helperTray.clear": "消去",

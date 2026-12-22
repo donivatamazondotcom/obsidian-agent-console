@@ -185,6 +185,9 @@ export interface IndexRecord {
 	helperOf?: unknown;
 	helperSynced?: unknown;
 	lastTurnAt?: unknown;
+	subagentOf?: unknown;
+	createdAt?: unknown;
+	updatedAt?: unknown;
 }
 
 /** A per-leaf tab slice as INV-3 reads it. */
@@ -219,7 +222,12 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
  */
 export function isTablessHelperRecord(r: IndexRecord): boolean {
 	const synced = typeof r.helperSynced === "number" ? r.helperSynced : 0;
-	return str(r.helperOf) !== "" && synced === 0 && r.lastTurnAt === undefined;
+	if (str(r.helperOf) !== "" && synced === 0 && r.lastTurnAt === undefined) return true;
+	// [[Claude Code sub-agent tabs]] §2: a sub-agent's record written at open
+	// (`recordSubagentOpen` sets both times to one value) before any save.
+	// A rename before the first save moves `updatedAt`; that record is then
+	// listed until a save lands (accepted, no user impact).
+	return str(r.subagentOf) !== "" && str(r.createdAt) !== "" && r.createdAt === r.updatedAt;
 }
 
 /**

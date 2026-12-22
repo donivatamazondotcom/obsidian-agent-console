@@ -151,6 +151,11 @@ function findReplyStartElement(
 export interface MessageListProps {
 	/** All messages in the current chat session */
 	messages: ChatMessage[];
+	/**
+	 * [[Claude Code sub-agent tabs]] §4: false in a read-only (sub-agent)
+	 * tab, whose turn anchors don't fold into the message row before them.
+	 */
+	foldEngineAnchors?: boolean;
 	/** Whether a message is currently being sent */
 	isSending: boolean;
 	/**
@@ -285,6 +290,7 @@ export interface MessageListProps {
  */
 export function MessageList({
 	messages,
+	foldEngineAnchors = true,
 	isSending,
 	isUserSending,
 	lastTurnEnd,
@@ -549,7 +555,7 @@ export function MessageList({
 	const stampCarriers = findTurnStampCarriers(messages);
 	// I422 §2: an anchor right after a notify row folds into that row; the
 	// anchor keeps its (empty) row element so jump targets that name it work.
-	const foldedAnchors = findFoldedAnchors(messages);
+	const foldedAnchors = findFoldedAnchors(messages, { foldEngineAnchors });
 	// I429: the reply may stream into a message above rows from other sessions.
 	const streamingIndex = isSending ? findStreamingMessageIndex(messages) : -1;
 	let currentPrompt: ChatMessage | null = null;

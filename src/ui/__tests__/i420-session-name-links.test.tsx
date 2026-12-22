@@ -28,7 +28,7 @@ vi.mock("../shared/MarkdownRenderer", async () => {
 import { MessageList } from "../MessageList";
 import { HelperLinkContext, type HelperLinkPorts } from "../ToolCallBlock";
 import { createWorkingHereNote } from "../../services/message-state";
-import { revealOrOpenSession } from "../helper-link-ports";
+import { liveHelperOpener, revealOrOpenSession } from "../helper-link-ports";
 import { localDayStore } from "../../services/local-day-store";
 import type { ChatMessage } from "../../types/chat";
 import type { IChatViewHost } from "../view-host";
@@ -146,5 +146,33 @@ describe("revealOrOpenSession", () => {
 		revealOrOpenSession("B", d);
 		expect(d.notice).toHaveBeenCalled();
 		expect(d.open).not.toHaveBeenCalled();
+	});
+	it("[[Claude Code sub-agent tabs]] §6: a live helper opens first, before the holder, the record or the notice", () => {
+		const reveal = vi.fn();
+		const d = deps({ findSessionHolder: () => ({ reveal }), hasRecord: () => true, openLiveHelper: () => true });
+		revealOrOpenSession("B", d);
+		expect(reveal).not.toHaveBeenCalled();
+		expect(d.open).not.toHaveBeenCalled();
+		expect(d.notice).not.toHaveBeenCalled();
+	});
+	it("a helper that isn't live falls through to the holder, record and notice order", () => {
+		const d = deps({ openLiveHelper: () => false });
+		revealOrOpenSession("B", d);
+		expect(d.notice).toHaveBeenCalled();
+	});
+});
+
+describe("liveHelperOpener (the ChatPanel link ports' live-helper step)", () => {
+	it("a live helper with no tab opens through its parent; not live returns false", () => {
+		const openHelper = vi.fn();
+		const parent = { openHelper, client: { getHelperTraits: () => null }, tabId: "t", sessionId: "P", label: "P", generation: 0 };
+		const registry = {
+			findHelperParent: (id: string) => (id === "C" ? parent : null),
+			findSessionHolder: () => null,
+		};
+		const open = liveHelperOpener(registry as unknown as Parameters<typeof liveHelperOpener>[0]);
+		expect(open("C")).toBe(true);
+		expect(openHelper).toHaveBeenCalledWith("C");
+		expect(open("X")).toBe(false);
 	});
 });

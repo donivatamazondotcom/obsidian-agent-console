@@ -197,6 +197,9 @@ export function mergeToolCallContent(
 	// b3 §6: the spawn request's task, set by the request row and kept by
 	// every later update of the call.
 	if (update.spawnTask !== undefined) merged.spawnTask = update.spawnTask;
+	// [[Claude Code Helpers]] §3: an existing asker is kept; a row first made
+	// by the parent's own path takes the update's.
+	if (!existing.askedBy && update.askedBy) merged.askedBy = update.askedBy;
 
 	// Permission times live on the call itself, because permissionRequest is
 	// replaced whole on every merge. An update without them keeps the old.
@@ -721,9 +724,7 @@ export function applySingleUpdate(
 					permissionRequest: update.permissionRequest,
 					requestedAt: update.requestedAt,
 					answeredAt: update.answeredAt,
-					...(update.type === "tool_call" && update.askedBy
-						? { askedBy: update.askedBy }
-						: {}),
+					...(update.askedBy ? { askedBy: update.askedBy } : {}),
 					...(update.type === "tool_call" && update.spawnTask
 						? { spawnTask: update.spawnTask }
 						: {}),
@@ -1131,6 +1132,157 @@ export function repeatsLastRow(
 	return false;
 }
 
+/**
+ * [[Claude Code Helpers]] §3: close the listed children's open calls in this
+ * transcript, recording how (`endedBy`). A call already finished or closed
+ * is left. Returns the same array when nothing changed.
+ */
+export function closeChildCalls(
+	prev: ChatMessage[],
+	childIds: readonly string[],
+	endedBy: "stopped" | "open",
+	now: number,
+): ChatMessage[] {
+	if (childIds.length === 0) return prev;
+	const ids = new Set(childIds);
+	let next: ChatMessage[] | null = null;
+	for (let i = 0; i < prev.length; i++) {
+		const message = prev[i];
+		let changed = false;
+		const content = message.content.map((c) => {
+			if (c.type !== "tool_call" || !c.askedBy || !ids.has(c.askedBy)) return c;
+			if (c.interrupted) return c;
+			const open =
+				c.status === "pending" ||
+				c.status === "in_progress" ||
+				(c.permissionRequest?.isCancelled === true && typeof c.answeredAt !== "number");
+			if (!open) return c;
+			changed = true;
+			return { ...closeCall(c, now), endedBy };
+		});
+		if (changed) {
+			next ??= prev.slice();
+			next[i] = { ...message, content };
+		}
+	}
+	return next ?? prev;
+}
+
+/**
+ * [[Claude Code Helpers]] §4: what one ACP session-message update carries,
+ * resolved by the hook (the label from its title rule).
+ */
+export interface SessionMessageRowInput {
+	messageId: string;
+	direction?: "from" | "to" | "other";
+	peerSessionId?: string | null;
+	/** The peer's name at arrival (unused for `other`). */
+	label?: string;
+	text?: string;
+	appendText?: string;
+	promptsTurn?: boolean;
+	/** Sub-agent tabs §4: an anchor's start time, written on a new row. */
+	sentAt?: number;
+}
+
+/**
+ * §4: upsert one message row keyed by `messageId` (searched backward). The
+ * direction and label are set by the first update that names them and
+ * kept; `text` replaces, `appendText` streams onto it. An update for an unknown ID with no direction and no content
+ * writes nothing. Returns the same array when nothing changed.
+ */
+export function upsertSessionMessageRow(
+	prev: ChatMessage[],
+	u: SessionMessageRowInput,
+	at: number,
+): ChatMessage[] {
+	let idx = -1;
+	for (let i = prev.length - 1; i >= 0; i--) {
+		const c = prev[i].content[0];
+		if (c?.type === "session_notification" && c.messageId === u.messageId) {
+			idx = i;
+			break;
+		}
+	}
+	if (idx < 0) {
+		const hasContent = (u.text ?? "") !== "" || (u.appendText ?? "") !== "";
+		if (!u.direction && !hasContent) return prev;
+		const text = u.text !== undefined ? u.text : (u.appendText ?? "");
+		const row: ChatMessage = {
+			id: `msg:${u.messageId}`,
+			role: "system",
+			content: [
+				{
+					type: "session_notification",
+					callerSessionId: u.peerSessionId ?? null,
+					senderLabel: u.label ?? "",
+					severity: null,
+					text: u.text !== undefined && u.appendText ? text + u.appendText : text,
+					notifyId: null,
+					messageId: u.messageId,
+					...(u.direction ? { direction: u.direction } : {}),
+					...(u.promptsTurn ? { promptsTurn: true } : {}),
+				},
+			],
+			timestamp: new Date(at),
+			...(u.sentAt !== undefined ? { sentAt: u.sentAt } : {}),
+		};
+		return [...prev, row];
+	}
+	const message = prev[idx];
+	const c = message.content[0];
+	if (c?.type !== "session_notification") return prev;
+	const nextItem = { ...c };
+	let changed = false;
+	if (!c.direction && u.direction) {
+		nextItem.direction = u.direction;
+		nextItem.callerSessionId = u.peerSessionId ?? null;
+		nextItem.senderLabel = u.label ?? "";
+		changed = true;
+	}
+	if (u.text !== undefined && u.text !== c.text) {
+		nextItem.text = u.text;
+		changed = true;
+	}
+	if (u.appendText) {
+		// A chunk streams onto the message's text, as an agent chunk does.
+		nextItem.text = nextItem.text + u.appendText;
+		changed = true;
+	}
+	if (u.promptsTurn && !c.promptsTurn) {
+		nextItem.promptsTurn = true;
+		changed = true;
+	}
+	const addSentAt = u.sentAt !== undefined && typeof message.sentAt !== "number";
+	if (!changed && !addSentAt) return prev;
+	const next = prev.slice();
+	next[idx] = {
+		...message,
+		content: [nextItem, ...message.content.slice(1)],
+		...(addSentAt ? { sentAt: u.sentAt } : {}),
+	};
+	return next;
+}
+
+/**
+ * Sub-agent tabs §4: a mirror turn that ended with no anchor row closes the
+ * tab's open calls the way {@link applyTurnEnd} does after a prompt.
+ * Returns the same array when nothing was open.
+ */
+export function closeOpenCalls(prev: ChatMessage[], now: number): ChatMessage[] {
+	let next: ChatMessage[] | null = null;
+	for (let i = 0; i < prev.length; i++) {
+		const message = prev[i];
+		if (!message.content.some((c) => c.type === "tool_call" && isOpenCall(c))) continue;
+		next ??= prev.slice();
+		next[i] = {
+			...message,
+			content: message.content.map((c) => (c.type === "tool_call" && isOpenCall(c) ? closeCall(c, now) : c)),
+		};
+	}
+	return next ?? prev;
+}
+
 /** The fields of a `session_notification` row, as written. */
 export interface NotifyRow {
 	callerSessionId: string | null;
@@ -1199,7 +1351,15 @@ export function appendNotifyRow(
 export function cancelActivePermissions(
 	messages: ChatMessage[],
 	keep?: (requestId: string) => boolean,
-	options: { markCancelled?: boolean } = {},
+	options: {
+		markCancelled?: boolean;
+		/**
+		 * [[Claude Code Helpers]] §6: keep a helper's request block while the
+		 * manager still holds a request from its asker (parent Stop leaves it
+		 * answerable).
+		 */
+		keepAskedBy?: (askedBy: string) => boolean;
+	} = {},
 ): ChatMessage[] {
 	const markCancelled = options.markCancelled ?? true;
 	let changed = false;
@@ -1209,7 +1369,8 @@ export function cancelActivePermissions(
 			if (
 				block.type === "tool_call" &&
 				block.permissionRequest?.isActive &&
-				!keep?.(block.permissionRequest.requestId)
+				!keep?.(block.permissionRequest.requestId) &&
+				!(block.askedBy && options.keepAskedBy?.(block.askedBy))
 			) {
 				msgChanged = true;
 				return {
