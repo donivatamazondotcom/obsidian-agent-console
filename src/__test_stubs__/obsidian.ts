@@ -50,6 +50,12 @@ export const setTooltip = vi.fn((el: HTMLElement, tooltip: string) => {
 	el.setAttribute("aria-label", tooltip);
 });
 
+/** Obsidian's linktext → linkpath: the file part before any `#` subpath. */
+export const getLinkpath = (linktext: string): string => {
+	const hash = linktext.indexOf("#");
+	return hash === -1 ? linktext : linktext.slice(0, hash);
+};
+
 export const MarkdownRenderer = {
 	render: vi.fn(),
 	renderMarkdown: vi.fn(),
