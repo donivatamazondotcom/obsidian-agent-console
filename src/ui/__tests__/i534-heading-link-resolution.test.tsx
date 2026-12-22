@@ -179,6 +179,21 @@ describe("I534 — heading and block links resolve like the bare note", () => {
 		expect(trigger.mock.calls.some((c) => c[0] === "hover-link")).toBe(false);
 	});
 
+	it("a vault-rooted path (/real/Target Note.md#H) resolves, hovers and opens like Obsidian", async () => {
+		// Obsidian reads a leading `/` as the vault root when the note exists
+		// (probed live 2026-12-22: getFirstLinkpathDest("/I534/I534 Target.md") → the note).
+		const rooted = "/real/Target Note.md#H";
+		const { links, unresolved, openLinkText, trigger } = await renderLinks(rooted);
+		expect(unresolved(rooted)).toBe(false);
+		await act(async () => {
+			links[0].dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+			links[0].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+		});
+		expect(openLinkText.mock.calls[0][0]).toBe("real/Target Note.md#H");
+		const hover = trigger.mock.calls.find((c) => c[0] === "hover-link");
+		expect(hover?.[1].linktext).toBe("real/Target Note.md#H");
+	});
+
 	it("clicking and hovering a heading link pass the full linktext", async () => {
 		const { links, openLinkText, trigger } = await renderLinks(
 			"Target Note#Human judgment pass",
