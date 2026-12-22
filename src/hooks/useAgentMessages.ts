@@ -713,8 +713,9 @@ export function useAgentMessages(
 
 	/**
 	 * I526 (Stop and other discards): drop the live items still queued but
-	 * commit the replayed history, held or queued. Only a reset, a local
-	 * restore or unmount drops history.
+	 * commit the replayed history, held or queued, and a helper's queued
+	 * items ([[Claude Code Helpers]] §6). Only a reset, a local restore or
+	 * unmount drops history.
 	 */
 	const dropQueuedLive = useCallback((): void => {
 		// I526: replayed history stays; [[Claude Code Helpers]] §6: a
@@ -1459,8 +1460,9 @@ export function useAgentMessages(
 				keepAskedBy: (id) => agentClient.hasPendingFor(id),
 			}),
 		);
-		// Chat Timestamps: record the stop before liveTurnRef is reset. The
-		// queue is discarded, not flushed: Stop is meant to drop it.
+		// Chat Timestamps: record the stop before liveTurnRef is reset. Live
+		// items queued for this turn were dropped above; history and a
+		// helper's items were committed (dropQueuedLive).
 		const promptLive = liveTurnRef.current?.livePromptId != null;
 		writeTurnEnd("stopped");
 		if (synthetic) {
