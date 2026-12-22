@@ -2328,11 +2328,15 @@ export class AcpHandler {
 		}
 		const direction: "from" | "to" | undefined =
 			named || (first && update.content !== undefined) ? (outgoing ? "to" : "from") : undefined;
+		// The named other end is the peer (a middle child's own child), else
+		// the tab's parent.
+		const peerSessionId =
+			(outgoing ? update.recipientSessionId : update.senderSessionId) ?? m.parentId;
 		return {
 			type: "session_message",
 			sessionId,
 			messageId: update.messageId,
-			...(direction ? { direction, peerSessionId: m.parentId } : {}),
+			...(direction ? { direction, peerSessionId } : {}),
 			...(text !== undefined ? { text } : {}),
 			...(promptsTurn ? { promptsTurn: true } : {}),
 			...(sentAt !== undefined ? { sentAt } : {}),

@@ -326,6 +326,29 @@ describe("code review r1 L1-L3", () => {
 		expect(row.peerSessionId).toBe(C);
 	});
 
+	it("smoke finding: a middle child's tab names its own child as the peer of messages to and from it", async () => {
+		const parent = running(P);
+		await parent.c.handler.sessionUpdate(sub({ title: "A", state: { state: "running" } }));
+		await parent.c.handler.sessionUpdate(
+			frame(C, { sessionUpdate: "subagent_update", sessionId: "G", title: "Grandchild", state: { state: "running" } }),
+		);
+		await parent.c.handler.sessionUpdate(incoming("m0"));
+		await parent.c.handler.sessionUpdate(
+			frame(C, { sessionUpdate: "session_message", messageId: "m1", senderSessionId: C, recipientSessionId: "G", content: [{ type: "text", text: "go deep" }] }),
+		);
+		await parent.c.handler.sessionUpdate(
+			frame(C, { sessionUpdate: "session_message", messageId: "m2", senderSessionId: "G", recipientSessionId: C, content: [{ type: "text", text: "deep-done" }] }),
+		);
+		const { got } = await openTab(parent);
+		const peers = got
+			.filter((u) => u.type === "session_message")
+			.map((u) => {
+				const m = u as { messageId: string; direction?: string; peerSessionId?: string };
+				return `${m.messageId}:${m.direction}:${m.peerSessionId}`;
+			});
+		expect(peers).toEqual(["m0:from:" + P, "m1:to:G", "m2:from:G"]);
+	});
+
 	it("L2 a successful close ends the children's open calls", async () => {
 		const parent = running(P);
 		const got: SessionUpdate[] = [];
