@@ -115,6 +115,36 @@ export function MarkdownRenderer({
 		// backing file of its own; the active file is the natural source.
 		const sourcePath = plugin.app.workspace.getActiveFile()?.path ?? "";
 
+		const vaultBasePath =
+			plugin.app.vault.adapter instanceof FileSystemAdapter
+				? plugin.app.vault.adapter.getBasePath()
+				: null;
+
+		// Prepare normalized vault base path for comparison (forward slashes)
+		const isWslMode = Platform.isWin && plugin.settings.windowsWslMode;
+		const normalizedVaultBase = vaultBasePath
+			? vaultBasePath.replace(/\\/g, "/").replace(/\/+$/, "")
+			: null;
+
+		// I534: one conversion from `data-href` to the vault linktext that
+		// openLinkText, hover-link and the dead-link marker all use. Agents
+		// also write absolute file paths (WSL `/mnt/…` on Windows); a path in
+		// the vault becomes vault-relative, a path outside it returns null.
+		const toVaultLinktext = (raw: string): string | null => {
+			let href = safeDecode(raw);
+			if (isWslMode && href.startsWith("/mnt/")) {
+				href = convertWslPathToWindows(href);
+			}
+			const normalized = href.replace(/\\/g, "/");
+			if (
+				normalizedVaultBase &&
+				normalized.startsWith(normalizedVaultBase + "/")
+			) {
+				return normalized.slice(normalizedVaultBase.length + 1);
+			}
+			return isAbsolutePath(href) ? null : href;
+		};
+
 		// Render into a detached staging element, then swap atomically once
 		// the async render completes (I176 / #251). Emptying `el` up front and
 		// rendering into it directly collapses the container height to ~0
@@ -158,28 +188,18 @@ export function MarkdownRenderer({
 			el.querySelectorAll("a.internal-link").forEach((a) => {
 				const href = a.getAttribute("data-href");
 				if (!href) return;
-				// I534: `data-href` is linktext (`Note#Heading`, `#Heading`);
-				// the cache resolves a linkpath, so strip the subpath first.
+				// A path outside the vault opens nothing, so it is dead.
+				const linktext = toVaultLinktext(href);
+				// I534: the cache resolves a linkpath, not linktext
+				// (`Note#Heading`, `#Heading`), so strip the subpath first.
 				// An empty linkpath resolves to `sourcePath`, like reading view.
-				const dest = cache.getFirstLinkpathDest(
-					getLinkpath(safeDecode(href)),
-					sourcePath,
-				);
+				const dest =
+					linktext === null
+						? null
+						: cache.getFirstLinkpathDest(getLinkpath(linktext), sourcePath);
 				if (!dest) a.classList.add("is-unresolved");
 			});
 		});
-
-		// Handle internal link clicks
-		const vaultBasePath =
-			plugin.app.vault.adapter instanceof FileSystemAdapter
-				? plugin.app.vault.adapter.getBasePath()
-				: null;
-
-		// Prepare normalized vault base path for comparison (forward slashes)
-		const isWslMode = Platform.isWin && plugin.settings.windowsWslMode;
-		const normalizedVaultBase = vaultBasePath
-			? vaultBasePath.replace(/\\/g, "/").replace(/\/+$/, "")
-			: null;
 
 		const handleInternalLinkClick = (e: MouseEvent) => {
 			// Only act on left-click (0) and middle-click (1). Right-click (2)
@@ -191,43 +211,16 @@ export function MarkdownRenderer({
 			if (link) {
 				e.preventDefault();
 				const rawHref = link.getAttribute("data-href");
-				if (rawHref) {
-					let href = safeDecode(rawHref);
-
-					// WSL mode: convert /mnt/c/... paths to Windows format
-					if (isWslMode && href.startsWith("/mnt/")) {
-						href = convertWslPathToWindows(href);
-					}
-
-					// Normalize for comparison (forward slashes)
-					const normalizedHref = href.replace(/\\/g, "/");
-
+				const linktext = rawHref ? toVaultLinktext(rawHref) : null;
+				// Absolute path outside the vault — ignore.
+				if (linktext !== null) {
 					// Modifier/middle-click → target pane; plain click → false
 					// (honors the global alwaysOpenInNewTab setting).
-					const newLeaf = deriveNewLeaf(e);
-
-					if (
-						normalizedVaultBase &&
-						normalizedHref.startsWith(normalizedVaultBase + "/")
-					) {
-						// Absolute vault path → convert to relative
-						const relativePath = normalizedHref.slice(
-							normalizedVaultBase.length + 1,
-						);
-						void plugin.app.workspace.openLinkText(
-							relativePath,
-							sourcePath,
-							newLeaf,
-						);
-					} else if (!isAbsolutePath(href)) {
-						// Already relative or wiki-link style — pass through
-						void plugin.app.workspace.openLinkText(
-							href,
-							sourcePath,
-							newLeaf,
-						);
-					}
-					// Absolute path outside vault — ignore
+					void plugin.app.workspace.openLinkText(
+						linktext,
+						sourcePath,
+						deriveNewLeaf(e),
+					);
 				}
 			}
 		};
@@ -240,14 +233,15 @@ export function MarkdownRenderer({
 			const target = e.target as HTMLElement;
 			const link = target.closest("a.internal-link");
 			if (!link) return;
-			const linktext = link.getAttribute("data-href");
-			if (!linktext) return;
+			const raw = link.getAttribute("data-href");
+			const linktext = raw ? toVaultLinktext(raw) : null;
+			if (linktext === null) return;
 			plugin.app.workspace.trigger("hover-link", {
 				event: e,
 				source: HOVER_LINK_SOURCE,
 				hoverParent: { hoverPopover: null },
 				targetEl: link,
-				linktext: safeDecode(linktext),
+				linktext,
 				sourcePath,
 			});
 		};

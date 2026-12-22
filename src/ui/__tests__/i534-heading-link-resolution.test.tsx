@@ -14,6 +14,7 @@ import { describe, it, expect, vi } from "vitest";
 import * as React from "react";
 import { render, act } from "@testing-library/react";
 
+import { FileSystemAdapter } from "obsidian";
 import { MarkdownRenderer } from "../shared/MarkdownRenderer";
 import type AgentClientPlugin from "../../plugin";
 
@@ -54,7 +55,7 @@ vi.mock("obsidian", () => ({
 }));
 
 /**
- * The cache knows one note, "Target Note". Like Obsidian, an empty linkpath
+ * The cache knows one note, "Target Note" (also by its vault path). Like Obsidian, an empty linkpath
  * resolves to the source note itself (verified live 2026-12-22:
  * `getFirstLinkpathDest("", src)` → src, `getFirstLinkpathDest("", "")` → null).
  * Anything carrying a `#` is not a linkpath and does not resolve.
@@ -62,12 +63,15 @@ vi.mock("obsidian", () => ({
 function makePlugin(activePath: string | null = ACTIVE_PATH) {
 	const openLinkText = vi.fn();
 	const trigger = vi.fn();
+	// The effect reads the vault base only from a real FileSystemAdapter.
+	const adapter = new (FileSystemAdapter as unknown as new () => object)();
 	const plugin = {
 		app: {
-			vault: { adapter: { getBasePath: () => "/mock/vault" } },
+			vault: { adapter },
 			metadataCache: {
 				getFirstLinkpathDest: (lp: string, sp: string) => {
-					if (lp === "Target Note") return { path: "real/Target Note.md" };
+					if (lp === "Target Note" || lp === "real/Target Note.md")
+						return { path: "real/Target Note.md" };
 					if (lp === "" && sp) return { path: sp };
 					return null;
 				},
@@ -133,9 +137,11 @@ describe("I534 — heading and block links resolve like the bare note", () => {
 
 	it("a link with % neither throws nor stops styling later heading links", async () => {
 		const { links, unresolved, openLinkText, trigger } = await renderLinks(
-			["50% rollout", "Target Note#H"].join("\n"),
+			["50% rollout", "Target Note#H", "Zzz Missing"].join("\n"),
 		);
 		expect(unresolved("Target Note#H")).toBe(false);
+		// The loop kept going past the `%` link: a later dead link is still marked.
+		expect(unresolved("Zzz Missing")).toBe(true);
 		expect(unresolved("50% rollout")).toBe(true);
 		const pct = links[0];
 		await act(async () => {
@@ -146,6 +152,31 @@ describe("I534 — heading and block links resolve like the bare note", () => {
 		expect(openLinkText.mock.calls[0][0]).toBe("50% rollout");
 		const hover = trigger.mock.calls.find((c) => c[0] === "hover-link");
 		expect(hover?.[1].linktext).toBe("50% rollout");
+	});
+
+	it("an absolute vault path with a heading resolves, hovers and opens as vault linktext", async () => {
+		const abs = "/mock/vault/real/Target Note.md#H";
+		const { links, unresolved, openLinkText, trigger } = await renderLinks(abs);
+		expect(unresolved(abs)).toBe(false);
+		await act(async () => {
+			links[0].dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+			links[0].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+		});
+		expect(openLinkText.mock.calls[0][0]).toBe("real/Target Note.md#H");
+		const hover = trigger.mock.calls.find((c) => c[0] === "hover-link");
+		expect(hover?.[1].linktext).toBe("real/Target Note.md#H");
+	});
+
+	it("an absolute path outside the vault is dead: unresolved, no open, no hover", async () => {
+		const abs = "/elsewhere/X.md";
+		const { links, unresolved, openLinkText, trigger } = await renderLinks(abs);
+		expect(unresolved(abs)).toBe(true);
+		await act(async () => {
+			links[0].dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+			links[0].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+		});
+		expect(openLinkText).not.toHaveBeenCalled();
+		expect(trigger.mock.calls.some((c) => c[0] === "hover-link")).toBe(false);
 	});
 
 	it("clicking and hovering a heading link pass the full linktext", async () => {
