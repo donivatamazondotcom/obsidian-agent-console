@@ -352,21 +352,7 @@ export class AcpClient {
 	 */
 	private systemPromptRejected = false;
 	private currentAgentId: string | null = null;
-	private currentSessionIdValue: string | null = null;
-
-	/**
-	 * The tab's current session. Every assignment of a session ends the
-	 * retiring window ([[Pending approvals when a chat clears]] §1): the
-	 * loads and resumes set it before their request, so their replay passes.
-	 */
-	private get currentSessionId(): string | null {
-		return this.currentSessionIdValue;
-	}
-
-	private set currentSessionId(sessionId: string | null) {
-		this.currentSessionIdValue = sessionId;
-		if (sessionId !== null) this.handler.clearRetiring();
-	}
+	private currentSessionId: string | null = null;
 	/**
 	 * Sessions this process created with `session/new` and never sent a
 	 * prompt to (I259). Retirement may `session/delete` one of these; nothing
@@ -2024,6 +2010,7 @@ export class AcpClient {
 				systemPromptSent,
 			};
 			this.currentSessionId = result.sessionId;
+			this.handler.clearRetiring(); // a session starts here; nothing retires (§1)
 			this.unsentSessionIds.add(result.sessionId);
 			return result;
 		} catch (error) {
@@ -3008,6 +2995,7 @@ export class AcpClient {
 				return await this.loadAttachedHelper(this.attachedTo, sessionId, cwd);
 			}
 			this.currentSessionId = sessionId;
+			this.handler.clearRetiring(); // a session starts here; nothing retires (§1)
 			this.lendTerminals(this.attachedTo, sessionId);
 			const configOptions = this.handler.adoptConfigOptions();
 			return {
@@ -3021,6 +3009,7 @@ export class AcpClient {
 
 		// Set sessionId before await so replay updates pass the sessionId filter
 		this.currentSessionId = sessionId;
+		this.handler.clearRetiring(); // a session starts here; nothing retires (§1)
 
 		try {
 			this.logger.log(`Loading session: ${sessionId}...`);
@@ -3081,6 +3070,7 @@ export class AcpClient {
 		const connection = parent.conn();
 		if (!connection) throw new Error("The helper's parent process isn't running");
 		this.currentSessionId = helperId;
+		this.handler.clearRetiring(); // a session starts here; nothing retires (§1)
 		this.lendTerminals(parent, helperId);
 		this.handler.setOpenTurnSource(() => {
 			const s = parent.handler.getHelperRegistry().sessions[helperId];
@@ -3142,6 +3132,7 @@ export class AcpClient {
 
 		// Set sessionId before await so any updates pass the sessionId filter
 		this.currentSessionId = sessionId;
+		this.handler.clearRetiring(); // a session starts here; nothing retires (§1)
 
 		try {
 			this.logger.log(`Resuming session: ${sessionId}...`);
@@ -3222,6 +3213,7 @@ export class AcpClient {
 				systemPromptSent,
 			};
 			this.currentSessionId = result.sessionId;
+			this.handler.clearRetiring(); // a session starts here; nothing retires (§1)
 			return result;
 		} catch (error) {
 			this.logger.error("Fork Session Error:", error);

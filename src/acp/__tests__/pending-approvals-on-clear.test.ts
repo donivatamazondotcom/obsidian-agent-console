@@ -16,6 +16,27 @@ import type { AcpHandler } from "../acp-handler";
 import type AgentClientPlugin from "../../plugin";
 import type { SessionUpdate } from "../../types/session";
 import type { AgentConfig } from "../acp-client";
+import { decideSessionIntent } from "../../resolvers/agent-switch";
+import { retireLiveSession } from "../../services/retire-live-session";
+
+/** The agent switch's decided retire, run as ChatPanel runs it. */
+async function switchAgent(client: AcpClient, closesSessions: boolean) {
+	const d = decideSessionIntent({
+		intent: "switch-agent",
+		currentAgentId: "claude-code",
+		requestedAgentId: "kiro-cli",
+		hasSession: true,
+		messageCount: 2,
+		closesSessions,
+	});
+	if (d.kind !== "recreate-lazy") throw new Error(d.kind);
+	client.beginRetire();
+	return retireLiveSession(d.retire, {
+		closeLiveSession: () => client.closeSession("old"),
+		respawn: () => client.disconnect(),
+		warn: () => undefined,
+	});
+}
 
 type Internals = {
 	agentProcess: ChildProcess | null;
@@ -129,13 +150,7 @@ describe("P1 a retiring session's updates reach no transcript", () => {
 		expect(updates.map((u) => u.sessionId)).toEqual(["new"]);
 	});
 
-	it("a loadSession(oldId) after beginRetire delivers its replay (assignment clears the set)", () => {
-		const { client, c, updates } = setup();
-		client.beginRetire();
-		c.currentSessionId = "old";
-		c.handler.emitSessionUpdate(chunk("old"));
-		expect(updates.map((u) => u.sessionId)).toEqual(["old"]);
-	});
+	// A real loadSession(oldId) after the clear: pending-approvals-on-clear-paths.test.ts.
 
 	it("the set clears at the end of resetProcessTracking, after its own emits", () => {
 		const { client, c, updates } = setup();
@@ -154,7 +169,7 @@ describe("P1 a retiring session's updates reach no transcript", () => {
 		client.beginRetire();
 		// An empty command fails validation after the old process is cleaned up.
 		await expect(
-			client.initialize({ id: "b", displayName: "B", command: "", args: [], env: {} } as unknown as AgentConfig),
+			client.initialize({ id: "test-agent", displayName: "Test", command: "", args: [], env: {} } as unknown as AgentConfig),
 		).rejects.toThrow(/Command not configured/);
 		await flush();
 		expect(held.result()).toEqual({ outcome: { outcome: "cancelled" } });
@@ -276,8 +291,8 @@ describe("P7/P8 agent switch retires by respawn", () => {
 		await flush();
 		updates.length = 0;
 
-		client.beginRetire();
-		await client.disconnect();
+		// The agent being left can close sessions; the switch still respawns.
+		await expect(switchAgent(client, true)).resolves.toBe("respawned");
 		await flush();
 		expect(held.result()).toEqual({ outcome: { outcome: "cancelled" } });
 		expect(updates).toHaveLength(0);
@@ -297,8 +312,7 @@ describe("P7/P8 agent switch retires by respawn", () => {
 		updates.length = 0;
 
 		// A → B (respawn ends A's session and process).
-		client.beginRetire();
-		await client.disconnect();
+		await expect(switchAgent(client, true)).resolves.toBe("respawned");
 		await flush();
 		expect(held.result()).toEqual({ outcome: { outcome: "cancelled" } });
 		// B → A before sending: B has no session, so nothing retires; A starts fresh.
