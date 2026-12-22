@@ -1,6 +1,6 @@
 # Helper Sessions
 
-Let a Kiro CLI chat hand parts of a job to helper sessions that work at the same time, and keep an eye on all of them from the chat that started them. Claude Code and Codex sub-agents show in the same Helpers list (see [Claude Code and Codex sub-agents](#claude-code-and-codex-sub-agents)).
+Let one chat hand parts of a job to helpers that work at the same time, and keep an eye on all of them from the chat that started them. Kiro CLI starts helper sessions; Claude Code and Codex start sub-agents. Both show in the chat's Helpers list, and you can open each one as its own tab. The setup and controls below are for Kiro CLI; see [Claude Code and Codex sub-agents](#claude-code-and-codex-sub-agents) for what's different there.
 
 ## Turn it on or off
 
