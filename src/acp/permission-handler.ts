@@ -37,6 +37,12 @@ export interface PermissionDisplay {
 	 * none. Recorded at enqueue.
 	 */
 	mirrored?: boolean;
+	/**
+	 * [[Helper adapter architecture]] § Order (4): settle the request
+	 * `cancelled` when the agent withdraws it, without `mirrored`'s status
+	 * rules (an unknown session's ask).
+	 */
+	settlesOnWithdraw?: boolean;
 }
 
 interface PendingPermission {
@@ -141,7 +147,8 @@ export class PermissionManager {
 		 */
 		signal?: AbortSignal,
 	): Promise<acp.RequestPermissionResponse> {
-		if (display?.mirrored && signal?.aborted) {
+		const withdrawable = display?.mirrored === true || display?.settlesOnWithdraw === true;
+		if (withdrawable && signal?.aborted) {
 			// Withdrawn before it reached the manager: answer it, show nothing.
 			return { outcome: { outcome: "cancelled" } };
 		}
@@ -176,7 +183,7 @@ export class PermissionManager {
 
 		return new Promise((resolve) => {
 			const requestId = this.enqueue(params, display, resolve, Date.now());
-			if (display?.mirrored && signal) this.settleOnAbort(requestId, signal);
+			if (withdrawable && signal) this.settleOnAbort(requestId, signal);
 		});
 	}
 

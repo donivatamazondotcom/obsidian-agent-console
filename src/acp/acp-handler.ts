@@ -2578,7 +2578,7 @@ export class AcpHandler {
 		if (!this.takesHelperPath(id)) {
 			return current === null
 				? this.permissionManager.request(params)
-				: this.requestForUnknownSession(params, current);
+				: this.requestForUnknownSession(params, current, signal);
 		}
 		const arrivedAt = Date.now();
 		// § Order (1): a helper whose approvals go to the parent (slice 2).
@@ -2616,22 +2616,28 @@ export class AcpHandler {
 		// (4) An unlinked ID on a connection that holds unlinked traffic:
 		// labelled in this tab, or unlabelled while the tab has no session.
 		if (current === null) return this.permissionManager.request(params);
-		return this.requestForUnknownSession(params, current);
+		return this.requestForUnknownSession(params, current, signal);
 	}
 
 	/** Step (4) and an unknown session: ask in this tab with the session's short ID. */
 	private requestForUnknownSession(
 		params: acp.RequestPermissionRequest,
 		current: string,
+		signal?: AbortSignal,
 	): Promise<PermissionAnswer> {
-		const id = params.sessionId;
-		return this.permissionManager.request(params, {
-			sessionId: current,
-			title: t("helperSessions.unknownSessionAsks", {
-				id: shortSessionId(id),
-				title: params.toolCall?.title ?? "",
-			}),
-		});
+		const id = shortSessionId(params.sessionId);
+		const title = params.toolCall?.title;
+		return this.permissionManager.request(
+			params,
+			{
+				sessionId: current,
+				title: title
+					? t("helperSessions.unknownSessionAsks", { id, title })
+					: t("helperSessions.unknownSessionAsksNoTitle", { id }),
+				settlesOnWithdraw: true,
+			},
+			signal,
+		);
 	}
 
 	/** A routed helper's handler for a terminal request, if any (§1). */

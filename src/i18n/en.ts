@@ -1247,6 +1247,7 @@ export const en = {
 	"chat.whatsNew.releaseNotes": "Release notes",
 	"chat.whatsNew.dismiss": "Dismiss",
 	"helperSessions.unknownSessionAsks": "Session {id} wants to: {title}",
+	"helperSessions.unknownSessionAsksNoTitle": "Session {id} asks for approval",
 	"helperSessions.helperAsks": "Helper {title} wants to: {tool}",
 	"helperSessions.helperRequestMoved":
 		"Helper {title} asked to: {tool}. This request moved to another chat's tab.",

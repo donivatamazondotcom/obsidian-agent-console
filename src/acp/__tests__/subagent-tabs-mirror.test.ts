@@ -466,4 +466,57 @@ describe("smoke finding: an approval from a session this connection doesn't know
 		expect(asked?.sessionId).toBe(P);
 		expect(asked?.title).toContain("wants to: echo hello > marker.txt");
 	});
+
+	const stray = (toolCallId: string, title?: string) =>
+		({
+			sessionId: "afda5435-0000-0000-0000-000000000000",
+			toolCall: { toolCallId, ...(title ? { title } : {}) },
+			options: [{ optionId: "a", name: "Allow", kind: "allow_once" }],
+		}) as unknown as acp.RequestPermissionRequest;
+	const pm = (parent: ReturnType<typeof running>) =>
+		(parent.client as unknown as { permissionManager: { respond(id: string, o: string): void; cancelExcept(ids: string[]): void } }).permissionManager;
+	const askedRow = (got: SessionUpdate[]) =>
+		got.find((u) => u.type === "tool_call" && (u as { permissionRequest?: unknown }).permissionRequest) as unknown as {
+			title?: string;
+			permissionRequest: { requestId: string };
+		};
+
+	it("spec delta L7: answering it reaches the agent; parent Stop's cancelExcept settles another", async () => {
+		const parent = running(P);
+		const got: SessionUpdate[] = [];
+		parent.c.handler.onSessionUpdate((u) => got.push(u));
+		const answer = parent.c.handler.requestPermission(stray("t-a", "echo a"));
+		await Promise.resolve();
+		pm(parent).respond(askedRow(got).permissionRequest.requestId, "a");
+		await expect(answer).resolves.toMatchObject({ outcome: { outcome: "selected", optionId: "a" } });
+		const second = parent.c.handler.requestPermission(stray("t-b", "echo b"));
+		await Promise.resolve();
+		pm(parent).cancelExcept([]);
+		await expect(second).resolves.toMatchObject({ outcome: { outcome: "cancelled" } });
+	});
+
+	it("spec delta M3: one the agent withdraws is settled cancelled, before or after it reaches the manager", async () => {
+		const parent = running(P);
+		const got: SessionUpdate[] = [];
+		parent.c.handler.onSessionUpdate((u) => got.push(u));
+		const ctl = new AbortController();
+		const answer = parent.c.handler.requestPermission(stray("t-w", "echo w"), ctl.signal);
+		await Promise.resolve();
+		ctl.abort();
+		await expect(answer).resolves.toMatchObject({ outcome: { outcome: "cancelled" } });
+		const gone = new AbortController();
+		gone.abort();
+		await expect(parent.c.handler.requestPermission(stray("t-x", "echo x"), gone.signal)).resolves.toMatchObject({
+			outcome: { outcome: "cancelled" },
+		});
+	});
+
+	it("spec delta L4: one with no tool title says the session asks for approval", async () => {
+		const parent = running(P);
+		const got: SessionUpdate[] = [];
+		parent.c.handler.onSessionUpdate((u) => got.push(u));
+		void parent.c.handler.requestPermission(stray("t-n"));
+		await Promise.resolve();
+		expect(askedRow(got).title).toBe("Session afda5435 asks for approval");
+	});
 });

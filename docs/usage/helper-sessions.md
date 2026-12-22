@@ -117,6 +117,8 @@ Sometimes Kiro wakes a session that no open tab follows, for example an older he
 
 When Claude Code (or Codex 2.16.1 or later) starts a sub-agent, it shows in the chat's Helpers list too. There's nothing to turn on.
 
+Sub-agent rows need `claude-agent-acp` 0.90.0 or later. With an older Claude Code adapter, a sub-agent's tool calls don't show, and its approval requests show in the chat as **Session ‹id› wants to: …**; answer them there. To update, run `npm install -g @agentclientprotocol/claude-agent-acp@latest`.
+
 - The chat shows a **Message to ‹sub-agent›** row with the task, the sub-agent's tool calls, then a **Message from ‹sub-agent›** row with its answer.
 - Its row shows **Working**, **Needs approval**, **Done**, **Stopped**, **Error**, **Idle** (it stopped with no reason given) or **State unknown** (the agent hasn't said what it's doing). Hover the row to see its agent type.
 - **Stop** stops just that sub-agent, when the agent allows it. Stopping the chat stops sub-agents that were working in the foreground; a background sub-agent keeps working and its requests stay answerable.
