@@ -13,6 +13,9 @@ export function createPendingPort(sessionId = "s1") {
 	return {
 		port: {
 			hasPendingWait: (id: string) => id === sessionId && pending.size > 0,
+			// [[Pending approvals when a chat clears]] §3: the manager holds a
+			// request only while it waits (a restored row's request doesn't).
+			holdsRequest: (requestId: string) => pending.has(requestId),
 			onPendingWaitChange: (listener: (id: string) => void) => {
 				listeners.add(listener);
 				return () => listeners.delete(listener);

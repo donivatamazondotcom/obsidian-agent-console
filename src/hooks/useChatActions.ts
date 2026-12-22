@@ -650,7 +650,8 @@ export function useChatActions(
 				}
 
 				suggestions.mentions.toggleAutoMention(false);
-				agent.clearMessages();
+				// [[Pending approvals when a chat clears]] §1.
+				agent.clearMessages({ retiring: true });
 
 				const newAgentId = isAgentSwitch
 					? requestedAgentId
@@ -804,7 +805,8 @@ export function useChatActions(
 						await autoExportIfEnabled("newChat", messages, session);
 						if (stopped()) return;
 					}
-					agent.clearMessages();
+					// [[Pending approvals when a chat clears]] §1.
+					agent.clearMessages({ retiring: true });
 					const retirement = sessionRetirementRef?.current;
 					// §7: "Stopped ‹N›", counted right before the teardown.
 					const helpers = parentHelpersRef?.current ?? null;

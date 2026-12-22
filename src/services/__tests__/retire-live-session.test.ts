@@ -84,7 +84,7 @@ describe("retireLiveSession with a helper linked by now (b3 §7)", () => {
 		expect(p.stopped).toEqual([1]);
 	});
 
-	it("none (an agent switch) becomes a respawn too", async () => {
+	it("none (no live session) becomes a respawn too", async () => {
 		const p = helperPort(true, 2);
 		await expect(retireLiveSession("none", p.port)).resolves.toBe("respawned");
 		expect(p.calls).toEqual(["respawn"]);

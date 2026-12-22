@@ -124,7 +124,8 @@ export interface UseAgentReturn {
 		content: string,
 		options: SendMessageOptions,
 	) => Promise<void>;
-	clearMessages: () => void;
+	/** `retiring`: the tab is leaving its session ([[Pending approvals when a chat clears]] §1). */
+	clearMessages: (options?: { retiring?: boolean }) => void;
 	/** I259: a send was started on this tab since the last clear. */
 	hasAttemptedSend: () => boolean;
 	/** I259: forget the send attempt. */

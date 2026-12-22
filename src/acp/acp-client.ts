@@ -352,7 +352,21 @@ export class AcpClient {
 	 */
 	private systemPromptRejected = false;
 	private currentAgentId: string | null = null;
-	private currentSessionId: string | null = null;
+	private currentSessionIdValue: string | null = null;
+
+	/**
+	 * The tab's current session. Every assignment of a session ends the
+	 * retiring window ([[Pending approvals when a chat clears]] §1): the
+	 * loads and resumes set it before their request, so their replay passes.
+	 */
+	private get currentSessionId(): string | null {
+		return this.currentSessionIdValue;
+	}
+
+	private set currentSessionId(sessionId: string | null) {
+		this.currentSessionIdValue = sessionId;
+		if (sessionId !== null) this.handler.clearRetiring();
+	}
 	/**
 	 * Sessions this process created with `session/new` and never sent a
 	 * prompt to (I259). Retirement may `session/delete` one of these; nothing
@@ -572,8 +586,11 @@ export class AcpClient {
 			`Current state - process: ${!!this.agentProcess}, PID: ${this.agentProcess?.pid}`,
 		);
 
-		// Clean up existing process if any (e.g., when switching agents)
+		// Clean up existing process if any (e.g., when switching agents).
+		// Nobody can answer its requests once it is replaced, so settle them
+		// first, as disconnect does ([[Pending approvals when a chat clears]] §2).
 		if (this.agentProcess) {
+			this.cancelAllOperations();
 			this.killProcessTree();
 		}
 		// A new process: earlier sessions are no longer addressable here (I259).
@@ -2124,6 +2141,27 @@ export class AcpClient {
 	}
 
 	/**
+	 * The tab is leaving its current session: New chat, agent switch, New
+	 * chat in directory and hard reload call this in the same synchronous
+	 * run as `clearMessages` ([[Pending approvals when a chat clears]] §1).
+	 * Until another session is set (or the process tracking resets), that
+	 * session's updates reach no transcript, including the settle rows the
+	 * retire's cancel or close emits.
+	 */
+	beginRetire(): void {
+		const sessionId = this.currentSessionId;
+		if (sessionId) this.handler.beginRetire(sessionId);
+	}
+
+	/**
+	 * Whether this client's own permission manager still holds a request
+	 * (§3: a restored row is live only where a manager holds it).
+	 */
+	holdsRequest(requestId: string): boolean {
+		return this.permissionManager.holdsRequest(requestId);
+	}
+
+	/**
 	 * Close one session on the live process (`session/close`), freeing its
 	 * resources without restarting the agent. Only call when the agent
 	 * advertises it (`AgentCapabilities.closesSessions`). Rejects on failure;
@@ -2135,6 +2173,10 @@ export class AcpClient {
 			sessionId,
 		});
 		this.logger.log(`Closed session: ${sessionId}`);
+		// [[Pending approvals when a chat clears]] §2: the agent has ended the
+		// session's work, so the requests shown under it are answered
+		// `cancelled` (their rows are dropped while it retires).
+		this.permissionManager.cancelShownUnder(sessionId);
 		// §3: a session change on a live process ends its synthetic turn.
 		this.handler.reportTeardown(sessionId, "ended-by-plugin");
 		if (this.currentSessionId === sessionId) {

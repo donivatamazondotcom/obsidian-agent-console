@@ -157,6 +157,12 @@ function shortSessionId(id: string): string {
  */
 export class AcpHandler {
 	private sessionUpdateListeners = new Set<(update: SessionUpdate) => void>();
+	/**
+	 * [[Pending approvals when a chat clears]] §1: sessions the tab has left
+	 * whose updates must reach no transcript. Empty except between a clear
+	 * and the next session.
+	 */
+	private readonly retiringSessionIds = new Set<string>();
 
 	/**
 	 * Listeners for MCP auth events (`_kiro.dev/mcp/*` extension
@@ -1118,6 +1124,9 @@ export class AcpHandler {
 			this.workingHere.clear();
 			this.emitWorkingHere();
 		}
+		// [[Pending approvals when a chat clears]] §1: after this reset's own
+		// emits, which a retiring session's tab must not receive.
+		this.clearRetiring();
 		return ownProcessEndedRowWritten;
 	}
 
@@ -1608,12 +1617,32 @@ export class AcpHandler {
 		return () => this.sessionUpdateListeners.delete(callback);
 	}
 
+	/**
+	 * [[Pending approvals when a chat clears]] §1: the tab cleared its chat
+	 * and is leaving this session; its updates reach no transcript until
+	 * another session is set or the process tracking resets.
+	 */
+	beginRetire(sessionId: string): void {
+		this.retiringSessionIds.add(sessionId);
+	}
+
+	/** §1: a session was set, or the process ended; nothing retires. */
+	clearRetiring(): void {
+		if (this.retiringSessionIds.size > 0) this.retiringSessionIds.clear();
+	}
+
 	/** Emit a session update to all listeners. Filters by current sessionId. */
 	emitSessionUpdate(update: SessionUpdate): void {
 		// b2: before its tab adopts, a helper's own rows (approval rows from
 		// its manager) wait in the adopt queue in order (§2 Adopt).
 		if (this.adopt && update.sessionId === this.adopt.helperId) {
 			this.adopt.items.push({ kind: "row", update });
+			return;
+		}
+		// [[Pending approvals when a chat clears]] §1: a session the tab has
+		// left is treated as not current, even while its close is in flight.
+		// A helper's rows carry the parent's ID, so they drop with it.
+		if (update.sessionId && this.retiringSessionIds.has(update.sessionId)) {
 			return;
 		}
 		const currentId = this.getCurrentSessionId();

@@ -239,8 +239,8 @@ describe("origin-aware acquisition — deliberate fresh intents", () => {
 				messageCount: 3,
 				closesSessions: true,
 			}),
-			// I470: lazy still, but the old session is closed on the old process.
-		).toEqual({ kind: "recreate-lazy", agentId: "claude-code", retire: "close" });
+			// Lazy still; the old process ends ([[Pending approvals when a chat clears]] §2).
+		).toEqual({ kind: "recreate-lazy", agentId: "claude-code", retire: "respawn" });
 	});
 });
 

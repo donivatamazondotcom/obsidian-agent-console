@@ -19,6 +19,8 @@ The earlier conversation also stays saved in [Session History](/usage/session-hi
 
 Starting a new chat in a tab that already has messages asks for confirmation first. Choose **New chat** to clear the tab and begin fresh, or **Cancel** to keep what is there. Either way, the conversation you were in stays saved in Session History.
 
+If the old chat was waiting for you to allow something when you start a new chat, switch agents or restart the agent, that request ends with the old chat. Nothing from the old chat shows up in the new one, and the new chat's first request has working buttons. When you reopen the old chat from Session History, the request is still listed, without **Allow** or **Deny** buttons.
+
 ## Restart an agent
 
 Restarting an agent (a hard reload) begins the conversation fresh with the same agent. Because that clears the current chat, Agent Console asks first. See [Reloading a Session](/usage/reload-session) for the difference between a soft reload, which keeps your messages, and a hard reload, which starts fresh.

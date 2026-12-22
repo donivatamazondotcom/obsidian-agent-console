@@ -96,10 +96,12 @@ export function selectAcquisitionAgent(
  * (I210). A fresh chat on the same process must not leave the old session
  * running: Kiro V2 keeps a full MCP set alive per session until the process
  * exits.
- * - `none`    — no live session, or a different agent (initialize() already
- *               replaces the process).
- * - `close`   — same process; the agent advertises session/close.
- * - `respawn` — same process; it doesn't, so disconnect and re-initialize.
+ * - `none`    — no live session (or the tab is attached to a helper).
+ * - `close`   — same agent; it advertises session/close.
+ * - `respawn` — disconnect and re-initialize: the agent can't close
+ *               sessions, a helper is linked, or the tab switches to a
+ *               different agent ([[Pending approvals when a chat clears]]
+ *               §2: the switch never waits on the agent being left).
  */
 export type SessionRetirement = "none" | "close" | "respawn";
 
@@ -233,6 +235,10 @@ export function decideSessionIntent(
 	// send and would keep it loaded there. With no bound session but one
 	// held by the client (a load in flight or failed), only a respawn ends
 	// it. §7: with a linked helper, end the process whatever the agent can do.
+	// [[Pending approvals when a chat clears]] §2: a different agent respawns,
+	// because a `session/close` to the agent being left has no timeout and
+	// the new agent's initialize replaces that process anyway; the respawn's
+	// cancel also answers the old session's held requests.
 	const retire: SessionRetirement = attached
 		? "none"
 		: hasLinkedHelpers
@@ -241,7 +247,7 @@ export function decideSessionIntent(
 				? clientHoldsSession
 					? "respawn"
 					: "none"
-				: closesSessions
+				: closesSessions && !isSwitch
 					? "close"
 					: "respawn";
 

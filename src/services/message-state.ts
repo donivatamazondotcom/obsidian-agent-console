@@ -1189,17 +1189,27 @@ export function appendNotifyRow(
  * deterministic regardless of queue timing.
  *
  * Returns the same array reference when nothing was active (no re-render).
+ *
+ * [[Pending approvals when a chat clears]] §3: a restored transcript passes
+ * `keep` (this client's manager holds the request) and
+ * `markCancelled: false`, because the plugin can't know the outcome of a
+ * request no manager here holds: its row shows with no buttons, without a
+ * "cancelled" claim.
  */
 export function cancelActivePermissions(
 	messages: ChatMessage[],
+	keep?: (requestId: string) => boolean,
+	options: { markCancelled?: boolean } = {},
 ): ChatMessage[] {
+	const markCancelled = options.markCancelled ?? true;
 	let changed = false;
 	const next = messages.map((message) => {
 		let msgChanged = false;
 		const content = message.content.map((block) => {
 			if (
 				block.type === "tool_call" &&
-				block.permissionRequest?.isActive
+				block.permissionRequest?.isActive &&
+				!keep?.(block.permissionRequest.requestId)
 			) {
 				msgChanged = true;
 				return {
@@ -1207,7 +1217,7 @@ export function cancelActivePermissions(
 					permissionRequest: {
 						...block.permissionRequest,
 						isActive: false,
-						isCancelled: true,
+						...(markCancelled && { isCancelled: true }),
 					},
 				};
 			}

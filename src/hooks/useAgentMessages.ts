@@ -298,7 +298,13 @@ export interface UseAgentMessagesReturn {
 		content: string,
 		options: SendMessageOptions,
 	) => Promise<void>;
-	clearMessages: () => void;
+	/**
+	 * Clear the transcript. `retiring`: the tab is leaving its session (New
+	 * chat, agent switch, New chat in directory, hard reload), so the client
+	 * stops that session's updates in the same run
+	 * ([[Pending approvals when a chat clears]] §1).
+	 */
+	clearMessages: (options?: { retiring?: boolean }) => void;
 	/**
 	 * I259: a send was started on this tab (even one still preparing or one
 	 * that failed). Cleared by clearMessages and resetSendAttempt.
@@ -1296,9 +1302,14 @@ export function useAgentMessages(
 		[flushPendingUpdates],
 	);
 
-	const clearMessages = useCallback((): void => {
+	const clearMessages = useCallback((options?: { retiring?: boolean }): void => {
+		// §1: before anything else in this run, so no update for the left
+		// session (a retire's settle row, a late item) reaches the new chat.
+		if (options?.retiring) agentClient.beginRetire();
 		if (liveTurnRef.current?.livePromptId != null) closeTurn(false, null, false);
 		setMessages([]);
+		// §1: an item queued for the cleared chat doesn't flush into the new one.
+		pendingUpdatesRef.current = [];
 		lastTurnAnchorRef.current = null;
 		toolCallIndexRef.current.clear();
 		streamContinuityRef.current = createStreamContinuity();
@@ -1326,7 +1337,7 @@ export function useAgentMessages(
 		// live turn's late result or error from landing on it.
 		resetEpochRef.current++;
 		generationRef.current++;
-	}, [setErrorInfo, clearSyntheticSlot, closeTurn]);
+	}, [agentClient, setErrorInfo, clearSyntheticSlot, closeTurn]);
 
 	const setMessagesFromLocal = useCallback(
 		(localMessages: ChatMessage[]): void => {
@@ -1337,7 +1348,15 @@ export function useAgentMessages(
 			heldChunkRef.current = null;
 			hasUpdateRef.current = false;
 			lastOutputAtByCallRef.current.clear();
-			const restored = clearReopenedCalls(localMessages);
+			// [[Pending approvals when a chat clears]] §3: a saved request is
+			// live only where this client's own manager holds it. Any other
+			// (a cleared chat's, one saved by a quit, one waiting in the
+			// parent's manager) shows with no buttons and holds nothing.
+			const restored = cancelActivePermissions(
+				clearReopenedCalls(localMessages),
+				(requestId) => agentClient.holdsRequest(requestId),
+				{ markCancelled: false },
+			);
 			setMessages(restored);
 			lastTurnAnchorRef.current = lastTurnAnchor(restored);
 			rebuildToolCallIndex(restored, toolCallIndexRef.current);
@@ -1346,7 +1365,7 @@ export function useAgentMessages(
 			setErrorInfo(null);
 			failedBannerRef.current = null;
 		},
-		[setErrorInfo, clearSyntheticSlot, closeTurn],
+		[agentClient, setErrorInfo, clearSyntheticSlot, closeTurn],
 	);
 
 	const clearError = useCallback((): void => {

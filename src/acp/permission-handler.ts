@@ -476,6 +476,37 @@ export class PermissionManager {
 		if (removed) this.notifyPending([sessionId]);
 	}
 
+	/**
+	 * Settle every request whose row is shown under this session (its
+	 * display session): the session's own, a linked helper's or an unknown
+	 * ID's ([[Pending approvals when a chat clears]] §2, after a successful
+	 * `session/close`). Each is answered `cancelled`; the next request
+	 * becomes active when the active one was among them.
+	 */
+	cancelShownUnder(sessionId: string): void {
+		const activeId = this.requestQueue[0]?.requestId;
+		let removedActive = false;
+		const askers: string[] = [];
+		for (const [requestId, request] of [...this.pendingRequests]) {
+			if (request.sessionId !== sessionId) continue;
+			this.settleCancelled(requestId, request);
+			this.pendingRequests.delete(requestId);
+			askers.push(request.askedBy);
+			if (requestId === activeId) removedActive = true;
+		}
+		if (askers.length === 0) return;
+		this.requestQueue = this.requestQueue.filter((entry) =>
+			this.pendingRequests.has(entry.requestId),
+		);
+		if (removedActive) this.activateNext();
+		this.notifyPending(askers);
+	}
+
+	/** Whether this manager still holds the request (§3 restore). */
+	holdsRequest(requestId: string): boolean {
+		return this.pendingRequests.has(requestId);
+	}
+
 	/** Show one request as cancelled and answer it `cancelled`. */
 	private settleCancelled(requestId: string, request: PendingPermission): void {
 		this.callbacks.onSessionUpdate({

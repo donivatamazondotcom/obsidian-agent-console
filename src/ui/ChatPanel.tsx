@@ -1917,7 +1917,10 @@ export function ChatPanel({
 							},
 							async () => {
 								suggestions.mentions.toggleAutoMention(false);
-								agent.clearMessages();
+								// [[Pending approvals when a chat clears]] §1: the
+								// old session's rows and settles stay out of the
+								// new chat from here on.
+								agent.clearMessages({ retiring: true });
 								sessionHistory.invalidateCache();
 								// I210: don't leave the old session running on the
 								// same process before the next session/new. I259:
@@ -2162,7 +2165,8 @@ export function ChatPanel({
 						},
 						async () => {
 							suggestions.mentions.toggleAutoMention(false);
-							agent.clearMessages();
+							// [[Pending approvals when a chat clears]] §1.
+							agent.clearMessages({ retiring: true });
 							setCarriedOver(null);
 							// I210: retire the old session on this process first
 							// (I259: deleting a never-sent one). §7: `respawn`
