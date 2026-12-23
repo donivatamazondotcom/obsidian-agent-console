@@ -542,6 +542,23 @@ export function followsKiroDefault(
 }
 
 /**
+ * Whether this agent's launch is a Kiro launch, i.e. its launch config gets
+ * `kiroEngine` from `buildAgentConfigWithApiKey`: built-in Kiro, a custom
+ * agent whose engine resolves to V3 (a kiro-cli command, or a V3 pin), or a
+ * custom kiro-cli agent pinned to V2. Kiro launches have their own
+ * permission control, so they get no Auto-allow (I536).
+ */
+export function isKiroLaunchAgent(
+	settings: Pick<AgentClientPluginSettings, "kiro" | "customAgents">,
+	agentId: string,
+): boolean {
+	return (
+		resolveAgentKiroEngine(settings, agentId) === "v3" ||
+		pinsKiroV2(settings, agentId)
+	);
+}
+
+/**
  * Whether a V2-resolved agent is a Kiro launch that gets `--agent-engine=v2`
  * (I270): the built-in Kiro agent (any command, like V3), or a custom agent
  * whose command is kiro-cli. Every other agent resolves to "v2" too but is

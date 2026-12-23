@@ -1,6 +1,7 @@
 /**
  * I536 D4 delta: the 2.5.x global Auto-allow is carried over once per
- * device to Kiro, OpenCode and custom agents. The marker lives in the
+ * device to OpenCode and the custom agents that aren't a Kiro launch (Kiro
+ * has its own control: its agent config and Always allow). The marker lives in the
  * vault's localStorage (per device, never synced); 2.6.0 keeps writing the
  * legacy key as `false`; a carry-over shows one Notice naming the agents.
  *
@@ -93,25 +94,31 @@ beforeEach(() => {
 
 describe("D4-T4: one carry-over per device", () => {
 	it("the first load carries over and writes the marker once; a later 2.5.x write-back changes nothing here", async () => {
-		const file = new SyncedFile(twoFiveFile([{ id: "team", displayName: "Team" }]));
+		const file = new SyncedFile(
+			twoFiveFile([
+				{ id: "team", displayName: "Team", command: "claude-agent-acp" },
+				{ id: "team-kiro", displayName: "Team Kiro", command: "/opt/bin/kiro-cli" },
+			]),
+		);
 		const a = device(file);
 		const first = await a.load();
-		expect(first.settings.kiro.autoAllowPermissions).toBe(true);
+		// K-T3: Kiro and the kiro-cli custom agent are never carried.
+		expect(first.settings.kiro.autoAllowPermissions).toBe(false);
+		expect(first.settings.customAgents[1].autoAllowPermissions).toBe(false);
 		expect(first.settings.opencode.autoAllowPermissions).toBe(true);
 		expect(first.settings.customAgents[0].autoAllowPermissions).toBe(true);
 		expect(a.saveLocalStorage).toHaveBeenCalledTimes(1);
 		// Persisted, so the next start of this device reads the same values.
-		expect((file.data?.kiro as Raw).autoAllowPermissions).toBe(true);
+		expect((file.data?.opencode as Raw).autoAllowPermissions).toBe(true);
 
 		// A 2.5.x device with the global toggle on saves.
 		twoFiveSave(file, true);
 		const second = await a.load();
 		expect(a.saveLocalStorage).toHaveBeenCalledTimes(1);
-		expect(second.settings.kiro.autoAllowPermissions).toBe(false);
 		expect(second.settings.opencode.autoAllowPermissions).toBe(false);
 		expect(second.settings.customAgents[0].autoAllowPermissions).toBe(false);
-		// And a Kiro request now asks: the plugin's predicate is off.
-		expect(second.isAutoAllowOn({ id: "kiro-cli", kiroEngine: "v3" })).toBe(false);
+		// And an OpenCode request now asks: the plugin's predicate is off.
+		expect(second.isAutoAllowOn({ id: second.settings.opencode.id })).toBe(false);
 	});
 
 	it("a fresh install sets the marker and carries nothing", async () => {
@@ -125,19 +132,35 @@ describe("D4-T4: one carry-over per device", () => {
 });
 
 describe("D4-T7: the user is told which agents were turned on", () => {
-	it("no custom agents: names Kiro CLI and OpenCode", async () => {
+	it("K-T3: built-in Kiro only: names OpenCode, and says Kiro no longer uses Auto-allow", async () => {
 		await device(new SyncedFile(twoFiveFile())).load();
 		const texts = noticeTexts().filter((t) => t.includes("Auto-allow"));
+		expect(texts).toEqual([
+			"[Agent Console] Auto-allow was on before this update, so it stays on for OpenCode. Kiro no longer uses Auto-allow: trust tools in its agent config (allowedTools), or choose Always allow on an approval where Kiro offers it. Turn Auto-allow off in each agent's settings or from the Auto-allow chip.",
+		]);
+	});
+
+	it("K-T3: a Kiro and a non-Kiro custom agent: only the non-Kiro one is named", async () => {
+		await device(
+			new SyncedFile(
+				twoFiveFile([
+					{ id: "team-kiro", displayName: "Team Kiro", command: "kiro-cli" },
+					{ id: "team", displayName: "Team", command: "claude-agent-acp" },
+				]),
+			),
+		).load();
+		const texts = noticeTexts().filter((t) => t.includes("Auto-allow"));
 		expect(texts).toHaveLength(1);
-		expect(texts[0]).toContain("stays on for Kiro CLI and OpenCode.");
+		expect(texts[0]).toContain("stays on for OpenCode and Team. Kiro no longer uses Auto-allow:");
+		expect(texts[0]).not.toContain("Team Kiro");
 	});
 
 	it("five custom agents: three named, the rest counted", async () => {
-		const custom = [1, 2, 3, 4, 5].map((n) => ({ id: `c${n}`, displayName: `Agent ${n}` }));
+		const custom = [1, 2, 3, 4, 5].map((n) => ({ id: `c${n}`, displayName: `Agent ${n}`, command: "claude-agent-acp" }));
 		await device(new SyncedFile(twoFiveFile(custom))).load();
 		const texts = noticeTexts().filter((t) => t.includes("Auto-allow"));
 		expect(texts).toHaveLength(1);
-		expect(texts[0]).toContain("Kiro CLI, OpenCode, Agent 1, Agent 2, Agent 3 and 2 more.");
+		expect(texts[0]).toContain("stays on for OpenCode, Agent 1, Agent 2, Agent 3 and 2 more.");
 	});
 
 	it("a load with no carry-over shows none", async () => {
@@ -157,20 +180,20 @@ describe("D4-T8: 2.6.0 writes the legacy key as false", () => {
 });
 
 describe("D4-T9: a device that upgrades later re-carries for everyone (documented limitation)", () => {
-	it("A carries over and turns Kiro off; B (2.5.x, toggle on) saves; B upgrades: Kiro is on again", async () => {
+	it("A carries over and turns OpenCode off; B (2.5.x, toggle on) saves; B upgrades: OpenCode is on again", async () => {
 		const file = new SyncedFile(twoFiveFile());
 		const a = device(file);
 		const pa = await a.load();
-		pa.settings.kiro = { ...pa.settings.kiro, autoAllowPermissions: false };
+		pa.settings.opencode = { ...pa.settings.opencode, autoAllowPermissions: false };
 		await pa.saveSettings();
 		twoFiveSave(file, true);
 		const b = device(file);
 		const pb = await b.load();
-		expect(pb.settings.kiro.autoAllowPermissions).toBe(true);
+		expect(pb.settings.opencode.autoAllowPermissions).toBe(true);
 		// A's next start reads B's file: on, with no Notice on A.
 		(Notice as unknown as { instances: unknown[] }).instances = [];
 		const pa2 = await a.load();
-		expect(pa2.settings.kiro.autoAllowPermissions).toBe(true);
+		expect(pa2.settings.opencode.autoAllowPermissions).toBe(true);
 		expect(noticeTexts().some((t) => t.includes("Auto-allow"))).toBe(false);
 	});
 });

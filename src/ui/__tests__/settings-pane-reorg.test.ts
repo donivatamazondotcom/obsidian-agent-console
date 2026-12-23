@@ -437,15 +437,16 @@ describe("Settings Pane Reorganization — render (T1)", () => {
 });
 
 describe("Settings Pane Reorganization — wiring preserved (T3)", () => {
-	it("I536: the first Auto-allow toggle is Kiro's and persists on Kiro's own settings (no global row, no push)", async () => {
+	it("I536: the first Auto-allow toggle is OpenCode's and persists on OpenCode's own settings (no global row, no push); Kiro has none", async () => {
 		const { settings, updateSettings } = renderPane();
 		const toggle = find(settings, "Auto-allow permissions")!.comps.toggle;
 		await (toggle.onChangeCb as (v: unknown) => unknown)(true);
 		expect(updateSettings).toHaveBeenCalledWith({
-			kiro: expect.objectContaining({ id: "kiro-cli", autoAllowPermissions: true }),
+			opencode: expect.objectContaining({ id: "opencode-acp", autoAllowPermissions: true }),
 		});
-		// Claude Code, Codex, Gemini CLI and Antigravity say where their prompts are set.
-		expect(settings.filter((s) => s.name === "Permission prompts")).toHaveLength(4);
+		expect(updateSettings).not.toHaveBeenCalledWith(expect.objectContaining({ kiro: expect.anything() }));
+		// Claude Code, Codex, Gemini CLI, Antigravity and Kiro say where their prompts are set.
+		expect(settings.filter((s) => s.name === "Permission prompts")).toHaveLength(5);
 	});
 
 	it("Default agent dropdown persists the new default", async () => {

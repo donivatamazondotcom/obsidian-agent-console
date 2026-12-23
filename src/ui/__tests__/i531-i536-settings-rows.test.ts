@@ -387,7 +387,7 @@ describe("I531: Kiro Arguments notices", () => {
 		);
 		const row = noticeRows(ctx.settings)[1];
 		expect(noticeLines(row)).toEqual([
-			"--trust-all-tools: Kiro V3 ignores this flag. Use this agent's Auto-allow, or the scope choices on each approval.",
+			"--trust-all-tools: Kiro V3 ignores this flag. Use this agent's allowedTools, or choose Always allow on an approval where Kiro offers it.",
 		]);
 		const path = all(ctx.settings, t("settings.path.name6")).at(-1)!;
 		await path.comps.text.onChangeCb?.("claude-agent-acp");
@@ -414,44 +414,89 @@ describe("I531: Kiro Arguments notices", () => {
 	});
 });
 
-describe("I536 T10: per-agent Auto-allow rows", () => {
-	it("Kiro, OpenCode and each custom agent get a toggle; Claude Code, Codex, Gemini CLI and Antigravity get Permission prompts", () => {
-		const ctx = renderPane({ customAgents: [kiroCustom()] });
-		expect(all(ctx.settings, AUTO)).toHaveLength(3);
-		const prompts = all(ctx.settings, PROMPTS).map((s) => s.desc);
-		expect(prompts).toEqual([
+const KIRO_PROMPTS =
+	"Set in this Kiro agent's config (allowedTools), or choose Always allow on an approval where Kiro offers it. On V3, Review changes follows the Autopilot chip.";
+const hidden = (row: MockSetting) => row.settingEl.classList.contains("agent-client-setting-hidden");
+const shown = (reg: MockSetting[], name: string) => all(reg, name).filter((r) => !hidden(r));
+const nonKiroCustom = (over: Record<string, unknown> = {}) =>
+	kiroCustom({ id: "other", displayName: "Other", command: "claude-agent-acp", ...over });
+
+describe("I536 T10 + K-T4: per-agent Auto-allow rows (Kiro uses its own control)", () => {
+	it("OpenCode and a non-Kiro custom agent get a toggle; Claude Code, Codex, Gemini CLI, Kiro, Antigravity and a kiro-cli custom agent get Permission prompts", () => {
+		const ctx = renderPane({ customAgents: [kiroCustom(), nonKiroCustom()] });
+		expect(shown(ctx.settings, AUTO)).toHaveLength(2);
+		expect(shown(ctx.settings, PROMPTS).map((s) => s.desc)).toEqual([
 			"Set in Claude Code's Mode menu in the composer.",
 			"Set in Codex's Mode menu in the composer.",
 			"Set in Gemini CLI's Mode menu in the composer.",
+			KIRO_PROMPTS,
 			"Set in Antigravity CLI's Mode menu in the composer.",
+			KIRO_PROMPTS,
 		]);
-		expect(all(ctx.settings, "Auto-allow permissions").every((s) => s.comps.toggle)).toBe(true);
+		expect(shown(ctx.settings, AUTO).every((s) => s.comps.toggle)).toBe(true);
 	});
 
 	it("the toggles write each agent's own field", async () => {
-		const ctx = renderPane({ customAgents: [kiroCustom()] }, { live: true });
-		const [kiro, opencode, custom] = all(ctx.settings, AUTO);
-		await kiro.comps.toggle.onChangeCb?.(true);
+		const ctx = renderPane({ customAgents: [nonKiroCustom()] }, { live: true });
+		const [opencode, custom] = shown(ctx.settings, AUTO);
 		await opencode.comps.toggle.onChangeCb?.(true);
 		await custom.comps.toggle.onChangeCb?.(true);
 		const s = ctx.plugin.settings as unknown as {
-			kiro: { autoAllowPermissions?: boolean };
 			opencode: { autoAllowPermissions?: boolean };
 			customAgents: { autoAllowPermissions?: boolean }[];
 		};
-		expect(s.kiro.autoAllowPermissions).toBe(true);
 		expect(s.opencode.autoAllowPermissions).toBe(true);
 		expect(s.customAgents[0].autoAllowPermissions).toBe(true);
 	});
+});
 
-	it("Kiro's description names the trust flags and Autopilot; a custom agent's follows its command", async () => {
+describe("K-T5: a custom agent's rows follow whether it launches Kiro", () => {
+	const customRows = (reg: MockSetting[]) => ({
+		toggle: all(reg, AUTO).at(-1)!,
+		kiro: all(reg, PROMPTS).at(-1)!,
+		engine: all(reg, t("settings.kiroEngine.name")).at(-1)!,
+		path: all(reg, t("settings.path.name6")).at(-1)!,
+	});
+
+	it("engine Default: kiro-cli shows the Kiro row; another command shows the toggle; and back", async () => {
 		const ctx = renderPane({ customAgents: [kiroCustom()] }, { live: true });
-		const [kiro, opencode, custom] = all(ctx.settings, AUTO);
-		expect(kiro.desc).toContain("Autopilot");
-		expect(opencode.desc).not.toContain("Autopilot");
-		expect(custom.desc).toContain("Autopilot");
-		const path = all(ctx.settings, t("settings.path.name6")).at(-1)!;
-		await path.comps.text.onChangeCb?.("claude-agent-acp");
-		expect(custom.desc).not.toContain("Autopilot");
+		const r = customRows(ctx.settings);
+		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([false, true]);
+		await r.path.comps.text.onChangeCb?.("claude-agent-acp");
+		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([true, false]);
+		await r.path.comps.text.onChangeCb?.("/opt/bin/kiro-cli");
+		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([false, true]);
+	});
+
+	it("a V3 pin keeps the agent a Kiro launch on another command, with the engine row visible; Default then shows the toggle", async () => {
+		const ctx = renderPane({ customAgents: [kiroCustom({ engine: "v3" })] }, { live: true });
+		const r = customRows(ctx.settings);
+		await r.path.comps.text.onChangeCb?.("claude-agent-acp");
+		const entry = (ctx.plugin.settings as unknown as { customAgents: { engine?: string }[] }).customAgents[0];
+		expect(entry.engine).toBe("v3");
+		expect(hidden(r.engine)).toBe(false);
+		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([false, true]);
+		await r.engine.comps.dropdown.onChangeCb?.("default");
+		expect(entry.engine).toBeUndefined();
+		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([true, false]);
+		// The row stays until the next render, so the control isn't pulled away.
+		expect(hidden(r.engine)).toBe(false);
+	});
+
+	it("a stale V3 pin loaded with a non-kiro-cli command shows the engine row and the Kiro row", () => {
+		const ctx = renderPane({ customAgents: [nonKiroCustom({ engine: "v3" })] });
+		const r = customRows(ctx.settings);
+		expect(hidden(r.engine)).toBe(false);
+		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([false, true]);
+	});
+
+	it("typing through kiro-cl keeps a V2 pin shown and stored", async () => {
+		const ctx = renderPane({ customAgents: [kiroCustom({ engine: "v2", command: "kiro-cli" })] }, { live: true });
+		const r = customRows(ctx.settings);
+		for (const value of ["kiro-cl", "kiro-cli"]) await r.path.comps.text.onChangeCb?.(value);
+		const entry = (ctx.plugin.settings as unknown as { customAgents: { engine?: string }[] }).customAgents[0];
+		expect(entry.engine).toBe("v2");
+		expect(hidden(r.engine)).toBe(false);
+		expect(r.engine.comps.dropdown.getValue()).toBe("v2");
 	});
 });

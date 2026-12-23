@@ -285,21 +285,19 @@ describe("I497: side paths of the delayed engine approval", () => {
 		expect(rowState()).toBe("Done");
 	});
 
-	it("Auto-allow through the real handler: open, request answered at once, resolved 20 ms later: stays Working, never pending", async () => {
+	it("a stale Kiro Auto-allow flag through the real handler: the request is held, so the row shows Needs approval at once (I536 option a)", async () => {
 		const { send, rowState, header, client, c } = await trayWithWorkingHelper({ autoAllow: true });
 		await send(opened("c1"));
-		let response: acp.RequestPermissionResponse | undefined;
+		let settled = false;
 		await act(async () => {
-			response = await c.handler.requestPermission(ask("c1"));
+			void c.handler.requestPermission(ask("c1")).then(() => {
+				settled = true;
+			});
+			await Promise.resolve();
 		});
-		expect(response?.outcome).toMatchObject({ outcome: "selected", optionId: "allow" });
-		expect(client.getHelperRows()[0].pending).toBe(false);
-		expect(rowState()).toBe("Working");
-		await advance(20);
-		await send(resolved("c1"));
-		expect(rowState()).toBe("Working");
-		expect(header()).toBe("Helpers1 working");
-		await advance(1_000);
-		expect(rowState()).toBe("Working");
+		expect(settled).toBe(false);
+		expect(client.getHelperRows()[0].pending).toBe(true);
+		expect(rowState()).toBe("Needs approval");
+		expect(header()).toBe("Helpers1 needs approval");
 	});
 });

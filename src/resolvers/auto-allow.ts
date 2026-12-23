@@ -6,11 +6,13 @@
  * Rules:
  * - Claude Code, Codex, Gemini CLI and Antigravity have a permission control
  *   of their own (their Mode menu), so Auto-allow is never on for them.
- * - Kiro (V2 and V3), OpenCode and custom agents have none: Auto-allow is on
- *   when that agent's own `autoAllowPermissions` is strictly `true`. Kiro
- *   V3's Autopilot only decides the end-of-turn review, not tool asks (probe
- *   2026-12-23), so V3 keeps Auto-allow; the `kiroEngine` input stays so a
- *   later engine split is a one-line change.
+ * - So has every Kiro launch (a launch config with `kiroEngine` set: built-in
+ *   Kiro, and custom agents that launch kiro-cli): its agent config
+ *   (`allowedTools`, `toolsSettings`) skips the asks on V2 and V3, and Always
+ *   allow remembers a choice (probe 2026-12-23).
+ * - OpenCode and other custom agents have none Agent Console can see:
+ *   Auto-allow is on when that agent's own `autoAllowPermissions` is strictly
+ *   `true`.
  * - The composer chip and the permission manager read the same function.
  *
  * Specs: [[I536 fix plan – Auto-allow per agent]],
@@ -42,13 +44,13 @@ export function agentHasOwnPermissionMode(
 	settings: AutoAllowSettings,
 	config: AutoAllowLaunch,
 ): boolean {
+	if (config.kiroEngine !== undefined) return true;
 	const own = [settings.claude, settings.codex, settings.gemini, settings.antigravity];
 	return own.some((agent) => agent.id === config.id);
 }
 
 /** The settings object that holds this agent's Auto-allow flag, if any. */
 function offeringFor(settings: AutoAllowSettings, id: string): Offering | undefined {
-	if (settings.kiro.id === id) return settings.kiro;
 	if (settings.opencode.id === id) return settings.opencode;
 	return settings.customAgents.find((agent) => agent.id === id);
 }
@@ -93,7 +95,9 @@ function record(v: unknown): Record<string, unknown> | null {
 }
 
 /**
- * D4 delta: carry the 2.5.x global toggle over once per device.
+ * D4 delta: carry the 2.5.x global toggle over once per device, to OpenCode
+ * and the custom agents that aren't a Kiro launch (`isKiroAgent`, by id over
+ * the normalized settings; Kiro has its own control).
  *
  * `alreadyCarried` is this device's marker (vault localStorage, never
  * synced). The marker is set on the first load whatever happens
@@ -107,6 +111,7 @@ export function carryOverLegacyAutoAllow<S extends AutoAllowSettings>(
 	raw: Record<string, unknown>,
 	settings: S,
 	alreadyCarried: boolean,
+	isKiroAgent: (id: string) => boolean,
 ): { settings: S; changed: boolean; markNow: boolean } {
 	if (alreadyCarried) return { settings, changed: false, markNow: false };
 	const unchanged = { settings, changed: false, markNow: true };
@@ -122,12 +127,10 @@ export function carryOverLegacyAutoAllow<S extends AutoAllowSettings>(
 	return {
 		settings: {
 			...settings,
-			kiro: { ...settings.kiro, autoAllowPermissions: true },
 			opencode: { ...settings.opencode, autoAllowPermissions: true },
-			customAgents: settings.customAgents.map((agent) => ({
-				...agent,
-				autoAllowPermissions: true,
-			})),
+			customAgents: settings.customAgents.map((agent) =>
+				isKiroAgent(agent.id) ? agent : { ...agent, autoAllowPermissions: true },
+			),
 		},
 		changed: true,
 		markNow: true,
@@ -138,14 +141,18 @@ export function carryOverLegacyAutoAllow<S extends AutoAllowSettings>(
 const NAMED_CUSTOM_AGENTS = 3;
 
 /** The agents a carry-over turned on, as the Notice lists them. */
-export function carriedOverAgents(settings: AutoAllowSettings): {
+export function carriedOverAgents(
+	settings: AutoAllowSettings,
+	isKiroAgent: (id: string) => boolean,
+): {
 	names: string[];
 	more: number;
 } {
-	const custom = settings.customAgents.map((agent) => agent.displayName);
+	const custom = settings.customAgents
+		.filter((agent) => !isKiroAgent(agent.id))
+		.map((agent) => agent.displayName);
 	return {
 		names: [
-			settings.kiro.displayName,
 			settings.opencode.displayName,
 			...custom.slice(0, NAMED_CUSTOM_AGENTS),
 		],
@@ -162,11 +169,7 @@ export function autoAllowPatch<S extends AutoAllowSettings>(
 	settings: S,
 	agentId: string,
 	value: boolean,
-): Partial<Pick<S, "kiro" | "opencode" | "customAgents">> | null {
-	if (settings.kiro.id === agentId) {
-		const kiro: S["kiro"] = { ...settings.kiro, autoAllowPermissions: value };
-		return { kiro };
-	}
+): Partial<Pick<S, "opencode" | "customAgents">> | null {
 	if (settings.opencode.id === agentId) {
 		const opencode: S["opencode"] = { ...settings.opencode, autoAllowPermissions: value };
 		return { opencode };

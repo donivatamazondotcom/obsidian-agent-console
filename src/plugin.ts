@@ -84,6 +84,7 @@ import {
 import {
 	getAvailableAgentsFromSettings,
 	buildAgentDetectionCandidates,
+	isKiroLaunchAgent,
 } from "./services/session-helpers";
 import {
 	DETECTION_MARKER_FILES,
@@ -2211,10 +2212,12 @@ export default class AgentClientPlugin extends Plugin {
 		// I536 D4: carry the 2.5.x global Auto-allow over once per device. The
 		// marker lives in this vault's localStorage, which Sync never copies,
 		// so a 2.5.x device writing the legacy key back can't re-run it here.
+		const isKiroAgent = (id: string) => isKiroLaunchAgent(this.settings, id);
 		const carry = carryOverLegacyAutoAllow(
 			raw,
 			this.settings,
 			this.app.loadLocalStorage(AUTO_ALLOW_CARRIED_OVER_KEY) === true,
+			isKiroAgent,
 		);
 		this.settings = carry.settings;
 		if (carry.markNow) {
@@ -2223,7 +2226,7 @@ export default class AgentClientPlugin extends Plugin {
 		if (carry.changed) {
 			new Notice(
 				t("notices.autoAllowCarriedOver", {
-					agents: formatAgentList(carriedOverAgents(this.settings)),
+					agents: formatAgentList(carriedOverAgents(this.settings, isKiroAgent)),
 				}),
 				10000,
 			);

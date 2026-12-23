@@ -127,10 +127,15 @@ describe("Auto-allow chip (I536)", () => {
 });
 
 describe("T14: when ChatPanel shows the chip", () => {
-	const on = { ...DEFAULT_SETTINGS, kiro: { ...DEFAULT_SETTINGS.kiro, autoAllowPermissions: true } };
-	it("Kiro V2 and V3 tabs show it with the flag on; a tab whose launch isn't known yet shows none; Claude never", () => {
-		expect(deriveAutoAllowChip(on, { id: "kiro-cli", kiroEngine: "v3" })).toBe(true);
-		expect(deriveAutoAllowChip(on, { id: "kiro-cli", kiroEngine: "v2" })).toBe(true);
+	const on = {
+		...DEFAULT_SETTINGS,
+		kiro: { ...DEFAULT_SETTINGS.kiro, autoAllowPermissions: true },
+		opencode: { ...DEFAULT_SETTINGS.opencode, autoAllowPermissions: true },
+	};
+	it("an OpenCode tab shows it with the flag on; Kiro V2 and V3 tabs never (stale flag), a tab whose launch isn't known yet shows none; Claude never", () => {
+		expect(deriveAutoAllowChip(on, { id: DEFAULT_SETTINGS.opencode.id })).toBe(true);
+		expect(deriveAutoAllowChip(on, { id: "kiro-cli", kiroEngine: "v3" })).toBe(false);
+		expect(deriveAutoAllowChip(on, { id: "kiro-cli", kiroEngine: "v2" })).toBe(false);
 		// ChatPanel passes null while session.kiroCli is undefined (startup, agent switch).
 		expect(deriveAutoAllowChip(on, null)).toBe(false);
 		expect(deriveAutoAllowChip(on, { id: DEFAULT_SETTINGS.claude.id })).toBe(false);

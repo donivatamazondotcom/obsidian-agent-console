@@ -39,15 +39,15 @@ Click the button again to confirm, or **Back** to choose differently. To allow a
 
 ### Auto-Allow Permissions
 
-Agents that have no permission setting of their own (Kiro CLI, OpenCode and custom agents) get an **Auto-allow permissions** toggle in their own section of **Settings → Agent Console**. When it's on, Agent Console answers that agent's permission requests for you, once each, when the agent offers a one-time allow. Otherwise you're asked as usual. It never picks **Always allow** and never answers no. Approvals it answers don't show in the chat.
+Agents that have no permission setting of their own (OpenCode and custom agents that don't run Kiro) get an **Auto-allow permissions** toggle in their own section of **Settings → Agent Console**. When it's on, Agent Console answers that agent's permission requests for you, once each, when the agent offers a one-time allow. Otherwise you're asked as usual. It never picks **Always allow** and never answers no. Approvals it answers don't show in the chat.
 
 While it's on, an **Auto-allow** chip shows in that agent's composer. Pick **Show permission requests** there to turn it off, or **Auto-allow settings…** to open Settings.
 
-Claude Code, Codex, Gemini CLI and Antigravity CLI decide this with their own **Mode** menu in the composer (for example Claude's plan or bypass modes), so they have no Auto-allow toggle. Their sections say so under **Permission prompts**.
+Claude Code, Codex, Gemini CLI and Antigravity CLI decide this with their own **Mode** menu in the composer (for example Claude's plan or bypass modes), so they have no Auto-allow toggle. Kiro CLI, and custom agents that run Kiro, decide it with the agent's own config: list trusted tools in `allowedTools`, or pick **Always allow** on an approval where Kiro offers it (see [Kiro CLI › Permission prompts](../agent-setup/kiro-cli.md#permission-prompts)). Each of these agents' sections says so under **Permission prompts**.
 
-On Kiro's V3 engine, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip, not Auto-allow: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn.
+On Kiro's V3 engine, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn.
 
-If you had the old global toggle on before 2.6.0, the first time you open the vault on each device after the update it stays on for Kiro CLI, OpenCode and your custom agents, and a notice names them.
+If you had the old global toggle on before 2.6.0, the first time you open the vault on each device after the update it stays on for OpenCode and your custom agents that don't run Kiro, and a notice names them. Kiro no longer uses it, so the notice also says where Kiro's own control is.
 
 ::: warning
 Use with caution – the agent can run any tool without asking you.

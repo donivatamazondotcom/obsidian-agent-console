@@ -1062,9 +1062,10 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.whatsNew.docsTooltip": "문서에서 {page} 열기",
 	"settings.agentAutoAllow.name": "권한 자동 허용",
 	"settings.agentAutoAllow.desc": "에이전트가 1회 허용을 제공하면 이 에이전트의 권한 요청을 묻지 않고 한 번 허용합니다. 그 외에는 확인을 요청합니다. 승인은 채팅에 표시되지 않습니다. ⚠ 주의해서 사용하세요 – 에이전트가 모든 도구를 실행할 수 있습니다.",
-	"settings.agentAutoAllow.kiroNote": "Arguments의 --trust-all-tools 또는 --trust-tools는 이 설정과 관계없이 V2 엔진에서 요청을 건너뜁니다. V3 엔진에서 턴 종료 시 Review changes는 자동 허용이 아니라 Kiro의 Autopilot 칩을 따릅니다.",
 	"settings.permissionPrompts.name": "권한 확인",
 	"settings.permissionPrompts.desc": "작성기의 {agent} Mode 메뉴에서 설정합니다.",
+	"settings.permissionPrompts.kiroDesc":
+		"이 Kiro 에이전트 설정(allowedTools)에서 지정하거나, Kiro가 제공하는 경우 승인에서 Always allow를 선택하세요. V3에서 Review changes는 Autopilot 칩을 따릅니다.",
 	"chat.composer.autoAllowLabel": "자동 허용",
 	"chat.composer.autoAllowHeading": "자동 허용",
 	"chat.composer.autoAllowAsk": "권한 요청 표시",
@@ -1074,5 +1075,5 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.kiroArgNotice.modelV2": "--model {value}: 채팅을 시작할 때 Agent Console은 작성기에서 마지막으로 고른 {pick}을(를) 요청합니다. 이 플래그는 {pick}을(를) 사용할 수 없을 때만 적용됩니다.",
 	"settings.kiroArgNotice.agent": "--agent {value}: 채팅을 시작할 때 빠른 프롬프트나 다시 연 탭이 따로 정하지 않으면 Agent Console은 작성기에서 마지막으로 고른 {pick}(으)로 전환합니다. 이 플래그는 {pick}을(를) 사용할 수 없을 때만 적용됩니다.",
 	"settings.kiroArgNotice.effort": "--effort {value}: 채팅을 시작할 때 Agent Console은 작성기에서 마지막으로 고른 {pick}을(를) 요청합니다.",
-	"settings.kiroArgNotice.trust": "{flag}: Kiro V3는 이 플래그를 무시합니다. 이 에이전트의 자동 허용이나 각 승인의 범위 선택을 사용하세요.",
+	"settings.kiroArgNotice.trust": "{flag}: Kiro V3는 이 플래그를 무시합니다. 이 에이전트의 allowedTools를 사용하거나, Kiro가 제공하는 경우 승인에서 Always allow를 선택하세요.",
 });
