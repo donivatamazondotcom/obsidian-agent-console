@@ -37,8 +37,8 @@ describe("deriveKiroArgNotices", () => {
 	});
 
 	it("T3: --agent=x inline with a mode pick → mode notice", () => {
-		expect(deriveKiroArgNotices(input(["acp", "--agent=x"], { picks: { mode: "auto-sa" } }))).toEqual([
-			{ kind: "agent", flag: "--agent", value: "x", pick: "auto-sa", engine: "v3" },
+		expect(deriveKiroArgNotices(input(["acp", "--agent=x"], { picks: { mode: "planner" } }))).toEqual([
+			{ kind: "agent", flag: "--agent", value: "x", pick: "planner", engine: "v3" },
 		]);
 	});
 
