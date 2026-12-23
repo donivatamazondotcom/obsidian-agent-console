@@ -120,7 +120,7 @@ obsidian://agent-console?vault=My%20Vault&prompt=draft-a-reply&selection=…&url
 
 Agent Console started as a fork of [Agent Client](https://github.com/RAIT-09/obsidian-agent-client), and it keeps most of what Agent Client does. Run **Import settings from another agent plugin** to bring your agent definitions, defaults, and (usually) API keys over in one click.
 
-Each feature below has its own page in the [comparison on the docs site](https://donivatamazondotcom.github.io/obsidian-agent-console/reference/comparison).
+The [same comparison on the docs site](https://donivatamazondotcom.github.io/obsidian-agent-console/reference/comparison) links each feature to its docs page.
 
 ### Kept from Agent Client
 

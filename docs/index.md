@@ -93,8 +93,8 @@ moreFeatures:
           details: 'Bring Kiro CLI, Claude Code, Codex, OpenCode, Antigravity CLI, Gemini CLI, or any agent built on the Agent Client Protocol. A fresh install picks one it finds on your machine, so your first chat connects without a trip to settings. Switch a chat to another agent and the conversation comes along, in a block you can collapse.'
           link: /agent-setup/
         - icon: 📥
-          title: 'Import your Agent Client agents and API keys in one click'
-          details: 'Switching from Agent Client? Import its agent definitions, defaults, and API keys in one click. Agent Console offers it on first run and keeps your keys in Obsidian''s keychain, where their values are never shown.'
+          title: 'Import your Agent Client agents and settings in one click'
+          details: 'Switching from Agent Client? Import its agent definitions, defaults, and (usually) API keys in one click. Agent Console offers it on first run and keeps your keys in Obsidian''s keychain, where their values are never shown.'
           link: /usage/importing-settings
         - icon: 🌐
           title: 'Work in English, Korean, Chinese, or Japanese'
