@@ -2701,6 +2701,16 @@ export class AcpClient {
 	}
 
 	/**
+	 * I536: the launch whose Auto-allow decides this client's requests (the
+	 * parent's or keeper's for an attached client), as the composer chip
+	 * reads it. Null with no launch.
+	 */
+	getAutoAllowLaunch(): { id: string; kiroEngine?: "v2" | "v3" } | null {
+		const config = this.launch().currentConfig;
+		return config ? { id: config.id, kiroEngine: config.kiroEngine } : null;
+	}
+
+	/**
 	 * Get the ID of the currently connected agent.
 	 */
 	getCurrentAgentId(): string | null {

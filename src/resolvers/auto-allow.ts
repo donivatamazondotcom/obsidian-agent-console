@@ -61,6 +61,23 @@ export function isAutoAllowOn(
 	return offeringFor(settings, config.id)?.autoAllowPermissions === true;
 }
 
+/**
+ * The composer chip's state for one tab (I536): shown while Auto-allow
+ * answers this tab's requests, and the agent its menu turns off. It reads
+ * the launch the tab's client runs (a joined chat runs its keeper's), the
+ * same input the permission manager reads. Until initialize has said what
+ * the tab runs (`launchKnown` false: startup, agent switch) it is hidden.
+ */
+export function deriveAutoAllowChipState(
+	settings: AutoAllowSettings,
+	input: { launchKnown: boolean; launch: AutoAllowLaunch | null },
+): { show: boolean; agentId: string | null } {
+	const launch = input.launchKnown ? input.launch : null;
+	return deriveAutoAllowChip(settings, launch)
+		? { show: true, agentId: launch?.id ?? null }
+		: { show: false, agentId: null };
+}
+
 /** Whether the composer shows the Auto-allow chip (show while on). */
 export function deriveAutoAllowChip(
 	settings: AutoAllowSettings,

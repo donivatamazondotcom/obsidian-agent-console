@@ -17,6 +17,7 @@ import {
 	carriedOverAgents,
 	carryOverLegacyAutoAllow,
 	deriveAutoAllowChip,
+	deriveAutoAllowChipState,
 	isAutoAllowOn,
 	type AutoAllowSettings,
 } from "../auto-allow";
@@ -167,5 +168,30 @@ describe("autoAllowPatch (T5: the chip's Show permission requests)", () => {
 	it("is null for an own-mode or unknown agent", () => {
 		expect(autoAllowPatch(settings(), "claude-code-acp", false)).toBeNull();
 		expect(autoAllowPatch(settings(), "gone", false)).toBeNull();
+	});
+});
+
+describe("deriveAutoAllowChipState (M1/L1: what ChatPanel passes to the composer)", () => {
+	it("hidden until initialize says what the tab runs, whatever the launch", () => {
+		expect(
+			deriveAutoAllowChipState(settings({ kiro: true }), { launchKnown: false, launch: { id: "kiro-cli", kiroEngine: "v3" } }),
+		).toEqual({ show: false, agentId: null });
+	});
+	it("shown with the launch's own agent, so a chat joined to another agent's process turns off the agent that answers", () => {
+		const s = settings({ kiro: true, custom: [false] });
+		// The tab's own agent is the custom one, but it runs built-in Kiro's process.
+		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "kiro-cli", kiroEngine: "v3" } })).toEqual({
+			show: true,
+			agentId: "kiro-cli",
+		});
+		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "custom-agent" } })).toEqual({
+			show: false,
+			agentId: null,
+		});
+	});
+	it("no launch, or an own-mode agent: hidden", () => {
+		const s = settings({ kiro: true });
+		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: null }).show).toBe(false);
+		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "claude-code-acp" } }).show).toBe(false);
 	});
 });
