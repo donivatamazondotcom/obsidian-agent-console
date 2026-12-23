@@ -209,7 +209,7 @@ describe("code review r2 N2: applyMirrorOpen", () => {
 		expect(applyMirrorOpen(p)).toBe("blocked");
 		expect(calls[0]).toBe("flush blocked=false");
 		expect(calls[1]).toBe("clear blocked=trimmed");
-		expect(calls[2]).toBe("note This tab won't save, so its saved chat stays as it was.");
+		expect(calls[2]).toBe("note This tab won't save, because its parent chat didn't keep all of this sub-agent's updates. Its saved chat stays as it was.");
 		expect(p.setOpenSaves).toHaveBeenCalledWith(false);
 	});
 
@@ -219,7 +219,7 @@ describe("code review r2 N2: applyMirrorOpen", () => {
 		const again = ports({ facts: { startedAt: Date.parse("2026-12-21T11:00:00Z"), fromReplay: true, dropped: 0, savedTakeDropped: null } });
 		again.p.saveBlocked.current = first.p.saveBlocked.current;
 		expect(applyMirrorOpen(again.p)).toBe("blocked");
-		expect(again.calls).toEqual(["clear blocked=trimmed", "note This tab won't save, so its saved chat stays as it was."]);
+		expect(again.calls).toEqual(["clear blocked=trimmed", "note This tab won't save, because its parent chat didn't keep all of this sub-agent's updates. Its saved chat stays as it was."]);
 	});
 
 	it("spec delta r2 M1: a trimmed latch that loads a continued history writes the continuation row, and a fresh load after it too", () => {
@@ -243,11 +243,11 @@ describe("code review r2 N2: applyMirrorOpen", () => {
 		trim.p.saveBlocked.current = cont.p.saveBlocked.current;
 		expect(applyMirrorOpen(trim.p)).toBe("blocked");
 		expect(trim.p.flush).not.toHaveBeenCalled();
-		expect(trim.calls[1]).toBe("note This tab won't save, so its saved chat stays as it was.");
+		expect(trim.calls[1]).toBe("note This tab won't save, because its parent chat didn't keep all of this sub-agent's updates. Its saved chat stays as it was.");
 		const fresh = ports({ facts: { startedAt: Date.parse("2026-12-21T13:00:00Z"), fromReplay: true, dropped: 0, savedTakeDropped: null } });
 		fresh.p.saveBlocked.current = trim.p.saveBlocked.current;
 		expect(applyMirrorOpen(fresh.p)).toBe("blocked");
-		expect(fresh.calls[1]).toBe("note This tab won't save, so its saved chat stays as it was.");
+		expect(fresh.calls[1]).toBe("note This tab won't save, because its parent chat didn't keep all of this sub-agent's updates. Its saved chat stays as it was.");
 	});
 
 	it("continued: the same, with its row", () => {

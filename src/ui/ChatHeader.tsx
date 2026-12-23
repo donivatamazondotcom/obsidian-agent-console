@@ -42,6 +42,11 @@ export interface ChatHeaderProps {
 	 * Shift-click does nothing. Shown as the tooltip's second line.
 	 */
 	hardReloadNote?: string;
+	/**
+	 * I527: in a read-only sub-agent tab, the whole reload tooltip. Replaces
+	 * the reload/restart description, which doesn't apply there.
+	 */
+	reloadLabelOverride?: string;
 	/** Callback to export the chat */
 	onExportChat: () => void;
 	/** Callback to show the header menu at the click position */
@@ -325,6 +330,7 @@ export function ChatHeader({
 	onReload,
 	isReloading,
 	hardReloadNote,
+	reloadLabelOverride,
 	onExportChat,
 	onShowMenu,
 	onOpenHistory,
@@ -350,9 +356,10 @@ export function ChatHeader({
 				<NavActionButton
 					icon="refresh-cw"
 					label={
-						hardReloadNote
+						reloadLabelOverride ??
+						(hardReloadNote
 							? `${t("chat.header.reloadTooltip")}\n${hardReloadNote}`
-							: t("chat.header.reloadTooltip")
+							: t("chat.header.reloadTooltip"))
 					}
 					onClick={(e) => onReload(e.shiftKey)}
 					spinning={isReloading}

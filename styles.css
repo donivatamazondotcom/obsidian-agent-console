@@ -1821,6 +1821,19 @@ del.acp-header-branded-profile {
 	outline: none;
 }
 
+/* I527: a read-only sub-agent tab disables the composer textarea, and Obsidian
+ * core's textarea:disabled rule halves its opacity on top of the faint
+ * placeholder color (about 1.6:1 contrast). The placeholder carries the tab's
+ * hint there, so keep it readable. Only a read-only tab disables this textarea
+ * (InputArea `disabled={readOnly}`). */
+.agent-client-chat-input-box textarea.agent-client-chat-input-textarea:disabled {
+	opacity: 1;
+}
+
+.agent-client-chat-input-box textarea.agent-client-chat-input-textarea:disabled::placeholder {
+	color: var(--text-muted);
+}
+
 /* Dynamic textarea height management */
 .agent-client-chat-input-textarea.agent-client-textarea-auto-height {
 	height: auto;

@@ -4767,10 +4767,9 @@ export function ChatPanel({
 				if (entry !== "open_new_tab") focusAfter("reload");
 			}}
 			isReloading={isReloading}
+			reloadLabelOverride={readOnlyLatch ? t("chat.readOnlyTab.reloadNote") : undefined}
 			hardReloadNote={
-				readOnlyLatch
-					? t("chat.readOnlyTab.reloadNote")
-					: acpClient.isAttached()
+				acpClient.isAttached()
 					? t("chat.helperSessions.hardReloadUnavailable")
 					: spawnedBy
 						? t("chat.helperSessions.hardReloadOpensNewTab")

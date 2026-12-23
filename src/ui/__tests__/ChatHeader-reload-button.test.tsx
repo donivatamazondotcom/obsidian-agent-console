@@ -119,3 +119,27 @@ describe("ChatHeader reload button in a helper tab ([[Agent-Spawned Sessions]] Â
 		expect(onReload).toHaveBeenLastCalledWith(false);
 	});
 });
+
+describe("ChatHeader reload button in a sub-agent tab (I527)", () => {
+	it("replaces the tooltip with the override instead of appending it", () => {
+		const onReload = vi.fn();
+		const note = "Reload isn't available in a sub-agent tab. It shows new work by itself while its parent chat runs it.";
+		const { container } = render(
+			<ChatHeader
+				agentLabel="Test Agent"
+				headerSegments={segments()}
+				isUpdateAvailable={false}
+				onUpdateClick={vi.fn()}
+				onReload={onReload}
+				hardReloadNote="ignored when an override is set"
+				reloadLabelOverride={note}
+				onExportChat={vi.fn()}
+				onShowMenu={vi.fn()}
+			/>,
+		);
+		const btn = container.querySelector('[aria-label^="Reload"]') as HTMLElement;
+		expect(btn.getAttribute("aria-label")).toBe(note);
+		fireEvent.click(btn);
+		expect(onReload).toHaveBeenLastCalledWith(false);
+	});
+});
