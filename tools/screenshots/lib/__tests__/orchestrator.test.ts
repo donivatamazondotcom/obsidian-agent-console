@@ -3037,6 +3037,75 @@ describe("captureEntry — v1.3.0 driving primitives", () => {
 	}, 15000);
 });
 
+describe("captureEntry — forceBulkCloseConfirm (confirm-bulk-close)", () => {
+	const seedMocks = (opened: boolean) => (expr: string) => {
+		if (expr.includes("tabs[0].agentId"))
+			return Promise.resolve("claude-code-acp");
+		if (expr.includes("tabs[0].tabId")) return Promise.resolve("tab-initial");
+		if (expr.includes("tabs.map"))
+			return Promise.resolve(JSON.stringify(["id0", "id1", "id2"]));
+		if (expr.includes("v.confirmBulkClose(")) return Promise.resolve(opened);
+		return Promise.resolve(undefined);
+	};
+	const entry = () =>
+		makeEntry({
+			initialState: {
+				clickRibbon: true,
+				forceTabStates: [
+					{ label: "A", state: "ready" },
+					{ label: "B", state: "ready" },
+					{ label: "C", state: "ready" },
+				],
+				forceBulkCloseConfirm: true,
+			},
+		});
+
+	it("opens the live view's bulk-close confirm after seeding, waits for the .modal, and tears it down", async () => {
+		const deps = makeDeps();
+		(deps.cdp.evaluate as ReturnType<typeof vi.fn>).mockImplementation(
+			seedMocks(true),
+		);
+
+		await captureEntry(entry(), deps);
+
+		const evalMock = deps.cdp.evaluate as ReturnType<typeof vi.fn>;
+		const evals = evalMock.mock.calls.map((c: unknown[]) => c[0] as string);
+		const orders = evalMock.mock.invocationCallOrder;
+		const openIdx = evals.findIndex((e) => e.includes("v.confirmBulkClose("));
+		expect(openIdx).toBeGreaterThanOrEqual(0);
+		expect(evals[openIdx]).toContain('kind: "others"');
+		const seedIdx = evals.findIndex((e) => e.includes("addTab("));
+		expect(seedIdx).toBeGreaterThanOrEqual(0);
+		expect(orders[seedIdx]).toBeLessThan(orders[openIdx]);
+		const waits = (
+			deps.cdp.waitForElement as ReturnType<typeof vi.fn>
+		).mock.calls.map((c: unknown[]) => c[0] as string);
+		expect(waits).toContain(".modal");
+		const shotOrder = (deps.cdp.screenshot as ReturnType<typeof vi.fn>).mock
+			.invocationCallOrder[0];
+		const teardown = evals
+			.map((e, i) =>
+				e.includes(".modal-container") && e.includes(".modal-close-button")
+					? orders[i]
+					: -1,
+			)
+			.filter((o) => o > shotOrder);
+		expect(teardown.length).toBeGreaterThanOrEqual(1);
+	}, 15000);
+
+	it("fails the entry when the view can't open the confirm (fewer than 3 tabs)", async () => {
+		const deps = makeDeps();
+		(deps.cdp.evaluate as ReturnType<typeof vi.fn>).mockImplementation(
+			seedMocks(false),
+		);
+
+		await expect(captureEntry(entry(), deps)).rejects.toThrow(
+			/forceBulkCloseConfirm needs the panel open with 3\+ tabs/,
+		);
+		expect(deps.cdp.screenshot).not.toHaveBeenCalled();
+	}, 15000);
+});
+
 describe("captureEntry — modal hygiene (leftover-modal leak fix)", () => {
 	const MODAL_CLOSE = (e: string) =>
 		e.includes(".modal-container") && e.includes(".modal-close-button");
