@@ -19,7 +19,7 @@ hero:
 features:
   - icon: 🐝
     title: Let One Chat Split a Big Job Across Helpers
-    details: 'Ask one chat to compare three libraries, and it can start a helper for each, all working at the same time: Kiro CLI starts helper sessions, and Claude Code and Codex start sub-agents. Helpers send their results back to the chat, and the chat tells you when one ends without replying. A Helpers list shows what each one is doing and which needs your approval. Stop one, or open it as a tab. Give helpers separate files, because two writing one file can overwrite each other. Kiro asks before each helper starts, unless Auto-allow is on.'
+    details: 'Ask one chat to compare three libraries, and it can start a helper for each, all working at the same time: Kiro CLI starts helper sessions, and Claude Code and Codex start sub-agents. Helpers send their results back to the chat, and the chat tells you when one ends without replying. A Helpers list shows what each one is doing and which needs your approval. Stop one, or open it as a tab. Give helpers separate files, because two writing one file can overwrite each other. Kiro asks before each helper starts.'
     link: /usage/helper-sessions
     linkText: Learn more
   - icon: 📨
