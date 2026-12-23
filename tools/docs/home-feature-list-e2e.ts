@@ -20,10 +20,10 @@ const results: Result[] = [];
 const check = (id: string, ok: boolean, note: string) => results.push({ id, ok, note });
 
 const ROW = (title: string) => `.hfl-item:has(.hfl-text:text-is("${title}")) .hfl-row`;
-const T_TABS = "Run several chats at once, each in its own tab";
-const T_LIST = "Switch to the chat that needs you from a list you can search and sort";
-const T_HISTORY = "Chats come back after a restart, and you can search past chats by what was said";
-const T_LAST = "11,000+ tests run on every change, and every fix adds one";
+const T_TABS = "Run research, a draft, and a fix in parallel tabs";
+const T_LIST = "Jump to the chat that needs you, even with forty tabs open";
+const T_HISTORY = "Search last week's chats by what was said";
+const T_LAST = "Every fix ships with a test, and 11,000+ run on every change";
 
 async function page(b: Browser, width: number, opts: { touch?: boolean; scheme?: "dark" | "light"; motion?: "reduce" } = {}) {
 	const ctx = await b.newContext({
@@ -298,7 +298,7 @@ async function main() {
 		// T13 links card inline links, both themes
 		for (const scheme of ["dark", "light"] as const) {
 			const p = await page(b, 1152, { scheme });
-			const card = p.locator(".VPFeature").first();
+			const card = p.locator(".VPFeature:has(.feature-more)");
 			const links = card.locator(".details a");
 			const n = await links.count();
 			const styles = await links.evaluateAll((as) => as.map((a) => {
