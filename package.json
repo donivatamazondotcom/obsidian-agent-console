@@ -30,6 +30,8 @@
 		"docs:dev": "vitepress dev docs",
 		"docs:build": "vitepress build docs",
 		"docs:preview": "vitepress preview docs",
+		"docs:check-home": "tsx tools/docs/check-home-links.ts",
+		"docs:e2e-home": "tsx tools/docs/home-feature-list-e2e.ts",
 		"docs:screenshots": "npm run build && npx tsx tools/screenshots/run.ts",
 		"capture:verify": "AC_CAPTURE_VERIFY=1 tsx tools/lib/isolated-verify.ts",
 		"docs:screenshots:check": "npx tsx tools/screenshots/check.ts",
