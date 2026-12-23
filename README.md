@@ -22,7 +22,7 @@
 
 Most AI agents start every chat knowing nothing about you. Agent Console runs your agents inside your Obsidian vault. @mention a note and the agent starts from it, and it can follow the links. Ask it to write back – capture a decision, draft a note – and your second brain grows as you work.
 
-When an agent asks to edit a file or run a command, you choose Allow or Reject. Keep the prompts you retype as notes, and fire one from a chip, a `!` search, or a bookmark in your browser. Keep several jobs going, each in its own tab, with an icon that shows whether it’s busy, done, or waiting on you.
+When an agent asks to edit a file or run a command, you choose Allow or Reject. Keep the prompts you retype as notes, and fire one from a chip, a `!` search, or a bookmark in your browser. Hand a Kiro CLI, Claude Code, or Codex chat a big job, and it can split the work across helpers that run at the same time, which you watch, stop, or open from the chat. Keep several jobs going, each in its own tab, with an icon that shows whether it’s busy, done, or waiting on you.
 
 > **The shift in how you work:** Tell the agent *what you want done*, not *how to do it*. With the right [skills](https://agentskills.io/home), it works out the steps, and you stay on the work itself.
 
@@ -164,6 +164,7 @@ Agent Console beside Agent Client and Claudian, checked against each project’s
 | Interactive widgets in the chat | Choice buttons | No | Yes (charts, calculators) |
 | Search past chats | By title and by what was said | By title | Yes |
 | Chats that start and message other chats | Kiro CLI (V3 engine) helper sessions | No | Any provider |
+| Watch, stop and open each helper or sub-agent from its chat | Kiro CLI helper sessions, Claude Code and Codex sub-agents (Helpers list) | No | Not found in its README |
 | Projects with shared instructions and memory | No | No | Yes |
 | Side chat | No | No | Yes |
 | Compact composer when the sidebar is collapsed | No | No | Yes (Zen Mode) |

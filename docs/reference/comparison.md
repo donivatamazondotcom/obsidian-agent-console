@@ -45,6 +45,7 @@ Agent Console beside Agent Client and Claudian, checked against each project’s
 | Interactive widgets in the chat | Choice buttons | No | Yes (charts, calculators) |
 | Search past chats | By title and by what was said | By title | Yes |
 | Chats that start and message other chats | Kiro CLI (V3 engine) helper sessions | No | Any provider |
+| Watch, stop and open each helper or sub-agent from its chat | Kiro CLI helper sessions, Claude Code and Codex sub-agents (Helpers list) | No | Not found in its README |
 | Projects with shared instructions and memory | No | No | Yes |
 | Side chat | No | No | Yes |
 | Compact composer when the sidebar is collapsed | No | No | Yes (Zen Mode) |
