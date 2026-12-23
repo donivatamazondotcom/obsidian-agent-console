@@ -1,7 +1,7 @@
 {
 	"id": "agent-console",
 	"name": "Agent Console",
-	"version": "2.5.0",
+	"version": "2.6.0",
 	"minAppVersion": "1.11.4",
 	"description": "Run Kiro CLI, Claude Code, Codex, Antigravity, Gemini CLI, or any Agent Client Protocol (ACP) agent in your vault, in tabs, with helpers, @mentions, images, diffs you approve, and quick prompts.",
 	"author": "Vinod Panicker",
