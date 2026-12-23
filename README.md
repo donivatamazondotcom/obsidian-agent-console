@@ -65,7 +65,7 @@ When an agent asks to edit a file or run a command, you choose Allow or Reject. 
 * **Use the agent you’ve already set up** – Kiro CLI, Claude Code, Codex, OpenCode, Antigravity CLI, Gemini CLI, or any custom agent built on the [Agent Client Protocol](https://github.com/zed-industries/agent-client-protocol). A fresh install picks one it finds, and a chat can switch agents with its conversation
 * **See and approve what runs** – commands the agent runs show in the chat with their output. When an agent asks before editing a file or running a command, you see the diff or the command and choose Allow or Reject
 * **Your chats come back** – tabs, conversations, and half-typed messages survive a restart, and **Reopen closed session tab** brings back a chat you closed. Search every past chat by title or by what was said in it
-* **Your context budget goes further** – a pinned note goes in full with your first message, then as a link, so a long chat uses 62–77% fewer context tokens than re-sending the full note each turn
+* **Your context budget goes further** – a pinned note goes in full with your first message, then as a link, so a long chat uses 62–77% fewer context tokens than re-sending the full note each turn; a note over 16,000 characters always goes as a link
 * **Agents know they’re in Obsidian** – each agent gets a short briefing on the first message so it writes links, math, and diagrams that render and works with your notes; you choose exactly what it’s told
 * **Drive it all from the keyboard** – every control is keyboard-operable with a clear focus ring; bind hotkeys to switch tabs, show the tab list, and fire quick prompts
 

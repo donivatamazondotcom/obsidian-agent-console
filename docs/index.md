@@ -34,7 +34,7 @@ features:
     linkText: Learn more
   - icon: 🪶
     title: Your Context Budget Goes Further
-    details: 'Long chats use 62–77% fewer context tokens than re-sending a pinned note every turn. The note goes to the agent in full with your first message, so it can start right away, and after that as a link. That leaves more of the window for the work.'
+    details: 'Long chats use 62–77% fewer context tokens than re-sending a pinned note every turn. The note goes to the agent in full with your first message, so it can start right away, and after that as a link. That leaves more of the window for the work. A note over 16,000 characters always goes as a link, and the agent reads it when it needs to.'
     link: /usage/context-strip#long-notes-and-selections
     linkText: Learn more
 moreFeatures:
