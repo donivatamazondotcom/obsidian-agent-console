@@ -2634,9 +2634,13 @@ function ChatComponent({
 		() => scheduleViewRefocus(view.contentEl),
 		[view],
 	);
+	// I535: `view` is the Show tab list host – the instance itself, stable for
+	// the view's life, so the memoized card element doesn't change per render.
 	const whatsNewNotice = useWhatsNewNotice(
 		plugin,
 		refocusViewAfterWhatsNew,
+		view,
+		tabs.length > 0,
 	);
 
 	// What's new hold (design C § 7): held while the agent the user would

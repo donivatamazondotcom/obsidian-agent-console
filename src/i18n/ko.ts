@@ -1051,4 +1051,12 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.helperTray.reviewNamed": "{title} 검토",
 	"notices.helperApprovalsAhead_one": "이 요청 앞에 승인 1개가 있습니다.",
 	"notices.helperApprovalsAhead_other": "이 요청 앞에 승인 {count}개가 있습니다.",
+	"chat.whatsNew.helpers.title": "헬퍼 세션",
+	"chat.whatsNew.helpers.body": "채팅 하나를 조정자로 두세요. 작업을 나눠 헬퍼에게 맡기고 결과를 돌려받을 수 있습니다(Kiro CLI, Claude Code, Codex).",
+	"chat.whatsNew.tabList.title": "탭 목록",
+	"chat.whatsNew.tabList.body": "탭이 많아 채팅을 찾기 어렵나요? 이름, 폴더, 에이전트의 일부를 입력해 찾거나 목록을 마지막 활동, 상태, 제목순으로 정렬하세요.",
+	"chat.whatsNew.showTabList": "탭 목록 표시",
+	"chat.whatsNew.docs.helperSessions": "Helper Sessions",
+	"chat.whatsNew.docs.tabbedSessions": "Tabbed Sessions",
+	"chat.whatsNew.docsTooltip": "문서에서 {page} 열기",
 });

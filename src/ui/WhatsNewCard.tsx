@@ -17,6 +17,7 @@ import { setIcon } from "obsidian";
 import type { AgentClientPluginSettings, TabDisplay } from "../plugin";
 import {
 	deriveWhatsNewHighlights,
+	docsUrl,
 	nextLastSeenVersion,
 	releaseCore,
 	releaseNotesUrl,
@@ -25,6 +26,7 @@ import {
 import { FIRST_TRACKED, HIGHLIGHTS } from "../whats-new/highlights";
 import type { WhatsNewForcedStore } from "../whats-new/forced-store";
 import { t } from "../i18n";
+import { tooltipRef } from "./shared/useTooltip";
 import { getLogger } from "../utils/logger";
 
 export interface WhatsNewSettingsStore {
@@ -49,6 +51,18 @@ interface WhatsNewCardProps {
 	onDismissed?: () => void;
 	/** Test seam: the shipped registry by default. */
 	highlights?: readonly WhatsNewHighlight[];
+	/**
+	 * Opens this view's tab list (the ChatView instance, a stable reference;
+	 * called as a method because it reads `this`). Without it, or without
+	 * tabs, the Show tab list button isn't rendered (I535).
+	 */
+	tabListHost?: WhatsNewTabListHost;
+	hasTabs?: boolean;
+}
+
+/** What Show tab list needs from the chat view. */
+export interface WhatsNewTabListHost {
+	showTabList(): void;
 }
 
 function logWriteFailure(what: string) {
@@ -78,6 +92,8 @@ function WhatsNewCardImpl({
 	currentVersion,
 	onDismissed,
 	highlights = HIGHLIGHTS,
+	tabListHost,
+	hasTabs,
 }: WhatsNewCardProps) {
 	const regionRef = useRef<HTMLDivElement>(null);
 	const lastSeen = useSyncExternalStore(
@@ -157,7 +173,39 @@ function WhatsNewCardImpl({
 							: t("chat.whatsNew.tryVerticalTabs")}
 					</button>
 				);
+			case "openTabList":
+				if (!tabListHost || !hasTabs) return null;
+				return (
+					<button
+						type="button"
+						className="agent-client-whats-new-action"
+						onClick={() => tabListHost.showTabList()}
+					>
+						{t("chat.whatsNew.showTabList")}
+					</button>
+				);
 		}
+	};
+
+	const renderTitle = (h: WhatsNewHighlight) => {
+		const title = t(h.titleKey);
+		if (!h.docs) return title;
+		return (
+			<a
+				ref={tooltipRef({
+					visibleLabel: title,
+					reason: t("chat.whatsNew.docsTooltip", {
+						page: t(h.docs.labelKey),
+					}),
+				})}
+				className="agent-client-whats-new-title-link"
+				href={docsUrl(h.docs.path)}
+				target="_blank"
+				rel="noopener"
+			>
+				{title}
+			</a>
+		);
 	};
 
 	return (
@@ -176,7 +224,7 @@ function WhatsNewCardImpl({
 			{shown.map((h) => (
 				<div key={h.id} className="agent-client-whats-new-item">
 					<div className="agent-client-whats-new-title">
-						{t(h.titleKey)}
+						{renderTitle(h)}
 					</div>
 					<div className="agent-client-whats-new-body">
 						{t(h.bodyKey)}
@@ -215,7 +263,9 @@ export interface WhatsNewHost {
  */
 export function useWhatsNewNotice(
 	host: WhatsNewHost,
-	onDismissed?: () => void,
+	onDismissed: () => void,
+	tabListHost: WhatsNewTabListHost,
+	hasTabs: boolean,
 ): React.ReactElement {
 	const { settingsService, whatsNewForced } = host;
 	const version = host.manifest.version;
@@ -226,8 +276,10 @@ export function useWhatsNewNotice(
 				forcedStore={whatsNewForced}
 				currentVersion={version}
 				onDismissed={onDismissed}
+				tabListHost={tabListHost}
+				hasTabs={hasTabs}
 			/>
 		),
-		[settingsService, whatsNewForced, version, onDismissed],
+		[settingsService, whatsNewForced, version, onDismissed, tabListHost, hasTabs],
 	);
 }

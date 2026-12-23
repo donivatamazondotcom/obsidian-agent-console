@@ -79,10 +79,10 @@ Reordering tabs by dragging works in the top bar only.
 
 ### What's new after an update
 
-When you update Agent Console, a small **What's new** card appears once at the top of the chat view – not once per tab. For this release it offers **Try vertical tabs**, which moves your tabs into the column straight away, and **Switch back to top tabs** to undo it. The button always matches your current setting, even after a restart. Click **×** to dismiss the card; it stays gone in every chat view until the next update with something new. To see it again, run **Show what's new** from the command palette. New installs start on vertical tabs already, so they don't get the card.
+When you update Agent Console, a small **What's new** card appears once at the top of the chat view – not once per tab. It lists what's new since your last update. Each entry's heading links to its page in these docs, and some entries have a button to try the feature straight away, such as **Show tab list**, which opens the [tab list](#find-any-tab). Click **×** to dismiss the card; it stays gone in every chat view until the next update with something new. To see it again, run **Show what's new** from the command palette. New installs don't get the card.
 
 <p align="center">
-  <img src="/images/whats-new-card.webp" alt="Agent Console chat view with a What's new card above the chat offering Try vertical tabs and Release notes" />
+  <img src="/images/whats-new-card.webp" alt="Agent Console chat view with a What's new card: headings that link to the docs, a Show tab list button and Release notes" />
 </p>
 
 ## Creating tabs

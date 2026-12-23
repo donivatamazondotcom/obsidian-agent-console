@@ -1101,4 +1101,12 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.helperTray.reviewNamed": "{title} を確認",
 	"notices.helperApprovalsAhead_one": "この前に 1 件の承認があります。",
 	"notices.helperApprovalsAhead_other": "この前に {count} 件の承認があります。",
+	"chat.whatsNew.helpers.title": "ヘルパーセッション",
+	"chat.whatsNew.helpers.body": "1 つのチャットをまとめ役にできます。作業を分けてヘルパーに任せ、結果を受け取れます（Kiro CLI、Claude Code、Codex）。",
+	"chat.whatsNew.tabList.title": "タブ一覧",
+	"chat.whatsNew.tabList.body": "たくさんのタブの中でチャットを見失ったら、名前、フォルダー、エージェントの一部を入力して探すか、一覧を最終アクティビティ、状態、タイトルで並べ替えます。",
+	"chat.whatsNew.showTabList": "タブ一覧を表示",
+	"chat.whatsNew.docs.helperSessions": "Helper Sessions",
+	"chat.whatsNew.docs.tabbedSessions": "Tabbed Sessions",
+	"chat.whatsNew.docsTooltip": "ドキュメントで {page} を開く",
 });

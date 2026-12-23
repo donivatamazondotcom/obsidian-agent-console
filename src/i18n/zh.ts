@@ -1034,4 +1034,12 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.a2ui.disabledReadOnly": "此子代理无法接收消息",
 	"notices.a2uiReadOnly": "此子代理无法接收消息。",
 	"chat.messages.subagentTrimmed": "此标签页不会保存，因此已保存的聊天保持不变。",
+	"chat.whatsNew.helpers.title": "助手会话",
+	"chat.whatsNew.helpers.body": "让一个聊天当协调者：它可以把工作分给助手，并收回结果（Kiro CLI、Claude Code 和 Codex）。",
+	"chat.whatsNew.tabList.title": "标签页列表",
+	"chat.whatsNew.tabList.body": "标签页太多找不到聊天？输入名称、文件夹或代理的一部分来查找，或按最近活动、状态或标题排序列表。",
+	"chat.whatsNew.showTabList": "显示标签页列表",
+	"chat.whatsNew.docs.helperSessions": "Helper Sessions",
+	"chat.whatsNew.docs.tabbedSessions": "Tabbed Sessions",
+	"chat.whatsNew.docsTooltip": "在文档中打开 {page}",
 });

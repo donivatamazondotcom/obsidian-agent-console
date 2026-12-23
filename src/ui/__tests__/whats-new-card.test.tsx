@@ -294,3 +294,155 @@ describe("I358 guard x I300: the card unmounts before the refocus frame", () => 
 		expect(document.activeElement).toBe(container.querySelector("textarea"));
 	});
 });
+
+describe("I535 v2.6.0 card: linked headings and Show tab list", () => {
+	class Host {
+		calls = 0;
+		showTabList(): void {
+			this.calls++;
+		}
+	}
+	function card26(
+		service: SettingsService,
+		opts: { host?: Host; hasTabs?: boolean } = {},
+	) {
+		return (
+			<WhatsNewCard
+				settingsStore={service}
+				forcedStore={createWhatsNewForcedStore()}
+				currentVersion="2.6.0"
+				tabListHost={opts.host}
+				hasTabs={opts.hasTabs}
+			/>
+		);
+	}
+	const items = (c: HTMLElement) =>
+		Array.from(c.querySelectorAll<HTMLElement>(".agent-client-whats-new-item"));
+	const showTabListButton = (c: HTMLElement) =>
+		Array.from(
+			c.querySelectorAll<HTMLButtonElement>(".agent-client-whats-new-action"),
+		).find((b) => b.textContent === "Show tab list");
+
+	it("T2: Show tab list calls the host's method once and writes nothing", async () => {
+		const { service, spy } = makeStore({ lastSeenVersion: "2.5.0" });
+		const host = new Host();
+		const { container } = render(card26(service, { host, hasTabs: true }));
+		const btn = showTabListButton(container)!;
+		expect(btn.tagName).toBe("BUTTON");
+		await act(async () => fireEvent.click(btn));
+		expect(host.calls).toBe(1);
+		expect(spy).not.toHaveBeenCalled();
+		expect(region(container)).not.toBeNull();
+	});
+
+	it("T3: no button without tabs (or without a host); heading and body still show", () => {
+		const { service } = makeStore({ lastSeenVersion: "2.5.0" });
+		const a = render(card26(service, { host: new Host(), hasTabs: false }));
+		expect(showTabListButton(a.container)).toBeUndefined();
+		const tab = items(a.container)[1];
+		expect(tab.querySelector(".agent-client-whats-new-title a")!.textContent).toBe(
+			"Tab list",
+		);
+		expect(tab.querySelector(".agent-client-whats-new-body")!.textContent).not.toBe("");
+		a.unmount();
+		const b = render(card26(service, { hasTabs: true }));
+		expect(showTabListButton(b.container)).toBeUndefined();
+	});
+
+	it("T4: a docs entry's heading is the link, named by its title then the tooltip", () => {
+		const { service } = makeStore({ lastSeenVersion: "2.5.0" });
+		const { container } = render(card26(service, { host: new Host(), hasTabs: true }));
+		const [helpers, tabList] = items(container);
+		const expectLink = (
+			item: HTMLElement,
+			title: string,
+			page: string,
+			path: string,
+		) => {
+			const links = item.querySelectorAll("a");
+			expect(links).toHaveLength(1);
+			const a = item.querySelector<HTMLAnchorElement>(
+				".agent-client-whats-new-title > a.agent-client-whats-new-title-link",
+			)!;
+			expect(a.textContent).toBe(title);
+			expect(a.getAttribute("href")).toBe(
+				`https://donivatamazondotcom.github.io/obsidian-agent-console/${path}`,
+			);
+			expect(a.getAttribute("target")).toBe("_blank");
+			expect(a.getAttribute("rel")).toBe("noopener");
+			expect(a.getAttribute("aria-label")).toBe(
+				`${title} — Open ${page} in the docs`,
+			);
+		};
+		expectLink(helpers, "Helper sessions", "Helper Sessions", "usage/helper-sessions");
+		expectLink(
+			tabList,
+			"Tab list",
+			"Tabbed Sessions",
+			"usage/tabbed-sessions#find-any-tab",
+		);
+	});
+
+	it("T4: an entry without docs keeps a plain-text title", () => {
+		const { service } = makeStore({});
+		const { container } = render(card(service));
+		const title = container.querySelector(".agent-client-whats-new-title")!;
+		expect(title.querySelector("a")).toBeNull();
+		expect(title.textContent).toBe("Vertical tabs");
+	});
+
+	it("T5: heading link then button in tab order; native controls; label count", () => {
+		const { service } = makeStore({ lastSeenVersion: "2.5.0" });
+		const { container } = render(card26(service, { host: new Host(), hasTabs: true }));
+		const r = region(container)!;
+		const tabList = items(container)[1];
+		const focusables = Array.from(
+			tabList.querySelectorAll<HTMLElement>("a[href], button"),
+		);
+		expect(focusables.map((e) => e.tagName)).toEqual(["A", "BUTTON"]);
+		expect(r.contains(document.activeElement)).toBe(false);
+		// The dismiss button plus one per linked heading.
+		const linked = r.querySelectorAll("a.agent-client-whats-new-title-link").length;
+		expect(linked).toBe(2);
+		expect(r.querySelectorAll("[aria-label]")).toHaveLength(1 + linked);
+		const notes = r.querySelector<HTMLAnchorElement>(".agent-client-whats-new-link")!;
+		expect(r.lastElementChild).toBe(notes);
+	});
+
+	it("T6: renders 0 times on savedSessions and tabRailWidth writes at 2.6.0", async () => {
+		const { service } = makeStore({ lastSeenVersion: "2.5.0" });
+		const host = new Host();
+		let renders = 0;
+		render(
+			<React.Profiler id="card" onRender={() => renders++}>
+				{card26(service, { host, hasTabs: true })}
+			</React.Profiler>,
+		);
+		renders = 0;
+		await act(async () => {
+			await service.updateSettings({
+				savedSessions: [...service.getSnapshot().savedSessions],
+			});
+		});
+		await act(async () => {
+			await service.updateSettings({ tabRailWidth: 150 });
+		});
+		expect(renders).toBe(0);
+	});
+});
+
+describe("I535 card links show a keyboard focus ring (smoke finding)", () => {
+	it("styles.css gives the heading link and Release notes a :focus-visible outline", () => {
+		const { readFileSync } = require("node:fs") as typeof import("node:fs");
+		const { resolve } = require("node:path") as typeof import("node:path");
+		const css = readFileSync(resolve(__dirname, "../../../styles.css"), "utf8");
+		const rule = /([^{}]+)\{([^}]*)\}/g;
+		const ringed = new Set<string>();
+		for (const m of css.matchAll(rule)) {
+			if (!/outline:\s*2px solid/.test(m[2])) continue;
+			for (const sel of m[1].split(",")) ringed.add(sel.trim());
+		}
+		expect(ringed).toContain(".agent-client-whats-new-title-link:focus-visible");
+		expect(ringed).toContain(".agent-client-whats-new-link:focus-visible");
+	});
+});
