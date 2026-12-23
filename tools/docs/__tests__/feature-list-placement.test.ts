@@ -49,8 +49,8 @@ describe("opensUpward", () => {
 	it("opens upward near the viewport bottom, ending at the row's bottom", () => {
 		expect(opensUpward(800, 840, 300, 900)).toBe(true);
 		// Exactly fits above when the card is as tall as rowBottom.
-		expect(opensUpward(800, 300, 300, 900)).toBe(true);
-		expect(opensUpward(800, 299, 300, 900)).toBe(false);
+		expect(opensUpward(260, 300, 300, 500)).toBe(true);
+		expect(opensUpward(259, 299, 300, 500)).toBe(false);
 	});
 
 	it("stays downward when there is no room above either", () => {
