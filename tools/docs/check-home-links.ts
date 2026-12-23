@@ -38,6 +38,27 @@ interface Row {
 	href: string | null;
 }
 
+/**
+ * Read the moreFeatures row titles and details from docs/index.md. The
+ * frontmatter writes them as single-quoted YAML strings ('' escapes a quote).
+ */
+function sourceRows(): { title: string; details: string }[] {
+	const md = readFileSync(path.resolve(__dirname, "../../docs/index.md"), "utf8");
+	const fm = md.split("\n---\n")[0];
+	const start = fm.indexOf("\nmoreFeatures:");
+	if (start < 0) return [];
+	const unq = (v: string) => v.replace(/^'|'$/g, "").replace(/''/g, "'");
+	const out: { title: string; details: string }[] = [];
+	let title = "";
+	for (const line of fm.slice(start).split("\n")) {
+		const t = line.match(/^ {10}title: (.*)$/);
+		const d = line.match(/^ {10}details: (.*)$/);
+		if (t) title = unq(t[1]);
+		if (d) out.push({ title, details: unq(d[1]) });
+	}
+	return out;
+}
+
 /** Map a site URL path to a built file, the way GitHub Pages serves it. */
 function builtFileFor(urlPath: string): string | null {
 	if (!urlPath.startsWith(BASE)) return null;
@@ -100,7 +121,16 @@ async function main(): Promise<number> {
 				problems.push(`links card: expected exactly 2 links in details, found ${linksCard.inline.length}`);
 			if (linksCard.isLink) problems.push("links card must not be a card link (nested links)");
 		}
-		if (rows.length === 0) problems.push("feature list: no rows rendered");
+		const source = sourceRows();
+		if (source.length === 0) problems.push("docs/index.md: no moreFeatures rows found");
+		if (rows.length !== source.length)
+			problems.push(`feature list: ${rows.length} rows rendered, ${source.length} in docs/index.md`);
+		source.forEach((s, i) => {
+			const r = rows[i];
+			if (!r) return;
+			if (r.title !== s.title) problems.push(`row ${i + 1}: title "${r.title}" != source "${s.title}"`);
+			if (r.details !== s.details) problems.push(`row "${s.title}": rendered details differ from docs/index.md`);
+		});
 		for (const r of rows) {
 			if (r.details.length < 40) problems.push(`row "${r.title}": details missing or cut short`);
 			if (!r.href) problems.push(`row "${r.title}": no link`);

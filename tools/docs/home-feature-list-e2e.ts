@@ -102,6 +102,27 @@ async function main() {
 			check("T03c", open === 1 && (await expanded(p, T_TABS)) === "false", `open rows=${open}`);
 			await p.context().close();
 		}
+		// T03d/e Esc closes a hover card and a pinned card when focus is elsewhere
+		{
+			const p = await page(b, 1280);
+			const r = await center(p, ROW(T_LIST));
+			await p.mouse.move(r.x, r.y);
+			await p.waitForTimeout(250);
+			const opened = await expanded(p, T_LIST);
+			await p.evaluate(() => (window.document.activeElement as HTMLElement | null)?.blur());
+			await p.keyboard.press("Escape");
+			await p.waitForTimeout(100);
+			check("T03d", opened === "true" && (await expanded(p, T_LIST)) === "false", `hover open=${opened}, after Esc=${await expanded(p, T_LIST)}`);
+			await rest(p);
+			await p.locator(ROW(T_HISTORY)).click();
+			await rest(p);
+			await p.evaluate(() => (window.document.activeElement as HTMLElement | null)?.blur());
+			const pinned = await expanded(p, T_HISTORY);
+			await p.keyboard.press("Escape");
+			await p.waitForTimeout(100);
+			check("T03e", pinned === "true" && (await expanded(p, T_HISTORY)) === "false", `pinned=${pinned}, after Esc=${await expanded(p, T_HISTORY)}`);
+			await p.context().close();
+		}
 		// T04 touch
 		{
 			const p = await page(b, 1280, { touch: true });
@@ -155,6 +176,25 @@ async function main() {
 				if (inlineMode) await p.locator(ROW(t)).click();
 			}
 			check(`T05@${w}`, ok, notes.join(","));
+			await p.context().close();
+		}
+		// T05 near the viewport bottom: the card opens upward and stays inside
+		{
+			const p = await page(b, 1280);
+			await p.setViewportSize({ width: 1280, height: 700 });
+			const row = p.locator(ROW(T_HISTORY));
+			await row.scrollIntoViewIfNeeded();
+			const rb = await row.boundingBox();
+			if (rb) await p.mouse.wheel(0, rb.y + rb.height - 700 + 4);
+			await p.waitForTimeout(150);
+			const r = await center(p, ROW(T_HISTORY), false);
+			await p.mouse.move(r.x, r.y);
+			await p.waitForTimeout(300);
+			const det = p.locator(`.hfl-item:has(.hfl-text:text-is("${T_HISTORY}")) .hfl-det`);
+			const box = await det.boundingBox();
+			const cls = await det.getAttribute("class");
+			const inside = !!box && box.y >= 0 && box.y + box.height <= 700 + 0.5;
+			check("T05-bottom", !!cls?.includes("is-up") && inside, `class=${cls}, card ${box ? Math.round(box.y) : "?"}–${box ? Math.round(box.y + box.height) : "?"} in 700`);
 			await p.context().close();
 		}
 		{
