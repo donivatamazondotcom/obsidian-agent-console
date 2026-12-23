@@ -144,7 +144,7 @@ Sub-agent rows need a `claude-agent-acp` build that sends sub-agent updates: 0.9
 
 Click a sub-agent's title in the Helpers list, or its name in a **Message to** or **Message from** row, to open what it has done in a helper tab. The tab shows its messages, thinking and tool calls, and keeps up while it works.
 
-A sub-agent tab can't take messages: the message box is turned off and says why. While it works you can usually stop it there. Reload isn't available in a sub-agent tab, and New chat or an agent pick opens a new tab. Its approval requests stay in the chat that started it; the tab's banner links to them.
+A sub-agent tab can't take messages: the message box is turned off and says why. While it works you can usually stop it there; the message box says when you can't. Reload isn't available in a sub-agent tab, and New chat or an agent pick opens a new tab. Its approval requests stay in the chat that started it; the tab's banner links to them.
 
 After a restart, or once the chat's agent process has ended, a sub-agent tab keeps the transcript it saved and says it isn't running here. Focusing it starts nothing. If the agent later sends that sub-agent more work, its row comes back as **Working**, and its tab shows the new work with a note that earlier work isn't shown there; that tab doesn't save, so the saved transcript stays as it was.
 

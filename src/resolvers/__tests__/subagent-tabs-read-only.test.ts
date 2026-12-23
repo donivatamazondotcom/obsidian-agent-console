@@ -14,7 +14,8 @@ describe("R7 deriveReadOnlyTab", () => {
 	it.each([
 		[{ attached: true, state: "working", stoppable: true }, "chat.readOnlyTab.working", "active"],
 		[{ attached: true, state: "approval", stoppable: true }, "chat.readOnlyTab.working", "active"],
-		[{ attached: true, state: "working", stoppable: false }, "chat.readOnlyTab.cantTake", "disabled"],
+		[{ attached: true, state: "working", stoppable: false }, "chat.readOnlyTab.workingNoStop", "disabled"],
+		[{ attached: true, state: "approval", stoppable: false }, "chat.readOnlyTab.workingNoStop", "disabled"],
 		[{ attached: true, state: "done", stoppable: true }, "chat.readOnlyTab.done", "none"],
 		[{ attached: true, state: "stopped", stoppable: true }, "chat.readOnlyTab.stopped", "none"],
 		[{ attached: true, state: "error", stoppable: true }, "chat.readOnlyTab.failed", "none"],
