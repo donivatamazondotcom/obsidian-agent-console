@@ -96,6 +96,11 @@ describe("I528 a sub-agent reply that carries Claude Code's tools-used tag", () 
 		expect(msg.text).toBe(`${LABEL}\n\n10`);
 	});
 
+	it("a tag paragraph at the end leaves no trailing newline", async () => {
+		const [msg] = await replyWith(`10\n\n${TAG}`);
+		expect(msg.text).toBe("10");
+	});
+
 	it("the tag inside a line is the agent's text and stays", async () => {
 		const text = `I saw ${TAG} in the log`;
 		const [msg] = await replyWith(text);
