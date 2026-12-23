@@ -128,7 +128,10 @@ function button(c: HTMLElement): HTMLButtonElement {
 function describedText(c: HTMLElement, b: HTMLElement): string | null {
 	const id = b.getAttribute("aria-describedby");
 	if (!id) return null;
-	return c.ownerDocument.getElementById(id)?.textContent ?? null;
+	const el = c.ownerDocument.getElementById(id);
+	// The copy is for the description only; browse mode reads the placeholder.
+	expect(el?.getAttribute("aria-hidden")).toBe("true");
+	return el?.textContent ?? null;
 }
 
 describe("I527 read-only composer button", () => {

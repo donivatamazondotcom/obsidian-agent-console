@@ -472,6 +472,8 @@ export function InputArea({
 }: InputAreaProps) {
 	// I527: the read-only hint's id, so the composer button can name it as its
 	// description. Called unconditionally (a hook); one id per mounted tab.
+	// The span is aria-hidden: the textarea already reads the hint as its name,
+	// and aria-describedby still resolves hidden content (accname 1.2).
 	const readOnlyHintId = React.useId();
 	const {
 		mentions,
@@ -2264,7 +2266,7 @@ export function InputArea({
 					readOnly={readOnlyButton}
 				/>
 				{readOnlyHint !== null && (
-					<span className="agent-client-visually-hidden" id={readOnlyHintId}>
+					<span className="agent-client-visually-hidden" id={readOnlyHintId} aria-hidden="true">
 						{readOnlyHint}
 					</span>
 				)}
