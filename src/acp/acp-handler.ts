@@ -2271,13 +2271,7 @@ export class AcpHandler {
 				peer = sender && sender !== sessionId ? sender : (recipient ?? null);
 			}
 		}
-		let text: string | undefined;
-		if (update.content !== undefined) {
-			text = (update.content ?? [])
-				.map(contentBlockText)
-				.filter((x): x is string => x !== null && x !== "")
-				.join("\n\n");
-		}
+		const text = update.content !== undefined ? sessionMessageText(update.content) : undefined;
 		return {
 			type: "session_message",
 			sessionId,
@@ -2319,13 +2313,7 @@ export class AcpHandler {
 				sentAt = m.startedAt ?? Date.now();
 			}
 		}
-		let text: string | undefined;
-		if (update.content !== undefined) {
-			text = (update.content ?? [])
-				.map(contentBlockText)
-				.filter((x): x is string => x !== null && x !== "")
-				.join("\n\n");
-		}
+		const text = update.content !== undefined ? sessionMessageText(update.content) : undefined;
 		const direction: "from" | "to" | undefined =
 			named || (first && update.content !== undefined) ? (outgoing ? "to" : "from") : undefined;
 		// The named other end is the peer (a middle child's own child), else
@@ -2866,6 +2854,35 @@ function rowIdFor(messageId: string): string {
  * [[Claude Code Helpers]] §4: a message block's text. Text joins as is, a
  * `resource_link` shows as its name, other blocks are skipped (null).
  */
+/**
+ * I528: a line holding only Claude Code's model-directed tools-used tag,
+ * indented or not. `claude-agent-acp` leaves it in front of a sub-agent's
+ * report when it renders the reply from the raw tool result (a load replay,
+ * or an empty report).
+ */
+const TOOLS_USED_LINE = /^[ \t]*<tools-used-before-summary>[^<\n]*<\/tools-used-before-summary>[ \t]*$/;
+
+/** §4: a `session_message`'s joined text, without I528's tools-used tag lines. */
+function sessionMessageText(content: acp.ContentBlock[] | null): string {
+	const text = (content ?? [])
+		.map(contentBlockText)
+		.filter((x): x is string => x !== null && x !== "")
+		.join("\n\n");
+	if (!text.includes("<tools-used-before-summary>")) return text;
+	const lines = text.split("\n");
+	const out: string[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		if (!TOOLS_USED_LINE.test(lines[i])) {
+			out.push(lines[i]);
+			continue;
+		}
+		// The tag was its own paragraph: drop the blank line after it too.
+		const prevBlank = out.length === 0 || out[out.length - 1].trim() === "";
+		if (prevBlank && i + 1 < lines.length && lines[i + 1].trim() === "") i++;
+	}
+	return out.join("\n");
+}
+
 function contentBlockText(block: acp.ContentBlock): string | null {
 	if (block.type === "text") return block.text;
 	if (block.type === "resource_link") return block.name;
