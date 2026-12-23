@@ -174,7 +174,7 @@ describe("T6 folder field", () => {
 	it("takes the last segment of POSIX, Windows and trailing-slash paths", () => {
 		expect(folderSegment("/Users/me/obsidian-agent-console")).toBe("obsidian-agent-console");
 		expect(folderSegment("C:\\Users\\me\\work\\sir-access\\")).toBe("sir-access");
-		expect(folderSegment("/Users/me/AutoSA/")).toBe("AutoSA");
+		expect(folderSegment("/Users/me/MyProject/")).toBe("MyProject");
 		expect(folderSegment("")).toBe("");
 		expect(folderSegment("/")).toBe("");
 	});
@@ -284,7 +284,7 @@ describe("T10 match-value highlight is clipped at truncation", () => {
 	});
 
 	it("leaves a short value and its ranges unchanged", () => {
-		expect(clipMatchValue("AutoSA", [[0, 4]], 24)).toEqual({ text: "AutoSA", matches: [[0, 4]] });
+		expect(clipMatchValue("MyProject", [[0, 4]], 24)).toEqual({ text: "MyProject", matches: [[0, 4]] });
 	});
 });
 
