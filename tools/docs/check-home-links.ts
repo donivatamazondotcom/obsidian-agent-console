@@ -2,8 +2,9 @@
  * Checks the built docs homepage (run after `npm run docs:build`).
  *
  * VitePress's dead-link check reads only markdown links and ignores anchors,
- * so links in homepage frontmatter (key cards, inline links in card details,
- * the "More features" list) are never checked. This script loads
+ * so links in homepage frontmatter (the key cards and the "More features"
+ * list) are never checked. Key cards have no links inside their details; any
+ * found are collected only to report the regression. This script loads
  * docs/.vitepress/dist/index.html in headless Chrome and checks that:
  *
  *  - every internal link in the key cards and the feature list carries the
