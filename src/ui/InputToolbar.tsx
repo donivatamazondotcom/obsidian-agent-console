@@ -216,6 +216,13 @@ export interface InputToolbarProps {
 	 * zero-tab landing, tests) get the resolver's answer for these props.
 	 */
 	composerPickers?: ComposerPickers;
+	/**
+	 * I527: a read-only sub-agent tab. The button takes this label; when
+	 * `inert` it is aria-disabled with no click handler instead of natively
+	 * disabled, so it stays focusable and keeps its tooltip, and it is
+	 * described by the tab's hint. `isButtonDisabled` keeps its meaning.
+	 */
+	readOnly?: { label: string; inert: boolean; describedById: string };
 }
 
 export function InputToolbar({
@@ -232,6 +239,7 @@ export function InputToolbar({
 	usage,
 	lazyState,
 	composerPickers,
+	readOnly,
 }: InputToolbarProps) {
 	const sendButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -464,11 +472,15 @@ export function InputToolbar({
 			{/* Send/Stop Button */}
 			<button
 				ref={sendButtonRef}
-				onClick={onSendOrStop}
-				disabled={isButtonDisabled}
+				onClick={readOnly?.inert ? undefined : onSendOrStop}
+				disabled={readOnly ? undefined : isButtonDisabled}
+				aria-disabled={readOnly?.inert ? "true" : undefined}
+				aria-describedby={readOnly?.describedById}
 				className={`clickable-icon agent-client-chat-send-button ${isSending ? "sending" : ""} ${isButtonDisabled ? "agent-client-disabled" : ""}`}
 				aria-label={
-					isSending
+					readOnly
+						? readOnly.label
+						: isSending
 						? t("chat.composer.stopGeneration")
 						: lazyState === "idle" || lazyState === "released"
 							? t("chat.composer.sendToConnect")

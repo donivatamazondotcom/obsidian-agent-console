@@ -10,6 +10,7 @@ import type { HelperRowState } from "./helper-tray";
 export type ReadOnlyHintKey =
 	| "chat.readOnlyTab.working"
 	| "chat.readOnlyTab.cantTake"
+	| "chat.readOnlyTab.workingNoStop"
 	| "chat.readOnlyTab.done"
 	| "chat.readOnlyTab.stopped"
 	| "chat.readOnlyTab.failed"
@@ -45,7 +46,8 @@ export function deriveReadOnlyTab(input: ReadOnlyTabInput): ReadOnlyTab {
 		case "approval":
 			return input.stoppable
 				? { kind: "read-only", hint: "chat.readOnlyTab.working", stop: "active" }
-				: { kind: "read-only", hint: "chat.readOnlyTab.cantTake", stop: "disabled" };
+				: // I527: claims no state, so it holds for Working and Needs approval.
+				  { kind: "read-only", hint: "chat.readOnlyTab.workingNoStop", stop: "disabled" };
 		case "done":
 			return { kind: "read-only", hint: "chat.readOnlyTab.done", stop: "none" };
 		case "stopped":

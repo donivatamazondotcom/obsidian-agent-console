@@ -470,6 +470,9 @@ export function InputArea({
 	showAttachButton = false,
 	onAttachIntent,
 }: InputAreaProps) {
+	// I527: the read-only hint's id, so the composer button can name it as its
+	// description. Called unconditionally (a hook); one id per mounted tab.
+	const readOnlyHintId = React.useId();
 	const {
 		mentions,
 		commands: slashCommands,
@@ -1428,6 +1431,20 @@ export function InputArea({
 	});
 	// Sub-agent tabs §4: a sub-agent that can't be stopped shows its Stop disabled.
 	const isButtonDisabled = sendDisabled || (readOnly && isSending && readOnlyStop !== "active");
+	// I527: in a read-only tab the button is inert (focusable, no action)
+	// unless it is an active Stop, and its label says what it can do.
+	const readOnlyButton =
+		readOnlyHint === null
+			? undefined
+			: {
+					label: isSending
+						? readOnlyStop === "active"
+							? t("chat.readOnlyTab.stopSubagent")
+							: t("chat.readOnlyTab.stopUnavailable")
+						: t("chat.readOnlyTab.sendOff"),
+					inert: !(isSending && readOnlyStop === "active"),
+					describedById: readOnlyHintId,
+				};
 
 	/**
 	 * The send key's action, shared by Enter, the send button and Paste and
@@ -2244,7 +2261,13 @@ export function InputArea({
 					composerPickers={composerPickers}
 					usage={usage}
 					lazyState={lazyState}
+					readOnly={readOnlyButton}
 				/>
+				{readOnlyHint !== null && (
+					<span className="agent-client-visually-hidden" id={readOnlyHintId}>
+						{readOnlyHint}
+					</span>
+				)}
 			</div>
 		</div>
 	);
