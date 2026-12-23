@@ -117,6 +117,12 @@ export interface CustomAgentSettings extends BaseAgentSettings {
 	 * See [[Agent-Spawned Sessions]] § Slice (a).
 	 */
 	kiroSessionTools?: KiroSessionToolsSettings;
+	/**
+	 * I536: Agent Console answers this agent's permission requests for it
+	 * (once each, when the agent offers a one-time allow). Only agents with
+	 * no permission mode of their own carry it (`resolvers/auto-allow.ts`).
+	 */
+	autoAllowPermissions?: boolean;
 }
 
 /**
@@ -151,6 +157,12 @@ export interface KiroAgentSettings extends BaseAgentSettings {
 	engine: "default" | "v2" | "v3";
 	/** Kiro V3 session tools stated on `session/new` (the last composer picks). Absent means the defaults. */
 	kiroSessionTools?: KiroSessionToolsSettings;
+	/**
+	 * I536: Agent Console answers this agent's permission requests for it
+	 * (once each, when the agent offers a one-time allow). Only agents with
+	 * no permission mode of their own carry it (`resolvers/auto-allow.ts`).
+	 */
+	autoAllowPermissions?: boolean;
 }
 
 /**
@@ -161,7 +173,14 @@ export interface KiroAgentSettings extends BaseAgentSettings {
  * not an API key here, so it needs no apiKeySecretId and uses only the base
  * settings — the plugin configures only the ACP launch, never the model.
  */
-export type OpenCodeAgentSettings = BaseAgentSettings;
+export interface OpenCodeAgentSettings extends BaseAgentSettings {
+	/**
+	 * I536: Agent Console answers this agent's permission requests for it
+	 * (once each, when the agent offers a one-time allow). Only agents with
+	 * no permission mode of their own carry it (`resolvers/auto-allow.ts`).
+	 */
+	autoAllowPermissions?: boolean;
+}
 
 /**
  * Configuration for the Antigravity CLI agent (`agy acp`).

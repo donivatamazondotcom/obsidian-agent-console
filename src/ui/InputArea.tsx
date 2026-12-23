@@ -40,7 +40,7 @@ import { deriveAttachIntake } from "../resolvers/attach-intake";
 import { deriveImageIntakeNotice } from "../resolvers/image-intake-notice";
 import { getFilePathForFile } from "../utils/file-path";
 import { tooltipRef } from "./shared/useTooltip";
-import { InputToolbar } from "./InputToolbar";
+import { InputToolbar, type InputToolbarProps } from "./InputToolbar";
 import { deriveSendAffordance } from "../resolvers/send-affordance";
 import type { TabSessionState } from "../hooks/useTabSessionState";
 import {
@@ -322,6 +322,8 @@ export interface InputAreaProps {
 	 * toolbar derives it from its own props when absent (zero-tab landing).
 	 */
 	composerPickers?: ComposerPickers;
+	/** I536: the Auto-allow chip's handlers; present only while it applies. */
+	autoAllow?: InputToolbarProps["autoAllow"];
 	/** Context window usage (shown as percentage indicator) */
 	usage?: SessionUsage;
 	/** Whether the agent supports image attachments */
@@ -442,6 +444,7 @@ export function InputArea({
 	configOptions,
 	onConfigOptionChange,
 	composerPickers,
+	autoAllow,
 	usage,
 	supportsImages = false,
 	imageCapabilityKnown = false,
@@ -2261,6 +2264,7 @@ export function InputArea({
 					configOptions={configOptions}
 					onConfigOptionChange={onConfigOptionChange}
 					composerPickers={composerPickers}
+					autoAllow={autoAllow}
 					usage={usage}
 					lazyState={lazyState}
 					readOnly={readOnlyButton}

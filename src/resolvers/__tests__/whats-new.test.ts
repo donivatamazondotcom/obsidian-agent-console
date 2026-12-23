@@ -172,13 +172,13 @@ describe("I535 v2.6.0 entries: order and docs links", () => {
 		expect(run([b, a, VT], "2.6.0", "2.5.0")).toEqual(["b", "a"]);
 	});
 
-	it("T1: the shipped registry gives helpers, tab-list, vertical-tabs from 2.4 and the two 2.6.0 entries from 2.5", () => {
+	it("T1: the shipped registry gives the three 2.6.0 entries from 2.4 and 2.5 (the card shows at most three)", () => {
 		expect(run(HIGHLIGHTS, "2.6.0", undefined)).toEqual([
 			"helpers",
 			"tab-list",
-			"vertical-tabs",
+			"auto-allow-per-agent",
 		]);
-		expect(run(HIGHLIGHTS, "2.6.0", "2.5.0")).toEqual(["helpers", "tab-list"]);
+		expect(run(HIGHLIGHTS, "2.6.0", "2.5.0")).toEqual(["helpers", "tab-list", "auto-allow-per-agent"]);
 	});
 
 	it("docsUrl joins the docs site root and a page path", () => {

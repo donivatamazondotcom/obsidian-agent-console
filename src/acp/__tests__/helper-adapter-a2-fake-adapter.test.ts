@@ -83,7 +83,7 @@ function handlerFor(current: string | null) {
 	const made: ReturnType<typeof fakeTerminals>[] = [];
 	// eslint-disable-next-line prefer-const
 	let handler: AcpHandler;
-	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, false);
+	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, () => false);
 	handler = new AcpHandler(
 		perm,
 		own as unknown as Terminals,
@@ -263,15 +263,15 @@ type Internals = {
 
 function plugin() {
 	return {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 }
 
 describe("A2: rows in the tray and a tab through the on-demand open, with no other code change", () => {
 	it("a fake adapter's helper on a non-Kiro client is a live helper with a row, and opens by session/load on the parent", async () => {
 		const parent = new AcpClient(plugin());
-		parent.updateAutoAllow(false);
 		const c = parent as unknown as Internals;
 		const request = vi.fn((_m: string, _p: unknown) => Promise.resolve({}));
 		c.connection = { agent: { request, notify: vi.fn(() => Promise.resolve()) } };

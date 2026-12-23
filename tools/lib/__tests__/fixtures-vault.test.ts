@@ -129,11 +129,14 @@ describe("video seeding through the real normalizer", () => {
 			vaultPath: "/tmp/agent-console-video/r123/notes",
 			kiroEngine: "v2",
 			kiroAgent: "video-demo",
-			autoAllowPermissions: false,
+			autoAllowPermissions: true,
 		});
 		const n = normalizeRawSettings(d, DEFAULT_SETTINGS, idKey) as unknown as Record<string, unknown>;
 		const kiro = n.kiro as { engine: string; args: string[]; env: { key: string; value: string }[] };
 		expect(kiro.engine).toBe("v2");
+		// I536: the override lands on Kiro's own setting.
+		expect((n.kiro as { autoAllowPermissions?: boolean }).autoAllowPermissions).toBe(true);
+		expect(n.autoAllowPermissions).toBeUndefined();
 		expect(kiro.args).toEqual(["acp", "--agent", "video-demo"]);
 		expect(kiro.env).toContainEqual({ key: "AC_VIDEO_RUN", value: "r123" });
 		expect(n.kiroV3UpdateTipDismissed).toBe(true);

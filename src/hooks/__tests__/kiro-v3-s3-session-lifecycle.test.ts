@@ -77,8 +77,9 @@ function makeV3Client(
 	onRequest: (client: AcpClient, method: string, params: Record<string, unknown>) => unknown,
 ) {
 	const plugin = {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const internals = client as unknown as {

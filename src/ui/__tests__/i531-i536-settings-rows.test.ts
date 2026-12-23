@@ -1,0 +1,457 @@
+/**
+ * I531 and I536 in Settings, on the pre-1.13 render path (rerender falls
+ * back to display()):
+ * - I531: a notice under Kiro's Arguments names each flag the last composer
+ *   pick replaces and each flag Kiro V3 ignores, for built-in Kiro and
+ *   custom kiro-cli agents, refreshed in place (no display(), focus kept).
+ * - I536: no global Auto-allow row; a per-agent toggle for Kiro, OpenCode and
+ *   custom agents; a "Permission prompts" row for agents with their own Mode.
+ *
+ * Specs: [[I531 fix plan – Kiro Arguments notices]] (T5, T11, T12),
+ * [[I536 fix plan – Auto-allow per agent]] (T10).
+ */
+import { describe, it, expect, vi } from "vitest";
+
+// ── Obsidian DOM augmentation (createEl family + createFragment) ────────────
+type ElOpts = {
+	cls?: string | string[];
+	text?: string;
+	href?: string;
+	attr?: Record<string, string>;
+};
+function applyOpts(el: HTMLElement, opts?: ElOpts) {
+	if (!opts) return;
+	if (opts.cls)
+		el.classList.add(...(Array.isArray(opts.cls) ? opts.cls : [opts.cls]));
+	if (opts.text != null) el.textContent = opts.text;
+	if (opts.href) el.setAttribute("href", opts.href);
+	if (opts.attr)
+		for (const [k, v] of Object.entries(opts.attr)) el.setAttribute(k, v);
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const proto = HTMLElement.prototype as any;
+if (!proto.createEl)
+	proto.createEl = function (this: HTMLElement, tag: string, opts?: ElOpts) {
+		const el = document.createElement(tag);
+		applyOpts(el, opts);
+		this.appendChild(el);
+		return el;
+	};
+if (!proto.createDiv)
+	proto.createDiv = function (this: HTMLElement, opts?: ElOpts) {
+		return (
+			this as unknown as { createEl: typeof proto.createEl }
+		).createEl("div", opts);
+	};
+if (!proto.createSpan)
+	proto.createSpan = function (this: HTMLElement, opts?: ElOpts) {
+		return (
+			this as unknown as { createEl: typeof proto.createEl }
+		).createEl("span", opts);
+	};
+if (!proto.empty)
+	proto.empty = function (this: HTMLElement) {
+		while (this.firstChild) this.removeChild(this.firstChild);
+	};
+if (!proto.addClass)
+	proto.addClass = function (this: HTMLElement, ...c: string[]) {
+		this.classList.add(...c);
+	};
+if (!proto.appendText)
+	proto.appendText = function (this: HTMLElement, t: string) {
+		this.appendChild(document.createTextNode(t));
+	};
+(
+	globalThis as unknown as { createFragment: () => HTMLElement }
+).createFragment = () => document.createElement("div");
+
+interface MockSetting {
+	name: string;
+	isHeading: boolean;
+	controlEl: HTMLElement;
+	desc: string;
+	settingEl: HTMLElement;
+	comps: Record<
+		string,
+		{
+			onChangeCb: ((v: unknown) => unknown) | null;
+			getValue(): unknown;
+			disabled: boolean;
+		}
+	>;
+}
+
+// ── obsidian mock: functional Setting that records into a registry ──────────
+vi.mock("obsidian", () => {
+	const reg: MockSetting[] = [];
+	(globalThis as unknown as { __settings: MockSetting[] }).__settings = reg;
+
+	class Comp {
+		inputEl = document.createElement("input");
+		selectEl = document.createElement("select");
+		_value: unknown;
+		btnText = "";
+		onChangeCb: ((v: unknown) => unknown) | null = null;
+		onClickCb: (() => unknown) | null = null;
+		setPlaceholder() {
+			return this;
+		}
+		setValue(v: unknown) {
+			this._value = v;
+			return this;
+		}
+		getValue() {
+			return this._value;
+		}
+		onChange(cb: (v: unknown) => unknown) {
+			this.onChangeCb = cb;
+			return this;
+		}
+		addOption() {
+			return this;
+		}
+		setButtonText(t: string) {
+			this.btnText = t;
+			return this;
+		}
+		setTooltip() {
+			return this;
+		}
+		setIcon() {
+			return this;
+		}
+		setCta() {
+			return this;
+		}
+		disabled = false;
+		setDisabled(v: boolean) {
+			this.disabled = v;
+			return this;
+		}
+		onClick(cb: () => unknown) {
+			this.onClickCb = cb;
+			return this;
+		}
+	}
+	class SecretComponent {
+		constructor(_app: unknown, _el: unknown) {}
+		setValue() {
+			return this;
+		}
+		onChange() {
+			return this;
+		}
+	}
+	class MockSettingImpl {
+		name = "";
+		isHeading = false;
+		controlEl: HTMLElement;
+		settingEl: HTMLElement;
+		descEl: HTMLElement;
+		comps: Record<string, Comp> = {};
+		constructor(public containerEl: HTMLElement) {
+			this.controlEl = (
+				containerEl as unknown as { createDiv: () => HTMLElement }
+			).createDiv();
+			this.settingEl = (
+				containerEl as unknown as { createDiv: () => HTMLElement }
+			).createDiv();
+			this.descEl = (
+				containerEl as unknown as { createDiv: () => HTMLElement }
+			).createDiv();
+			reg.push(this as unknown as MockSetting);
+		}
+		setName(n: string) {
+			this.name = n;
+			return this;
+		}
+		desc = "";
+		setDesc(d: string) {
+			this.desc = d;
+			return this;
+		}
+		setHeading() {
+			this.isHeading = true;
+			return this;
+		}
+		private add(kind: string) {
+			const c = new Comp();
+			this.comps[kind] = c;
+			return c;
+		}
+		addText(cb: (c: Comp) => void) {
+			cb(this.add("text"));
+			return this;
+		}
+		addToggle(cb: (c: Comp) => void) {
+			cb(this.add("toggle"));
+			return this;
+		}
+		addDropdown(cb: (c: Comp) => void) {
+			cb(this.add("dropdown"));
+			return this;
+		}
+		addButton(cb: (c: Comp) => void) {
+			cb(this.add("button"));
+			return this;
+		}
+		addExtraButton(cb: (c: Comp) => void) {
+			cb(this.add("extra"));
+			return this;
+		}
+		addTextArea(cb: (c: Comp) => void) {
+			cb(this.add("textarea"));
+			return this;
+		}
+		addComponent(cb: (el: HTMLElement) => void) {
+			cb(
+				(
+					this.controlEl as unknown as {
+						createDiv: () => HTMLElement;
+					}
+				).createDiv(),
+			);
+			return this;
+		}
+	}
+	class PluginSettingTab {
+		app: unknown;
+		containerEl: HTMLElement = document.createElement("div");
+		constructor(app: unknown, _plugin: unknown) {
+			this.app = app;
+		}
+	}
+	class App {}
+	class Notice {
+		constructor(_m?: string) {}
+	}
+	class FileSystemAdapter {
+		getBasePath() {
+			return "/vault";
+		}
+	}
+	class Modal {
+		contentEl: HTMLElement = document.createElement("div");
+		constructor(public app: unknown) {}
+		open() {
+			(this as unknown as { onOpen?: () => void }).onOpen?.();
+		}
+		close() {
+			(this as unknown as { onClose?: () => void }).onClose?.();
+		}
+	}
+	return {
+		// Pre-1.13 imperative path under test by default: rerender() falls back
+		// to display(). The drift guard flips the flag to invoke page factories.
+		requireApiVersion: () =>
+			(globalThis as unknown as { __obsidian113?: boolean }).__obsidian113 ===
+			true,
+		App,
+		Modal,
+		PluginSettingTab,
+		SettingPage: class {
+			rootEl = document.createElement("div");
+			titlebarEl = document.createElement("div");
+			containerEl = document.createElement("div");
+			title = "";
+			hide() {}
+		},
+		Setting: MockSettingImpl,
+		DropdownComponent: Comp,
+		SecretComponent,
+		Notice,
+		FileSystemAdapter,
+		Platform: { isWin: false, isMobile: false, isDesktop: true },
+	};
+});
+
+// Mock the folder picker (only invoked on Browse click; keep it inert).
+vi.mock("../../utils/folder-picker", () => ({ pickFolder: vi.fn() }));
+
+import { App, FileSystemAdapter } from "obsidian";
+import { AgentClientSettingTab } from "../SettingsTab";
+import { t } from "../../i18n";
+import { DEFAULT_SETTINGS, normalizeRawSettings } from "../../services/settings-normalizer";
+
+function makePlugin(
+	over: Record<string, unknown> = {},
+	opts: { live?: boolean } = {},
+) {
+	const settings = structuredClone(DEFAULT_SETTINGS) as unknown as Record<
+		string,
+		unknown
+	>;
+	Object.assign(settings, over);
+	const updateSettings = vi.fn(async (patch?: Record<string, unknown>) => {
+		// Opt-in: actually persist the patch so state changes (e.g. mode →
+		// "full") propagate through a subsequent display(), letting tests
+		// exercise re-render flows. Default is a no-op for call-arg assertions.
+		if (opts.live && patch) Object.assign(settings, patch);
+	});
+	const saveSettingsAndNotify = vi.fn(async () => {});
+	const updateAllAutoAllow = vi.fn();
+	const adapter = new FileSystemAdapter();
+	const plugin = {
+		settings,
+		settingsService: {
+			subscribe: vi.fn(() => () => {}),
+			getSnapshot: () => settings,
+			updateSettings,
+		},
+		saveSettingsAndNotify,
+		updateAllAutoAllow,
+		ensureDefaultAgentId: vi.fn(),
+		quickPromptLibrary: { rescan: vi.fn() },
+		openImportSettingsModal: vi.fn(),
+		app: {
+			vault: {
+				adapter,
+				metadataCache: { getFirstLinkpathDest: () => null },
+			},
+		},
+	};
+	return {
+		plugin,
+		updateSettings,
+		saveSettingsAndNotify,
+		updateAllAutoAllow,
+	};
+}
+
+function renderPane(
+	over: Record<string, unknown> = {},
+	opts: { live?: boolean } = {},
+) {
+	const ctx = makePlugin(over, opts);
+	const reg = (globalThis as unknown as { __settings: MockSetting[] })
+		.__settings;
+	reg.length = 0;
+	const tab = new AgentClientSettingTab(
+		new App() as never,
+		ctx.plugin as never,
+	);
+	tab.display();
+	return { ...ctx, tab, settings: reg, container: tab.containerEl };
+}
+
+
+
+const AUTO = t("settings.agentAutoAllow.name");
+const PROMPTS = t("settings.permissionPrompts.name");
+const all = (reg: MockSetting[], name: string) => reg.filter((s) => s.name === name);
+/** Arguments rows that carry a notice element: built-in Kiro first, then custom agents in order. */
+const noticeRows = (reg: MockSetting[]) =>
+	reg.filter((s) =>
+		(s as unknown as { descEl?: HTMLElement }).descEl?.querySelector(".agent-client-setting-arg-notice"),
+	);
+const noticeLines = (row: MockSetting) =>
+	Array.from((row as unknown as { descEl: HTMLElement }).descEl.querySelectorAll(".agent-client-setting-arg-notice-line")).map(
+		(e) => e.textContent,
+	);
+
+const kiroCustom = (over: Record<string, unknown> = {}) => ({
+	id: "team",
+	displayName: "Team",
+	command: "/Users/x/.toolbox/bin/kiro-cli",
+	args: ["acp", "--model", "m1"],
+	env: [],
+	...over,
+});
+
+describe("I531: Kiro Arguments notices", () => {
+	it("T5: built-in Kiro reads picks under its id kiro-cli, not kiro; the notice shows on first render", () => {
+		const ctx = renderPane({
+			kiro: { ...DEFAULT_SETTINGS.kiro, args: ["acp", "--model", "m1"] },
+			lastUsedModels: { "kiro-cli": "m2", kiro: "wrong" },
+		});
+		expect(noticeLines(noticeRows(ctx.settings)[0])).toEqual([
+			"--model m1: Agent Console asks for m2, your last pick in the composer, when a chat starts. Kiro V3 doesn't get this flag while you have a pick.",
+		]);
+	});
+
+	it("T5: a custom kiro-cli agent gets the notice under its own id; a custom non-Kiro agent gets none", () => {
+		const ctx = renderPane({
+			customAgents: [kiroCustom(), kiroCustom({ id: "other", command: "claude-agent-acp", displayName: "Other" })],
+			lastUsedModels: { team: "m2", other: "m2" },
+		});
+		const rows = noticeRows(ctx.settings).slice(1);
+		expect(noticeLines(rows[0])).toHaveLength(1);
+		expect(noticeLines(rows[0])[0]).toContain("asks for m2");
+		expect(noticeLines(rows[1])).toEqual([]);
+	});
+
+	it("T4/T11: trust flags on V3 show; a non-kiro-cli command with Default engine shows none; pinned V3 keeps the trust notice", async () => {
+		const ctx = renderPane(
+			{ customAgents: [kiroCustom({ args: ["acp", "--trust-all-tools"] })] },
+			{ live: true },
+		);
+		const row = noticeRows(ctx.settings)[1];
+		expect(noticeLines(row)).toEqual([
+			"--trust-all-tools: Kiro V3 ignores this flag. Use this agent's Auto-allow, or the scope choices on each approval.",
+		]);
+		const path = all(ctx.settings, t("settings.path.name6")).at(-1)!;
+		await path.comps.text.onChangeCb?.("claude-agent-acp");
+		expect(noticeLines(row)).toEqual([]);
+		const engine = all(ctx.settings, t("settings.kiroEngine.name")).at(-1)!;
+		await engine.comps.dropdown.onChangeCb?.("v3");
+		expect(noticeLines(row)).toHaveLength(1);
+	});
+
+	it("T12: editing Arguments or the engine updates the notice in place, without display(), keeping the same row", async () => {
+		const ctx = renderPane({ lastUsedModels: { "kiro-cli": "m2" } }, { live: true });
+		const display = vi.spyOn(ctx.tab, "display");
+		const row = noticeRows(ctx.settings)[0];
+		expect(noticeLines(row)).toEqual([]);
+		await row.comps.textarea.onChangeCb?.("acp --model m1 --trust-all-tools");
+		expect(noticeLines(row)).toHaveLength(2);
+		const engine = all(ctx.settings, t("settings.kiroEngine.name"))[0];
+		await engine.comps.dropdown.onChangeCb?.("v2");
+		const v2 = noticeLines(row);
+		expect(v2).toHaveLength(1);
+		expect(v2[0]).toContain("This flag applies only if m2 isn't available.");
+		expect(display).not.toHaveBeenCalled();
+		expect(noticeRows(ctx.settings)[0]).toBe(row);
+	});
+});
+
+describe("I536 T10: per-agent Auto-allow rows", () => {
+	it("Kiro, OpenCode and each custom agent get a toggle; Claude Code, Codex, Gemini CLI and Antigravity get Permission prompts", () => {
+		const ctx = renderPane({ customAgents: [kiroCustom()] });
+		expect(all(ctx.settings, AUTO)).toHaveLength(3);
+		const prompts = all(ctx.settings, PROMPTS).map((s) => s.desc);
+		expect(prompts).toEqual([
+			"Set in Claude Code's Mode menu in the composer.",
+			"Set in Codex's Mode menu in the composer.",
+			"Set in Gemini CLI's Mode menu in the composer.",
+			"Set in Antigravity CLI's Mode menu in the composer.",
+		]);
+		expect(all(ctx.settings, "Auto-allow permissions").every((s) => s.comps.toggle)).toBe(true);
+	});
+
+	it("the toggles write each agent's own field", async () => {
+		const ctx = renderPane({ customAgents: [kiroCustom()] }, { live: true });
+		const [kiro, opencode, custom] = all(ctx.settings, AUTO);
+		await kiro.comps.toggle.onChangeCb?.(true);
+		await opencode.comps.toggle.onChangeCb?.(true);
+		await custom.comps.toggle.onChangeCb?.(true);
+		const s = ctx.plugin.settings as unknown as {
+			kiro: { autoAllowPermissions?: boolean };
+			opencode: { autoAllowPermissions?: boolean };
+			customAgents: { autoAllowPermissions?: boolean }[];
+		};
+		expect(s.kiro.autoAllowPermissions).toBe(true);
+		expect(s.opencode.autoAllowPermissions).toBe(true);
+		expect(s.customAgents[0].autoAllowPermissions).toBe(true);
+	});
+
+	it("Kiro's description names the trust flags and Autopilot; a custom agent's follows its command", async () => {
+		const ctx = renderPane({ customAgents: [kiroCustom()] }, { live: true });
+		const [kiro, opencode, custom] = all(ctx.settings, AUTO);
+		expect(kiro.desc).toContain("Autopilot");
+		expect(opencode.desc).not.toContain("Autopilot");
+		expect(custom.desc).toContain("Autopilot");
+		const path = all(ctx.settings, t("settings.path.name6")).at(-1)!;
+		await path.comps.text.onChangeCb?.("claude-agent-acp");
+		expect(custom.desc).not.toContain("Autopilot");
+	});
+});

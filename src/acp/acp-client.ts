@@ -464,7 +464,9 @@ export class AcpClient {
 				onSessionUpdate: (update) =>
 					this.handler.emitSessionUpdate(update),
 			},
-			false, // autoAllow — updated in initialize()
+			// I536: read per request, from this agent's own setting. An
+			// attached client reads its parent's launch; no launch, off.
+			() => this.plugin.isAutoAllowOn(this.launch().currentConfig),
 		);
 
 		// Initialize protocol handler
@@ -614,11 +616,6 @@ export class AcpClient {
 
 		this.currentConfig = config;
 		this.currentLaunchPinned = pinEngine;
-
-		// Update auto-allow permissions from plugin settings
-		this.permissionManager.setAutoAllow(
-			this.plugin.settings.autoAllowPermissions,
-		);
 
 		// Validate command
 		if (!config.command || config.command.trim().length === 0) {
@@ -1043,14 +1040,6 @@ export class AcpClient {
 		};
 	}
 
-	/**
-	 * Update the auto-allow permission setting on a live client.
-	 * Called by the plugin when the setting changes at runtime.
-	 */
-	updateAutoAllow(autoAllow: boolean): void {
-		this.permissionManager.setAutoAllow(autoAllow);
-	}
-
 	// ====================================================================
 	// Attached mode ([[Agent-Spawned Sessions]] §2, §1 attach in place)
 	// ====================================================================
@@ -1415,7 +1404,6 @@ export class AcpClient {
 		this.attachedTo = parent;
 		this.attachedHelperId = helperId;
 		this.attachMode = mode;
-		this.permissionManager.setAutoAllow(parent.permissionManager.getAutoAllow());
 		parent.attachedClients.add(this);
 		// I501: the parent's tray re-filters when a chat joins its process.
 		parent.emitHelperRows();

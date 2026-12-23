@@ -141,12 +141,16 @@ vi.mock("obsidian", () => {
 		isHeading = false;
 		controlEl: HTMLElement;
 		settingEl: HTMLElement;
+		descEl: HTMLElement;
 		comps: Record<string, Comp> = {};
 		constructor(public containerEl: HTMLElement) {
 			this.controlEl = (
 				containerEl as unknown as { createDiv: () => HTMLElement }
 			).createDiv();
 			this.settingEl = (
+				containerEl as unknown as { createDiv: () => HTMLElement }
+			).createDiv();
+			this.descEl = (
 				containerEl as unknown as { createDiv: () => HTMLElement }
 			).createDiv();
 			reg.push(this as unknown as MockSetting);
@@ -420,7 +424,7 @@ describe("Settings Pane Reorganization — render (T1)", () => {
 			idx(settings, "Restore tabs on startup"),
 		);
 		expect(idx(settings, "Permissions")).toBeLessThan(
-			idx(settings, "Auto-allow permissions"),
+			idx(settings, "Most helpers working at once"),
 		);
 	});
 
@@ -433,14 +437,15 @@ describe("Settings Pane Reorganization — render (T1)", () => {
 });
 
 describe("Settings Pane Reorganization — wiring preserved (T3)", () => {
-	it("Auto-allow toggle persists AND live-propagates to all clients", async () => {
-		const { settings, updateSettings, updateAllAutoAllow } = renderPane();
+	it("I536: the first Auto-allow toggle is Kiro's and persists on Kiro's own settings (no global row, no push)", async () => {
+		const { settings, updateSettings } = renderPane();
 		const toggle = find(settings, "Auto-allow permissions")!.comps.toggle;
 		await (toggle.onChangeCb as (v: unknown) => unknown)(true);
 		expect(updateSettings).toHaveBeenCalledWith({
-			autoAllowPermissions: true,
+			kiro: expect.objectContaining({ id: "kiro-cli", autoAllowPermissions: true }),
 		});
-		expect(updateAllAutoAllow).toHaveBeenCalledWith(true);
+		// Claude Code, Codex, Gemini CLI and Antigravity say where their prompts are set.
+		expect(settings.filter((s) => s.name === "Permission prompts")).toHaveLength(4);
 	});
 
 	it("Default agent dropdown persists the new default", async () => {

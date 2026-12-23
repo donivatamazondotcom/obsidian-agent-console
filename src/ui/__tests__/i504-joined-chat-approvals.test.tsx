@@ -55,16 +55,25 @@ const V3: AgentConfig = {
 	kiroEngine: "v3",
 };
 
+/**
+ * I536: Auto-allow is set per agent, so every client of this Kiro agent
+ * (A, the joined chat B, helper tabs) reads one flag.
+ */
+const agentAutoAllow = { on: false };
+beforeEach(() => {
+	agentAutoAllow.on = false;
+});
+
 function plugin() {
 	return {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: (config: unknown) => agentAutoAllow.on && config !== null,
 	} as unknown as AgentClientPlugin;
 }
 
 function running(sessionId: string) {
 	const client = new AcpClient(plugin());
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	const request = vi.fn(() => Promise.resolve({}));
 	const notify = vi.fn(() => Promise.resolve());
@@ -131,7 +140,6 @@ function requestIdOf(rows: SessionUpdate[], toolCallId: string): string {
 /** Join `id` to A's process and adopt it as the panel does (loadSession, then the queue). */
 async function join(a: ReturnType<typeof running>, id: string, opts: { adopt?: boolean } = {}) {
 	const client = new AcpClient(plugin());
-	client.updateAutoAllow(false);
 	await client.attach(a.client, id, { tabId: `t${id}`, parentGeneration: a.client.getProcessGeneration() });
 	expect(client.isAttached()).toBe(true);
 	expect(client.isAttachedAsHelper()).toBe(false);
@@ -249,10 +257,10 @@ describe("I504 T1: a joined chat's helper asks in the joined chat", () => {
 	});
 });
 
-describe("I504 T2: Auto-allow follows the chat the request shows in", () => {
-	it("B's Auto-allow answers B's helper at once; A's setting doesn't", async () => {
-		const { a, b } = await joinedPair();
-		b.updateAutoAllow(true);
+describe("I504 T2 (I536): Auto-allow follows the agent, whichever chat the request shows in", () => {
+	it("with the agent's Auto-allow on, B's helper is answered at once", async () => {
+		const { a } = await joinedPair();
+		agentAutoAllow.on = true;
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
 		const answer = a.c.handler.requestPermission(ask("H", "h1"));
 		await expect(answer).resolves.toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
@@ -461,11 +469,9 @@ describe("I504 T10: a request queued during H's attach, then the attach ends wit
 	});
 });
 
-describe("I504 T11: the spawn reservation reads the joined chat's Auto-allow", () => {
-	it("A on, B off: H's spawn request waits in B and reserves nothing yet", async () => {
+describe("I504 T11 (I536): the spawn reservation reads the agent's Auto-allow", () => {
+	it("Auto-allow off: H's spawn request waits in B and reserves nothing yet", async () => {
 		const { a, b } = await joinedPair();
-		a.client.updateAutoAllow(true);
-		b.updateAutoAllow(false);
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
 		// No helper limit, so the request reaches the reservation step.
 		(a.c.handler as unknown as { helperLimit: () => { limit: null; pendingFor: (id: string) => boolean } }).helperLimit = () => ({
@@ -493,7 +499,6 @@ describe("I504 T7b: a helper tab's own Stop still cancels its own request", () =
 		const { a } = await joinedPair();
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
 		const h = new AcpClient(plugin());
-		h.updateAutoAllow(false);
 		await h.attach(a.client, "H", { tabId: "tH", parentGeneration: a.client.getProcessGeneration() });
 		expect(h.isAttachedAsHelper()).toBe(true);
 		await adopt(h, "H");
@@ -556,7 +561,6 @@ describe("I504 T6: a helper tab that closes with a request moves it to the chat 
 		const { a, b } = await joinedPair();
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
 		const h = new AcpClient(plugin());
-		h.updateAutoAllow(false);
 		await h.attach(a.client, "H", { tabId: "tH", parentGeneration: a.client.getProcessGeneration() });
 		expect(h.isAttachedAsHelper()).toBe(true);
 		void a.c.handler.requestPermission(ask("H", "h1"));

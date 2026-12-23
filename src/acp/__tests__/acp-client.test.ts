@@ -26,8 +26,9 @@ type DoInitializeSeam = {
 
 function makeClient(): AcpClient {
 	const plugin = {
-		settings: { autoAllowPermissions: false },
+		settings: {},
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	return new AcpClient(plugin);
 }

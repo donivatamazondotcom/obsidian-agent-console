@@ -59,7 +59,7 @@ function v2Request(): acp.RequestPermissionRequest {
 
 function makeManager(autoAllow = false) {
 	const updates: SessionUpdate[] = [];
-	const manager = new PermissionManager({ onSessionUpdate: (u) => updates.push(u) }, autoAllow);
+	const manager = new PermissionManager({ onSessionUpdate: (u) => updates.push(u) }, () => autoAllow);
 	return { manager, updates };
 }
 
@@ -248,7 +248,7 @@ describe("V3: Kiro learns which shell Agent Console's terminals use", () => {
 	it("answers _kiro/terminal/shell_type over the real handler wiring", async () => {
 		const logger = { log() {}, warn() {}, error() {}, debug() {}, info() {} } as unknown as Logger;
 		const handler = new AcpHandler(
-			new PermissionManager({ onSessionUpdate: () => {} }, false),
+			new PermissionManager({ onSessionUpdate: () => {} }, () => false),
 			{} as TerminalManager,
 			() => "/vault",
 			() => "s1",

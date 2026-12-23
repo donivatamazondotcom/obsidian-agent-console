@@ -17,7 +17,11 @@ import type {
 	OpenExternalUrlParams,
 } from "./mcp-auth-parsers";
 import { AcpTypeConverter } from "./type-converter";
-import type { MovedPermission, PermissionManager } from "./permission-handler";
+import {
+	deriveAutoAllowOption,
+	type MovedPermission,
+	type PermissionManager,
+} from "./permission-handler";
 import type { TerminalManager } from "./terminal-handler";
 import type { Logger } from "../utils/logger";
 import {
@@ -2510,7 +2514,12 @@ export class AcpHandler {
 		// Auto-allow answers is reserved now, so a second request in the same
 		// step sees it; it is released if the answer turns out not to allow.
 		const generation = this.trackingGeneration;
-		const reserveNow = this.answersAutomaticallyFor(owner) && this.isOwned(owner);
+		// I537: Auto-allow answers only a one-time allow; without one the user
+		// is asked, so nothing is reserved yet.
+		const reserveNow =
+			this.answersAutomaticallyFor(owner) &&
+			deriveAutoAllowOption(params.options) !== null &&
+			this.isOwned(owner);
 		if (reserveNow) {
 			this.setRegistry(openSpawn(this.helperRegistry, owner, spawnToolCallId));
 		}

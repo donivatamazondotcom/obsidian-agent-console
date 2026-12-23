@@ -294,8 +294,9 @@ type ClientInternals = {
 
 function realClient() {
 	const plugin = {
-		settings: { autoAllowPermissions: false },
+		settings: {},
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	return new RealAcpClient(plugin);
 }

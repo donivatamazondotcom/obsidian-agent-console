@@ -87,6 +87,14 @@ describe("I495 mergeImportedCustomAgents", () => {
 		expect(out.importedCount).toBe(1);
 	});
 
+	it("I536 T8: a new agent never brings Auto-allow on; a same-id agent keeps its local value", () => {
+		const bar = { id: "bar", displayName: "Bar", command: "bar", args: [], env: [], autoAllowPermissions: true };
+		const local = { ...foo, autoAllowPermissions: false };
+		const out = mergeImportedCustomAgents([local], [bar, { ...foo, autoAllowPermissions: true }], []);
+		expect(out.agents.find((a) => a.id === "bar")).not.toHaveProperty("autoAllowPermissions");
+		expect((out.agents.find((a) => a.id === "foo") as { autoAllowPermissions?: boolean }).autoAllowPermissions).toBe(false);
+	});
+
 	it("a same-id agent takes the source fields but keeps empty-source args/env and other fields", () => {
 		const current = {
 			...foo,

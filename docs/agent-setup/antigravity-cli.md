@@ -95,6 +95,10 @@ Add these after `acp` in **Arguments**:
 
 Google's [ACP guide](https://antigravity.google/docs/ide/extensions/acp/) lists every flag.
 
+## Permission prompts
+
+Antigravity CLI decides when it asks before running a tool with its own **Mode** menu in the composer, so its section has no Auto-allow toggle. Pick a mode that asks (the default) or one that doesn't. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+
 ## Verify Setup
 
 1. Click the robot icon in the ribbon or use the command palette: **"Open chat"**

@@ -49,8 +49,9 @@ afterEach(() => {
 describe("first-run card: Windows spawn env", () => {
 	it("has one PATH key: inherited entries, then the registry", async () => {
 		const plugin = {
-			settings: { autoAllowPermissions: false, windowsWslMode: false, nodePath: "" },
+			settings: { windowsWslMode: false, nodePath: "" },
 			manifest: { version: "0.0.0-test" },
+			isAutoAllowOn: () => false,
 			app: { secretStorage: { getSecret: () => null } },
 		} as unknown as AgentClientPlugin;
 		await new AcpClient(plugin)

@@ -63,8 +63,9 @@ function makeSettings() {
 function makeClient() {
 	const cli = { version: "old" as "old" | "current" | "broken" };
 	const plugin = {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const internals = client as unknown as {

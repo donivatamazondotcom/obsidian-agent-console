@@ -39,7 +39,7 @@ function makeClientHandler(current: string | null, opts: { autoAllow?: boolean }
 	let handler: AcpHandler;
 	const perm = new PermissionManager(
 		{ onSessionUpdate: (u) => handler.emitSessionUpdate(u) },
-		opts.autoAllow ?? false,
+		() => opts.autoAllow ?? false,
 	);
 	handler = new AcpHandler(perm, terminals as unknown as Terminals, () => "/w", () => cur, logger, () => "posix", () => true, () => true);
 	handler.onSessionUpdate((u) => received.push(u));

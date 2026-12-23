@@ -1,3 +1,4 @@
+import { autoAllowPatch, deriveAutoAllowChip } from "../resolvers/auto-allow";
 import { findChatIdMentions, type ChatIdMentionPort } from "../resolvers/chat-id-mentions";
 import { findSessionRecord } from "../utils/session-record-key";
 import type { ReleaseCause, SpawnedBy } from "../types/tab";
@@ -1578,6 +1579,23 @@ export function ChatPanel({
 	}, [session.configOptions, session.modes, session.models]);
 
 	/**
+	 * I536: whether the composer shows the Auto-allow chip. The same function
+	 * the permission manager calls decides it. Until initialize says whether
+	 * this is a kiro-cli launch (`kiroCli` undefined, also after an agent
+	 * switch) it stays hidden; no request can arrive before then.
+	 */
+	const showAutoAllowChip = useMemo(
+		() =>
+			deriveAutoAllowChip(
+				settings,
+				session.kiroCli === undefined
+					? null
+					: { id: session.agentId, kiroEngine: session.kiroEngine },
+			),
+		[settings, session.agentId, session.kiroEngine, session.kiroCli],
+	);
+
+	/**
 	 * Header segments — `deriveHeaderSegments` ([[Session Title in the Chat
 	 * Header]]): the tab's title, grey extras, and the tooltip's lines. The
 	 * configured Kiro `--agent` is read from settings here; it only counts when
@@ -2179,6 +2197,20 @@ export function ChatPanel({
 		appWithSettings.setting.open();
 		appWithSettings.setting.openTabById(plugin.manifest.id);
 	}, [plugin]);
+
+	// I536: the Auto-allow chip's menu. "Show permission requests" turns this
+	// agent's Auto-allow off (every tab of that agent follows on the next
+	// request); "Auto-allow settings…" opens the settings tab.
+	const autoAllowChipHandlers = useMemo(
+		() => ({
+			onTurnOff: () => {
+				const patch = autoAllowPatch(plugin.settings, session.agentId, false);
+				if (patch) void plugin.settingsService.updateSettings(patch);
+			},
+			onOpenSettings: handleOpenSettings,
+		}),
+		[plugin, session.agentId, handleOpenSettings],
+	);
 
 	// Deep-link into Obsidian's own updater (Settings → Community plugins) when
 	// the "update available" pill is clicked. We hand off to the sanctioned
@@ -5209,6 +5241,7 @@ export function ChatPanel({
 				focusAfter("set-config-option");
 			}}
 			composerPickers={composerPickers}
+			autoAllow={showAutoAllowChip ? autoAllowChipHandlers : undefined}
 			usage={session.usage}
 			supportsImages={composerAffordances.showAttachments}
 			imageCapabilityKnown={session.promptCapabilities !== undefined}

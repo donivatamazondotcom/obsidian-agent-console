@@ -76,8 +76,9 @@ describe("AcpTypeConverter.toSessionResult — legacy model state (kiro-cli)", (
 describe("AcpClient.setSessionModel — raw session/set_model on the wire", () => {
 	function makeClient(): AcpClient {
 		const plugin = {
-			settings: { autoAllowPermissions: false },
+			settings: {},
 			manifest: { version: "0.0.0-test" },
+			isAutoAllowOn: () => false,
 		} as unknown as AgentClientPlugin;
 		return new AcpClient(plugin);
 	}

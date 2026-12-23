@@ -47,8 +47,9 @@ import { clearWindowsPathCache } from "../../utils/platform";
 import type { BaseAgentSettings } from "../../types/agent";
 
 const plugin = {
-	settings: { autoAllowPermissions: false, windowsWslMode: false, nodePath: "" },
+	settings: { windowsWslMode: false, nodePath: "" },
 	manifest: { version: "0.0.0-test" },
+	isAutoAllowOn: () => false,
 	app: { secretStorage: { getSecret: () => null } },
 } as unknown as AgentClientPlugin;
 

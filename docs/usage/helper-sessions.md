@@ -4,7 +4,7 @@ Let one chat hand parts of a job to helpers that work at the same time, and keep
 
 ## Turn it on or off
 
-**Local sessions** is on by default for Kiro CLI on the V3 engine, so a new Kiro chat can start helpers without any setup. Kiro still asks before each helper starts, unless **Auto-allow** is on.
+**Local sessions** is on by default for Kiro CLI on the V3 engine, so a new Kiro chat can start helpers without any setup. Kiro still asks before each helper starts, unless Kiro's **Auto-allow** is on.
 
 To turn it off:
 
@@ -17,7 +17,7 @@ Helper sessions need the V3 engine (see [Choose the engine](../agent-setup/kiro-
 
 ## Starting a helper
 
-When the agent wants a helper, Kiro asks first. The request shows in the chat as **Start a helper session with this task:**, followed by the task the agent wrote for the helper. Allow it, and the helper starts working. With **Auto-allow** on, the request is allowed without asking.
+When the agent wants a helper, Kiro asks first. The request shows in the chat as **Start a helper session with this task:**, followed by the task the agent wrote for the helper. Allow it, and the helper starts working. With Kiro's **Auto-allow** on (see [Auto-Allow Permissions](./editing.md#auto-allow-permissions)), the request is allowed without asking.
 
 Helpers work in the same folder as the chat that started them and can edit the same files. "Always allow" choices you make in that chat also apply to its helpers.
 

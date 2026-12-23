@@ -87,6 +87,10 @@ The Claude Desktop app uses a different authentication system. Having Claude Des
 
 When Claude Code starts a sub-agent, it shows in the chat's Helpers list, with its state, **Stop** and its approval requests, and you can open it as a read-only tab. See [Claude Code and Codex sub-agents](../usage/helper-sessions.md#claude-code-and-codex-sub-agents).
 
+## Permission prompts
+
+Claude Code decides when it asks before running a tool with its own **Mode** menu in the composer, so its section has no Auto-allow toggle. Pick a mode that asks (the default) or one that doesn't. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+
 ## Verify Setup
 
 1. Click the robot icon in the ribbon or use the command palette: **"Open chat"**

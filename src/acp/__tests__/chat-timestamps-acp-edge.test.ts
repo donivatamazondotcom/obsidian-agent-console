@@ -19,8 +19,9 @@ type Handler = { sessionUpdate: (p: unknown) => Promise<void> };
 
 function makeClient(updatesDuringLoad: { sessionId: string; update: unknown }[]) {
 	const plugin = {
-		settings: { autoAllowPermissions: false },
+		settings: {},
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const handler = (client as unknown as { handler: Handler }).handler;
@@ -71,7 +72,7 @@ describe("PermissionManager stamps the ask and the answer", () => {
 		const T = Date.UTC(2026, 10, 15, 17, 0, 0);
 		vi.setSystemTime(T);
 		const emitted: SessionUpdate[] = [];
-		const pm = new PermissionManager({ onSessionUpdate: (u) => emitted.push(u) }, false);
+		const pm = new PermissionManager({ onSessionUpdate: (u) => emitted.push(u) }, () => false);
 		const pending = pm.request({
 			sessionId: "s1",
 			toolCall: { toolCallId: "t1", title: "run" },

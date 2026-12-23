@@ -67,7 +67,7 @@ function handlerFor(opts: { current: string | null; v3: boolean; factory?: boole
 	const made: ReturnType<typeof fakeTerminals>[] = [];
 	// eslint-disable-next-line prefer-const
 	let handler: AcpHandler;
-	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, false);
+	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, () => false);
 	handler = new AcpHandler(
 		perm,
 		own as unknown as Terminals,
@@ -362,14 +362,14 @@ type Internals = {
 
 function plugin() {
 	return {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 }
 
 function running(sessionId: string, config: AgentConfig) {
 	const client = new AcpClient(plugin());
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	let impl = (_m: string, _p: unknown): Promise<unknown> => Promise.resolve({});
 	const request = vi.fn((m: string, p: unknown) => impl(m, p));

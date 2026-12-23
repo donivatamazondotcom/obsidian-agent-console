@@ -44,7 +44,7 @@ function makeHandler(current: string | null) {
 	const received: SessionUpdate[] = [];
 	// eslint-disable-next-line prefer-const
 	let handler: AcpHandler;
-	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, true);
+	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, () => true);
 	handler = new AcpHandler(
 		perm,
 		fakeTerminals() as unknown as Terminals,
@@ -259,7 +259,7 @@ describe("helper_no_reply from the handler (T2–T6, T9–T11, T13–T14)", () =
 	it("T9c: a helper of a session this tab no longer shows gets no row", async () => {
 		const state = { current: "P" as string | null };
 		const received: SessionUpdate[] = [];
-		const perm = new PermissionManager({ onSessionUpdate: () => {} }, true);
+		const perm = new PermissionManager({ onSessionUpdate: () => {} }, () => true);
 		const handler = new AcpHandler(
 			perm,
 			fakeTerminals() as unknown as Terminals,

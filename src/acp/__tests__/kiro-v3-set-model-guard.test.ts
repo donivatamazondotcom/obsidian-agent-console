@@ -18,8 +18,9 @@ import type AgentClientPlugin from "../../plugin";
 
 function makeClient(config: Partial<AgentConfig> | null) {
 	const plugin = {
-		settings: { autoAllowPermissions: false },
+		settings: {},
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	(client as unknown as { currentConfig: unknown }).currentConfig = config;

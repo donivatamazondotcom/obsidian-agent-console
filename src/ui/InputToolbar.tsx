@@ -223,6 +223,16 @@ export interface InputToolbarProps {
 	 * described by the tab's hint. `isButtonDisabled` keeps its meaning.
 	 */
 	readOnly?: { label: string; inert: boolean; describedById: string };
+	/**
+	 * I536: present while Agent Console answers this agent's permission
+	 * requests (`deriveAutoAllowChip`); the Auto-allow chip shows then.
+	 */
+	autoAllow?: {
+		/** "Show permission requests": turn this agent's Auto-allow off. */
+		onTurnOff: () => void;
+		/** "Auto-allow settings…": open the plugin's settings tab. */
+		onOpenSettings: () => void;
+	};
 }
 
 export function InputToolbar({
@@ -240,6 +250,7 @@ export function InputToolbar({
 	lazyState,
 	composerPickers,
 	readOnly,
+	autoAllow,
 }: InputToolbarProps) {
 	const sendButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -363,6 +374,27 @@ export function InputToolbar({
 			    dropdowns + send button stay right, regardless of which
 			    conditional elements render. */}
 			<span className="agent-client-toolbar-spacer" aria-hidden="true" />
+
+			{/* I536: shown only while Auto-allow answers this agent's
+			    requests; turned off here, on in Settings. */}
+			{autoAllow && (
+				<ToolbarDropdown
+					label={t("chat.composer.autoAllowLabel")}
+					tooltip={t("chat.composer.autoAllowTooltip")}
+					heading={t("chat.composer.autoAllowHeading")}
+					items={[
+						{ value: "ask", label: t("chat.composer.autoAllowAsk"), groupName: "mode" },
+						{ value: "auto", label: t("chat.composer.autoAllowLabel"), groupName: "mode" },
+						{ value: "settings", label: t("chat.composer.autoAllowSettings"), groupName: "actions" },
+					]}
+					currentValue="auto"
+					onChange={(value) => {
+						if (value === "ask") autoAllow.onTurnOff();
+						else if (value === "settings") autoAllow.onOpenSettings();
+					}}
+					className="agent-client-auto-allow-chip"
+				/>
+			)}
 
 			{/* Config Options (supersede legacy mode/model selectors). Which
 			    pickers show is decided by deriveComposerPickers. */}

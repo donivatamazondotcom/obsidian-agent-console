@@ -89,14 +89,14 @@ const INIT = { protocolVersion: 1, agentCapabilities: { loadSession: true }, aut
 
 function pluginStub() {
 	return {
-		settings: { autoAllowPermissions: false, windowsWslMode: false, nodePath: "" },
+		settings: { windowsWslMode: false, nodePath: "" },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 }
 
 function running(sessionId: string) {
 	const client = new AcpClient(pluginStub());
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	c.connection = {
 		agent: {

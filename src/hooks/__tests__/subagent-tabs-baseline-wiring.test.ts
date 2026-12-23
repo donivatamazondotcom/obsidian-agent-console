@@ -45,11 +45,10 @@ type Internals = {
 };
 
 const plugin = () =>
-	({ settings: { autoAllowPermissions: false, windowsWslMode: false }, manifest: { version: "0.0.0-test" } }) as unknown as AgentClientPlugin;
+	({ settings: { windowsWslMode: false }, manifest: { version: "0.0.0-test" }, isAutoAllowOn: () => false }) as unknown as AgentClientPlugin;
 
 function runningParent() {
 	const client = new AcpClient(plugin());
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	c.connection = { agent: { request: vi.fn(() => Promise.resolve({})), notify: vi.fn(() => Promise.resolve()) } };
 	c.agentProcess = { pid: 5003, kill: vi.fn(), stdin: { end: vi.fn() } } as unknown as ChildProcess;

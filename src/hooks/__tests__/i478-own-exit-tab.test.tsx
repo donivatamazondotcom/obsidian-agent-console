@@ -68,7 +68,7 @@ function fakeAgent(opts: { v3?: boolean; withPicks?: boolean } = {}) {
 	const MODE = [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] }];
 	const withOpts = (r: Record<string, unknown>) => (opts.withPicks ? { ...r, configOptions: MODE } : r);
 	// Kiro V3: the real handler tracks engine turns, as AcpClient's does.
-	const perm = new PermissionManager({ onSessionUpdate: () => {} }, true);
+	const perm = new PermissionManager({ onSessionUpdate: () => {} }, () => true);
 	const handler = new AcpHandler(
 		perm,
 		{ killAllTerminals: () => {}, hasLiveTerminals: () => false } as unknown as ConstructorParameters<typeof AcpHandler>[1],

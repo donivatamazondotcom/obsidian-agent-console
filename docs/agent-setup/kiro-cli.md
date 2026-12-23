@@ -47,7 +47,7 @@ Kiro CLI natively supports ACP, so no additional adapter is required. Just point
 Kiro CLI has two engines. Agent Console uses the newer one, V3, unless you pick otherwise. Some Kiro agent configs only load on V3.
 
 1. In the **Kiro CLI** section, **Kiro CLI engine** has three choices: **Default (V3)**, **V3** and **V2 (legacy)**. Leave it on **Default (V3)** to follow Agent Console's default. **V2 (legacy)** is the older engine: pick it if a chat won't start on V3. The engine you pick here is the one that runs, even if Kiro CLI's own engine setting says otherwise. If you run Kiro through a custom agent instead (for example one per Kiro profile), the same setting appears on that custom agent whenever its path is `kiro-cli`, and it starts on **Default (V3)** too.
-2. Keep your arguments as they are, for example `acp --agent my-agent`. V3 doesn't accept `--agent`, `--model` or `--effort` on launch, so Agent Console passes them to each new chat instead. `--trust-all-tools` and `--trust-tools` are dropped; V3 uses its own permission rules. In a V3 chat, **Always allow** asks whether to remember the choice for this vault or this chat (see [Permission Controls](../usage/editing.md#permission-controls)).
+2. Keep your arguments as they are, for example `acp --agent my-agent`. V3 doesn't accept `--agent`, `--model` or `--effort` on launch, so Agent Console passes them to each new chat instead. `--trust-all-tools` and `--trust-tools` are dropped; V3 uses its own permission rules (use Kiro's **Auto-allow permissions** toggle, or the scope choices on each approval). In a V3 chat, **Always allow** asks whether to remember the choice for this vault or this chat (see [Permission Controls](../usage/editing.md#permission-controls)).
 3. A change applies to chats you start after it. Open chats keep the engine they started on. To see which engine a chat runs on, hover over the chat header.
 
 Older versions of Kiro CLI don't have V3. You don't have to update to keep working: on **Default (V3)**, Agent Console starts the chat on V2 instead, and a tip at the top of the chat lists what V3 adds once you run `kiro-cli update`. Select **Got it** to hide the tip; hovering the chat header still says why the chat runs on V2. If you picked **V3** by name, the chat shows **Kiro CLI needs an update** instead of connecting. Run `kiro-cli update`, or set **Kiro CLI engine** to **V2 (legacy)** or **Default (V3)**, then send your message again.
@@ -61,6 +61,14 @@ With V3, your agent's hooks (start, prompt and stop) run in Agent Console chats 
 On V2, starting a new chat in the same tab restarts Kiro, so it takes a few seconds longer. That keeps each tab to one copy of your MCP servers. **Rename with AI** isn't available on V2 for the same reason. V3 has neither limit.
 
 Pick the model, the [effort level](../usage/thought-level-selection.md) and other Kiro options (such as Autopilot or Supervised) from the dropdowns below the message box. The effort dropdown only shows for models that support it. Agent Console remembers your model and effort picks for the next chat. If a model you saved is no longer offered, the chat switches to the first model on the list and tells you. When you reopen an earlier chat from history or after a restart, it keeps the model, effort and mode it was using.
+
+## Arguments and the composer
+
+The model, agent and effort you last picked in the composer are what Agent Console asks for when a new chat starts, so they replace `--model`, `--agent` and `--effort` in **Arguments** once you've picked. On V2 the flag still applies if your pick isn't offered; a quick prompt's mode or a reopened tab's own mode wins over both. When a flag doesn't apply, a line under **Arguments** says what Agent Console asks for instead, and which flags Kiro V3 ignores. If the agent a chat asked for doesn't load, the chat header says so.
+
+## Auto-allow
+
+Kiro CLI has an **Auto-allow permissions** toggle in its section: Agent Console then answers each permission request once, when Kiro offers a one-time allow. While it's on, an **Auto-allow** chip shows in the composer. On V3, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip instead. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
 
 ## Content collection
 

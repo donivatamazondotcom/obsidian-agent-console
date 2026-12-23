@@ -127,7 +127,7 @@ describe("I495 upstream source cross-check", () => {
 
 	it("reports a mapped key that is gone upstream", () => {
 		expect(upstreamShapeErrors(shape(), DEFAULT_SETTINGS)).toContain(
-			"mapped key `autoAllowPermissions` no longer exists upstream (moved or removed)",
+			"mapped key `autoMentionActiveNote` no longer exists upstream (moved or removed)",
 		);
 	});
 

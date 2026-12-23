@@ -278,10 +278,15 @@ export function seedVideoData(
 		kiroV3UpdateTipDismissed: true,
 		defaultWorkingDirectory: v.vaultPath,
 		tabDisplay: "horizontal",
-		autoAllowPermissions: v.autoAllowPermissions,
 	});
 	const kiro = (d.kiro ?? {}) as AgentConfigLike;
-	d.kiro = { ...kiro, args: ["acp", "--agent", v.kiroAgent], engine: v.kiroEngine };
+	// I536: Auto-allow is set per agent; the videos drive Kiro.
+	d.kiro = {
+		...kiro,
+		args: ["acp", "--agent", v.kiroAgent],
+		engine: v.kiroEngine,
+		autoAllowPermissions: v.autoAllowPermissions,
+	};
 	if (Array.isArray(d.savedSessions)) {
 		d.savedSessions = (d.savedSessions as Record<string, unknown>[]).map((s) =>
 			"cwd" in s ? { ...s, cwd: v.vaultPath } : s,

@@ -44,7 +44,6 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.restoreTabsOnStartup.name": "启动时恢复标签页",
 	"settings.confirmBeforeClosingMultiple.name": "关闭多个聊天前确认",
 	"settings.heading.permissions": "权限",
-	"settings.autoAllowPermissions.name": "自动允许权限",
 	"settings.exportFolder.name": "导出文件夹",
 	"settings.exportFolder.desc": "聊天导出文件的保存文件夹",
 	"settings.filename.name": "文件名",
@@ -144,8 +143,6 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 		"退出 Obsidian 时保存打开的标签页，下次启动时恢复。每个视图独立恢复自己的标签页。",
 	"settings.confirmBeforeClosingMultiple.desc":
 		"一次关闭 2 个以上聊天前先确认（在面板上按 Cmd+W、关闭其他标签页或关闭右侧标签页）。",
-	"settings.autoAllowPermissions.desc":
-		"自动允许代理的所有权限请求。⚠️ 请谨慎使用——这会让代理获得对你系统的完全访问权限。",
 	"settings.filename.desc":
 		"导出文件名模板。用 {date} 表示日期，{time} 表示时间",
 	"settings.frontmatterTag.desc":
@@ -1046,4 +1043,19 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.whatsNew.docs.helperSessions": "Helper Sessions",
 	"chat.whatsNew.docs.tabbedSessions": "Tabbed Sessions",
 	"chat.whatsNew.docsTooltip": "在文档中打开 {page}",
+	"settings.agentAutoAllow.name": "自动允许权限",
+	"settings.agentAutoAllow.desc": "当代理提供单次允许时，无需询问即允许此代理的权限请求一次。否则会询问你。批准不会显示在聊天中。⚠ 请谨慎使用 – 代理可以运行任何工具。",
+	"settings.agentAutoAllow.kiroNote": "无论此设置如何，Arguments 中的 --trust-all-tools 或 --trust-tools 都会在 V2 引擎上跳过请求。在 V3 引擎上，回合结束时的 Review changes 遵循 Kiro 的 Autopilot 选项，而不是自动允许。",
+	"settings.permissionPrompts.name": "权限提示",
+	"settings.permissionPrompts.desc": "在编辑器中 {agent} 的 Mode 菜单中设置。",
+	"chat.composer.autoAllowLabel": "自动允许",
+	"chat.composer.autoAllowHeading": "自动允许",
+	"chat.composer.autoAllowAsk": "显示权限请求",
+	"chat.composer.autoAllowSettings": "自动允许设置…",
+	"chat.composer.autoAllowTooltip": "当提供单次允许时，Agent Console 会代你逐次回答此代理的权限请求。",
+	"settings.kiroArgNotice.modelV3": "--model {value}：聊天开始时，Agent Console 会请求你在编辑器中最后选择的 {pick}。只要有选择，Kiro V3 就不会收到此参数。",
+	"settings.kiroArgNotice.modelV2": "--model {value}：聊天开始时，Agent Console 会请求你在编辑器中最后选择的 {pick}。仅当 {pick} 不可用时此参数才生效。",
+	"settings.kiroArgNotice.agent": "--agent {value}：聊天开始时，除非快捷提示或重新打开的标签页另有设置，Agent Console 会切换到你在编辑器中最后选择的 {pick}。仅当 {pick} 不可用时此参数才生效。",
+	"settings.kiroArgNotice.effort": "--effort {value}：聊天开始时，Agent Console 会请求你在编辑器中最后选择的 {pick}。",
+	"settings.kiroArgNotice.trust": "{flag}：Kiro V3 会忽略此参数。请使用此代理的自动允许，或每次审批时的范围选项。",
 });

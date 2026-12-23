@@ -61,10 +61,24 @@ const INIT = {
 	authMethods: [],
 };
 
-function plugin(autoAllow = false) {
+/**
+ * I536: Auto-allow is set per agent; every client of the agent shares one
+ * plugin, so one flag here stands for the V3 agent's setting. The plugin
+ * answers for the launch the client reports (its parent's for an attached
+ * client); no launch, off.
+ */
+const agentAutoAllow = { on: false };
+beforeEach(() => {
+	agentAutoAllow.on = false;
+});
+
+function plugin(autoAllow?: boolean) {
+	if (autoAllow !== undefined) agentAutoAllow.on = autoAllow;
 	return {
-		settings: { autoAllowPermissions: autoAllow, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: (config: { id?: string } | null) =>
+			agentAutoAllow.on && config !== null,
 	} as unknown as AgentClientPlugin;
 }
 
@@ -86,8 +100,6 @@ function fakeProc(pid: number) {
 /** A client that runs its own (fake) Kiro V3 process with session `sessionId`. */
 function running(sessionId: string, opts: { autoAllow?: boolean; pid?: number; ops?: ProcessOps } = {}) {
 	const client = new AcpClient(plugin(opts.autoAllow));
-	// initialize() reads the setting into the manager; these tests don't run it.
-	client.updateAutoAllow(opts.autoAllow ?? false);
 	const c = client as unknown as Internals;
 	const request = vi.fn((method: string, _params: unknown) =>
 		Promise.resolve(method === acp.methods.agent.session.prompt ? { stopReason: "end_turn" } : { sessionId: "NEW" }),
@@ -222,13 +234,13 @@ describe("T7: the attached client reads the parent's process and launch state", 
 		);
 	});
 
-	it("copies Auto-allow from the parent at attach and follows a runtime change", async () => {
+	it("follows the parent agent's Auto-allow on each request, including a change after attach (I536 T7)", async () => {
 		const { parent, helper } = await linkedPair({ parentAutoAllow: true });
 		await helper.client.loadSession("H", "/vault");
 		await helper.client.deliverAdoptQueue(helper.client.getAttachEpoch());
 		const answer = await parent.c.handler.requestPermission(ask("H", "tc-1"));
 		expect(answer).toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
-		helper.client.updateAutoAllow(false);
+		agentAutoAllow.on = false;
 		let second: acp.RequestPermissionResponse | null = null;
 		void parent.c.handler.requestPermission(ask("H", "tc-2")).then((r) => (second = r));
 		await flush();

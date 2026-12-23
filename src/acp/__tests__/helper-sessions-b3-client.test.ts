@@ -68,8 +68,9 @@ const INIT = { protocolVersion: 1, agentCapabilities: { loadSession: true }, aut
 
 function plugin() {
 	return {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 }
 
@@ -77,7 +78,6 @@ type Req = (method: string, params: { sessionId?: string }) => Promise<unknown>;
 
 function running(sessionId: string) {
 	const client = new AcpClient(plugin());
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	let impl: Req = (method) =>
 		Promise.resolve(method === acp.methods.agent.session.prompt ? { stopReason: "end_turn" } : {});

@@ -292,10 +292,42 @@ describe("normalizeRawSettings — hasCompletedSetup latch (T2 / D5)", () => {
 		expect(s.hasCompletedSetup).toBe(true);
 	});
 
-	it("keeps autoAllowPermissions default false (security invariant)", () => {
-		expect(DEFAULT_SETTINGS.autoAllowPermissions).toBe(false);
-		const s = normalizeRawSettings({}, DEFAULT_SETTINGS, idKey);
-		expect(s.autoAllowPermissions).toBe(false);
+	it("keeps every agent's Auto-allow off by default (security invariant, I536)", () => {
+		const s = normalizeRawSettings({ customAgents: [{ id: "c1" }] }, DEFAULT_SETTINGS, idKey);
+		expect(s.kiro.autoAllowPermissions).toBe(false);
+		expect(s.opencode.autoAllowPermissions).toBe(false);
+		expect(s.customAgents[0].autoAllowPermissions).toBe(false);
+	});
+
+	it("I536 T1: the legacy global key alone turns nothing on", () => {
+		const s = normalizeRawSettings(
+			{ autoAllowPermissions: true, customAgents: [{ id: "c1" }] },
+			DEFAULT_SETTINGS,
+			idKey,
+		);
+		expect(s.kiro.autoAllowPermissions).toBe(false);
+		expect(s.opencode.autoAllowPermissions).toBe(false);
+		expect(s.customAgents[0].autoAllowPermissions).toBe(false);
+		expect("autoAllowPermissions" in s).toBe(false);
+	});
+
+	it("I536 T2: per-agent true round-trips for Kiro, OpenCode and a custom agent; only a strict true counts", () => {
+		const raw = {
+			kiro: { autoAllowPermissions: true },
+			opencode: { autoAllowPermissions: true },
+			customAgents: [{ id: "c1", autoAllowPermissions: true }, { id: "c2", autoAllowPermissions: "true" }],
+		};
+		const once = normalizeRawSettings(raw, DEFAULT_SETTINGS, idKey);
+		const twice = normalizeRawSettings(
+			JSON.parse(JSON.stringify(once)) as Record<string, unknown>,
+			DEFAULT_SETTINGS,
+			idKey,
+		);
+		for (const s of [once, twice]) {
+			expect(s.kiro.autoAllowPermissions).toBe(true);
+			expect(s.opencode.autoAllowPermissions).toBe(true);
+			expect(s.customAgents.map((a) => a.autoAllowPermissions)).toEqual([true, false]);
+		}
 	});
 });
 

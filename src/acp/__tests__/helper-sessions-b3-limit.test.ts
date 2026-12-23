@@ -58,7 +58,7 @@ function makeHandler(
 	let handler: AcpHandler;
 	const perm = new PermissionManager(
 		{ onSessionUpdate: (u) => handler.emitSessionUpdate(u) },
-		opts.autoAllow ?? false,
+		() => opts.autoAllow ?? false,
 	);
 	handler = new AcpHandler(
 		perm,

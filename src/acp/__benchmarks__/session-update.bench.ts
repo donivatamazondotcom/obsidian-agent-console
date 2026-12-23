@@ -27,7 +27,7 @@ const terminals = () =>
 function handler(current: string, v3: boolean): AcpHandler {
 	// eslint-disable-next-line prefer-const
 	let h: AcpHandler;
-	const perm = new PermissionManager({ onSessionUpdate: (u) => h.emitSessionUpdate(u) }, false);
+	const perm = new PermissionManager({ onSessionUpdate: (u) => h.emitSessionUpdate(u) }, () => false);
 	h = new AcpHandler(perm, terminals(), () => "/w", () => current, logger, () => "posix", () => v3, () => v3, () => terminals());
 	h.onSessionUpdate(() => {});
 	return h;

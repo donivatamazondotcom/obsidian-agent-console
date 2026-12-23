@@ -25,6 +25,7 @@ vi.mock("obsidian", async (importOriginal) => {
 });
 
 import AgentClientPlugin from "../../plugin";
+import { DEFAULT_SETTINGS } from "../settings-normalizer";
 
 function makePlugin() {
 	const plugin = Object.create(AgentClientPlugin.prototype) as AgentClientPlugin;
@@ -33,7 +34,11 @@ function makePlugin() {
 	seams._acpClients = new Map();
 	seams.mcpAuthUnsubscribers = new Map();
 	seams.mcpAuthManager = { trackClient, destroy: vi.fn() };
-	seams.settings = { autoAllowPermissions: false, windowsWslMode: false };
+	seams.settings = {
+		...DEFAULT_SETTINGS,
+		kiro: { ...DEFAULT_SETTINGS.kiro, autoAllowPermissions: false },
+		windowsWslMode: false,
+	};
 	seams.viewRegistry = { clear: vi.fn() };
 	return { plugin, trackClient };
 }
@@ -49,12 +54,24 @@ describe("b2: the plugin's helper tab clients", () => {
 		expect(plugin.getOrCreateAcpClient("tab-H")).toBe(helper);
 	});
 
-	it("updateAllAutoAllow and unload reach a helper tab's client", () => {
+	it("I536 T6: a helper tab's client follows a settings change on its next request, with no push; unload reaches it", () => {
 		const { plugin } = makePlugin();
 		const helper = plugin.getOrCreateAcpClient("tab-H", { trackMcpAuth: false });
-		plugin.updateAllAutoAllow(true);
-		const internals = helper as unknown as { permissionManager: { getAutoAllow: () => boolean } };
+		const internals = helper as unknown as {
+			permissionManager: { getAutoAllow: () => boolean };
+			currentConfig: unknown;
+		};
+		// No launch yet (mid-startup): off whatever the setting.
+		plugin.settings.kiro.autoAllowPermissions = true;
+		expect(internals.permissionManager.getAutoAllow()).toBe(false);
+		internals.currentConfig = { id: "kiro-cli", kiroEngine: "v3" };
 		expect(internals.permissionManager.getAutoAllow()).toBe(true);
+		plugin.settings.kiro.autoAllowPermissions = false;
+		expect(internals.permissionManager.getAutoAllow()).toBe(false);
+		// Claude Code has its own Mode menu: never on.
+		internals.currentConfig = { id: DEFAULT_SETTINGS.claude.id };
+		plugin.settings.kiro.autoAllowPermissions = true;
+		expect(internals.permissionManager.getAutoAllow()).toBe(false);
 		plugin.onunload();
 		expect(helper.isRetired()).toBe(true);
 	});

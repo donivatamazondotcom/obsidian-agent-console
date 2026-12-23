@@ -56,10 +56,10 @@ const V3: AgentConfig = {
 
 function running(sessionId: string) {
 	const client = new AcpClient({
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin);
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	const request = vi.fn((method: string) =>
 		Promise.resolve(method === acp.methods.agent.session.prompt ? { stopReason: "end_turn" } : {}),

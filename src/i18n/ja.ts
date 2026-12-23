@@ -48,7 +48,6 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.confirmBeforeClosingMultiple.name":
 		"複数のチャットを閉じる前に確認",
 	"settings.heading.permissions": "権限",
-	"settings.autoAllowPermissions.name": "権限を自動許可",
 	"settings.exportFolder.name": "エクスポート先フォルダ",
 	"settings.exportFolder.desc":
 		"チャットのエクスポートファイルを保存するフォルダ",
@@ -155,8 +154,6 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 		"Obsidian の終了時に開いているタブを保存し、次回起動時に復元します。各ビューは自分のタブを独立して復元します。",
 	"settings.confirmBeforeClosingMultiple.desc":
 		"2 つ以上のチャットを一度に閉じる前に確認します（パネルでの Cmd+W、他のタブを閉じる、右側のタブを閉じる）。",
-	"settings.autoAllowPermissions.desc":
-		"エージェントからのすべての権限リクエストを自動的に許可します。⚠️ 取り扱い注意——エージェントにシステムへのフルアクセスを与えます。",
 	"settings.filename.desc":
 		"エクスポートするファイル名のテンプレートです。日付は {date}、時刻は {time} を使います",
 	"settings.frontmatterTag.desc":
@@ -1113,4 +1110,19 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.whatsNew.docs.helperSessions": "Helper Sessions",
 	"chat.whatsNew.docs.tabbedSessions": "Tabbed Sessions",
 	"chat.whatsNew.docsTooltip": "ドキュメントで {page} を開く",
+	"settings.agentAutoAllow.name": "権限を自動許可",
+	"settings.agentAutoAllow.desc": "エージェントが 1 回だけの許可を提示した場合、このエージェントの権限リクエストを確認なしで 1 回許可します。それ以外は確認されます。承認はチャットに表示されません。⚠ 注意して使用してください – エージェントはどのツールでも実行できます。",
+	"settings.agentAutoAllow.kiroNote": "Arguments の --trust-all-tools または --trust-tools は、この設定に関係なく V2 エンジンでリクエストをスキップします。V3 エンジンでは、ターン終了時の Review changes は自動許可ではなく Kiro の Autopilot チップに従います。",
+	"settings.permissionPrompts.name": "権限の確認",
+	"settings.permissionPrompts.desc": "コンポーザーの {agent} の Mode メニューで設定します。",
+	"chat.composer.autoAllowLabel": "自動許可",
+	"chat.composer.autoAllowHeading": "自動許可",
+	"chat.composer.autoAllowAsk": "権限リクエストを表示",
+	"chat.composer.autoAllowSettings": "自動許可の設定…",
+	"chat.composer.autoAllowTooltip": "Agent Console がこのエージェントの権限リクエストに、1 回だけの許可が提示された場合に 1 回ずつ代わりに応答します。",
+	"settings.kiroArgNotice.modelV3": "--model {value}: チャット開始時、Agent Console はコンポーザーで最後に選んだ {pick} を要求します。選択がある間、Kiro V3 にこのフラグは渡されません。",
+	"settings.kiroArgNotice.modelV2": "--model {value}: チャット開始時、Agent Console はコンポーザーで最後に選んだ {pick} を要求します。このフラグは {pick} が利用できない場合にのみ適用されます。",
+	"settings.kiroArgNotice.agent": "--agent {value}: チャット開始時、クイックプロンプトや再度開いたタブが独自に設定しない限り、Agent Console はコンポーザーで最後に選んだ {pick} に切り替えます。このフラグは {pick} が利用できない場合にのみ適用されます。",
+	"settings.kiroArgNotice.effort": "--effort {value}: チャット開始時、Agent Console はコンポーザーで最後に選んだ {pick} を要求します。",
+	"settings.kiroArgNotice.trust": "{flag}: Kiro V3 はこのフラグを無視します。このエージェントの自動許可、または各承認のスコープ選択を使ってください。",
 });

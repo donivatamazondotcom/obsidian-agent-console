@@ -141,11 +141,11 @@ function searchableNames(page: Def): string[] {
 }
 
 const EXPECTED: Record<string, string[]> = {
-	"Claude Code": ["API key", "Path", "Arguments", "Environment variables", "Working directory"],
-	Codex: ["API key", "Path", "Arguments", "Environment variables", "Working directory"],
-	"Gemini CLI": ["API key", "Path", "Arguments", "Environment variables", "Working directory"],
-	"Kiro CLI": ["Authentication", "Path", "Kiro CLI engine", "Arguments", "Environment variables", "Working directory"],
-	OpenCode: ["Setup", "Path", "Arguments", "Environment variables", "Working directory"],
+	"Claude Code": ["API key", "Path", "Arguments", "Permission prompts", "Environment variables", "Working directory"],
+	Codex: ["API key", "Path", "Arguments", "Permission prompts", "Environment variables", "Working directory"],
+	"Gemini CLI": ["API key", "Path", "Arguments", "Permission prompts", "Environment variables", "Working directory"],
+	"Kiro CLI": ["Authentication", "Path", "Kiro CLI engine", "Arguments", "Auto-allow permissions", "Environment variables", "Working directory"],
+	OpenCode: ["Setup", "Path", "Arguments", "Auto-allow permissions", "Environment variables", "Working directory"],
 };
 
 describe("I267: built-in agent page rows are searchable", () => {

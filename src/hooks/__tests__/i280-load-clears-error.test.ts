@@ -69,8 +69,9 @@ const MODEL_OPTION = {
 describe("I280 — a retry that recovers through load clears the error", () => {
 	it("updateSessionFromLoad clears 'Session Creation Failed' before awaiting the agent", async () => {
 		const plugin = {
-			settings: { autoAllowPermissions: false, windowsWslMode: false },
+			settings: { windowsWslMode: false },
 			manifest: { version: "0.0.0-test" },
+			isAutoAllowOn: () => false,
 		} as unknown as AgentClientPlugin;
 		const client = new AcpClient(plugin);
 		const internals = client as unknown as {

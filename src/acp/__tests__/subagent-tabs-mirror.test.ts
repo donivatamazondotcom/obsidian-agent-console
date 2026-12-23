@@ -36,14 +36,14 @@ type Internals = {
 
 function plugin() {
 	return {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 }
 
 function running(sessionId: string, config: AgentConfig = CLAUDE) {
 	const client = new AcpClient(plugin());
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	const request = vi.fn((_m: string, _p: unknown): Promise<unknown> => Promise.resolve({}));
 	const notify = vi.fn((_m: string, _p: unknown) => Promise.resolve());

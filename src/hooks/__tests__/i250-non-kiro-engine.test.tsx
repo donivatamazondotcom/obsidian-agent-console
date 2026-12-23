@@ -91,8 +91,9 @@ function makeAgentSettings(command: string) {
 /** A real AcpClient whose spawn returns the real converter's result. */
 function makeClient(rawInit: acp.InitializeResponse = RAW_INIT) {
 	const plugin = {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const internals = client as unknown as {

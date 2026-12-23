@@ -159,6 +159,11 @@ describe("D1 loadSettings persists the migration once", () => {
 		const saveData = vi.fn(async (_d: unknown) => {});
 		plugin.loadData = async () => raw;
 		plugin.saveData = saveData;
+		// I536 D4: the device's localStorage port (no marker on this device).
+		(plugin as unknown as { app: unknown }).app = {
+			loadLocalStorage: () => null,
+			saveLocalStorage: () => {},
+		};
 		await plugin.loadSettings();
 		return { plugin, saveData };
 	}

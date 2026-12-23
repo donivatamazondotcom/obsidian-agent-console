@@ -244,6 +244,7 @@ export const normalizeCustomAgent = (
 			const tools = readKiroSessionTools(agent?.kiroSessionTools);
 			return tools ? { kiroSessionTools: tools } : {};
 		})(),
+		autoAllowPermissions: agent?.autoAllowPermissions === true,
 	};
 };
 
@@ -650,7 +651,6 @@ export const DEFAULT_SETTINGS: AgentClientPluginSettings = {
 	},
 	customAgents: [],
 	defaultAgentId: "claude-code-acp",
-	autoAllowPermissions: false,
 	hasCompletedSetup: false,
 	activeNoteAsDefaultContext: true,
 	migrationNoticeShown: false,
@@ -868,6 +868,9 @@ export function normalizeRawSettings(
 				const tools = readKiroSessionTools(rki.kiroSessionTools);
 				return tools ? { kiroSessionTools: tools } : {};
 			})(),
+			// I536: per agent, strict boolean, default off. The legacy global
+			// key is read only by the one-time carry-over (plugin.loadSettings).
+			autoAllowPermissions: rki.autoAllowPermissions === true,
 		},
 		opencode: {
 			id: D.opencode.id,
@@ -879,6 +882,7 @@ export function normalizeRawSettings(
 					: D.opencode.args,
 			env: normalizeEnvVars(rop.env),
 			defaultWorkingDirectory: str(rop.defaultWorkingDirectory, ""),
+			autoAllowPermissions: rop.autoAllowPermissions === true,
 		},
 		antigravity: {
 			id: D.antigravity.id,
@@ -895,10 +899,6 @@ export function normalizeRawSettings(
 		},
 		customAgents,
 		defaultAgentId,
-		autoAllowPermissions: bool(
-			raw.autoAllowPermissions,
-			D.autoAllowPermissions,
-		),
 		// Migration (Decision #20): autoMentionActiveNote → activeNoteAsDefaultContext
 		activeNoteAsDefaultContext: ctxMig.activeNoteAsDefaultContext,
 		migrationNoticeShown: ctxMig.migrationNoticeShown,
