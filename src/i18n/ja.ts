@@ -1126,4 +1126,14 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.kiroArgNotice.agent": "--agent {value}: チャット開始時、クイックプロンプトや再度開いたタブが独自に設定しない限り、Agent Console はコンポーザーで最後に選んだ {pick} に切り替えます。このフラグは {pick} が利用できない場合にのみ適用されます。",
 	"settings.kiroArgNotice.effort": "--effort {value}: チャット開始時、Agent Console はコンポーザーで最後に選んだ {pick} を要求します。",
 	"settings.kiroArgNotice.trust": "{flag}: Kiro V3 はこのフラグを無視します。このエージェントの allowedTools を使うか、Kiro が提示する場合は承認で Always allow を選んでください。",
+	"settings.geminiArgNotice.replaced":
+		"{flag}: チャットの開始時、クイックプロンプトや再度開いたタブが独自のモードを設定しない限り、Agent Console は Gemini に、コンポーザーで最後に選んだモード {pick} への切り替えを求めます。モードはコンポーザーで選んでください。",
+	"settings.geminiArgNotice.relaxesTools":
+		"この選択では、新しい Gemini チャットが確認なしでツールを実行できます。",
+	"settings.geminiArgNotice.relaxesEdits":
+		"この選択では、新しい Gemini チャットが確認なしでファイルを編集できます。",
+	"settings.geminiArgNotice.pickYolo":
+		"チャットの開始時、クイックプロンプトや再度開いたタブが独自のモードを設定しない限り、Agent Console は Gemini に、最後に選んだモード YOLO への切り替えを求めます。そのため新しい Gemini チャットは確認なしでツールを実行できます。再び確認を受けるには、コンポーザーで Default を選んでください。",
+	"settings.geminiArgNotice.pickAutoEdit":
+		"チャットの開始時、クイックプロンプトや再度開いたタブが独自のモードを設定しない限り、Agent Console は Gemini に、最後に選んだモード Auto Edit への切り替えを求めます。そのため新しい Gemini チャットは確認なしでファイルを編集できます。再び確認を受けるには、コンポーザーで Default を選んでください。",
 });

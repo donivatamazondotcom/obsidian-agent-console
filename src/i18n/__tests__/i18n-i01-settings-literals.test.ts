@@ -28,6 +28,8 @@ const ALLOWLIST = new Set<string>([
 	"Kiro CLI",
 	"OpenCode",
 	"Antigravity CLI",
+	// I538: Gemini's own Mode names as its composer chip shows them (agent labels, not plugin copy).
+	"Auto Edit",
 	// Dev-invariant throw in settingPage(): unreachable in practice (page
 	// factories are only invoked by the 1.13+ declarative renderer) and
 	// never shown in UI — an Error message for maintainers, not users.

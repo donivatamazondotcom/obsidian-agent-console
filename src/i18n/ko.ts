@@ -1076,4 +1076,14 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.kiroArgNotice.agent": "--agent {value}: 채팅을 시작할 때 빠른 프롬프트나 다시 연 탭이 따로 정하지 않으면 Agent Console은 작성기에서 마지막으로 고른 {pick}(으)로 전환합니다. 이 플래그는 {pick}을(를) 사용할 수 없을 때만 적용됩니다.",
 	"settings.kiroArgNotice.effort": "--effort {value}: 채팅을 시작할 때 Agent Console은 작성기에서 마지막으로 고른 {pick}을(를) 요청합니다.",
 	"settings.kiroArgNotice.trust": "{flag}: Kiro V3는 이 플래그를 무시합니다. 이 에이전트의 allowedTools를 사용하거나, Kiro가 제공하는 경우 승인에서 Always allow를 선택하세요.",
+	"settings.geminiArgNotice.replaced":
+		"{flag}: 채팅이 시작될 때, 빠른 프롬프트나 다시 연 탭이 자체 모드를 설정하지 않는 한 Agent Console은 Gemini에 컴포저에서 마지막으로 선택한 모드 {pick}(으)로 전환하도록 요청합니다. 모드는 컴포저에서 선택하세요.",
+	"settings.geminiArgNotice.relaxesTools":
+		"이 선택으로는 새 Gemini 채팅이 묻지 않고 도구를 실행할 수 있습니다.",
+	"settings.geminiArgNotice.relaxesEdits":
+		"이 선택으로는 새 Gemini 채팅이 묻지 않고 파일을 편집할 수 있습니다.",
+	"settings.geminiArgNotice.pickYolo":
+		"채팅이 시작될 때, 빠른 프롬프트나 다시 연 탭이 자체 모드를 설정하지 않는 한 Agent Console은 Gemini에 마지막으로 선택한 모드 YOLO로 전환하도록 요청합니다. 그러면 새 Gemini 채팅이 묻지 않고 도구를 실행할 수 있습니다. 다시 확인을 받으려면 컴포저에서 Default를 선택하세요.",
+	"settings.geminiArgNotice.pickAutoEdit":
+		"채팅이 시작될 때, 빠른 프롬프트나 다시 연 탭이 자체 모드를 설정하지 않는 한 Agent Console은 Gemini에 마지막으로 선택한 모드 Auto Edit로 전환하도록 요청합니다. 그러면 새 Gemini 채팅이 묻지 않고 파일을 편집할 수 있습니다. 다시 확인을 받으려면 컴포저에서 Default를 선택하세요.",
 });

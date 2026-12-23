@@ -21,6 +21,7 @@ import {
 	readKiroEngineSetting,
 } from "../acp/kiro-v3";
 import { deriveKiroArgNotices, type KiroArgNotice } from "../resolvers/kiro-arg-notices";
+import { deriveGeminiArgNotices, type GeminiArgNotice, type GeminiMode } from "../resolvers/gemini-arg-notices";
 import { savedConfigPicks } from "../services/session-state";
 import {
 	t,
@@ -119,6 +120,35 @@ function kiroArgNoticeText(notice: KiroArgNotice): string {
 		case "trust":
 			return t("settings.kiroArgNotice.trust", { flag: notice.flag });
 	}
+}
+
+/** I538: Gemini's mode ids as its composer Mode chip names them (Gemini 0.74.1). */
+const GEMINI_MODE_NAMES: Record<GeminiMode, string> = {
+	default: "Default",
+	autoEdit: "Auto Edit",
+	yolo: "YOLO",
+	plan: "Plan",
+};
+
+function geminiArgNoticeText(notice: GeminiArgNotice): string {
+	if (notice.kind === "pickOnly") {
+		return t(
+			notice.pick === "yolo"
+				? "settings.geminiArgNotice.pickYolo"
+				: "settings.geminiArgNotice.pickAutoEdit",
+		);
+	}
+	const replaced = t("settings.geminiArgNotice.replaced", {
+		flag: notice.flag,
+		pick: GEMINI_MODE_NAMES[notice.pick],
+	});
+	if (!notice.relaxes) return replaced;
+	const effect = t(
+		notice.pick === "yolo"
+			? "settings.geminiArgNotice.relaxesTools"
+			: "settings.geminiArgNotice.relaxesEdits",
+	);
+	return `${replaced} ${effect}`;
 }
 
 export class AgentClientSettingTab extends PluginSettingTab {
@@ -2212,9 +2242,16 @@ export class AgentClientSettingTab extends PluginSettingTab {
 										args: this.parseArgs(value),
 									},
 								});
+								this.refreshGeminiArgNotice();
 							});
 						text.inputEl.rows = 3;
 					});
+					// I538: created after the row's description is set; nothing
+					// may call setDesc on this row afterwards (it would replace it).
+					this.builtInGeminiArgNoticeEl = setting.descEl.createDiv({
+						cls: "agent-client-setting-arg-notice",
+					});
+					this.refreshGeminiArgNotice();
 				},
 			},
 			this.permissionPromptsRow("gemini"),
@@ -2377,6 +2414,28 @@ export class AgentClientSettingTab extends PluginSettingTab {
 
 	/** I531: the built-in Kiro Arguments row's notice element, when shown. */
 	private builtInKiroArgNoticeEl: HTMLElement | null = null;
+	private builtInGeminiArgNoticeEl: HTMLElement | null = null;
+
+	/**
+	 * I538: rebuild Gemini's Arguments notice in place (never `display()`,
+	 * which would take focus from the text area).
+	 */
+	private refreshGeminiArgNotice(): void {
+		const el = this.builtInGeminiArgNoticeEl;
+		if (!el) return;
+		el.empty();
+		const settings = this.plugin.settings;
+		const notices = deriveGeminiArgNotices({
+			args: settings.gemini.args,
+			pick: savedConfigPicks(settings, settings.gemini.id).mode,
+		});
+		for (const notice of notices) {
+			el.createDiv({
+				cls: "agent-client-setting-arg-notice-line",
+				text: geminiArgNoticeText(notice),
+			});
+		}
+	}
 
 	private refreshBuiltInKiroArgNotice(): void {
 		const kiro = this.plugin.settings.kiro;

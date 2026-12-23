@@ -7,7 +7,11 @@
  * - I536: no global Auto-allow row; a per-agent toggle for Kiro, OpenCode and
  *   custom agents; a "Permission prompts" row for agents with their own Mode.
  *
+ * - I538: a notice under Gemini's Arguments when the last Mode pick replaces
+ *   --yolo / --approval-mode, or a relaxing pick applies with no flag.
+ *
  * Specs: [[I531 fix plan – Kiro Arguments notices]] (T5, T11, T12),
+ * [[I538 fix plan – Gemini Arguments notice]] (G-T3),
  * [[I536 fix plan – Auto-allow per agent]] (T10).
  */
 import { describe, it, expect, vi } from "vitest";
@@ -339,11 +343,12 @@ function renderPane(
 const AUTO = t("settings.agentAutoAllow.name");
 const PROMPTS = t("settings.permissionPrompts.name");
 const all = (reg: MockSetting[], name: string) => reg.filter((s) => s.name === name);
-/** Arguments rows that carry a notice element: built-in Kiro first, then custom agents in order. */
-const noticeRows = (reg: MockSetting[]) =>
-	reg.filter((s) =>
-		(s as unknown as { descEl?: HTMLElement }).descEl?.querySelector(".agent-client-setting-arg-notice"),
-	);
+const hasNotice = (s: MockSetting) =>
+	!!(s as unknown as { descEl?: HTMLElement }).descEl?.querySelector(".agent-client-setting-arg-notice");
+/** Gemini's Arguments row (I538) is the one with the generic Arguments description. */
+const isGeminiArgs = (s: MockSetting) => s.desc === t("settings.arguments.desc");
+/** Kiro Arguments rows that carry a notice element: built-in Kiro first, then custom agents in order. */
+const noticeRows = (reg: MockSetting[]) => reg.filter((s) => hasNotice(s) && !isGeminiArgs(s));
 const noticeLines = (row: MockSetting) =>
 	Array.from((row as unknown as { descEl: HTMLElement }).descEl.querySelectorAll(".agent-client-setting-arg-notice-line")).map(
 		(e) => e.textContent,
@@ -498,5 +503,76 @@ describe("K-T5: a custom agent's rows follow whether it launches Kiro", () => {
 		expect(entry.engine).toBe("v2");
 		expect(hidden(r.engine)).toBe(false);
 		expect(r.engine.comps.dropdown.getValue()).toBe("v2");
+	});
+});
+
+describe("I538 G-T3: Gemini Arguments notice", () => {
+	const geminiRow = (reg: MockSetting[]) => reg.find((r) => hasNotice(r) && isGeminiArgs(r))!;
+	const yolo = { ...DEFAULT_SETTINGS.gemini, args: ["--experimental-acp", "--yolo"] };
+
+	it("--yolo with a Default pick under Gemini's id: the replaced line, naming the exceptions", () => {
+		const ctx = renderPane({ gemini: yolo, lastUsedModes: { "gemini-cli": "default", gemini: "yolo" } });
+		const lines = noticeLines(geminiRow(ctx.settings));
+		expect(lines).toEqual([
+			"--yolo: when a chat starts, Agent Console asks Gemini to switch to Default, your last Mode pick in the composer, unless a quick prompt or a reopened tab sets its own. Pick the mode in the composer instead.",
+		]);
+		expect(lines[0]).toContain("unless a quick prompt or a reopened tab");
+	});
+
+	it("default args with a past YOLO pick: the risky direction shows", () => {
+		const ctx = renderPane({ lastUsedModes: { "gemini-cli": "yolo" } });
+		expect(noticeLines(geminiRow(ctx.settings))).toEqual([
+			"When a chat starts, Agent Console asks Gemini to switch to YOLO, your last Mode pick, unless a quick prompt or a reopened tab sets its own. New Gemini chats can then run tools without asking. Pick Default in the composer to be asked again.",
+		]);
+	});
+
+	it("a relaxing pick over an explicit flag: the effect sentence comes after the replaced sentence", () => {
+		const ctx = renderPane({
+			gemini: { ...DEFAULT_SETTINGS.gemini, args: ["--experimental-acp", "--approval-mode", "default"] },
+			lastUsedModes: { "gemini-cli": "yolo" },
+		});
+		const [line] = noticeLines(geminiRow(ctx.settings));
+		expect(line.indexOf("Pick the mode in the composer instead.")).toBeLessThan(
+			line.indexOf("With that pick, new Gemini chats can run tools without asking."),
+		);
+		expect(line.startsWith("--approval-mode default: ")).toBe(true);
+	});
+
+	it("typing new Arguments updates the notice in place without display(); clearing back to defaults with a Default pick empties it", async () => {
+		const ctx = renderPane({ lastUsedModes: { "gemini-cli": "default" } }, { live: true });
+		const display = vi.spyOn(ctx.tab, "display");
+		const row = geminiRow(ctx.settings);
+		expect(noticeLines(row)).toEqual([]);
+		await row.comps.textarea.onChangeCb?.("--experimental-acp --yolo");
+		expect(noticeLines(row)).toHaveLength(1);
+		await row.comps.textarea.onChangeCb?.("--experimental-acp");
+		expect(noticeLines(row)).toEqual([]);
+		expect(display).not.toHaveBeenCalled();
+		expect(geminiRow(ctx.settings)).toBe(row);
+	});
+
+	it("the 1.13 sub-page renders the same notice", async () => {
+		const ctx = renderPane({ gemini: yolo, lastUsedModes: { "gemini-cli": "default" } });
+		const reg = ctx.settings;
+		reg.length = 0;
+		const { Setting } = await import("obsidian");
+		type Def = { type?: string; name?: string; items?: Def[]; render?: (s: unknown) => void };
+		const find = (items: Def[]): Def | undefined => {
+			for (const d of items) {
+				if (d.type === "page" && d.name === "Gemini CLI") return d;
+				const inner = d.items && find(d.items);
+				if (inner) return inner;
+			}
+			return undefined;
+		};
+		const page = find(ctx.tab.getSettingDefinitions() as unknown as Def[])!;
+		const host = document.createElement("div");
+		for (const item of page.items!) {
+			const setting = new (Setting as unknown as new (el: HTMLElement) => { setName(n: string): unknown; setDesc(d: string): unknown })(host);
+			if (item.name) setting.setName(item.name);
+			if ((item as { desc?: string }).desc) setting.setDesc((item as { desc: string }).desc);
+			item.render?.(setting);
+		}
+		expect(noticeLines(geminiRow(reg))[0]).toContain("--yolo: when a chat starts, Agent Console asks Gemini to switch to Default");
 	});
 });
