@@ -7,13 +7,16 @@
  * real per-agent rule after the chip's settings patch.
  */
 import { describe, expect, it, vi, beforeAll, afterEach } from "vitest";
-import { render, cleanup, act, fireEvent } from "@testing-library/react";
+import { render, cleanup } from "@testing-library/react";
 import * as React from "react";
 
 import { InputArea, type InputAreaProps } from "../InputArea";
 import type AgentClientPlugin from "../../plugin";
 import type { IChatViewHost } from "../view-host";
 import type { UseSuggestionsReturn } from "../../hooks/useSuggestions";
+import { PermissionManager } from "../../acp/permission-handler";
+import { autoAllowPatch, isAutoAllowOn } from "../../resolvers/auto-allow";
+import { DEFAULT_SETTINGS } from "../../services/settings-normalizer";
 
 // InputArea installs an IntersectionObserver in an effect; jsdom lacks it.
 beforeAll(() => {
@@ -31,14 +34,12 @@ afterEach(cleanup);
 // Stable snapshot — useSyncExternalStore requires getSnapshot to be cached.
 const settingsSnapshot = { sendMessageShortcut: "enter" };
 
-const cmdEnterSnapshot = { sendMessageShortcut: "cmd-enter" };
-
-function makePlugin(snapshot: { sendMessageShortcut: string } = settingsSnapshot): AgentClientPlugin {
+function makePlugin(): AgentClientPlugin {
 	return {
 		settings: { displaySettings: { showEmojis: false } },
 		settingsService: {
 			subscribe: () => () => {},
-			getSnapshot: () => snapshot,
+			getSnapshot: () => settingsSnapshot,
 		},
 		app: { vault: { getConfig: () => true } },
 	} as unknown as AgentClientPlugin;
@@ -99,9 +100,6 @@ function baseProps(overrides: Partial<InputAreaProps>): InputAreaProps {
 }
 
 
-import { PermissionManager } from "../../acp/permission-handler";
-import { autoAllowPatch, isAutoAllowOn } from "../../resolvers/auto-allow";
-import { DEFAULT_SETTINGS } from "../../services/settings-normalizer";
 
 describe("I536: the Auto-allow chip through InputArea", () => {
 	it("renders the chip only when ChatPanel passes its handlers", () => {
