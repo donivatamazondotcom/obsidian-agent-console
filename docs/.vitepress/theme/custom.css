@@ -114,7 +114,7 @@
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-/* Lift only cards that are links; the links card has two inline links instead. */
+/* Lift only cards that are links (all four key cards are). */
 .VPFeature.link:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
@@ -122,40 +122,6 @@
 
 .dark .VPFeature.link:hover {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-/* Inline "Learn more" links in a key card's details (base.css makes every
-   a inherit color and decoration, so they need their own look). */
-.VPFeature .details .feature-more {
-  display: block;
-  padding-top: 8px;
-  color: var(--vp-c-brand-1);
-}
-
-.VPFeature .details a {
-  color: var(--vp-c-brand-1);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  white-space: nowrap;
-}
-
-.VPFeature .details a:hover {
-  color: var(--vp-c-brand-2);
-}
-
-.VPFeature .details a:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
-
-/* Keep the dot with the link after it, so a wrapped line never ends on a dot. */
-.VPFeature .details .feature-more-pair {
-  white-space: nowrap;
-}
-
-.VPFeature .details .feature-more-sep {
-  color: var(--vp-c-text-3);
 }
 
 /* Homepage feature list: closed details are hidden only once JavaScript runs

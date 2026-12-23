@@ -9,8 +9,7 @@
  *  - every internal link in the key cards and the feature list carries the
  *    site base and resolves to a built file, and every #anchor exists there
  *  - all 4 key-card details and every feature-list row's details are present
- *  - the links card's details hold exactly two real links (the HTML in the
- *    quoted YAML wasn't escaped or cut short)
+ *  - every key card is a single card link with no links inside its details
  *
  * Usage: npx tsx tools/docs/check-home-links.ts
  * CHROME_PATH overrides the browser (defaults to Google Chrome on macOS).
@@ -30,7 +29,6 @@ interface Card {
 	isLink: boolean;
 	href: string | null;
 	inline: string[];
-	hasMore: boolean;
 }
 interface Row {
 	title: string;
@@ -102,7 +100,6 @@ async function main(): Promise<number> {
 				isLink: c.tagName === "A",
 				href: c.getAttribute("href"),
 				inline: Array.from(c.querySelectorAll(".details a")).map((a) => a.getAttribute("href") ?? ""),
-				hasMore: c.querySelector(".details .feature-more") !== null,
 			})),
 			rows: Array.from(window.document.querySelectorAll(".HomeFeatureList .hfl-item")).map((r) => ({
 				title: (r.querySelector(".hfl-text")?.textContent ?? "").trim(),
@@ -118,12 +115,11 @@ async function main(): Promise<number> {
 			if (c.isLink && c.href) links.push({ href: c.href, where: `key card "${c.title}"` });
 			for (const h of c.inline) links.push({ href: h, where: `key card "${c.title}" inline link` });
 		}
-		const linksCard = cards.find((c) => c.hasMore);
-		if (!linksCard) problems.push("links card: no .feature-more in any key card's details");
-		else {
-			if (linksCard.inline.length !== 2)
-				problems.push(`links card: expected exactly 2 links in details, found ${linksCard.inline.length}`);
-			if (linksCard.isLink) problems.push("links card must not be a card link (nested links)");
+		for (const c of cards) {
+			// Every key card is one link (so they all lift on hover); a link inside
+			// its details would nest one link in another.
+			if (!c.isLink || !c.href) problems.push(`key card "${c.title}": not a card link`);
+			if (c.inline.length) problems.push(`key card "${c.title}": has links inside its details`);
 		}
 		const source = sourceRows();
 		if (source.length === 0) problems.push("docs/index.md: no moreFeatures rows found");
