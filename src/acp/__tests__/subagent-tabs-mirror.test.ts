@@ -535,3 +535,54 @@ describe("smoke finding: an approval from a session this connection doesn't know
 		expect(askedRow(got).title).toBe("Session afda5435 asks for approval");
 	});
 });
+
+describe("I528 a nested child's reply with Claude Code's tools-used tag", () => {
+	it("the middle child's tab shows the grandchild's report, not the tag", async () => {
+		const parent = running(P);
+		await parent.c.handler.sessionUpdate(sub({ title: "A", state: { state: "running" } }));
+		await parent.c.handler.sessionUpdate(
+			frame(C, { sessionUpdate: "subagent_update", sessionId: "G", title: "Grandchild", state: { state: "running" } }),
+		);
+		await parent.c.handler.sessionUpdate(incoming("m0"));
+		await parent.c.handler.sessionUpdate(
+			frame(C, {
+				sessionUpdate: "session_message",
+				messageId: "g:reply",
+				senderSessionId: "G",
+				recipientSessionId: C,
+				content: [{ type: "text", text: "<tools-used-before-summary>Bash</tools-used-before-summary>\n\ndeep-done" }],
+			}),
+		);
+		const { got } = await openTab(parent);
+		const reply = got.find((u) => u.type === "session_message" && (u as { messageId: string }).messageId === "g:reply") as
+			| { direction?: string; peerSessionId?: string; text?: string }
+			| undefined;
+		expect(reply).toMatchObject({ direction: "from", peerSessionId: "G" });
+		expect(reply?.text).toBe("deep-done");
+	});
+
+	it("a middle child's tab already open when the reply arrives shows the report, not the tag", async () => {
+		const parent = running(P);
+		await parent.c.handler.sessionUpdate(sub({ title: "A", state: { state: "running" } }));
+		await parent.c.handler.sessionUpdate(
+			frame(C, { sessionUpdate: "subagent_update", sessionId: "G", title: "Grandchild", state: { state: "running" } }),
+		);
+		await parent.c.handler.sessionUpdate(incoming("m0"));
+		const { got } = await openTab(parent);
+		got.length = 0;
+		await parent.c.handler.sessionUpdate(
+			frame(C, {
+				sessionUpdate: "session_message",
+				messageId: "g:reply",
+				senderSessionId: "G",
+				recipientSessionId: C,
+				content: [{ type: "text", text: "<tools-used-before-summary>Bash</tools-used-before-summary>\n\ndeep-done" }],
+			}),
+		);
+		const reply = got.find((u) => u.type === "session_message" && (u as { messageId: string }).messageId === "g:reply") as
+			| { direction?: string; peerSessionId?: string; text?: string }
+			| undefined;
+		expect(reply).toMatchObject({ direction: "from", peerSessionId: "G" });
+		expect(reply?.text).toBe("deep-done");
+	});
+});
