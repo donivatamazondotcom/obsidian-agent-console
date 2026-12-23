@@ -13,7 +13,7 @@ Named the way Agent Client names them:
 * **Images & Files** – paste them, drag and drop them, or use the attach button ([Sending Images and Files](/usage/sending-images))
 * **Modes, Models & Config** – switch mid-chat, with a context-usage indicator ([Mode Selection](/usage/mode-selection), [Model Selection](/usage/model-selection))
 * **Visible Edits** – file edits show as diffs in the chat, with changed words highlighted on one-line changes ([Editing](/usage/editing))
-* **Permission Prompts** – Allow or Reject each action from the chat or a hotkey; auto-allow is off by default ([Editing](/usage/editing#auto-allow-permissions))
+* **Permission Prompts** – Allow or Reject each action from the chat or a hotkey; auto-allow (for agents without their own permission mode) is off by default ([Editing](/usage/editing#auto-allow-permissions))
 * **Session History** – resume or fork past chats, and search what was said ([Session History](/usage/session-history))
 * **Chat Export** – save a chat as a Markdown note with frontmatter, by hand or automatically ([Chat Export](/usage/chat-export))
 * **Terminal Integration** – commands the agent runs show in the chat with their output
@@ -45,7 +45,7 @@ Agent Console beside Agent Client and Claudian, checked against each project’s
 | Interactive widgets in the chat | Choice buttons | No | Yes (charts, calculators) |
 | Search past chats | By title and by what was said | By title | Yes |
 | Chats that start and message other chats | Kiro CLI (V3 engine) helper sessions | No | Any provider |
-| Watch, stop and open each helper or sub-agent from its chat | Kiro CLI helper sessions, Claude Code and Codex sub-agents (Helpers list) | No | Not found in its README |
+| Watch or open each helper or sub-agent from its chat, and stop it where the agent allows | Kiro CLI helper sessions, Claude Code and Codex sub-agents (Helpers list) | No | Not found in its README |
 | Projects with shared instructions and memory | No | No | Yes |
 | Side chat | No | No | Yes |
 | Compact composer when the sidebar is collapsed | No | No | Yes (Zen Mode) |
