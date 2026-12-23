@@ -12,6 +12,9 @@ export default defineConfig({
   lastUpdated: true,
 
   head: [
+    // Set before first paint so the homepage feature list hides closed details
+    // without collapsing after hydration; without JavaScript they stay inline.
+    ["script", {}, "document.documentElement.classList.add('js')"],
     ["link", { rel: "icon", type: "image/x-icon", href: "/obsidian-agent-console/favicon.ico" }],
     ["link", { rel: "icon", type: "image/png", sizes: "32x32", href: "/obsidian-agent-console/favicon-32x32.png" }],
     ["link", { rel: "icon", type: "image/png", sizes: "16x16", href: "/obsidian-agent-console/favicon-16x16.png" }],

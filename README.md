@@ -170,7 +170,7 @@ Whatever your agent can do, Agent Console lets you run several of those jobs at 
 
 A plugin that runs live agent sessions in your vault has to be dependable. A few things keep it that way:
 
-* **Every bug fix ships with a test** – the test reproduces the bug first, so it stays fixed. There are 6,000+ tests across the plugin’s core logic
+* **Every bug fix ships with a test** – the test reproduces the bug first, so it stays fixed. There are 11,000+ tests across the plugin and its build tooling
 * **Every change is checked before it lands** – each pull request runs linting, type-checking, the full test suite, and a build before it can merge
 * **You can check the efficiency claim yourself** – the “62–77% fewer context tokens” figure comes from a benchmark you can run (`npm run bench:tokens`), and a test keeps it in line with the shipped code
 * **Slower context handling blocks a release** – context-handling benchmarks run on every change, and a release can’t ship if they’re more than 15% slower than the saved baseline
