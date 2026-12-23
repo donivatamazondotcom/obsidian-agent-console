@@ -245,6 +245,64 @@ export function legacySkipReason(entry: ManifestEntry): string | undefined {
 /** Page size and DPR every capture renders at, unless its branch sets its own (run.ts applies it). */
 export const CAPTURE_VIEWPORT = { width: 1400, height: 760 };
 
+/**
+ * Marker in the expression that reads every tab's state for forceTabStates,
+ * so tests can answer that read. The read is a comment plus an object of
+ * tabId → state.
+ */
+export const FORCED_TAB_STATES_READ = "/* forced-tab-states */";
+
+/** How often the forced tab states are read back while they settle. */
+const FORCED_TAB_STATE_POLL_MS = 500;
+/** Reads in a row that must all match before the states count as settled. */
+const FORCED_TAB_STATE_STABLE_READS = 4;
+/** Longest the harness re-forces states before failing the entry. */
+const FORCED_TAB_STATE_TIMEOUT_MS = 30_000;
+
+type ForcedTabSpec = { label: string; state: string };
+
+/**
+ * Which seeded tabs don't show their declared state. `states` is the
+ * tabId → state object the read returns, or null when it couldn't be read.
+ */
+export function forcedTabStateMismatches(
+	specs: ForcedTabSpec[],
+	ids: string[],
+	states: Record<string, string> | null,
+): { index: number; message: string }[] {
+	const out: { index: number; message: string }[] = [];
+	for (let i = 0; i < specs.length && i < ids.length; i++) {
+		const actual = states?.[ids[i]];
+		if (actual !== specs[i].state) {
+			out.push({
+				index: i,
+				message: `"${specs[i].label}" shows ${actual ?? "no state"}, not ${specs[i].state}`,
+			});
+		}
+	}
+	return out;
+}
+
+async function readForcedTabStates(
+	deps: OrchestratorDeps,
+	view: string,
+): Promise<Record<string, string> | null> {
+	const raw = await deps.cdp
+		.evaluate<string>(
+			`${FORCED_TAB_STATES_READ} JSON.stringify(Object.fromEntries(${view}.tabManagerRef.tabs.map((t) => [t.tabId, t.state])))`,
+		)
+		.catch(() => null);
+	if (typeof raw !== "string") return null;
+	try {
+		const parsed = JSON.parse(raw) as unknown;
+		return parsed && typeof parsed === "object"
+			? (parsed as Record<string, string>)
+			: null;
+	} catch {
+		return null;
+	}
+}
+
 const SETTLE_MS = 500;
 /** Max wait for Obsidian's native tooltip (.tooltip) to render after a hover. */
 const HOVER_TOOLTIP_TIMEOUT_MS = 3000;
@@ -1209,6 +1267,7 @@ async function captureEntryWithSettings(
 		// and that opens regardless of OS focus (sidesteps the I13/I15 native-popup
 		// wall) — then drive the view's tabManagerRef directly. Runs after the panel
 		// is open and BEFORE clickSelector opens the chevron.
+		let assertForcedTabStates: (() => Promise<void>) | null = null;
 		if (entry.initialState?.forceTabStates?.length) {
 			const specs = entry.initialState.forceTabStates;
 			const VIEW =
@@ -1254,10 +1313,12 @@ async function captureEntryWithSettings(
 						`JSON.stringify(${VIEW}.tabManagerRef.tabs.map((t) => t.tabId))`,
 					)) ?? "[]",
 				) as string[];
-				for (let i = 0; i < specs.length && i < ids.length; i++) {
-					await deps.cdp.evaluate(
+				const force = (i: number) =>
+					deps.cdp.evaluate(
 						`${VIEW}.tabManagerRef.setTabState(${JSON.stringify(ids[i])}, ${JSON.stringify(specs[i].state)})`,
 					);
+				for (let i = 0; i < specs.length && i < ids.length; i++) {
+					await force(i);
 					await sleep(SETTLE_MS / 2);
 				}
 				// Activate the first (ready) tab so the dropdown checkmark sits on a
@@ -1269,6 +1330,47 @@ async function captureEntryWithSettings(
 					);
 					await sleep(SETTLE_MS / 2);
 				}
+				// Each seeded tab starts its own agent session. A session that
+				// finishes connecting after its tab was forced makes the live panel
+				// re-derive its state and report "ready" over the forced one (two
+				// isolated runs lost stoppedUnseen and error this way). Read the
+				// states back and re-force any that changed until they hold for
+				// several reads in a row, and fail the entry if they never do.
+				let stable = 0;
+				let mismatches: { index: number; message: string }[] = [];
+				const deadline = Date.now() + FORCED_TAB_STATE_TIMEOUT_MS;
+				for (;;) {
+					mismatches = forcedTabStateMismatches(
+						specs,
+						ids,
+						await readForcedTabStates(deps, VIEW),
+					);
+					if (mismatches.length === 0) {
+						if (++stable >= FORCED_TAB_STATE_STABLE_READS) break;
+					} else {
+						stable = 0;
+						if (Date.now() >= deadline) {
+							throw new Error(
+								`forceTabStates: ${mismatches.map((m) => m.message).join("; ")} after ${FORCED_TAB_STATE_TIMEOUT_MS / 1000}s of re-forcing`,
+							);
+						}
+						for (const m of mismatches) await force(m.index);
+					}
+					await sleep(FORCED_TAB_STATE_POLL_MS);
+				}
+				// Checked again just before capture, after the tab list opens.
+				assertForcedTabStates = async () => {
+					const lost = forcedTabStateMismatches(
+						specs,
+						ids,
+						await readForcedTabStates(deps, VIEW),
+					);
+					if (lost.length) {
+						throw new Error(
+							`forceTabStates: ${lost.map((m) => m.message).join("; ")} when the shot was due`,
+						);
+					}
+				};
 			}
 		}
 		// 3c-quater-bis. Fire an obsidian://agent-console link through the
@@ -1418,6 +1520,8 @@ async function captureEntryWithSettings(
 				);
 			}
 		}
+		// The forced tab states must still show once the tab list is open.
+		if (assertForcedTabStates) await assertForcedTabStates();
 
 		// 3d-ter. Right-click a selector to open a context menu (F15). Window
 		// mode: pair with disableNativeMenus so the menu is a DOM `.menu`.

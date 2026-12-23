@@ -727,7 +727,6 @@
 		},
 		{
 			"name": "tab-status-dropdown",
-			"pending": true,
 			"width": 550,
 			"height": 520,
 			"crop": {
@@ -785,7 +784,7 @@
 			"differentiator": "Searchable tab list with status icons and last-activity times",
 			"mustShow": ".agent-client-tab-list .agent-client-tab-state-failed",
 			"caption": "Find any tab and see its status at a glance",
-			"altText": "Agent Console tab list: a search box and sort button over eight chats, each with its status icon, name and last activity time.",
+			"altText": "Agent Console tab list: a search box and sort button over eight chats, each with its status icon and name.",
 			"docPage": "docs/usage/tabbed-sessions.md",
 			"captureNote": "Driven by initialState.forceTabStates: seeds 8 labeled tabs forced into the attention states (Tab Attention States; I316 adds failed) then clickSelector opens the chevron, which opens the searchable tab list (a SuggestModal anchored under it). Window-mode, dpr-independent \u2014 no screen-mode crop.",
 			"collapseLeftSidebar": true,
@@ -2457,7 +2456,6 @@
 		},
 		{
 			"name": "helper-tray",
-			"pending": true,
 			"width": 560,
 			"height": 200,
 			"crop": {
@@ -2481,11 +2479,10 @@
 			"altText": "Agent Console Helpers list: working and approval counts, and one row per helper with its state, time, Stop and Review.",
 			"docPage": "docs/usage/helper-sessions.md",
 			"manualCapture": true,
-			"captureNote": "b3 PR: needs a live Kiro V3 chat with Start helper sessions on and two or three helpers (one working, one needing approval). Capture at the default width."
+			"captureNote": "b3 PR: needs a live Kiro V3 chat with Start helper sessions on and two or three helpers (one working, one needing approval). Capture at the default width. Captured 12/23 for v2.6.0 from one throwaway Kiro CLI V3 chat with two small helpers (word counts of Welcome.md) in an isolated smoke instance at a 644 px chat width, DPR 2, with the pipeline's drop shadow."
 		},
 		{
 			"name": "helper-open",
-			"pending": true,
 			"width": 560,
 			"height": 160,
 			"crop": {
@@ -2494,7 +2491,7 @@
 				"width": 560,
 				"height": 160
 			},
-			"cropSelector": ".agent-client-tool-call",
+			"cropSelector": ".agent-client-tool-call-row",
 			"cropPadding": 8,
 			"initialState": {
 				"openNote": "Welcome.md",
@@ -2504,16 +2501,15 @@
 			"placement": "feature",
 			"purpose": "Open a helper's work as its own tab from the request that started it.",
 			"differentiator": "Open helper on the create_session tool call",
-			"mustShow": ".agent-client-tool-call",
+			"mustShow": ".agent-client-tool-call-row .agent-client-tool-call-open-helper",
 			"caption": "Open a helper as a tab from the request that started it",
-			"altText": "Agent Console tool call row for a started helper session, showing the task and an Open helper button.",
+			"altText": "Agent Console tool call row for a started helper session, collapsed, with an Open helper button.",
 			"docPage": "docs/usage/helper-sessions.md",
 			"manualCapture": true,
-			"captureNote": "b3 PR: the create_session tool call row after a helper started, with Open helper visible. Needs a live Kiro V3 chat."
+			"captureNote": "b3 PR: the create_session tool call row after a helper started, with Open helper visible. Needs a live Kiro V3 chat. Captured 12/23 for v2.6.0 from one throwaway Kiro CLI V3 chat with two small helpers (word counts of Welcome.md) in an isolated smoke instance at a 644 px chat width, DPR 2, with the pipeline's drop shadow."
 		},
 		{
 			"name": "helper-results-folded",
-			"pending": true,
 			"width": 560,
 			"height": 320,
 			"crop": {
@@ -2522,7 +2518,7 @@
 				"width": 560,
 				"height": 320
 			},
-			"cropSelector": ".agent-client-chat-content",
+			"cropSelector": ".agent-client-chat-view-messages",
 			"cropPadding": 8,
 			"initialState": {
 				"openNote": "Welcome.md",
@@ -2534,14 +2530,13 @@
 			"differentiator": "Folded helper results with helper names in the parent's replies",
 			"mustShow": ".agent-client-notify-row",
 			"caption": "Helper results fold to one row each",
-			"altText": "Agent Console chat with three folded Message from rows, one opened to a muted report, and a reply naming the helpers.",
+			"altText": "Agent Console chat with two Message from rows, one short, one opened to a muted report, and a reply naming the helpers.",
 			"docPage": "docs/usage/helper-sessions.md",
 			"manualCapture": true,
-			"captureNote": "I422 PR: needs a live Kiro V3 chat with Start helper sessions on and three helpers that reported back; open the second row. Capture at the default width. I433: keep the helper tabs open so each sender name shows as a link."
+			"captureNote": "I422 PR: needs a live Kiro V3 chat with Start helper sessions on and three helpers that reported back; open the second row. Capture at the default width. I433: keep the helper tabs open so each sender name shows as a link. 12/23: two helpers, so two rows (the short one shows in full). Captured 12/23 for v2.6.0 from one throwaway Kiro CLI V3 chat with two small helpers (word counts of Welcome.md) in an isolated smoke instance at a 644 px chat width, DPR 2, with the pipeline's drop shadow."
 		},
 		{
 			"name": "helper-no-reply",
-			"pending": true,
 			"width": 560,
 			"height": 120,
 			"crop": {
@@ -2565,7 +2560,7 @@
 			"altText": "Agent Console chat row saying a helper ended its turn without messaging you, with an Open helper button.",
 			"docPage": "docs/usage/helper-sessions.md",
 			"manualCapture": true,
-			"captureNote": "I415 fix (a): a parent chat after a helper ended its task turn without send_message. Needs a live Kiro V3 chat."
+			"captureNote": "I415 fix (a): a parent chat after a helper ended its task turn without send_message. Needs a live Kiro V3 chat. Captured 12/23 for v2.6.0 from one throwaway Kiro CLI V3 chat with two small helpers (word counts of Welcome.md) in an isolated smoke instance at a 644 px chat width, DPR 2, with the pipeline's drop shadow."
 		}
 	]
 }

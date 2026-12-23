@@ -53,7 +53,7 @@ The `˅` chevron beside it opens the tab list, a small panel under the chevron t
 - **Keyboard** – focus starts in the search box. `↑` / `↓` move through the rows, `Enter` switches to the tab, and `Esc` closes the list. `Tab` moves to the sort button and the close button. The × at the top right closes the list.
 
 <p align="center">
-  <img src="/images/tab-status-dropdown.webp" alt="Agent Console tab list: a search box with a sort button, and every chat with its status icon, name and last activity time" class="inline-shot" width="600" />
+  <img src="/images/tab-status-dropdown.webp" alt="Agent Console tab list: a search box with a sort button, and eight chats, each with its status icon and name" class="inline-shot" width="600" />
 </p>
 
 ## Vertical tabs

@@ -37,6 +37,7 @@ import {
 	legacySkipReason,
 	clampPadding,
 	CAPTURE_VIEWPORT,
+	FORCED_TAB_STATES_READ,
 	type OrchestratorDeps,
 } from "../orchestrator";
 import { scaleRectByDevicePixelRatio } from "../crop";
@@ -985,6 +986,10 @@ describe("captureEntry", () => {
 					return Promise.resolve("claude-code-acp");
 				if (expr.includes("tabs[0].tabId"))
 					return Promise.resolve("tab-initial");
+				if (expr.includes(FORCED_TAB_STATES_READ))
+					return Promise.resolve(
+						JSON.stringify({ id0: "ready", id1: "busy", id2: "permission", id3: "error", id4: "disconnected" }),
+					);
 				if (expr.includes("tabs.map"))
 					return Promise.resolve(
 						JSON.stringify(["id0", "id1", "id2", "id3", "id4"]),
@@ -1052,6 +1057,101 @@ describe("captureEntry", () => {
 			).toBe(true);
 		});
 	}, 15000);
+
+	// A fake tab manager: setTabState writes the state, and a tab's session that
+	// finishes connecting after the force reports "ready" over it (the live
+	// panel re-derives its state on that lifecycle change), as in the two
+	// isolated runs where stoppedUnseen and error rendered as ready.
+	function fakeTabManager(
+		ids: string[],
+		overwrite: (id: string, state: string, event: "eval" | "click") => boolean,
+	) {
+		const states: Record<string, string> = Object.fromEntries(ids.map((id) => [id, "ready"]));
+		const lateConnect = (event: "eval" | "click") => {
+			for (const id of ids) if (overwrite(id, states[id], event)) states[id] = "ready";
+		};
+		const evaluate = (expr: string) => {
+			lateConnect("eval");
+			if (expr.includes("tabs[0].agentId")) return Promise.resolve("claude-code-acp");
+			if (expr.includes("tabs[0].tabId")) return Promise.resolve("tab-initial");
+			if (expr.includes(FORCED_TAB_STATES_READ)) return Promise.resolve(JSON.stringify(states));
+			if (expr.includes("tabs.map")) return Promise.resolve(JSON.stringify(ids));
+			const m = /setTabState\("([^"]+)", "([^"]+)"\)/.exec(expr);
+			if (m) states[m[1]] = m[2];
+			return Promise.resolve(undefined);
+		};
+		return { states, evaluate, lateConnect };
+	}
+	const dropdownEntry = () =>
+		makeEntry({
+			cropSelector: ".agent-client-tab-list",
+			initialState: {
+				clickRibbon: true,
+				forceTabStates: [
+					{ label: "Draft newsletter", state: "doneUnseen" },
+					{ label: "Summarize meeting notes", state: "busy" },
+					{ label: "Long research report", state: "stoppedUnseen" },
+					{ label: "Import reading list", state: "error" },
+				],
+				clickSelector: ".agent-client-tab-bar-chevron",
+				waitSelector: ".agent-client-tab-list",
+			},
+		});
+	const declared = { id0: "doneUnseen", id1: "busy", id2: "stoppedUnseen", id3: "error" };
+
+	it("re-forces a tab state a late session connect overwrote, so the shot shows every declared state", async () => {
+		const deps = makeDeps();
+		const hit = new Set<string>();
+		// id2 and id3 connect late: each is overwritten once, right after its force.
+		const tm = fakeTabManager(["id0", "id1", "id2", "id3"], (id, state, event) => {
+			if (event !== "eval" || (id !== "id2" && id !== "id3")) return false;
+			if (state === "ready" || hit.has(id)) return false;
+			hit.add(id);
+			return true;
+		});
+		(deps.cdp.evaluate as ReturnType<typeof vi.fn>).mockImplementation(tm.evaluate);
+
+		await captureEntry(dropdownEntry(), deps);
+
+		expect(tm.states).toEqual(declared);
+		expect(deps.cdp.screenshot).toHaveBeenCalledTimes(1);
+	}, 20000);
+
+	it("fails the entry, naming the tab, when a forced tab state never holds", async () => {
+		vi.useFakeTimers();
+		try {
+			const deps = makeDeps();
+			const tm = fakeTabManager(["id0", "id1", "id2", "id3"], (id, state) => id === "id3" && state !== "ready");
+			(deps.cdp.evaluate as ReturnType<typeof vi.fn>).mockImplementation(tm.evaluate);
+			const done = expect(captureEntry(dropdownEntry(), deps)).rejects.toThrow(
+				/forceTabStates: "Import reading list" shows ready, not error/,
+			);
+			await vi.advanceTimersByTimeAsync(60_000);
+			await done;
+			expect(deps.cdp.screenshot).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("fails the entry when a forced tab state is lost after the tab list opens", async () => {
+		const deps = makeDeps();
+		let opened = false;
+		const tm = fakeTabManager(["id0", "id1", "id2", "id3"], (id, state, event) => {
+			if (event === "click") opened = true;
+			return opened && id === "id2" && state !== "ready";
+		});
+		(deps.cdp.evaluate as ReturnType<typeof vi.fn>).mockImplementation(tm.evaluate);
+		(deps.cdp.clickWithCoords as ReturnType<typeof vi.fn>).mockImplementation(() => {
+			tm.lateConnect("click");
+			return Promise.resolve();
+		});
+
+		await expect(captureEntry(dropdownEntry(), deps)).rejects.toThrow(
+			/forceTabStates: "Long research report" shows ready, not stoppedUnseen/,
+		);
+		expect(deps.cdp.screenshot).not.toHaveBeenCalled();
+	}, 20000);
 });
 
 describe("captureAll", () => {
@@ -2996,6 +3096,8 @@ describe("captureEntry — v1.3.0 driving primitives", () => {
 					return Promise.resolve("claude-code-acp");
 				if (expr.includes("tabs[0].tabId"))
 					return Promise.resolve("tab-initial");
+				if (expr.includes(FORCED_TAB_STATES_READ))
+					return Promise.resolve(JSON.stringify({ id0: "ready", id1: "ready" }));
 				if (expr.includes("tabs.map"))
 					return Promise.resolve(JSON.stringify(["id0", "id1"]));
 				return Promise.resolve(undefined);
@@ -3042,6 +3144,8 @@ describe("captureEntry — forceBulkCloseConfirm (confirm-bulk-close)", () => {
 		if (expr.includes("tabs[0].agentId"))
 			return Promise.resolve("claude-code-acp");
 		if (expr.includes("tabs[0].tabId")) return Promise.resolve("tab-initial");
+		if (expr.includes(FORCED_TAB_STATES_READ))
+			return Promise.resolve(JSON.stringify({ id0: "ready", id1: "ready", id2: "ready" }));
 		if (expr.includes("tabs.map"))
 			return Promise.resolve(JSON.stringify(["id0", "id1", "id2"]));
 		if (expr.includes("v.confirmBulkClose(")) return Promise.resolve(opened);
@@ -3158,6 +3262,8 @@ describe("captureEntry — modal hygiene (leftover-modal leak fix)", () => {
 					return Promise.resolve("claude-code-acp");
 				if (expr.includes("tabs[0].tabId"))
 					return Promise.resolve("tab-initial");
+				if (expr.includes(FORCED_TAB_STATES_READ))
+					return Promise.resolve(JSON.stringify({ id0: "ready", id1: "ready" }));
 				if (expr.includes("tabs.map"))
 					return Promise.resolve(JSON.stringify(["id0", "id1"]));
 				return Promise.resolve(undefined);
