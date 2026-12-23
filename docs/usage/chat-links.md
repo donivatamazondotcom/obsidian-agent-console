@@ -2,6 +2,8 @@
 
 **Get back to a conversation from anywhere in your vault.** Every chat that has a saved reply has its own link. Paste it into a meeting note, a to-do or a project page, and one click brings that chat back.
 
+Saved prompts have links too: see [Fire a prompt from a link](./quick-prompts#fire-a-prompt-from-a-link).
+
 ## Copy a link to a chat
 
 Right-click a chat's tab and choose **Copy link to chat**. It's in the menu whether your tabs sit on top or in the vertical column. The link is copied as a Markdown link named after the tab, so it reads well when you paste it into a note:

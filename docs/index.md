@@ -23,16 +23,18 @@ features:
     link: /usage/helper-sessions
     linkText: Learn more
   - icon: 📨
-    title: Start Prompts or Reopen Chats From Any App
-    details: 'Every saved prompt and every chat has its own obsidian:// link. Reading an email in your browser? Select the part you care about, click a bookmark, and your "draft a reply" prompt opens in a new chat with that text in it. Paste a chat''s link into a meeting note or a to-do, and one click brings that chat back. Prompt links wait for Enter, except a plain link to a prompt you set to auto-run, and a chat link never sends a message.<span class="feature-more">Learn more: <a href="/obsidian-agent-console/usage/quick-prompts.html#fire-a-prompt-from-a-link">prompt links</a> <span class="feature-more-pair"><span class="feature-more-sep" aria-hidden="true">· </span><a href="/obsidian-agent-console/usage/chat-links.html">chat links</a></span></span>'
+    title: Open Chats and Prompts From Any App
+    details: 'Every chat and every saved prompt has its own obsidian:// link. Paste a chat''s link into a meeting note, a to-do in your task app, or a project page, and one click brings that chat back. A launcher, a script, or another app can open a saved prompt the same way. A chat link never sends a message, and prompt links wait for Enter, except a plain link to a prompt you set to auto-run.'
+    link: /usage/chat-links
+    linkText: Learn more
   - icon: ⚡
     title: One-Click Prompts on the Notes They Fit
-    details: 'Keep the prompts you retype, like "debrief this meeting", as notes you can edit, version, and share. A "show when" property puts a prompt''s chip only on the notes it fits, like your meeting notes, and each prompt can pick its own agent and mode. Fire one from the chip or a ! search.'
-    link: /usage/quick-prompts#contextual-chips
+    details: 'Keep the prompts you retype, like "debrief this meeting", as notes you can edit, version, and share. A "show when" property puts a prompt''s chip only on the notes it fits, and each prompt can pick its own agent and mode. Fire one from the chip, a ! search, or a bookmark: reading an email in your browser, select the part you care about, click the bookmark, and your "draft a reply" prompt opens with that text in it, waiting for you to press Enter.'
+    link: /usage/quick-prompts
     linkText: Learn more
   - icon: 🪶
-    title: Pinned Notes Go Once, So Long Chats Stay Light
-    details: 'A pinned note goes to the agent in full with your first message, so it can start right away. After that it''s sent as a link instead of being pasted again every turn, so a long chat uses 62–77% fewer context tokens than re-sending the note each time. That leaves more of the window for the work.'
+    title: Your Context Budget Goes Further
+    details: 'Long chats use 62–77% fewer context tokens than re-sending a pinned note every turn. The note goes to the agent in full with your first message, so it can start right away, and after that as a link. That leaves more of the window for the work.'
     link: /usage/context-strip#long-notes-and-selections
     linkText: Learn more
 moreFeatures:

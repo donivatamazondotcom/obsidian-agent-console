@@ -295,27 +295,27 @@ async function main() {
 			check("T12", (await expanded(p, T_LAST)) === "false", `after tabbing out=${await expanded(p, T_LAST)}`);
 			await p.context().close();
 		}
-		// T13 links card inline links, both themes
+		// T13 every key card is one link and lifts on hover, both themes
 		for (const scheme of ["dark", "light"] as const) {
 			const p = await page(b, 1152, { scheme });
-			const card = p.locator(".VPFeature:has(.feature-more)");
-			const links = card.locator(".details a");
-			const n = await links.count();
-			const styles = await links.evaluateAll((as) => as.map((a) => {
-				const cs = getComputedStyle(a);
-				const r = a.getClientRects();
-				return { deco: cs.textDecorationLine, color: cs.color, lines: r.length };
-			}));
-			const sepHidden = await card.locator(".feature-more-sep").getAttribute("aria-hidden");
-			const t0 = await card.evaluate((e) => getComputedStyle(e).transform);
-			await card.hover();
-			await p.waitForTimeout(350);
-			const t1 = await card.evaluate((e) => ({ tf: getComputedStyle(e).transform, sh: getComputedStyle(e).boxShadow }));
-			await links.first().focus();
-			const focusOutline = await links.first().evaluate((e) => getComputedStyle(e).outlineStyle);
-			const ok = n === 2 && styles.every((s) => s.deco.includes("underline") && s.lines === 1)
-				&& sepHidden === "true" && t1.tf === t0 && t1.sh === "none" && focusOutline !== "none";
-			check(`T13-${scheme}`, ok, `links=${n} ${JSON.stringify(styles)} sep aria-hidden=${sepHidden} hover transform=${t1.tf} shadow=${t1.sh} focus outline=${focusOutline}`);
+			const cards = p.locator(".VPFeatures .VPFeature");
+			const n = await cards.count();
+			const notes: string[] = [];
+			let ok = n === 4;
+			for (let i = 0; i < n; i++) {
+				const card = cards.nth(i);
+				const tag = await card.evaluate((e) => e.tagName);
+				const inner = await card.locator(".details a").count();
+				const t0 = await card.evaluate((e) => window.getComputedStyle(e).transform);
+				await card.hover();
+				await p.waitForTimeout(350);
+				const tf = await card.evaluate((e) => window.getComputedStyle(e).transform);
+				await rest(p);
+				const lifts = tf !== t0 && tf !== "none";
+				if (tag !== "A" || inner !== 0 || !lifts) ok = false;
+				notes.push(`${tag}${inner ? "+inner" : ""}${lifts ? "↑" : ""}`);
+			}
+			check(`T13-${scheme}`, ok, `cards=${n} ${notes.join(",")}`);
 			await p.context().close();
 		}
 	} finally {
