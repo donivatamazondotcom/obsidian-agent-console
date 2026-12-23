@@ -1,4 +1,4 @@
-import { autoAllowPatch, deriveAutoAllowChip } from "../resolvers/auto-allow";
+import { autoAllowPatch, deriveAutoAllowChipState } from "../resolvers/auto-allow";
 import { findChatIdMentions, type ChatIdMentionPort } from "../resolvers/chat-id-mentions";
 import { findSessionRecord } from "../utils/session-record-key";
 import type { ReleaseCause, SpawnedBy } from "../types/tab";
@@ -1579,21 +1579,17 @@ export function ChatPanel({
 	}, [session.configOptions, session.modes, session.models]);
 
 	/**
-	 * I536: whether the composer shows the Auto-allow chip. The same function
-	 * the permission manager calls decides it. Until initialize says whether
-	 * this is a kiro-cli launch (`kiroCli` undefined, also after an agent
-	 * switch) it stays hidden; no request can arrive before then.
+	 * I536: the Auto-allow chip. The same function the permission manager
+	 * calls decides it, over the launch the client runs (a joined chat runs
+	 * its keeper's). Hidden until initialize says what the tab runs
+	 * (`kiroCli` undefined, also after an agent switch); no request can
+	 * arrive before then. Recomputed each render (a few property reads)
+	 * because the launch isn't React state.
 	 */
-	const showAutoAllowChip = useMemo(
-		() =>
-			deriveAutoAllowChip(
-				settings,
-				session.kiroCli === undefined
-					? null
-					: { id: session.agentId, kiroEngine: session.kiroEngine },
-			),
-		[settings, session.agentId, session.kiroEngine, session.kiroCli],
-	);
+	const autoAllowChip = deriveAutoAllowChipState(settings, {
+		launchKnown: session.kiroCli !== undefined,
+		launch: acpClient.getAutoAllowLaunch(),
+	});
 
 	/**
 	 * Header segments — `deriveHeaderSegments` ([[Session Title in the Chat
@@ -2201,15 +2197,17 @@ export function ChatPanel({
 	// I536: the Auto-allow chip's menu. "Show permission requests" turns this
 	// agent's Auto-allow off (every tab of that agent follows on the next
 	// request); "Auto-allow settings…" opens the settings tab.
+	const autoAllowChipAgentId = autoAllowChip.agentId;
 	const autoAllowChipHandlers = useMemo(
 		() => ({
 			onTurnOff: () => {
-				const patch = autoAllowPatch(plugin.settings, session.agentId, false);
+				if (autoAllowChipAgentId === null) return;
+				const patch = autoAllowPatch(plugin.settings, autoAllowChipAgentId, false);
 				if (patch) void plugin.settingsService.updateSettings(patch);
 			},
 			onOpenSettings: handleOpenSettings,
 		}),
-		[plugin, session.agentId, handleOpenSettings],
+		[plugin, autoAllowChipAgentId, handleOpenSettings],
 	);
 
 	// Deep-link into Obsidian's own updater (Settings → Community plugins) when
@@ -5241,7 +5239,7 @@ export function ChatPanel({
 				focusAfter("set-config-option");
 			}}
 			composerPickers={composerPickers}
-			autoAllow={showAutoAllowChip ? autoAllowChipHandlers : undefined}
+			autoAllow={autoAllowChip.show ? autoAllowChipHandlers : undefined}
 			usage={session.usage}
 			supportsImages={composerAffordances.showAttachments}
 			imageCapabilityKnown={session.promptCapabilities !== undefined}
