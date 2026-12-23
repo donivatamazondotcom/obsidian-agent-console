@@ -395,6 +395,16 @@ export const en = {
 		"--effort {value}: Agent Console asks for {pick}, your last pick in the composer, when a chat starts.",
 	"settings.kiroArgNotice.trust":
 		"{flag}: Kiro V3 ignores this flag. Use this agent's allowedTools, or choose Always allow on an approval where Kiro offers it.",
+	"settings.geminiArgNotice.replaced":
+		"{flag}: when a chat starts, Agent Console asks Gemini to switch to {pick}, your last Mode pick in the composer, unless a quick prompt or a reopened tab sets its own. Pick the mode in the composer instead.",
+	"settings.geminiArgNotice.relaxesTools":
+		"With that pick, new Gemini chats can run tools without asking.",
+	"settings.geminiArgNotice.relaxesEdits":
+		"With that pick, new Gemini chats can edit files without asking.",
+	"settings.geminiArgNotice.pickYolo":
+		"When a chat starts, Agent Console asks Gemini to switch to YOLO, your last Mode pick, unless a quick prompt or a reopened tab sets its own. New Gemini chats can then run tools without asking. Pick Default in the composer to be asked again.",
+	"settings.geminiArgNotice.pickAutoEdit":
+		"When a chat starts, Agent Console asks Gemini to switch to Auto Edit, your last Mode pick, unless a quick prompt or a reopened tab sets its own. New Gemini chats can then edit files without asking. Pick Default in the composer to be asked again.",
 	"settings.permissionPrompts.name": "Permission prompts",
 	"settings.permissionPrompts.desc":
 		"Set in {agent}'s Mode menu in the composer.",

@@ -86,6 +86,8 @@ Gemini CLI natively supports ACP, so no additional adapter is required.
 
 Gemini CLI decides when it asks before running a tool with its own **Mode** menu in the composer, so its section has no Auto-allow toggle. Pick a mode that asks (the default) or one that doesn't. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
 
+Agent Console remembers your last Mode pick and asks Gemini to switch to it when a new chat starts, unless a quick prompt or a reopened tab sets its own mode. That pick replaces `--yolo` or `--approval-mode` in **Arguments**, and a line under **Arguments** says so. If your last pick was **YOLO** or **Auto Edit**, new chats ask Gemini for that mode even with no flag in **Arguments**, and the same line warns you that tools or edits can then run without asking. Pick **Default** in the composer to be asked again. Gemini switches to YOLO or Auto Edit only in a folder it trusts.
+
 ## Verify Setup
 
 1. Click the robot icon in the ribbon or use the command palette: **"Open chat"**

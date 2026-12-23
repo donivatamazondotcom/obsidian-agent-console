@@ -1059,4 +1059,14 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.kiroArgNotice.agent": "--agent {value}：聊天开始时，除非快捷提示或重新打开的标签页另有设置，Agent Console 会切换到你在编辑器中最后选择的 {pick}。仅当 {pick} 不可用时此参数才生效。",
 	"settings.kiroArgNotice.effort": "--effort {value}：聊天开始时，Agent Console 会请求你在编辑器中最后选择的 {pick}。",
 	"settings.kiroArgNotice.trust": "{flag}：Kiro V3 会忽略此参数。请使用此代理的 allowedTools，或在 Kiro 提供时于审批中选择 Always allow。",
+	"settings.geminiArgNotice.replaced":
+		"{flag}：聊天开始时，除非快捷提示或重新打开的标签页设置了自己的模式，Agent Console 会请求 Gemini 切换到你在输入框中最后选择的模式 {pick}。请改在输入框中选择模式。",
+	"settings.geminiArgNotice.relaxesTools":
+		"使用该选择时，新的 Gemini 聊天可以不经询问运行工具。",
+	"settings.geminiArgNotice.relaxesEdits":
+		"使用该选择时，新的 Gemini 聊天可以不经询问编辑文件。",
+	"settings.geminiArgNotice.pickYolo":
+		"聊天开始时，除非快捷提示或重新打开的标签页设置了自己的模式，Agent Console 会请求 Gemini 切换到你最后选择的模式 YOLO。因此新的 Gemini 聊天可以不经询问运行工具。要重新收到询问，请在输入框中选择 Default。",
+	"settings.geminiArgNotice.pickAutoEdit":
+		"聊天开始时，除非快捷提示或重新打开的标签页设置了自己的模式，Agent Console 会请求 Gemini 切换到你最后选择的模式 Auto Edit。因此新的 Gemini 聊天可以不经询问编辑文件。要重新收到询问，请在输入框中选择 Default。",
 });
