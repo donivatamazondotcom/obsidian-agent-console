@@ -113,14 +113,15 @@ describe("I536: the Auto-allow chip through InputArea", () => {
 		expect(container.querySelector(".agent-client-auto-allow-chip")).not.toBeNull();
 	});
 
-	it("T5: after the chip's turn-off patch, the next Kiro request asks while OpenCode's is still answered", async () => {
+	it("T5: after the chip's turn-off patch, the next custom agent request asks while OpenCode's is still answered", async () => {
 		let settings = {
 			...DEFAULT_SETTINGS,
-			kiro: { ...DEFAULT_SETTINGS.kiro, autoAllowPermissions: true },
+			customAgents: [
+				{ id: "custom-agent", displayName: "Custom", command: "custom", args: [], env: [], autoAllowPermissions: true },
+			],
 			opencode: { ...DEFAULT_SETTINGS.opencode, autoAllowPermissions: true },
 		};
-		const kiroLaunch = { id: "kiro-cli", kiroEngine: "v3" as const };
-		const kiro = new PermissionManager({ onSessionUpdate: () => {} }, () => isAutoAllowOn(settings, kiroLaunch));
+		const custom = new PermissionManager({ onSessionUpdate: () => {} }, () => isAutoAllowOn(settings, { id: "custom-agent" }));
 		const opencode = new PermissionManager({ onSessionUpdate: () => {} }, () => isAutoAllowOn(settings, { id: DEFAULT_SETTINGS.opencode.id }));
 		const ask = {
 			sessionId: "s",
@@ -130,13 +131,13 @@ describe("I536: the Auto-allow chip through InputArea", () => {
 				{ optionId: "n", name: "No", kind: "reject_once" },
 			],
 		} as never;
-		settings = { ...settings, ...autoAllowPatch(settings, "kiro-cli", false) };
+		settings = { ...settings, ...autoAllowPatch(settings, "custom-agent", false) };
 		let answered = false;
-		void kiro.request(ask).then(() => (answered = true));
+		void custom.request(ask).then(() => (answered = true));
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(answered).toBe(false);
-		expect(kiro.hasPendingFor("s")).toBe(true);
+		expect(custom.hasPendingFor("s")).toBe(true);
 		expect(await opencode.request(ask)).toEqual({ outcome: { outcome: "selected", optionId: "y" } });
 	});
 });

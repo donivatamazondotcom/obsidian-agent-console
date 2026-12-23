@@ -78,6 +78,7 @@ import {
 	collectAgentIdsExcept,
 	resolveUniqueAgentId,
 	resolveAgentKiroEngine,
+	isKiroLaunchAgent,
 	resolveAgentSessionTools,
 	statedToolsSendHelperBlock,
 } from "../services/session-helpers";
@@ -2339,7 +2340,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					this.refreshBuiltInKiroArgNotice();
 				},
 			},
-			this.autoAllowRow("kiro", true),
+			this.kiroPermissionPromptsRow(),
 			{
 				name: t("settings.environmentVariables.name2"),
 				desc: t("settings.authentication.desc"),
@@ -2411,16 +2412,12 @@ export class AgentClientSettingTab extends PluginSettingTab {
 
 	/**
 	 * I536: the per-agent Auto-allow toggle, for an agent with no permission
-	 * mode of its own. Kiro's description adds what its trust flags and
-	 * Autopilot decide instead.
+	 * control of its own that Agent Console can see (OpenCode).
 	 */
-	private autoAllowRow(key: "kiro" | "opencode", kiroNote: boolean): AgentRow {
-		const desc = kiroNote
-			? `${t("settings.agentAutoAllow.desc")} ${t("settings.agentAutoAllow.kiroNote")}`
-			: t("settings.agentAutoAllow.desc");
+	private autoAllowRow(key: "opencode"): AgentRow {
 		return {
 			name: t("settings.agentAutoAllow.name"),
-			desc,
+			desc: t("settings.agentAutoAllow.desc"),
 			render: (setting) => {
 				setting.addToggle((toggle) =>
 					toggle
@@ -2450,6 +2447,18 @@ export class AgentClientSettingTab extends PluginSettingTab {
 			desc: t("settings.permissionPrompts.desc", {
 				agent: this.plugin.settings[key].displayName,
 			}),
+			render: () => {},
+		};
+	}
+
+	/**
+	 * I536 (Kiro delta): Kiro's own control is its agent config and Always
+	 * allow, so Kiro gets no Auto-allow; this row says where to trust tools.
+	 */
+	private kiroPermissionPromptsRow(): AgentRow {
+		return {
+			name: t("settings.permissionPrompts.name"),
+			desc: t("settings.permissionPrompts.kiroDesc"),
 			render: () => {},
 		};
 	}
@@ -2512,7 +2521,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					});
 				},
 			},
-			this.autoAllowRow("opencode", false),
+			this.autoAllowRow("opencode"),
 			{
 				name: t("settings.environmentVariables.name3"),
 				desc: t("settings.setup.desc"),
@@ -3081,10 +3090,17 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					});
 			});
 
-		// Kiro CLI engine row — visible only while the command is kiro-cli.
+		// Kiro CLI engine row — visible while the command is kiro-cli or an
+		// engine is pinned (a V3 pin keeps any command a Kiro launch, so its
+		// cause stays visible and can be set back to Default).
 		let kiroEngineRow: Setting | null = null;
 		let autoAllowSetting: Setting | null = null;
+		let kiroPromptsSetting: Setting | null = null;
 		let argNoticeEl: HTMLElement | null = null;
+		const showsEngineRow = (entry: CustomAgentSettings) =>
+			isKiroCliCommand(entry.command) || readKiroEngineSetting(entry) !== "default";
+		// I531 notice and I536 rows, refreshed in place from the id, command,
+		// engine and args handlers.
 		const refreshArgNotice = () => {
 			const entry = this.plugin.settings.customAgents[index];
 			if (!entry) return;
@@ -3092,11 +3108,12 @@ export class AgentClientSettingTab extends PluginSettingTab {
 				isKiroCliCommand(entry.command) ||
 				resolveAgentKiroEngine(this.plugin.settings, entry.id) === "v3";
 			this.renderKiroArgNotice(argNoticeEl, entry.id, entry.args, launchesKiro);
+			// I536: a Kiro launch uses Kiro's own control, so it gets the
+			// Permission prompts row instead of the Auto-allow toggle.
+			const kiro = isKiroLaunchAgent(this.plugin.settings, entry.id);
+			autoAllowSetting?.settingEl.classList.toggle("agent-client-setting-hidden", kiro);
+			kiroPromptsSetting?.settingEl.classList.toggle("agent-client-setting-hidden", !kiro);
 		};
-		const customAutoAllowDesc = (command: string) =>
-			isKiroCliCommand(command)
-				? `${t("settings.agentAutoAllow.desc")} ${t("settings.agentAutoAllow.kiroNote")}`
-				: t("settings.agentAutoAllow.desc");
 		new Setting(blockEl)
 			.setName(t("settings.path.name6"))
 			.setDesc(t("settings.displayName.desc2"))
@@ -3108,9 +3125,8 @@ export class AgentClientSettingTab extends PluginSettingTab {
 							value.trim();
 						kiroEngineRow?.settingEl.classList.toggle(
 							"agent-client-setting-hidden",
-							!isKiroCliCommand(value),
+							!showsEngineRow(this.plugin.settings.customAgents[index]),
 						);
-						autoAllowSetting?.setDesc(customAutoAllowDesc(value));
 						await this.flushSettings();
 						refreshArgNotice();
 					});
@@ -3136,7 +3152,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 			);
 		kiroEngineRow.settingEl.classList.toggle(
 			"agent-client-setting-hidden",
-			!isKiroCliCommand(agent.command),
+			!showsEngineRow(agent),
 		);
 
 		const argsSetting = new Setting(blockEl)
@@ -3160,11 +3176,12 @@ export class AgentClientSettingTab extends PluginSettingTab {
 		});
 		refreshArgNotice();
 
-		// I536: a custom agent has no known permission mode, so it is offered
-		// Auto-allow; the Kiro note shows while its command is kiro-cli.
+		// I536: a custom agent that isn't a Kiro launch is offered Auto-allow;
+		// a Kiro launch shows Kiro's Permission prompts row instead. Both rows
+		// exist and refreshArgNotice switches them in place.
 		autoAllowSetting = new Setting(blockEl)
 			.setName(t("settings.agentAutoAllow.name"))
-			.setDesc(customAutoAllowDesc(agent.command))
+			.setDesc(t("settings.agentAutoAllow.desc"))
 			.addToggle((toggle) =>
 				toggle
 					.setValue(agent.autoAllowPermissions === true)
@@ -3173,6 +3190,10 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						await this.flushSettings();
 					}),
 			);
+		kiroPromptsSetting = new Setting(blockEl)
+			.setName(t("settings.permissionPrompts.name"))
+			.setDesc(t("settings.permissionPrompts.kiroDesc"));
+		refreshArgNotice();
 
 		new Setting(blockEl)
 			.setName(t("settings.environmentVariables.name6"))

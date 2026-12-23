@@ -46,8 +46,8 @@ Kiro CLI natively supports ACP, so no additional adapter is required. Just point
 
 Kiro CLI has two engines. Agent Console uses the newer one, V3, unless you pick otherwise. Some Kiro agent configs only load on V3.
 
-1. In the **Kiro CLI** section, **Kiro CLI engine** has three choices: **Default (V3)**, **V3** and **V2 (legacy)**. Leave it on **Default (V3)** to follow Agent Console's default. **V2 (legacy)** is the older engine: pick it if a chat won't start on V3. The engine you pick here is the one that runs, even if Kiro CLI's own engine setting says otherwise. If you run Kiro through a custom agent instead (for example one per Kiro profile), the same setting appears on that custom agent whenever its path is `kiro-cli`, and it starts on **Default (V3)** too.
-2. Keep your arguments as they are, for example `acp --agent my-agent`. V3 doesn't accept `--agent`, `--model` or `--effort` on launch, so Agent Console passes them to each new chat instead. `--trust-all-tools` and `--trust-tools` are dropped; V3 uses its own permission rules (use Kiro's **Auto-allow permissions** toggle, or the scope choices on each approval). In a V3 chat, **Always allow** asks whether to remember the choice for this vault or this chat (see [Permission Controls](../usage/editing.md#permission-controls)).
+1. In the **Kiro CLI** section, **Kiro CLI engine** has three choices: **Default (V3)**, **V3** and **V2 (legacy)**. Leave it on **Default (V3)** to follow Agent Console's default. **V2 (legacy)** is the older engine: pick it if a chat won't start on V3. The engine you pick here is the one that runs, even if Kiro CLI's own engine setting says otherwise. If you run Kiro through a custom agent instead (for example one per Kiro profile), the same setting appears on that custom agent whenever its path is `kiro-cli` or you picked an engine for it, and it starts on **Default (V3)** too. A custom agent with an engine picked still starts as Kiro even if its path isn't `kiro-cli`; set it back to **Default (V3)** to make it a plain custom agent.
+2. Keep your arguments as they are, for example `acp --agent my-agent`. V3 doesn't accept `--agent`, `--model` or `--effort` on launch, so Agent Console passes them to each new chat instead. `--trust-all-tools` and `--trust-tools` are dropped; V3 uses its own permission rules (trust tools in your agent config, or use the scope choices on each approval; see [Permission prompts](#permission-prompts)). In a V3 chat, **Always allow** asks whether to remember the choice for this vault or this chat (see [Permission Controls](../usage/editing.md#permission-controls)).
 3. A change applies to chats you start after it. Open chats keep the engine they started on. To see which engine a chat runs on, hover over the chat header.
 
 Older versions of Kiro CLI don't have V3. You don't have to update to keep working: on **Default (V3)**, Agent Console starts the chat on V2 instead, and a tip at the top of the chat lists what V3 adds once you run `kiro-cli update`. Select **Got it** to hide the tip; hovering the chat header still says why the chat runs on V2. If you picked **V3** by name, the chat shows **Kiro CLI needs an update** instead of connecting. Run `kiro-cli update`, or set **Kiro CLI engine** to **V2 (legacy)** or **Default (V3)**, then send your message again.
@@ -66,9 +66,15 @@ Pick the model, the [effort level](../usage/thought-level-selection.md) and othe
 
 The model, agent and effort you last picked in the composer are what Agent Console asks for when a new chat starts, so they replace `--model`, `--agent` and `--effort` in **Arguments** once you've picked. On V2 the flag still applies if your pick isn't offered; a quick prompt's mode or a reopened tab's own mode wins over both. When a flag doesn't apply, a line under **Arguments** says what Agent Console asks for instead, and which flags Kiro V3 ignores. If the agent a chat asked for doesn't load, the chat header says so.
 
-## Auto-allow
+## Permission prompts
 
-Kiro CLI has an **Auto-allow permissions** toggle in its section: Agent Console then answers each permission request once, when Kiro offers a one-time allow. While it's on, an **Auto-allow** chip shows in the composer. On V3, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip instead. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+Kiro decides when it asks before running a tool, so its section has no Auto-allow toggle. **Permission prompts** in the Kiro CLI section says where to set it:
+
+- **Your agent config:** list the tools Kiro may run without asking in `allowedTools`, and narrow them with `toolsSettings` (for example which paths a write tool may touch). This works on V2 and V3.
+- **Always allow:** pick it on an approval, where Kiro offers it, to stop being asked for that tool. On V3 it asks whether to remember the choice for this vault or this chat.
+- **V2 trust flags:** `--trust-all-tools` and `--trust-tools` in **Arguments** still work on V2. V3 ignores them, and a line under **Arguments** says so.
+
+On V3, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn. Custom agents that run Kiro work the same way. See [Permission Controls](../usage/editing.md#permission-controls).
 
 ## Content collection
 

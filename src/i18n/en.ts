@@ -385,8 +385,6 @@ export const en = {
 	"settings.agentAutoAllow.name": "Auto-allow permissions",
 	"settings.agentAutoAllow.desc":
 		"Allow this agent's permission requests once, without asking, when the agent offers a one-time allow. Otherwise you're asked. Approvals don't show in the chat. ⚠ Use with caution – the agent can run any tool.",
-	"settings.agentAutoAllow.kiroNote":
-		"--trust-all-tools or --trust-tools in Arguments skip requests on the V2 engine whatever this is set to. On the V3 engine, the end-of-turn Review changes follows Kiro's Autopilot chip, not Auto-allow.",
 	"settings.kiroArgNotice.modelV3":
 		"--model {value}: Agent Console asks for {pick}, your last pick in the composer, when a chat starts. Kiro V3 doesn't get this flag while you have a pick.",
 	"settings.kiroArgNotice.modelV2":
@@ -396,10 +394,12 @@ export const en = {
 	"settings.kiroArgNotice.effort":
 		"--effort {value}: Agent Console asks for {pick}, your last pick in the composer, when a chat starts.",
 	"settings.kiroArgNotice.trust":
-		"{flag}: Kiro V3 ignores this flag. Use this agent's Auto-allow, or the scope choices on each approval.",
+		"{flag}: Kiro V3 ignores this flag. Use this agent's allowedTools, or choose Always allow on an approval where Kiro offers it.",
 	"settings.permissionPrompts.name": "Permission prompts",
 	"settings.permissionPrompts.desc":
 		"Set in {agent}'s Mode menu in the composer.",
+	"settings.permissionPrompts.kiroDesc":
+		"Set in this Kiro agent's config (allowedTools), or choose Always allow on an approval where Kiro offers it. On V3, Review changes follows the Autopilot chip.",
 	"chat.composer.autoAllowLabel": "Auto-allow",
 	"chat.composer.autoAllowHeading": "Auto-allow",
 	"chat.composer.autoAllowAsk": "Show permission requests",
@@ -407,7 +407,7 @@ export const en = {
 	"chat.composer.autoAllowTooltip":
 		"Agent Console answers this agent's permission requests for you, once each, when it offers a one-time allow.",
 	"notices.autoAllowCarriedOver":
-		"[Agent Console] Auto-allow was on before this update, so it stays on for {agents}. Turn it off in each agent's settings or from the Auto-allow chip.",
+		"[Agent Console] Auto-allow was on before this update, so it stays on for {agents}. Kiro no longer uses Auto-allow: trust tools in its agent config (allowedTools), or choose Always allow on an approval where Kiro offers it. Turn Auto-allow off in each agent's settings or from the Auto-allow chip.",
 	"notices.autoAllowCarriedOverList": "{first} and {last}",
 	"notices.autoAllowCarriedOverMore": "{count} more",
 	"notices.contextStripMigration":
@@ -1280,10 +1280,6 @@ export const en = {
 	"chat.whatsNew.tabList.body":
 		"Lost a chat among a dozen tabs? Type part of its name, folder or agent to find it, or sort the list by last activity, status or title.",
 	"chat.whatsNew.showTabList": "Show tab list",
-	"chat.whatsNew.autoAllow.title": "Auto-allow per agent",
-	"chat.whatsNew.autoAllow.body":
-		"Set Auto-allow for Kiro CLI, OpenCode and custom agents in each one's settings; a chip in the composer shows while it's on. Claude Code, Codex, Gemini CLI and Antigravity use their own Mode menu instead.",
-	"chat.whatsNew.docs.editing": "Editing",
 	"chat.whatsNew.docs.helperSessions": "Helper Sessions",
 	"chat.whatsNew.docs.tabbedSessions": "Tabbed Sessions",
 	"chat.whatsNew.docsTooltip": "Open {page} in the docs",

@@ -62,21 +62,24 @@ describe("b2: the plugin's helper tab clients", () => {
 			currentConfig: unknown;
 		};
 		// No launch yet (mid-startup): off whatever the setting.
-		plugin.settings.kiro.autoAllowPermissions = true;
+		plugin.settings.opencode.autoAllowPermissions = true;
 		expect(internals.permissionManager.getAutoAllow()).toBe(false);
-		internals.currentConfig = { id: "kiro-cli", kiroEngine: "v3" };
+		internals.currentConfig = { id: DEFAULT_SETTINGS.opencode.id };
 		expect(internals.permissionManager.getAutoAllow()).toBe(true);
-		plugin.settings.kiro.autoAllowPermissions = false;
+		plugin.settings.opencode.autoAllowPermissions = false;
+		expect(internals.permissionManager.getAutoAllow()).toBe(false);
+		// Kiro uses its own agent config (I536 option a): never on, even with a stale flag.
+		internals.currentConfig = { id: "kiro-cli", kiroEngine: "v3" };
+		plugin.settings.kiro.autoAllowPermissions = true;
 		expect(internals.permissionManager.getAutoAllow()).toBe(false);
 		// Claude Code has its own Mode menu: never on.
 		internals.currentConfig = { id: DEFAULT_SETTINGS.claude.id };
-		plugin.settings.kiro.autoAllowPermissions = true;
 		expect(internals.permissionManager.getAutoAllow()).toBe(false);
 		plugin.onunload();
 		expect(helper.isRetired()).toBe(true);
 	});
 
-	it("I536 T4: a Claude client's request is shown even with every Auto-allow field set; a Kiro V2 client's is answered", async () => {
+	it("I536 T4: Claude and Kiro V2 clients' requests are shown even with every Auto-allow field set; an OpenCode client's is answered", async () => {
 		const { plugin } = makePlugin();
 		for (const key of ["kiro", "opencode"] as const) plugin.settings[key].autoAllowPermissions = true;
 		(plugin.settings.claude as { autoAllowPermissions?: boolean }).autoAllowPermissions = true;
@@ -102,7 +105,12 @@ describe("b2: the plugin's helper tab clients", () => {
 		expect(claude.permissionManager.hasPendingFor("s")).toBe(true);
 		const kiro = plugin.getOrCreateAcpClient("tab-K") as unknown as Internals;
 		kiro.currentConfig = { id: "kiro-cli", kiroEngine: "v2" };
-		expect(await kiro.permissionManager.request(ask)).toEqual({
+		void kiro.permissionManager.request(ask);
+		await Promise.resolve();
+		expect(kiro.permissionManager.hasPendingFor("s")).toBe(true);
+		const opencode = plugin.getOrCreateAcpClient("tab-O") as unknown as Internals;
+		opencode.currentConfig = { id: DEFAULT_SETTINGS.opencode.id };
+		expect(await opencode.permissionManager.request(ask)).toEqual({
 			outcome: { outcome: "selected", optionId: "y" },
 		});
 	});

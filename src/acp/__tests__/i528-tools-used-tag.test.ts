@@ -24,7 +24,7 @@ function setup() {
 	const received: SessionUpdate[] = [];
 	// eslint-disable-next-line prefer-const
 	let handler: AcpHandler;
-	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, false);
+	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, () => false);
 	const terminals = {
 		createTerminal: vi.fn(() => "t"),
 		getOutput: vi.fn(() => ({ output: "", truncated: false })),

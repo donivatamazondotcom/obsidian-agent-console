@@ -48,7 +48,9 @@ Refer to your agent's documentation for specific authentication instructions.
 
 ## Auto-allow
 
-Each custom agent has an **Auto-allow permissions** toggle in its section: Agent Console then answers each permission request once, when the agent offers a one-time allow, and asks you otherwise. While it's on, an **Auto-allow** chip shows in the composer. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+Each custom agent that doesn't run Kiro has an **Auto-allow permissions** toggle in its section: Agent Console then answers each permission request once, when the agent offers a one-time allow, and asks you otherwise. While it's on, an **Auto-allow** chip shows in the composer. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+
+A custom agent that runs Kiro (its path is `kiro-cli`, or you picked a Kiro engine for it) has no toggle. Its **Permission prompts** row points to its Kiro agent config instead (see [Kiro CLI › Permission prompts](./kiro-cli.md#permission-prompts)).
 
 ## Verify Setup
 

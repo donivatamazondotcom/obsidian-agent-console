@@ -1112,9 +1112,10 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.whatsNew.docsTooltip": "ドキュメントで {page} を開く",
 	"settings.agentAutoAllow.name": "権限を自動許可",
 	"settings.agentAutoAllow.desc": "エージェントが 1 回だけの許可を提示した場合、このエージェントの権限リクエストを確認なしで 1 回許可します。それ以外は確認されます。承認はチャットに表示されません。⚠ 注意して使用してください – エージェントはどのツールでも実行できます。",
-	"settings.agentAutoAllow.kiroNote": "Arguments の --trust-all-tools または --trust-tools は、この設定に関係なく V2 エンジンでリクエストをスキップします。V3 エンジンでは、ターン終了時の Review changes は自動許可ではなく Kiro の Autopilot チップに従います。",
 	"settings.permissionPrompts.name": "権限の確認",
 	"settings.permissionPrompts.desc": "コンポーザーの {agent} の Mode メニューで設定します。",
+	"settings.permissionPrompts.kiroDesc":
+		"この Kiro エージェントの設定（allowedTools）で設定するか、Kiro が提示する場合は承認で Always allow を選んでください。V3 では Review changes は Autopilot チップに従います。",
 	"chat.composer.autoAllowLabel": "自動許可",
 	"chat.composer.autoAllowHeading": "自動許可",
 	"chat.composer.autoAllowAsk": "権限リクエストを表示",
@@ -1124,5 +1125,5 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.kiroArgNotice.modelV2": "--model {value}: チャット開始時、Agent Console はコンポーザーで最後に選んだ {pick} を要求します。このフラグは {pick} が利用できない場合にのみ適用されます。",
 	"settings.kiroArgNotice.agent": "--agent {value}: チャット開始時、クイックプロンプトや再度開いたタブが独自に設定しない限り、Agent Console はコンポーザーで最後に選んだ {pick} に切り替えます。このフラグは {pick} が利用できない場合にのみ適用されます。",
 	"settings.kiroArgNotice.effort": "--effort {value}: チャット開始時、Agent Console はコンポーザーで最後に選んだ {pick} を要求します。",
-	"settings.kiroArgNotice.trust": "{flag}: Kiro V3 はこのフラグを無視します。このエージェントの自動許可、または各承認のスコープ選択を使ってください。",
+	"settings.kiroArgNotice.trust": "{flag}: Kiro V3 はこのフラグを無視します。このエージェントの allowedTools を使うか、Kiro が提示する場合は承認で Always allow を選んでください。",
 });

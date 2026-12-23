@@ -1045,9 +1045,10 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.whatsNew.docsTooltip": "在文档中打开 {page}",
 	"settings.agentAutoAllow.name": "自动允许权限",
 	"settings.agentAutoAllow.desc": "当代理提供单次允许时，无需询问即允许此代理的权限请求一次。否则会询问你。批准不会显示在聊天中。⚠ 请谨慎使用 – 代理可以运行任何工具。",
-	"settings.agentAutoAllow.kiroNote": "无论此设置如何，Arguments 中的 --trust-all-tools 或 --trust-tools 都会在 V2 引擎上跳过请求。在 V3 引擎上，回合结束时的 Review changes 遵循 Kiro 的 Autopilot 选项，而不是自动允许。",
 	"settings.permissionPrompts.name": "权限提示",
 	"settings.permissionPrompts.desc": "在编辑器中 {agent} 的 Mode 菜单中设置。",
+	"settings.permissionPrompts.kiroDesc":
+		"在此 Kiro 代理的配置（allowedTools）中设置，或在 Kiro 提供时于审批中选择 Always allow。在 V3 上，Review changes 遵循 Autopilot 选项。",
 	"chat.composer.autoAllowLabel": "自动允许",
 	"chat.composer.autoAllowHeading": "自动允许",
 	"chat.composer.autoAllowAsk": "显示权限请求",
@@ -1057,5 +1058,5 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"settings.kiroArgNotice.modelV2": "--model {value}：聊天开始时，Agent Console 会请求你在编辑器中最后选择的 {pick}。仅当 {pick} 不可用时此参数才生效。",
 	"settings.kiroArgNotice.agent": "--agent {value}：聊天开始时，除非快捷提示或重新打开的标签页另有设置，Agent Console 会切换到你在编辑器中最后选择的 {pick}。仅当 {pick} 不可用时此参数才生效。",
 	"settings.kiroArgNotice.effort": "--effort {value}：聊天开始时，Agent Console 会请求你在编辑器中最后选择的 {pick}。",
-	"settings.kiroArgNotice.trust": "{flag}：Kiro V3 会忽略此参数。请使用此代理的自动允许，或每次审批时的范围选项。",
+	"settings.kiroArgNotice.trust": "{flag}：Kiro V3 会忽略此参数。请使用此代理的 allowedTools，或在 Kiro 提供时于审批中选择 Always allow。",
 });
