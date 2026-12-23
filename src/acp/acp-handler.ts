@@ -2851,10 +2851,6 @@ function rowIdFor(messageId: string): string {
 }
 
 /**
- * [[Claude Code Helpers]] §4: a message block's text. Text joins as is, a
- * `resource_link` shows as its name, other blocks are skipped (null).
- */
-/**
  * I528: a line holding only Claude Code's model-directed tools-used tag,
  * indented or not. `claude-agent-acp` leaves it in front of a sub-agent's
  * report when it renders the reply from the raw tool result (a load replay,
@@ -2879,10 +2875,15 @@ function sessionMessageText(content: acp.ContentBlock[] | null): string {
 		// The tag was its own paragraph: drop the blank line after it too.
 		const prevBlank = out.length === 0 || out[out.length - 1].trim() === "";
 		if (prevBlank && i + 1 < lines.length && lines[i + 1].trim() === "") i++;
+		else if (prevBlank && i + 1 === lines.length && out.length > 0) out.pop();
 	}
 	return out.join("\n");
 }
 
+/**
+ * [[Claude Code Helpers]] §4: a message block's text. Text joins as is, a
+ * `resource_link` shows as its name, other blocks are skipped (null).
+ */
 function contentBlockText(block: acp.ContentBlock): string | null {
 	if (block.type === "text") return block.text;
 	if (block.type === "resource_link") return block.name;
