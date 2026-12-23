@@ -3,7 +3,7 @@
 	"name": "Agent Console",
 	"version": "2.5.0",
 	"minAppVersion": "1.11.4",
-	"description": "Run Kiro CLI, Claude Code, Codex, Antigravity, Gemini CLI, or any Agent Client Protocol (ACP) agent in your vault, in tabs. Keep your go-to prompts as notes and start one from a chip or a link.",
+	"description": "Run Kiro CLI, Claude Code, Codex, Antigravity, Gemini CLI, or any Agent Client Protocol (ACP) agent in your vault, in tabs, with helpers, @mentions, images, diffs you approve, and quick prompts.",
 	"author": "Vinod Panicker",
 	"authorUrl": "https://github.com/donivatamazondotcom",
 	"isDesktopOnly": true

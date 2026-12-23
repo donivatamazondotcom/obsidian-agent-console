@@ -118,6 +118,7 @@ export default defineConfig({
         text: "Reference",
         items: [
           { text: "ACP Protocol Support", link: "/reference/acp-support" },
+          { text: "Compared with Agent Client and Claudian", link: "/reference/comparison" },
         ],
       },
     ],

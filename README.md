@@ -22,7 +22,7 @@
 
 Most AI agents start every chat knowing nothing about you. Agent Console runs your agents inside your Obsidian vault. @mention a note and the agent starts from it, and it can follow the links. Ask it to write back – capture a decision, draft a note – and your second brain grows as you work.
 
-When an agent asks to edit a file or run a command, you choose Allow or Reject. Keep the prompts you retype as notes, and fire one from a chip, a `!` search, or a bookmark in your browser. Keep several jobs going, each in its own tab, with an icon that shows whether it’s busy, done, or waiting on you.
+When an agent asks to edit a file or run a command, you choose Allow or Reject. Keep the prompts you retype as notes, and fire one from a chip, a `!` search, or a bookmark in your browser. Hand a Kiro CLI, Claude Code, or Codex chat a big job, and it can split the work across helpers that run at the same time. Watch or open each one from the chat, and stop it where the agent allows. Keep several jobs going, each in its own tab, with an icon that shows whether it’s busy, done, or waiting on you.
 
 > **The shift in how you work:** Tell the agent *what you want done*, not *how to do it*. With the right [skills](https://agentskills.io/home), it works out the steps, and you stay on the work itself.
 
@@ -62,6 +62,7 @@ When an agent asks to edit a file or run a command, you choose Allow or Reject. 
 * **Fire your go-to prompts in one click** – keep kickoffs like “debrief this meeting” as notes and launch them from a chip or a `!` search. `show when` puts a chip only on the notes it fits, and a prompt can pick its own agent and mode
 * **See which chat needs you at a glance** – each tab’s icon shows busy, waiting on you, finished while you were away, stopped early, or a failed message. New installs show the tabs as a slim column of icons; drag it wider for names
 * **Stop waiting on one agent before starting the next** – run several chats side by side, each in its own tab: one researching, one drafting, one fixing a script
+* **Split a big job across helpers** – one chat hands parts of a job to helpers that work at the same time, and a Helpers list shows each one (Kiro CLI helper sessions, Claude Code and Codex sub-agents)
 * **Use the agent you’ve already set up** – Kiro CLI, Claude Code, Codex, OpenCode, Antigravity CLI, Gemini CLI, or any custom agent built on the [Agent Client Protocol](https://github.com/zed-industries/agent-client-protocol). A fresh install picks one it finds, and a chat can switch agents with its conversation
 * **See and approve what runs** – commands the agent runs show in the chat with their output. When an agent asks before editing a file or running a command, you see the diff or the command and choose Allow or Reject
 * **Your chats come back** – tabs, conversations, and half-typed messages survive a restart, and **Reopen closed session tab** brings back a chat you closed. Search every past chat by title or by what was said in it
@@ -85,7 +86,7 @@ When an agent asks to edit a file or run a command, you choose Allow or Reject. 
 * **Every link the agent shared, in one list** – the header’s link button collects the notes and pages it pointed you to, newly created files first
 * **Your MCP tools come along** – whatever MCP servers your agent uses keep working in Agent Console with no extra setup
 * **Use it in your language** – Agent Console follows Obsidian’s language, with Korean, Chinese, and Japanese alongside English
-* **Switching from Agent Client? Bring your setup** – import its agent definitions, defaults, and API keys in one click
+* **Switching from Agent Client? Bring your setup** – import its agent definitions, defaults, and (usually) API keys in one click
 * **Looks like part of your Obsidian** – it adopts Obsidian’s own styling and your theme’s variables instead of hardcoded colors and chrome, so any custom theme restyles it like a built-in panel
 
 </details>
@@ -114,6 +115,66 @@ obsidian://agent-console?vault=My%20Vault&prompt=draft-a-reply&selection=…&url
 ```
 
 **Copy link** on a prompt chip gives you the link, and [prompt links](https://donivatamazondotcom.github.io/obsidian-agent-console/usage/quick-prompts#fire-a-prompt-from-a-link) has the bookmarklet. A link only starts prompts already in your vault, and it waits for Enter unless it’s a plain link to a prompt you’ve explicitly set to auto-run (`uri send`).
+
+## Compared with Agent Client and Claudian
+
+Agent Console started as a fork of [Agent Client](https://github.com/RAIT-09/obsidian-agent-client), and it keeps most of what Agent Client does. Run **Import settings from another agent plugin** to bring your agent definitions, defaults, and (usually) API keys over in one click.
+
+The [same comparison on the docs site](https://donivatamazondotcom.github.io/obsidian-agent-console/reference/comparison) links each feature to its docs page.
+
+### Kept from Agent Client
+
+Named the way Agent Client names them:
+
+* **Note Mentions** – type `@` or `[[` to add a note to the chat
+* **Obsidian-Ready Answers** – agents are told to write wikilinks, LaTeX math, and tables that render
+* **MCP & Skills** – the MCP servers and skills your agent already has keep working
+* **Slash Commands** – your agent’s `/` commands, with argument hints
+* **Images & Files** – paste them, drag and drop them, or use the attach button
+* **Modes, Models & Config** – switch mid-chat, with a context-usage indicator
+* **Visible Edits** – file edits show as diffs in the chat, with changed words highlighted on one-line changes
+* **Permission Prompts** – Allow or Reject each action from the chat or a hotkey; auto-allow (for agents without their own permission mode) is off by default
+* **Session History** – resume or fork past chats, and search what was said
+* **Chat Export** – save a chat as a Markdown note with frontmatter, by hand or automatically
+* **Terminal Integration** – commands the agent runs show in the chat with their output
+* **WSL Mode** – run agents inside WSL on Windows
+* **Broadcast** – copy one prompt to every open chat and send it to all of them
+* **New chat in directory** – start a chat in any folder, not just your vault
+
+Not carried over: Floating Chat windows, chats in the editor area, live chats embedded in a note, prompt buttons in a note (prompt links cover part of this), the Session Manager view, and Wikilink Context (listing the links inside a mentioned note for the agent).
+
+### Feature comparison
+
+Agent Console beside Agent Client and Claudian, checked against each project’s code and docs on 2026-12-19 (Agent Client 0.13.3, Claudian 2.3.61). “Not found” means neither the README nor the code shows it.
+
+| Capability | Agent Console | Agent Client | Claudian |
+|---|---|---|---|
+| Kiro CLI built in | Yes, V3 engine by default (V2 too) | Yes | No |
+| Built-in agents | 6 | 11 | 7 |
+| Add any ACP agent yourself | Yes | Yes | No |
+| Tab strip inside one chat view | Yes | No (each chat is its own Obsidian tab, in a sidebar or the editor) | Yes |
+| Chats in the editor area | No setting for it (opens in the left or right sidebar) | Yes | Yes |
+| Floating chat windows | No | Yes | Not as a window (Zen Mode’s composer can float over notes) |
+| Live chat embedded in a note | No | Yes (`agent` code block) | No |
+| Send one prompt to every chat | Yes (Broadcast) | Yes (Broadcast) | Not found |
+| Saved prompts | Chips, `!` search, and `obsidian://` links | Buttons in a note | `/` and `$` templates |
+| `@` mentions | Notes | Notes | Files, folders, and sessions |
+| Links inside a mentioned note listed for the agent up front | No | Yes | Not found |
+| Images in the chat | Yes | Yes | Yes |
+| Inline edit in a note | No | No | Yes |
+| Interactive widgets in the chat | Choice buttons | No | Yes (charts, calculators) |
+| Search past chats | By title and by what was said | By title | Yes |
+| Chats that start and message other chats | Kiro CLI (V3 engine) helper sessions | No | Any provider |
+| Watch or open each helper or sub-agent from its chat, and stop it where the agent allows | Kiro CLI helper sessions, Claude Code and Codex sub-agents (Helpers list) | No | Not found in its README |
+| Projects with shared instructions and memory | No | No | Yes |
+| Side chat | No | No | Yes |
+| Compact composer when the sidebar is collapsed | No | No | Yes (Zen Mode) |
+| Other plugins can send prompts | `obsidian://` links | Not found | Yes (experimental API) |
+| Export a chat to a note | Yes | Yes | Not found |
+| WSL mode | Yes | Yes | Yes |
+| Import settings from Agent Client | Yes | – | No |
+
+**Looking for a session manager?** Agent Console’s tab list does that job: open it from the `˅` chevron at the top of the tabs or the **Show tab list** command. It lists every tab in that chat view with its status icon and last activity, filters as you type (name, title, folder, or agent), and sorts by activity, tab order, status, or title. Past chats live in **Session History**, which also searches what was said. Unlike the session managers in Agent Client and Claudian, the tab list opens when you need it instead of staying open as a pane, and it has none of Claudian’s pin, archive, or mark-unread actions.
 
 ## Install
 
