@@ -793,7 +793,7 @@
 		},
 		{
 			"name": "getting-started",
-			"pending": true,
+			"pending": false,
 			"width": 628,
 			"height": 380,
 			"crop": {
@@ -1157,11 +1157,11 @@
 			"altText": "Agent Console first-run card with no agent found, offering Install Claude Code, Copy command and Use another agent",
 			"docPage": "docs/getting-started/first-run.md",
 			"captureNote": "First-run card (design C) PR: re-shoot. forceGettingStarted now stubs the plugin's raw detection probes and clears the facts store; with kiro-cli as default and nothing found, the card shows row 4 (Install Claude Code). Confirm the crop dims at capture.",
-			"pending": true
+			"pending": false
 		},
 		{
 			"name": "obsidian-system-prompt",
-			"pending": true,
+			"pending": false,
 			"width": 1544,
 			"height": 1692,
 			"crop": {
@@ -1303,7 +1303,7 @@
 		},
 		{
 			"name": "confirm-bulk-close",
-			"pending": true,
+			"pending": false,
 			"width": 760,
 			"height": 360,
 			"crop": {
@@ -1325,6 +1325,10 @@
 					{
 						"label": "Summarize meeting notes",
 						"state": "ready"
+					},
+					{
+						"label": "Plan Japan itinerary",
+						"state": "ready"
 					}
 				],
 				"forceBulkCloseConfirm": true
@@ -1338,7 +1342,7 @@
 			"caption": "One mis-click can't close a panel of chats",
 			"altText": "Agent Console dialog asking to close 2 chats, saying they can come back with Reopen closed session tab, with Cancel focused",
 			"docPage": "docs/usage/tabbed-sessions.md",
-			"captureNote": "Needs a harness hook forceBulkCloseConfirm (like forceCloseConfirm) that runs Close others on the first tab so the real ConfirmBulkCloseModal opens; pending until it exists."
+			"captureNote": "forceBulkCloseConfirm opens the real ConfirmBulkCloseModal with the summary Close others on the first of three seeded tabs builds (2 chats, both reopenable)."
 		},
 		{
 			"name": "editor-quickprompts",
@@ -2151,7 +2155,7 @@
 				"tabLabel": "Plan the week"
 			},
 			"purpose": "After an update, a one-time card tells existing users what's new, with each heading linking to its docs page and a button to try a feature.",
-			"pending": true,
+			"pending": false,
 			"differentiator": "In-panel What's new card after an update",
 			"mustShow": ".agent-client-whats-new",
 			"caption": "Try new features in one click after an update",

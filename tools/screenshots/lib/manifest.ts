@@ -306,6 +306,14 @@ export interface InitialState {
 	 */
 	forceCloseConfirm?: boolean;
 	/**
+	 * Surface the ConfirmBulkCloseModal for the confirm-bulk-close shot. The
+	 * driver calls the live view's confirmBulkClose with the summary Close
+	 * others on the first tab would build (every other tab, all reopenable),
+	 * AFTER forceTabStates has seeded 3+ tabs. The bulk close only runs on a
+	 * click, so capturing the open modal closes nothing.
+	 */
+	forceBulkCloseConfirm?: boolean;
+	/**
 	 * CSS selectors whose `<details>` accordion to collapse (set `open=false`)
 	 * before capture — e.g. collapse the built-in-agent sections so the compact
 	 * accordion row is the subject (collapsible-agent-sections).

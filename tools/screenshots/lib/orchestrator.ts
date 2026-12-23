@@ -1360,6 +1360,23 @@ async function captureEntryWithSettings(
 			);
 			await deps.cdp.waitForElement(".modal", HOVER_TOOLTIP_TIMEOUT_MS);
 		}
+		// 3c-sexies. Surface the ConfirmBulkCloseModal for the confirm-bulk-close
+		// shot. Close others is reached through a tab's context menu, which can't
+		// be driven reliably here, so call the live view's confirmBulkClose with
+		// the summary Close others on the first tab would build: every other tab
+		// closes and each can come back with one Reopen. The confirm action only
+		// runs on the user's click, so capturing the open modal is safe.
+		if (entry.initialState?.forceBulkCloseConfirm) {
+			const opened = await deps.cdp.evaluate<boolean>(
+				`(() => { const v = app.workspace.getLeavesOfType(${VIEW_JSON})[0]?.view; const tabs = v?.tabManagerRef?.tabs; if (!v || !tabs || tabs.length < 3) return false; const count = tabs.length - 1; v.confirmBulkClose({ count, label: tabs[0].label, kind: "others", orientation: v.plugin.settings.tabDisplay === "vertical" ? "vertical" : "horizontal", reopenable: count, workingHelpers: 0 }, () => {}); return true; })()`,
+			);
+			if (!opened) {
+				throw new Error(
+					`forceBulkCloseConfirm needs the panel open with 3+ tabs (seed them with forceTabStates)`,
+				);
+			}
+			await deps.cdp.waitForElement(".modal", HOVER_TOOLTIP_TIMEOUT_MS);
+		}
 		// 3c-ter. Type a filter into an open input. Default target is the
 		// command-palette `.prompt-input`; set `typeQuerySelector` to aim the
 		// keystrokes at a different input — e.g. the session-history search box
@@ -1984,9 +2001,13 @@ async function captureEntryWithSettings(
 					viewportError = e;
 				});
 		}
-		// Tear down a modal this entry opened (forceCloseConfirm) so it never
+		// Tear down a modal this entry opened (forceCloseConfirm,
+		// forceBulkCloseConfirm) so it never
 		// lingers in studio to overlap a later shot or the user's view.
-		if (entry.initialState?.forceCloseConfirm) {
+		if (
+			entry.initialState?.forceCloseConfirm ||
+			entry.initialState?.forceBulkCloseConfirm
+		) {
 			await deps.cdp
 				.evaluate(
 					`(() => { document.querySelectorAll(".modal-container").forEach((m) => { const b = m.querySelector(".modal-close-button"); if (b) { b.click(); } else { m.remove(); } }); return true; })()`,

@@ -157,6 +157,10 @@ Right-click a tab → **Copy link to chat** to copy a link that brings you back 
 
 When **Close others** or **Close to the right** would close 2 or more chats, Agent Console asks first – "Close 4 chats?" – with **Cancel** focused, so `Enter` or `Escape` backs out. The dialog also says how many of those chats can come back with one **Reopen closed session tab**. It uses the same setting as the panel prompt below.
 
+<p align="center">
+  <img src="/images/confirm-bulk-close.webp" alt="Agent Console dialog asking to close 2 chats, saying they can come back with Reopen closed session tab, with Cancel focused" />
+</p>
+
 **You can close every tab, including the last one.** Closing the final tab clears the workspace to a blank landing screen (below) instead of being blocked — the same way closing the last tab in a browser lands you on a new-tab page. Right-click the only open tab and **Close** is available there too.
 
 ## The blank landing screen
