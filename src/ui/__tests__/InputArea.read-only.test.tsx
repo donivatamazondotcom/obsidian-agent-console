@@ -142,6 +142,7 @@ describe("I527 read-only composer button", () => {
 		);
 		const b = button(container);
 		expect(b.getAttribute("aria-label")).toBe("Stop sub-agent");
+		expect(container.querySelector("textarea")?.getAttribute("placeholder")).toBe(HINT);
 		expect(b.disabled).toBe(false);
 		expect(b.getAttribute("aria-disabled")).toBeNull();
 		expect(describedText(container, b)).toBe(HINT);
