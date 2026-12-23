@@ -54,7 +54,11 @@ function sourceRows(): { title: string; details: string }[] {
 		const t = line.match(/^ {10}title: (.*)$/);
 		const d = line.match(/^ {10}details: (.*)$/);
 		if (t) title = unq(t[1]);
-		if (d) out.push({ title, details: unq(d[1]) });
+		if (d) {
+			if (/^["|>]/.test(d[1]))
+				throw new Error(`docs/index.md row "${title}": details must be single-quoted for check-home (found ${d[1][0]})`);
+			out.push({ title, details: unq(d[1]) });
+		}
 	}
 	return out;
 }
