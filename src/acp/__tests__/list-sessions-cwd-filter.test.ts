@@ -22,8 +22,9 @@ function makeClientWithFakeConnection(): {
 	request: ReturnType<typeof vi.fn>;
 } {
 	const plugin = {
-		settings: { autoAllowPermissions: false },
+		settings: {},
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const request = vi.fn(async () => ({ sessions: [], nextCursor: null }));

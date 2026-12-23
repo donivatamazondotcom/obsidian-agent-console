@@ -65,6 +65,11 @@ async function runLoad(
 	});
 	plugin.loadData = async () => raw;
 	plugin.saveData = saveData;
+	// I536 D4: the device's localStorage port (no marker on this device).
+	(plugin as unknown as { app: unknown }).app = {
+		loadLocalStorage: () => null,
+		saveLocalStorage: () => {},
+	};
 	await plugin.loadSettings();
 	// onload builds the settings service right after loadSettings; onboarding
 	// and the import write through it (I495).

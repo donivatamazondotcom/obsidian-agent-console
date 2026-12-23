@@ -1,0 +1,162 @@
+/**
+ * Auto-allow per agent (I536): which agents Agent Console answers
+ * permission requests for, and the one-time carry-over of the old global
+ * toggle (D4 delta). Pure and total; no Obsidian or SDK imports.
+ *
+ * Rules:
+ * - Claude Code, Codex, Gemini CLI and Antigravity have a permission control
+ *   of their own (their Mode menu), so Auto-allow is never on for them.
+ * - Kiro (V2 and V3), OpenCode and custom agents have none: Auto-allow is on
+ *   when that agent's own `autoAllowPermissions` is strictly `true`. Kiro
+ *   V3's Autopilot only decides the end-of-turn review, not tool asks (probe
+ *   2026-12-23), so V3 keeps Auto-allow; the `kiroEngine` input stays so a
+ *   later engine split is a one-line change.
+ * - The composer chip and the permission manager read the same function.
+ *
+ * Specs: [[I536 fix plan – Auto-allow per agent]],
+ * [[I536 fix plan – D4 carry-over delta]].
+ */
+import type { BaseAgentSettings } from "../types/agent";
+
+type Named = Pick<BaseAgentSettings, "id" | "displayName">;
+type Offering = Named & { autoAllowPermissions?: boolean };
+
+/** The settings fields this resolver reads. */
+export interface AutoAllowSettings {
+	claude: Named;
+	codex: Named;
+	gemini: Named;
+	antigravity: Named;
+	kiro: Offering;
+	opencode: Offering;
+	customAgents: readonly Offering[];
+}
+
+/** The launch facts the decision needs (an `AgentConfig` fits). */
+export interface AutoAllowLaunch {
+	id: string;
+	kiroEngine?: "v2" | "v3";
+}
+
+export function agentHasOwnPermissionMode(
+	settings: AutoAllowSettings,
+	config: AutoAllowLaunch,
+): boolean {
+	const own = [settings.claude, settings.codex, settings.gemini, settings.antigravity];
+	return own.some((agent) => agent.id === config.id);
+}
+
+/** The settings object that holds this agent's Auto-allow flag, if any. */
+function offeringFor(settings: AutoAllowSettings, id: string): Offering | undefined {
+	if (settings.kiro.id === id) return settings.kiro;
+	if (settings.opencode.id === id) return settings.opencode;
+	return settings.customAgents.find((agent) => agent.id === id);
+}
+
+export function isAutoAllowOn(
+	settings: AutoAllowSettings,
+	config: AutoAllowLaunch | null,
+): boolean {
+	if (config === null || agentHasOwnPermissionMode(settings, config)) return false;
+	return offeringFor(settings, config.id)?.autoAllowPermissions === true;
+}
+
+/** Whether the composer shows the Auto-allow chip (show while on). */
+export function deriveAutoAllowChip(
+	settings: AutoAllowSettings,
+	config: AutoAllowLaunch | null,
+): boolean {
+	return isAutoAllowOn(settings, config);
+}
+
+function record(v: unknown): Record<string, unknown> | null {
+	return typeof v === "object" && v !== null && !Array.isArray(v)
+		? (v as Record<string, unknown>)
+		: null;
+}
+
+/**
+ * D4 delta: carry the 2.5.x global toggle over once per device.
+ *
+ * `alreadyCarried` is this device's marker (vault localStorage, never
+ * synced). The marker is set on the first load whatever happens
+ * (`markNow`), so a 2.5.x device writing the legacy key back later can't
+ * trigger a carry-over here. It carries over only when the loaded file has
+ * the legacy key strictly `true` and no Kiro, OpenCode or custom agent
+ * already has a per-agent boolean (data a 2.6.0 device wrote is never
+ * overwritten).
+ */
+export function carryOverLegacyAutoAllow<S extends AutoAllowSettings>(
+	raw: Record<string, unknown>,
+	settings: S,
+	alreadyCarried: boolean,
+): { settings: S; changed: boolean; markNow: boolean } {
+	if (alreadyCarried) return { settings, changed: false, markNow: false };
+	const unchanged = { settings, changed: false, markNow: true };
+	if (raw.autoAllowPermissions !== true) return unchanged;
+	const stored = [
+		record(raw.kiro),
+		record(raw.opencode),
+		...(Array.isArray(raw.customAgents) ? raw.customAgents.map(record) : []),
+	];
+	if (stored.some((agent) => typeof agent?.autoAllowPermissions === "boolean")) {
+		return unchanged;
+	}
+	return {
+		settings: {
+			...settings,
+			kiro: { ...settings.kiro, autoAllowPermissions: true },
+			opencode: { ...settings.opencode, autoAllowPermissions: true },
+			customAgents: settings.customAgents.map((agent) => ({
+				...agent,
+				autoAllowPermissions: true,
+			})),
+		},
+		changed: true,
+		markNow: true,
+	};
+}
+
+/** Custom agents the carry-over Notice names before "and N more". */
+const NAMED_CUSTOM_AGENTS = 3;
+
+/** The agents a carry-over turned on, as the Notice lists them. */
+export function carriedOverAgents(settings: AutoAllowSettings): {
+	names: string[];
+	more: number;
+} {
+	const custom = settings.customAgents.map((agent) => agent.displayName);
+	return {
+		names: [
+			settings.kiro.displayName,
+			settings.opencode.displayName,
+			...custom.slice(0, NAMED_CUSTOM_AGENTS),
+		],
+		more: Math.max(0, custom.length - NAMED_CUSTOM_AGENTS),
+	};
+}
+
+/**
+ * The settings patch that sets one agent's Auto-allow (the composer chip's
+ * "Show permission requests" writes `false`). Null for an agent that has no
+ * Auto-allow (own permission mode, or an unknown id).
+ */
+export function autoAllowPatch<S extends AutoAllowSettings>(
+	settings: S,
+	agentId: string,
+	value: boolean,
+): Partial<Pick<S, "kiro" | "opencode" | "customAgents">> | null {
+	if (settings.kiro.id === agentId) {
+		const kiro: S["kiro"] = { ...settings.kiro, autoAllowPermissions: value };
+		return { kiro };
+	}
+	if (settings.opencode.id === agentId) {
+		const opencode: S["opencode"] = { ...settings.opencode, autoAllowPermissions: value };
+		return { opencode };
+	}
+	if (!settings.customAgents.some((agent) => agent.id === agentId)) return null;
+	const customAgents = settings.customAgents.map((agent) =>
+		agent.id === agentId ? { ...agent, autoAllowPermissions: value } : agent,
+	) as S["customAgents"];
+	return { customAgents };
+}

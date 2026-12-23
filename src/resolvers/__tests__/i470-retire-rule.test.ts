@@ -226,8 +226,9 @@ describe("I470 retireLiveSession re-reads the client at the retire step", () => 
 describe("I470 clientHoldsSessionToRetire on a real AcpClient", () => {
 	function makeClient() {
 		const plugin = {
-			settings: { autoAllowPermissions: false, windowsWslMode: false },
+			settings: { windowsWslMode: false },
 			manifest: { version: "0.0.0-test" },
+			isAutoAllowOn: () => false,
 		} as unknown as AgentClientPlugin;
 		const client = new AcpClient(plugin);
 		let open: (() => void) | null = null;

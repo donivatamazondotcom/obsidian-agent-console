@@ -141,12 +141,6 @@ export const MAPPED_PATHS: readonly MappedPath[] = [
 		upstreamDefault: UPSTREAM_DEFAULT_AGENT_ID,
 	},
 	{
-		path: "autoAllowPermissions",
-		target: "autoAllowPermissions",
-		probes: [true],
-		upstreamDefault: false,
-	},
-	{
 		path: "autoMentionActiveNote",
 		target: "activeNoteAsDefaultContext",
 		probes: [false],
@@ -262,6 +256,8 @@ export const NESTED_CONTAINERS = ["exportSettings", "displaySettings"] as const;
 /** Upstream paths the import skips (a path covers its children), with the reason. */
 export const IGNORED_PATHS: Readonly<Record<string, string>> = {
 	expandWikilinkContext: "no Agent Console counterpart",
+	autoAllowPermissions:
+		"Agent Console sets Auto-allow per agent, in each agent's section",
 	promptInjection:
 		"Agent Console has its own Obsidian system prompt settings",
 	"exportSettings.includeAudios": "Agent Console exports no audio",

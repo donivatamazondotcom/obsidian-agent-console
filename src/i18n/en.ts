@@ -49,7 +49,6 @@ export const en = {
 	"settings.confirmBeforeClosingMultiple.name":
 		"Confirm before closing multiple chats",
 	"settings.heading.permissions": "Permissions",
-	"settings.autoAllowPermissions.name": "Auto-allow permissions",
 	"settings.exportFolder.name": "Export folder",
 	"settings.exportFolder.desc": "Folder where chat exports will be saved",
 	"settings.exportFolder.placeholder": "Agent Console",
@@ -177,8 +176,6 @@ export const en = {
 		"Show tabs along the top, or as a narrow column of status icons on the right. Drag the column wider to see names.",
 	"settings.confirmBeforeClosingMultiple.desc":
 		"Ask before closing 2 or more chats at once – Cmd+W on the panel, Close others, or Close to the right.",
-	"settings.autoAllowPermissions.desc":
-		"Automatically allow all permission requests from agents. ⚠️ Use with caution - this gives agents full access to your system.",
 	"settings.filename.desc":
 		"Template for exported filenames. Use {date} for date and {time} for time",
 	"settings.frontmatterTag.desc":
@@ -385,6 +382,34 @@ export const en = {
 		"[Agent Console] Moved {count} chat file(s) ({size}) to your trash.",
 	"notices.cancelBroadcast":
 		"[Agent Console] Cancel broadcast to {count} tab(s)",
+	"settings.agentAutoAllow.name": "Auto-allow permissions",
+	"settings.agentAutoAllow.desc":
+		"Allow this agent's permission requests once, without asking, when the agent offers a one-time allow. Otherwise you're asked. Approvals don't show in the chat. ⚠ Use with caution – the agent can run any tool.",
+	"settings.agentAutoAllow.kiroNote":
+		"--trust-all-tools or --trust-tools in Arguments skip requests on the V2 engine whatever this is set to. On the V3 engine, the end-of-turn Review changes follows Kiro's Autopilot chip, not Auto-allow.",
+	"settings.kiroArgNotice.modelV3":
+		"--model {value}: Agent Console asks for {pick}, your last pick in the composer, when a chat starts. Kiro V3 doesn't get this flag while you have a pick.",
+	"settings.kiroArgNotice.modelV2":
+		"--model {value}: Agent Console asks for {pick}, your last pick in the composer, when a chat starts. This flag applies only if {pick} isn't available.",
+	"settings.kiroArgNotice.agent":
+		"--agent {value}: when a chat starts, Agent Console switches to {pick}, your last pick in the composer, unless a quick prompt or a reopened tab sets its own. This flag applies only if {pick} isn't available.",
+	"settings.kiroArgNotice.effort":
+		"--effort {value}: Agent Console asks for {pick}, your last pick in the composer, when a chat starts.",
+	"settings.kiroArgNotice.trust":
+		"{flag}: Kiro V3 ignores this flag. Use this agent's Auto-allow, or the scope choices on each approval.",
+	"settings.permissionPrompts.name": "Permission prompts",
+	"settings.permissionPrompts.desc":
+		"Set in {agent}'s Mode menu in the composer.",
+	"chat.composer.autoAllowLabel": "Auto-allow",
+	"chat.composer.autoAllowHeading": "Auto-allow",
+	"chat.composer.autoAllowAsk": "Show permission requests",
+	"chat.composer.autoAllowSettings": "Auto-allow settings…",
+	"chat.composer.autoAllowTooltip":
+		"Agent Console answers this agent's permission requests for you, once each, when it offers a one-time allow.",
+	"notices.autoAllowCarriedOver":
+		"[Agent Console] Auto-allow was on before this update, so it stays on for {agents}. Turn it off in each agent's settings or from the Auto-allow chip.",
+	"notices.autoAllowCarriedOverList": "{first} and {last}",
+	"notices.autoAllowCarriedOverMore": "{count} more",
 	"notices.contextStripMigration":
 		"Agent Console: the active note no longer follows the chat. Use the new context strip to pin notes into context.",
 	"notices.importSettingsFound":
@@ -1255,6 +1280,10 @@ export const en = {
 	"chat.whatsNew.tabList.body":
 		"Lost a chat among a dozen tabs? Type part of its name, folder or agent to find it, or sort the list by last activity, status or title.",
 	"chat.whatsNew.showTabList": "Show tab list",
+	"chat.whatsNew.autoAllow.title": "Auto-allow per agent",
+	"chat.whatsNew.autoAllow.body":
+		"Set Auto-allow for Kiro CLI, OpenCode and custom agents in each one's settings; a chip in the composer shows while it's on. Claude Code, Codex, Gemini CLI and Antigravity use their own Mode menu instead.",
+	"chat.whatsNew.docs.editing": "Editing",
 	"chat.whatsNew.docs.helperSessions": "Helper Sessions",
 	"chat.whatsNew.docs.tabbedSessions": "Tabbed Sessions",
 	"chat.whatsNew.docsTooltip": "Open {page} in the docs",

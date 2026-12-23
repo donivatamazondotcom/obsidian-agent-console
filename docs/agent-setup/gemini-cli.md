@@ -82,6 +82,10 @@ GOOGLE_GENAI_USE_VERTEXAI=true
 Gemini CLI natively supports ACP, so no additional adapter is required.
 :::
 
+## Permission prompts
+
+Gemini CLI decides when it asks before running a tool with its own **Mode** menu in the composer, so its section has no Auto-allow toggle. Pick a mode that asks (the default) or one that doesn't. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+
 ## Verify Setup
 
 1. Click the robot icon in the ribbon or use the command palette: **"Open chat"**

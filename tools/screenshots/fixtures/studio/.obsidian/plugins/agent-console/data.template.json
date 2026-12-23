@@ -49,7 +49,6 @@
   },
   "customAgents": [],
   "defaultAgentId": "claude-code-acp",
-  "autoAllowPermissions": false,
   "activeNoteAsDefaultContext": true,
   "migrationNoticeShown": true,
   "enableSystemNotifications": false,

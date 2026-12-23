@@ -46,6 +46,10 @@ const ZONE = "src/resolvers/";
  * removal, keeping this list honest.
  */
 const GRANDFATHERED: Record<string, string> = {
+	// I537: which option Auto-allow answers, decided by PermissionManager
+	// and AcpHandler at the acp/ edge, which may not import resolvers/.
+	"src/acp/permission-handler.ts::deriveAutoAllowOption":
+		"acp-edge decision; acp/ can't import resolvers/ — 2026-12-23",
 	// Agent-Spawned Sessions §8: decided at the acp/ edge by AcpHandler, which
 	// may not import resolvers/ (peer layers, layer-edges.test.ts). Pure and
 	// total; its module also holds the registry the decision reads.

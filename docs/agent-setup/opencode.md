@@ -96,6 +96,10 @@ Give the model plenty of context — agent and coding work wants a **64k+** wind
 Agent Console spawns `opencode acp` and speaks the protocol; the model backend lives entirely in OpenCode. That separation is deliberate — the plugin stays model-agnostic, so the same OpenCode setup works whether you point it at ollama, a cloud provider, or anything else OpenCode supports. Any **environment variables** you set in the OpenCode section apply to the OpenCode process only, not to the model backend — so a server-side setting like `OLLAMA_CONTEXT_LENGTH` belongs on the ollama server, not in that field.
 :::
 
+## Auto-allow
+
+OpenCode has an **Auto-allow permissions** toggle in its section: Agent Console then answers each permission request once, when the agent offers a one-time allow, and asks you otherwise. While it's on, an **Auto-allow** chip shows in the composer. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+
 ## Verify Setup
 
 1. Click the robot icon in the ribbon or use the command palette: **"Open chat"**

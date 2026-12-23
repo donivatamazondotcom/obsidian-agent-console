@@ -5715,3 +5715,12 @@ strong.agent-client-tab-list-row-title {
 .agent-client-tab-list-row.is-selected .agent-client-tab-list-row-side {
 	display: none;
 }
+
+/* I531: what Agent Console asks for in place of a Kiro Arguments flag. */
+.agent-client-setting-arg-notice {
+	margin-top: var(--size-4-1);
+}
+
+.agent-client-setting-arg-notice-line {
+	color: var(--text-warning);
+}

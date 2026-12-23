@@ -312,8 +312,9 @@ describe("buildClientCapabilities: openExternalUrl", () => {
 describe("AcpClient.resetMcpServer", () => {
 	function makeClient(engine?: "v3") {
 		const plugin = {
-			settings: { autoAllowPermissions: false, windowsWslMode: false },
+			settings: { windowsWslMode: false },
 			manifest: { version: "0.0.0-test" },
+			isAutoAllowOn: () => false,
 		} as unknown as AgentClientPlugin;
 		const client = new AcpClient(plugin);
 		const internals = client as unknown as { currentConfig: unknown; requireConnection: () => unknown; currentSessionId: string | null };

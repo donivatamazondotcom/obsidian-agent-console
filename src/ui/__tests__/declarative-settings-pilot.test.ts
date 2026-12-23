@@ -262,11 +262,8 @@ describe("declarative settings pilot (Obsidian 1.13)", () => {
 		});
 	});
 
-	it("T6: side effects fire after persist (autoAllow propagation, quick-prompt rescan + trim)", async () => {
-		const { tab, updateSettings, rescan, updateAllAutoAllow } = makeTab();
-
-		await tab.setControlValue("autoAllowPermissions", true);
-		expect(updateAllAutoAllow).toHaveBeenCalledWith(true);
+	it("T6: side effects fire after persist (quick-prompt rescan + trim; Auto-allow needs no push since I536)", async () => {
+		const { tab, updateSettings, rescan } = makeTab();
 
 		await tab.setControlValue("quickPromptsFolder", "  prompts/  ");
 		expect(updateSettings).toHaveBeenCalledWith({

@@ -37,7 +37,7 @@ function setup(opts: { v3?: boolean } = {}) {
 	const received: SessionUpdate[] = [];
 	// eslint-disable-next-line prefer-const
 	let handler: AcpHandler;
-	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, false);
+	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, () => false);
 	handler = new AcpHandler(
 		perm,
 		terminals() as unknown as Terminals,

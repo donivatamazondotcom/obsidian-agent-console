@@ -110,7 +110,11 @@ export function mergeImportedCustomAgents<T extends BaseAgentSettings>(
 		importedCount += 1;
 		const index = agents.findIndex((a) => a.id === src.id);
 		if (index === -1) {
-			agents.push({ ...src } as T);
+			// I536: an import never turns Auto-allow on; the user sets it per
+			// agent in Agent Console.
+			const added = { ...src } as BaseAgentSettings & { autoAllowPermissions?: boolean };
+			delete added.autoAllowPermissions;
+			agents.push(added as T);
 			continue;
 		}
 		const cur = agents[index];

@@ -36,8 +36,9 @@ const TAB = "tab-b";
 
 function client(sessionId: string | null, attached = false): AcpClient {
 	const c = new AcpClient({
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin);
 	(c as unknown as { currentSessionId: string | null }).currentSessionId = sessionId;
 	if (attached) (c as unknown as { attachedTo: unknown }).attachedTo = { parent: "p" };

@@ -34,8 +34,9 @@ import { buildAgentSearchPath } from "../../utils/paths";
 
 function makeClient(nodePath: string): AcpClient {
 	const plugin = {
-		settings: { autoAllowPermissions: false, windowsWslMode: false, nodePath },
+		settings: { windowsWslMode: false, nodePath },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 		app: { secretStorage: { getSecret: () => null } },
 	} as unknown as AgentClientPlugin;
 	return new AcpClient(plugin);

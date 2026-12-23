@@ -126,15 +126,15 @@ type Internals = {
 
 function plugin() {
 	return {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 }
 
 /** A client whose `session/load` streams `notes`, one per frame, then answers. */
 function loadingClient(notes: Record<string, unknown>[], answer: "ok" | "reject" = "ok") {
 	const client = new AcpClient(plugin());
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	const onFrame: string[][] = [];
 	const heldOnFrame: boolean[] = [];

@@ -44,7 +44,7 @@ function makeHandler(current: string | null, v3 = true) {
 	const received: SessionUpdate[] = [];
 	// eslint-disable-next-line prefer-const
 	let handler: AcpHandler;
-	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, true);
+	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, () => true);
 	handler = new AcpHandler(
 		perm,
 		fakeTerminals() as unknown as Terminals,
@@ -129,8 +129,9 @@ type Internals = {
 
 function makeClient(): { client: AcpClient; c: Internals; events: string[]; exits: OwnProcessExit[]; lossErrors: Array<{ suggestion?: string }> } {
 	const plugin = {
-		settings: { autoAllowPermissions: false },
+		settings: {},
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const c = client as unknown as Internals;
@@ -277,8 +278,9 @@ describe("I478 AcpClient.onOwnProcessExited", () => {
 describe("I478 AcpClient.sendPrompt classifies a closed connection at the acp/ edge", () => {
 	function promptClient(aborted: boolean) {
 		const plugin = {
-			settings: { autoAllowPermissions: false, windowsWslMode: false },
+			settings: { windowsWslMode: false },
 			manifest: { version: "0.0.0-test" },
+			isAutoAllowOn: () => false,
 		} as unknown as AgentClientPlugin;
 		const client = new AcpClient(plugin);
 		const controller = new AbortController();

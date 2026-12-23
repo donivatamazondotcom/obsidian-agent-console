@@ -46,7 +46,7 @@ function manager(autoAllow = false) {
 	const updates: SessionUpdate[] = [];
 	const pm = new PermissionManager(
 		{ onSessionUpdate: (u) => updates.push(u) },
-		autoAllow,
+		() => autoAllow,
 	);
 	return { pm, updates };
 }

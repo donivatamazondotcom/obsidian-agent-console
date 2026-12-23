@@ -213,6 +213,18 @@ export function readToolCallClose(
  * is a non-replayed `create_session` ask (T18: only the permission request
  * names the tool). Null otherwise.
  */
+/**
+ * Whether a permission request is one the agent's own control decides, so
+ * Auto-allow never answers it (I536 D4 delta). Kiro V3 sends its end-of-turn
+ * "Review changes" ask with `_meta.kiro.type` and `askKind` set to
+ * `"turn_approval"`, only while its Autopilot option is off (probe
+ * 2026-12-23, kiro-cli 3.14.1-nightly.3). Pure and total.
+ */
+export function isAgentOwnedAsk(params: unknown): boolean {
+	const kiro = kiroMeta(params);
+	return kiro?.type === "turn_approval" || kiro?.askKind === "turn_approval";
+}
+
 export function readSpawnPermission(params: unknown): string | null {
 	if (!isRecord(params) || isReplayed(params)) return null;
 	if (kiroMeta(params)?.toolId !== "create_session") return null;

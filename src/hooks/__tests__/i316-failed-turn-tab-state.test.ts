@@ -188,8 +188,9 @@ describe("I316 through useAgent + useTabUnseen (ChatPanel wiring)", () => {
 		vi.spyOn(document, "hasFocus").mockImplementation(() => true);
 		vi.spyOn(document, "visibilityState", "get").mockImplementation(() => "visible");
 		const plugin = {
-			settings: { autoAllowPermissions: false, windowsWslMode: false },
+			settings: { windowsWslMode: false },
 			manifest: { version: "0.0.0-test" },
+			isAutoAllowOn: () => false,
 		} as unknown as AgentClientPlugin;
 		const client = new AcpClient(plugin);
 		vi.spyOn(client, "sendPrompt").mockRejectedValue(THROTTLE);

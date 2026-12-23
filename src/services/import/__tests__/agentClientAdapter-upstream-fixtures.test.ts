@@ -146,7 +146,9 @@ describe.each(UPSTREAM_PRESETS)(
 			expect("antigravity" in slice).toBe(false);
 			expect(merged.customAgents.map((a) => a.id)).toEqual(["my-llm"]);
 			expect(merged.defaultAgentId).toBe("gemini-cli");
-			expect(merged.autoAllowPermissions).toBe(true);
+			// I536 T8: upstream's global auto-allow is never imported.
+			expect(merged.opencode.autoAllowPermissions).not.toBe(true);
+			expect(merged.customAgents.some((a) => a.autoAllowPermissions === true)).toBe(false);
 			expect(merged.activeNoteAsDefaultContext).toBe(false);
 			expect(merged.enableSystemNotifications).toBe(false);
 			expect(merged.sendMessageShortcut).toBe("cmd-enter");

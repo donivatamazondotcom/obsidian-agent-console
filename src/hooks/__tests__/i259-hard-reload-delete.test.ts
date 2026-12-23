@@ -41,8 +41,9 @@ function deepMock(overrides: Record<string, unknown> = {}): unknown {
 
 async function makeTab(opts: { sendAttempted: boolean }) {
 	const plugin = {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const seams = client as unknown as {

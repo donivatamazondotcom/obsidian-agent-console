@@ -96,10 +96,9 @@ describe("runReopenJoin (§2)", () => {
 
 describe("the joined tab's client (§2 client half)", () => {
 	const plugin = () =>
-		({ settings: { autoAllowPermissions: false, windowsWslMode: false }, manifest: { version: "0" } }) as unknown as AgentClientPlugin;
+		({ settings: { windowsWslMode: false }, manifest: { version: "0" }, isAutoAllowOn: () => false }) as unknown as AgentClientPlugin;
 	function runningA() {
 		const client = new AcpClient(plugin());
-		client.updateAutoAllow(false);
 		const c = client as unknown as Record<string, unknown> & {
 			handler: { sessionUpdate: (p: acp.SessionNotification) => Promise<void>; getPendingQueue: () => { items: Record<string, unknown[]> } };
 		};

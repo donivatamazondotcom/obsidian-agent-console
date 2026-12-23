@@ -100,7 +100,7 @@ describe("the no-reply count (pure)", () => {
 function makeHandler(current: string | null) {
 	// eslint-disable-next-line prefer-const
 	let handler: AcpHandler;
-	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, true);
+	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, () => true);
 	handler = new AcpHandler(
 		perm,
 		{

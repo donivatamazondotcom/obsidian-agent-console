@@ -18,8 +18,9 @@ type Seams = { connection: unknown };
 
 function makeClient() {
 	const plugin = {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const gates: Array<() => void> = [];

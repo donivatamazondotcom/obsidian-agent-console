@@ -50,7 +50,7 @@ function makeParent() {
 	let handler: AcpHandler;
 	const perm = new PermissionManager(
 		{ onSessionUpdate: (u) => handler.emitSessionUpdate(u) },
-		false,
+		() => false,
 	);
 	handler = new AcpHandler(
 		perm,

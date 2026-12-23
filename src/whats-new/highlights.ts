@@ -32,6 +32,16 @@ export const HIGHLIGHTS: readonly WhatsNewHighlight[] = [
 		},
 	},
 	{
+		id: "auto-allow-per-agent",
+		version: "2.6.0",
+		titleKey: "chat.whatsNew.autoAllow.title",
+		bodyKey: "chat.whatsNew.autoAllow.body",
+		docs: {
+			labelKey: "chat.whatsNew.docs.editing",
+			path: "usage/editing#auto-allow-permissions",
+		},
+	},
+	{
 		id: "vertical-tabs",
 		version: "2.5.0",
 		titleKey: "chat.whatsNew.verticalTabs.title",

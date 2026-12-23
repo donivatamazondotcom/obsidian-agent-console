@@ -46,6 +46,10 @@ Authentication depends on the specific agent. Common patterns:
 
 Refer to your agent's documentation for specific authentication instructions.
 
+## Auto-allow
+
+Each custom agent has an **Auto-allow permissions** toggle in its section: Agent Console then answers each permission request once, when the agent offers a one-time allow, and asks you otherwise. While it's on, an **Auto-allow** chip shows in the composer. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+
 ## Verify Setup
 
 1. Click the robot icon in the ribbon or use the command palette: **"Open chat"**

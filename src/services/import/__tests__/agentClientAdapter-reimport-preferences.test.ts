@@ -34,7 +34,6 @@ function fixture(name: string): Record<string, unknown> {
  * value (the key is absent from a default save).
  */
 const UPSTREAM_DEFAULTS: ReadonlyArray<[source: string, target: string, upstreamDefault: unknown]> = [
-	["autoAllowPermissions", "autoAllowPermissions", false],
 	["autoMentionActiveNote", "activeNoteAsDefaultContext", true],
 	["enableSystemNotifications", "enableSystemNotifications", true],
 	["debugMode", "debugMode", false],
@@ -74,7 +73,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 function userVault(): AgentClientPluginSettings {
 	const s = structuredClone(DEFAULT_SETTINGS);
 	s.hasCompletedSetup = true;
-	s.autoAllowPermissions = true;
+	s.kiro.autoAllowPermissions = true;
 	s.activeNoteAsDefaultContext = false;
 	s.enableSystemNotifications = false;
 	s.debugMode = true;
@@ -173,10 +172,14 @@ describe.each(FIXTURE_FILES)("I498 re-import over a set-up vault, real upstream 
 		raw.exportSettings ??= {};
 		raw.displaySettings ??= {};
 		for (const [p, v] of Object.entries(changed)) set(raw, p, v);
-		const { merged } = await setup(raw)();
+		const { merged, current } = await setup(raw)();
 		for (const [src, target] of UPSTREAM_DEFAULTS) {
 			expect(get(merged, target), src).toEqual(changed[src]);
 		}
+		// I536 T8: upstream's global auto-allow changes no Auto-allow field.
+		expect(merged.kiro.autoAllowPermissions).toBe(current.kiro.autoAllowPermissions);
+		expect(merged.opencode.autoAllowPermissions).toBe(current.opencode.autoAllowPermissions);
+		expect("autoAllowPermissions" in merged).toBe(false);
 	});
 });
 

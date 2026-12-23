@@ -16,6 +16,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import * as React from "react";
 import { AcpClient, type AgentConfig } from "../../acp/acp-client";
 import type AgentClientPlugin from "../../plugin";
+import { DEFAULT_SETTINGS } from "../../services/settings-normalizer";
+import { isAutoAllowOn } from "../../resolvers/auto-allow";
 import type { HelperRowFacts } from "../../types/session";
 import { HelperTray, type HelperRowsSource } from "../HelperTray";
 
@@ -42,13 +44,19 @@ const V3: AgentConfig = {
 	kiroEngine: "v3",
 };
 
-function parentClient() {
+function parentClient(autoAllow = false) {
+	// I536: the real per-agent rule over real settings, with Kiro's flag.
+	const settings = {
+		...DEFAULT_SETTINGS,
+		kiro: { ...DEFAULT_SETTINGS.kiro, autoAllowPermissions: autoAllow },
+		windowsWslMode: false,
+	};
 	const plugin = {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings,
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: (config: AgentConfig | null) => isAutoAllowOn(settings, config),
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	c.connection = {
 		agent: {
@@ -91,8 +99,7 @@ afterEach(() => {
 
 /** P links helper H, H starts a turn, and the tray renders the client's rows. */
 async function trayWithWorkingHelper(opts: { autoAllow?: boolean; isActive?: boolean } = {}) {
-	const { client, c } = parentClient();
-	if (opts.autoAllow) client.updateAutoAllow(true);
+	const { client, c } = parentClient(opts.autoAllow === true);
 	await c.handler.sessionUpdate(upd("P", linkOutput("H")));
 	await c.handler.sessionUpdate(upd("H", tstart("t1")));
 	const tray = (isActive: boolean) => (

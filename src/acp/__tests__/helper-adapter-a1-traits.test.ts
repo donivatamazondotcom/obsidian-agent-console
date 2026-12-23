@@ -46,7 +46,7 @@ const EXPECTED_KIRO: HelperTraits = {
 function kiroHandler() {
 	// eslint-disable-next-line prefer-const
 	let handler: AcpHandler;
-	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, false);
+	const perm = new PermissionManager({ onSessionUpdate: (u) => handler.emitSessionUpdate(u) }, () => false);
 	handler = new AcpHandler(
 		perm,
 		{} as Terminals,
@@ -130,14 +130,14 @@ type Internals = {
 
 function plugin() {
 	return {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 }
 
 function running(sessionId: string, config: AgentConfig) {
 	const client = new AcpClient(plugin());
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	c.connection = { agent: { request: vi.fn(() => Promise.resolve({})), notify: vi.fn(() => Promise.resolve()) } };
 	c.agentProcess = { pid: 5000, kill: vi.fn(), stdin: { end: vi.fn() } } as unknown as ChildProcess;

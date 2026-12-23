@@ -17,8 +17,11 @@ import {
 import type AgentClientPlugin from "../plugin";
 import {
 	isKiroCliCommand,
+	prepareKiroV3Launch,
 	readKiroEngineSetting,
 } from "../acp/kiro-v3";
+import { deriveKiroArgNotices, type KiroArgNotice } from "../resolvers/kiro-arg-notices";
+import { savedConfigPicks } from "../services/session-state";
 import {
 	t,
 	SUPPORTED_LOCALES,
@@ -74,6 +77,7 @@ import {
 	agentOptionsFromSettings,
 	collectAgentIdsExcept,
 	resolveUniqueAgentId,
+	resolveAgentKiroEngine,
 	resolveAgentSessionTools,
 	statedToolsSendHelperBlock,
 } from "../services/session-helpers";
@@ -96,6 +100,25 @@ type AgentRow = {
 	searchable?: boolean;
 	render: (setting: Setting) => void;
 };
+
+/** I531: one Arguments notice line, in the user's language. */
+function kiroArgNoticeText(notice: KiroArgNotice): string {
+	switch (notice.kind) {
+		case "model":
+			return t(
+				notice.engine === "v3"
+					? "settings.kiroArgNotice.modelV3"
+					: "settings.kiroArgNotice.modelV2",
+				{ value: notice.value, pick: notice.pick },
+			);
+		case "agent":
+			return t("settings.kiroArgNotice.agent", { value: notice.value, pick: notice.pick });
+		case "effort":
+			return t("settings.kiroArgNotice.effort", { value: notice.value, pick: notice.pick });
+		case "trust":
+			return t("settings.kiroArgNotice.trust", { flag: notice.flag });
+	}
+}
 
 export class AgentClientSettingTab extends PluginSettingTab {
 	plugin: AgentClientPlugin;
@@ -955,11 +978,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 			heading: t("settings.heading.permissions"),
 			items: [
 				{
-					name: t("settings.autoAllowPermissions.name"),
-					desc: t("settings.autoAllowPermissions.desc"),
-					control: { type: "toggle", key: "autoAllowPermissions" },
-				},
-				{
 					name: t("settings.helperTabLimit.name"),
 					desc: t("settings.helperTabLimit.desc"),
 					render: (setting) => this.configureHelperLimit(setting),
@@ -1209,9 +1227,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 		switch (key) {
 			case "quickPromptsFolder":
 				void this.plugin.quickPromptLibrary.rescan();
-				break;
-			case "autoAllowPermissions":
-				this.plugin.updateAllAutoAllow(Boolean(value));
 				break;
 			case "language":
 				new Notice(languageReloadNotice(String(value)));
@@ -1737,21 +1752,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl).setName(t("settings.heading.permissions")).setHeading();
 
-		new Setting(containerEl)
-			.setName(t("settings.autoAllowPermissions.name"))
-			.setDesc(t("settings.autoAllowPermissions.desc"))
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.autoAllowPermissions)
-					.onChange(async (value) => {
-						await this.plugin.settingsService.updateSettings({
-							autoAllowPermissions: value,
-						});
-						// Propagate to all live AcpClient instances
-						this.plugin.updateAllAutoAllow(value);
-					}),
-			);
-
 		this.configureHelperLimit(
 			new Setting(containerEl)
 				.setName(t("settings.helperTabLimit.name"))
@@ -2216,6 +2216,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					});
 				},
 			},
+			this.permissionPromptsRow("gemini"),
 			{
 				name: t("settings.environmentVariables.name"),
 				desc: t("settings.environmentVariables.desc"),
@@ -2306,6 +2307,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 										engine: readKiroEngineSetting({ engine: value }),
 									},
 								});
+								this.refreshBuiltInKiroArgNotice();
 							}),
 					);
 				},
@@ -2325,11 +2327,19 @@ export class AgentClientSettingTab extends PluginSettingTab {
 										args: this.parseArgs(value),
 									},
 								});
+								this.refreshBuiltInKiroArgNotice();
 							});
 						text.inputEl.rows = 3;
 					});
+					// I531: created after the row's description is set; nothing
+					// may call setDesc on this row afterwards (it would replace it).
+					this.builtInKiroArgNoticeEl = setting.descEl.createDiv({
+						cls: "agent-client-setting-arg-notice",
+					});
+					this.refreshBuiltInKiroArgNotice();
 				},
 			},
+			this.autoAllowRow("kiro", true),
 			{
 				name: t("settings.environmentVariables.name2"),
 				desc: t("settings.authentication.desc"),
@@ -2362,6 +2372,86 @@ export class AgentClientSettingTab extends PluginSettingTab {
 				},
 			),
 		];
+	}
+
+	/** I531: the built-in Kiro Arguments row's notice element, when shown. */
+	private builtInKiroArgNoticeEl: HTMLElement | null = null;
+
+	private refreshBuiltInKiroArgNotice(): void {
+		const kiro = this.plugin.settings.kiro;
+		this.renderKiroArgNotice(this.builtInKiroArgNoticeEl, kiro.id, kiro.args, true);
+	}
+
+	/**
+	 * I531: rebuild one Arguments row's notice in place (never `display()`,
+	 * which would take focus from the text area).
+	 */
+	private renderKiroArgNotice(
+		el: HTMLElement | null,
+		agentId: string,
+		args: readonly string[],
+		launchesKiro: boolean,
+	): void {
+		if (!el) return;
+		el.empty();
+		const settings = this.plugin.settings;
+		const notices = deriveKiroArgNotices({
+			launch: prepareKiroV3Launch(args),
+			engine: resolveAgentKiroEngine(settings, agentId),
+			picks: savedConfigPicks(settings, agentId),
+			launchesKiro,
+		});
+		for (const notice of notices) {
+			el.createDiv({
+				cls: "agent-client-setting-arg-notice-line",
+				text: kiroArgNoticeText(notice),
+			});
+		}
+	}
+
+	/**
+	 * I536: the per-agent Auto-allow toggle, for an agent with no permission
+	 * mode of its own. Kiro's description adds what its trust flags and
+	 * Autopilot decide instead.
+	 */
+	private autoAllowRow(key: "kiro" | "opencode", kiroNote: boolean): AgentRow {
+		const desc = kiroNote
+			? `${t("settings.agentAutoAllow.desc")} ${t("settings.agentAutoAllow.kiroNote")}`
+			: t("settings.agentAutoAllow.desc");
+		return {
+			name: t("settings.agentAutoAllow.name"),
+			desc,
+			render: (setting) => {
+				setting.addToggle((toggle) =>
+					toggle
+						.setValue(this.plugin.settings[key].autoAllowPermissions === true)
+						.onChange(async (value) => {
+							await this.plugin.settingsService.updateSettings({
+								[key]: {
+									...this.plugin.settings[key],
+									autoAllowPermissions: value,
+								},
+							});
+						}),
+				);
+			},
+		};
+	}
+
+	/**
+	 * I536: agents with a permission mode of their own get no Auto-allow;
+	 * this row says where their prompts are set.
+	 */
+	private permissionPromptsRow(
+		key: "claude" | "codex" | "gemini" | "antigravity",
+	): AgentRow {
+		return {
+			name: t("settings.permissionPrompts.name"),
+			desc: t("settings.permissionPrompts.desc", {
+				agent: this.plugin.settings[key].displayName,
+			}),
+			render: () => {},
+		};
 	}
 
 	private renderOpenCodeSettings(sectionEl: HTMLElement) {
@@ -2422,6 +2512,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					});
 				},
 			},
+			this.autoAllowRow("opencode", false),
 			{
 				name: t("settings.environmentVariables.name3"),
 				desc: t("settings.setup.desc"),
@@ -2515,6 +2606,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					});
 				},
 			},
+			this.permissionPromptsRow("antigravity"),
 			{
 				name: t("settings.environmentVariables.name7"),
 				desc: t("settings.environmentVariables.desc7"),
@@ -2616,6 +2708,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					});
 				},
 			},
+			this.permissionPromptsRow("claude"),
 			{
 				name: t("settings.environmentVariables.name4"),
 				desc: t("settings.setup.desc4"),
@@ -2728,6 +2821,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					});
 				},
 			},
+			this.permissionPromptsRow("codex"),
 			{
 				name: t("settings.environmentVariables.name5"),
 				desc: t("settings.setup.desc7"),
@@ -2888,6 +2982,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						this.plugin.ensureDefaultAgentId();
 						await this.flushSettings();
 						this.refreshAgentDropdown();
+						refreshArgNotice();
 					});
 				// Enforce id uniqueness on blur (not per-keystroke, so typing
 				// isn't fought). An id colliding a built-in or another custom
@@ -2927,6 +3022,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						this.plugin.ensureDefaultAgentId();
 						await this.flushSettings();
 						this.refreshAgentDropdown();
+						refreshArgNotice();
 					})();
 				});
 
@@ -2987,6 +3083,20 @@ export class AgentClientSettingTab extends PluginSettingTab {
 
 		// Kiro CLI engine row — visible only while the command is kiro-cli.
 		let kiroEngineRow: Setting | null = null;
+		let autoAllowSetting: Setting | null = null;
+		let argNoticeEl: HTMLElement | null = null;
+		const refreshArgNotice = () => {
+			const entry = this.plugin.settings.customAgents[index];
+			if (!entry) return;
+			const launchesKiro =
+				isKiroCliCommand(entry.command) ||
+				resolveAgentKiroEngine(this.plugin.settings, entry.id) === "v3";
+			this.renderKiroArgNotice(argNoticeEl, entry.id, entry.args, launchesKiro);
+		};
+		const customAutoAllowDesc = (command: string) =>
+			isKiroCliCommand(command)
+				? `${t("settings.agentAutoAllow.desc")} ${t("settings.agentAutoAllow.kiroNote")}`
+				: t("settings.agentAutoAllow.desc");
 		new Setting(blockEl)
 			.setName(t("settings.path.name6"))
 			.setDesc(t("settings.displayName.desc2"))
@@ -3000,7 +3110,9 @@ export class AgentClientSettingTab extends PluginSettingTab {
 							"agent-client-setting-hidden",
 							!isKiroCliCommand(value),
 						);
+						autoAllowSetting?.setDesc(customAutoAllowDesc(value));
 						await this.flushSettings();
+						refreshArgNotice();
 					});
 			});
 
@@ -3019,6 +3131,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						if (engine === "default") delete entry.engine;
 						else entry.engine = engine;
 						await this.flushSettings();
+						refreshArgNotice();
 					}),
 			);
 		kiroEngineRow.settingEl.classList.toggle(
@@ -3026,7 +3139,7 @@ export class AgentClientSettingTab extends PluginSettingTab {
 			!isKiroCliCommand(agent.command),
 		);
 
-		new Setting(blockEl)
+		const argsSetting = new Setting(blockEl)
 			.setName(t("settings.arguments.name6"))
 			.setDesc(t("settings.displayName.desc3"))
 			.addTextArea((text) => {
@@ -3036,9 +3149,30 @@ export class AgentClientSettingTab extends PluginSettingTab {
 						this.plugin.settings.customAgents[index].args =
 							this.parseArgs(value);
 						await this.flushSettings();
+						refreshArgNotice();
 					});
 				text.inputEl.rows = 3;
 			});
+		// I531: created after setDesc; refreshed in place from the args,
+		// command, engine and id handlers.
+		argNoticeEl = argsSetting.descEl.createDiv({
+			cls: "agent-client-setting-arg-notice",
+		});
+		refreshArgNotice();
+
+		// I536: a custom agent has no known permission mode, so it is offered
+		// Auto-allow; the Kiro note shows while its command is kiro-cli.
+		autoAllowSetting = new Setting(blockEl)
+			.setName(t("settings.agentAutoAllow.name"))
+			.setDesc(customAutoAllowDesc(agent.command))
+			.addToggle((toggle) =>
+				toggle
+					.setValue(agent.autoAllowPermissions === true)
+					.onChange(async (value) => {
+						this.plugin.settings.customAgents[index].autoAllowPermissions = value;
+						await this.flushSettings();
+					}),
+			);
 
 		new Setting(blockEl)
 			.setName(t("settings.environmentVariables.name6"))

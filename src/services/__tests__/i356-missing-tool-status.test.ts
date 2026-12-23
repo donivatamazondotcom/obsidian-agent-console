@@ -76,8 +76,9 @@ describe("I356: an update with no status keeps the row's status", () => {
 
 	it("AcpHandler passes a missing status through as missing", async () => {
 		const plugin = {
-			settings: { autoAllowPermissions: false },
+			settings: {},
 			manifest: { version: "0.0.0-test" },
+			isAutoAllowOn: () => false,
 		} as unknown as AgentClientPlugin;
 		const client = new AcpClient(plugin);
 		(client as unknown as { currentSessionId: string }).currentSessionId = "s1";

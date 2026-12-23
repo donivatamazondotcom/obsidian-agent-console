@@ -53,15 +53,15 @@ type Internals = {
 
 function plugin() {
 	return {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 }
 
 /** A's client, running its own (fake) Kiro V3 process with session "A". */
 function parentA() {
 	const client = new AcpClient(plugin());
-	client.updateAutoAllow(false);
 	const c = client as unknown as Internals;
 	const request = vi.fn(() => Promise.resolve({ sessionId: "NEW" }));
 	c.connection = { agent: { request, notify: vi.fn(() => Promise.resolve()) } };

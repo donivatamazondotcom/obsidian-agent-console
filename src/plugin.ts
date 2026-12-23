@@ -18,6 +18,12 @@ import {
 import { ConfirmTrashChatsModal } from "./ui/ConfirmTrashChatsModal";
 import { formatSize, tabSessionIds } from "./resolvers/session-retention";
 import { mayOfferSettingsImport } from "./resolvers/settings-import-offer";
+import {
+	carriedOverAgents,
+	carryOverLegacyAutoAllow,
+	isAutoAllowOn,
+	type AutoAllowLaunch,
+} from "./resolvers/auto-allow";
 import * as semver from "semver";
 import {
 	createWhatsNewForcedStore,
@@ -215,7 +221,6 @@ export interface AgentClientPluginSettings {
 	customAgents: CustomAgentSettings[];
 	/** Default agent ID for new views (renamed from activeAgentId for multi-session) */
 	defaultAgentId: string;
-	autoAllowPermissions: boolean;
 	activeNoteAsDefaultContext: boolean;
 	/** One-shot flag: context-note migration notice has been shown */
 	migrationNoticeShown: boolean;
@@ -397,6 +402,22 @@ export interface AgentClientPluginSettings {
 	 * [[Agent Console Settings Pane Reorganization]]).
 	 */
 	hasCompletedSetup: boolean;
+}
+
+/** I536 D4: this device's one-time Auto-allow carry-over marker. */
+const AUTO_ALLOW_CARRIED_OVER_KEY = "agent-console-auto-allow-carried-over";
+
+/** "A and B", "A, B and C", "A, B, C and 2 more" for the carry-over Notice. */
+function formatAgentList(list: { names: string[]; more: number }): string {
+	const items =
+		list.more > 0
+			? [...list.names, t("notices.autoAllowCarriedOverMore", { count: String(list.more) })]
+			: list.names;
+	if (items.length <= 1) return items.join("");
+	return t("notices.autoAllowCarriedOverList", {
+		first: items.slice(0, -1).join(", "),
+		last: items[items.length - 1],
+	});
 }
 
 export default class AgentClientPlugin extends Plugin {
@@ -1128,14 +1149,24 @@ export default class AgentClientPlugin extends Plugin {
 	}
 
 	/**
+	 * I536: whether Agent Console answers this launch's permission requests
+	 * for it, from that agent's own Auto-allow setting. Read when a request
+	 * arrives, so a settings change applies to the next request of every
+	 * client of that agent. No launch (before initialize, after teardown):
+	 * off.
+	 */
+	isAutoAllowOn(config: AutoAllowLaunch | null): boolean {
+		return isAutoAllowOn(this.settings, config);
+	}
+
+	/**
 	 * Get or create an AcpClient for a specific view.
 	 * Each ChatView has its own AcpClient for independent sessions.
 	 *
 	 * `trackMcpAuth: false` creates a helper tab's client, which will run
 	 * attached to its parent tab's process ([[Agent-Spawned Sessions]] §2):
 	 * MCP auth events arrive on the parent's connection, so the MCP auth
-	 * manager doesn't track it. It is still in the map, so unload and
-	 * `updateAllAutoAllow` reach it.
+	 * manager doesn't track it. It is still in the map, so unload reaches it.
 	 */
 	getOrCreateAcpClient(
 		viewId: string,
@@ -1157,16 +1188,6 @@ export default class AgentClientPlugin extends Plugin {
 			}
 		}
 		return client;
-	}
-
-	/**
-	 * Update auto-allow permission setting on all live AcpClient instances.
-	 * Called when the setting changes at runtime.
-	 */
-	updateAllAutoAllow(autoAllow: boolean): void {
-		for (const client of this._acpClients.values()) {
-			client.updateAutoAllow(autoAllow);
-		}
 	}
 
 	/**
@@ -2187,6 +2208,27 @@ export default class AgentClientPlugin extends Plugin {
 
 		this.ensureDefaultAgentId();
 
+		// I536 D4: carry the 2.5.x global Auto-allow over once per device. The
+		// marker lives in this vault's localStorage, which Sync never copies,
+		// so a 2.5.x device writing the legacy key back can't re-run it here.
+		const carry = carryOverLegacyAutoAllow(
+			raw,
+			this.settings,
+			this.app.loadLocalStorage(AUTO_ALLOW_CARRIED_OVER_KEY) === true,
+		);
+		this.settings = carry.settings;
+		if (carry.markNow) {
+			this.app.saveLocalStorage(AUTO_ALLOW_CARRIED_OVER_KEY, true);
+		}
+		if (carry.changed) {
+			new Notice(
+				t("notices.autoAllowCarriedOver", {
+					agents: formatAgentList(carriedOverAgents(this.settings)),
+				}),
+				10000,
+			);
+		}
+
 		// One-shot context-note migration notice (Decision #20). Recomputed
 		// here (pure, deterministic on raw) because the notice is a load-time
 		// side effect that must NOT fire from the import adapter path.
@@ -2203,13 +2245,17 @@ export default class AgentClientPlugin extends Plugin {
 		// D1: persist the one-time Kiro engine reset so it never runs again.
 		const kiroEngineMigrated = raw.kiroEngineDefaultMigrated !== true;
 
-		if (migratedSecrets || kiroEngineMigrated) {
+		if (migratedSecrets || kiroEngineMigrated || carry.changed) {
 			await this.saveSettings();
 		}
 	}
 
 	async saveSettings() {
-		await this.saveData(this.settings);
+		// I536 D4: the legacy global key is written as false, so a 2.5.x device
+		// that reads this file stops auto-allowing and a later upgrade there
+		// finds nothing to carry over. 2.6.0 never reads it except in the
+		// one-time carry-over.
+		await this.saveData({ ...this.settings, autoAllowPermissions: false });
 	}
 
 	async saveSettingsAndNotify(nextSettings: AgentClientPluginSettings) {

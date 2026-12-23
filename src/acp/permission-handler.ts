@@ -3,6 +3,7 @@ import type { PermissionOption, PermissionScopeChoice } from "../types/chat";
 import type { SessionUpdate } from "../types/session";
 import { AcpTypeConverter } from "./type-converter";
 import { kiroConsentForChoice, kiroScopeOffer, readSpawnTask } from "./kiro-v3";
+import { isAgentOwnedAsk } from "./kiro-session-parsers";
 import { getLogger, Logger } from "../utils/logger";
 
 /**
@@ -82,6 +83,21 @@ export interface MovedPermission {
 }
 
 /**
+ * The option Auto-allow answers with (I537): the first one-time allow, or
+ * null when the agent offers none, in which case the user is asked. Auto-
+ * allow never grants a standing permission and never answers no. Names are
+ * never read (the ACP schema requires `kind`). Pure and total.
+ *
+ * Lives in `acp/` because both callers do, and `acp/` may not import
+ * `resolvers/`.
+ */
+export function deriveAutoAllowOption(
+	options: readonly { optionId: string; kind: string }[],
+): string | null {
+	return options.find((option) => option.kind === "allow_once")?.optionId ?? null;
+}
+
+/**
  * Manages permission request lifecycle for ACP agent operations.
  *
  * Handles:
@@ -97,7 +113,11 @@ export interface MovedPermission {
 export class PermissionManager {
 	private logger: Logger;
 	private callbacks: PermissionManagerCallbacks;
-	private autoAllow: boolean;
+	/**
+	 * I536: whether Auto-allow is on for this client's agent, read when a
+	 * request arrives, so a settings change applies to the next request.
+	 */
+	private autoAllow: () => boolean;
 
 	/** Map of pending permission requests awaiting user response */
 	private pendingRequests = new Map<string, PendingPermission>();
@@ -113,22 +133,14 @@ export class PermissionManager {
 	/** b3: listeners told which sessions' pending sets changed. */
 	private pendingListeners = new Set<(sessionId: string) => void>();
 
-	constructor(callbacks: PermissionManagerCallbacks, autoAllow: boolean) {
+	constructor(callbacks: PermissionManagerCallbacks, autoAllow: () => boolean) {
 		this.logger = getLogger();
 		this.callbacks = callbacks;
 		this.autoAllow = autoAllow;
 	}
 
-	/**
-	 * Update the auto-allow setting.
-	 * Called by AcpClient during initialize() when settings are read.
-	 */
-	setAutoAllow(autoAllow: boolean): void {
-		this.autoAllow = autoAllow;
-	}
-
 	getAutoAllow(): boolean {
-		return this.autoAllow;
+		return this.autoAllow();
 	}
 
 	/**
@@ -157,28 +169,29 @@ export class PermissionManager {
 			params,
 		);
 
-		// If auto-allow is enabled, automatically approve the first allow option
-		if (this.autoAllow) {
-			const allowOption =
-				params.options.find(
-					(option) =>
-						option.kind === "allow_once" ||
-						option.kind === "allow_always" ||
-						(!option.kind &&
-							option.name.toLowerCase().includes("allow")),
-				) || params.options[0]; // fallback to first option
-
+		// I537: a row with no options has no buttons and would hang the
+		// agent's turn until Stop, so answer it at once.
+		if (params.options.length === 0) {
 			this.logger.log(
-				"[PermissionManager] Auto-allowing permission request:",
-				allowOption,
+				"[PermissionManager] Permission request had no options; answered cancelled",
 			);
+			return { outcome: { outcome: "cancelled" } };
+		}
 
-			return Promise.resolve({
-				outcome: {
-					outcome: "selected",
-					optionId: allowOption.optionId,
-				},
-			});
+		// I536 D4: an ask the agent's own control owns (Kiro V3's end-of-turn
+		// review, Autopilot) is always shown.
+		if (!isAgentOwnedAsk(params) && this.autoAllow()) {
+			const optionId = deriveAutoAllowOption(params.options);
+			if (optionId !== null) {
+				this.logger.log(
+					"[PermissionManager] Auto-allowing permission request:",
+					params.options.find((o) => o.optionId === optionId),
+				);
+				return { outcome: { outcome: "selected", optionId } };
+			}
+			this.logger.log(
+				"[PermissionManager] Auto-allow found no one-time allow; asking",
+			);
 		}
 
 		return new Promise((resolve) => {

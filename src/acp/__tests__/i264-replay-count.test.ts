@@ -17,8 +17,9 @@ type Handler = { sessionUpdate: (p: unknown) => Promise<void> };
 
 function makeClient(updatesDuringLoad: { sessionId: string; update: unknown }[]) {
 	const plugin = {
-		settings: { autoAllowPermissions: false },
+		settings: {},
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const handler = (client as unknown as { handler: Handler }).handler;

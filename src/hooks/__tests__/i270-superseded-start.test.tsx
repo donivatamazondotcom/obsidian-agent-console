@@ -48,8 +48,9 @@ function makeSettings() {
 
 function makeClient(reject: Error) {
 	const plugin = {
-		settings: { autoAllowPermissions: false, windowsWslMode: false },
+		settings: { windowsWslMode: false },
 		manifest: { version: "0.0.0-test" },
+		isAutoAllowOn: () => false,
 	} as unknown as AgentClientPlugin;
 	const client = new AcpClient(plugin);
 	const internals = client as unknown as {
@@ -76,8 +77,9 @@ describe("I270 — a superseded start leaves the tab alone", () => {
 
 	it("I388 T4: a start on a closed tab's (retired) client is silent too", async () => {
 		const plugin = {
-			settings: { autoAllowPermissions: false, windowsWslMode: false },
+			settings: { windowsWslMode: false },
 			manifest: { version: "0.0.0-test" },
+			isAutoAllowOn: () => false,
 		} as unknown as AgentClientPlugin;
 		// Real AcpClient, real initialize: retired before the start, so its
 		// own guard rejects (no doInitialize stub).
