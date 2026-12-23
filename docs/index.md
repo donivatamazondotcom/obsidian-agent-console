@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "Agent Console"
   text: "The AI agent plugin built for Obsidian power users."
-  tagline: "Hand a Kiro CLI, Claude Code, or Codex chat a big job, and it can split the work across helpers that run at the same time. Watch, stop, or open each one from the chat. Any ACP agent works on your notes, without retyping prompts or pasting context."
+  tagline: "Hand a Kiro CLI, Claude Code, or Codex chat a big job, and it can split the work across helpers that run at the same time. Watch or open each one from the chat, and stop it where the agent allows. Any ACP agent works on your notes, without retyping prompts or pasting context."
   image:
     src: /images/multi-session-animated.gif
     alt: Agent Console switching between three chats on its vertical tab rail – a Japan trip plan, a release check, and a newsletter draft – with saved-prompt chips above the composer
