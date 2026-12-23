@@ -166,12 +166,18 @@ function onFocusOut(e: FocusEvent) {
 	if (!pinned.value && openKey.value === li.dataset.key) close();
 }
 
-function onKeydown(e: KeyboardEvent, key: string) {
-	if (e.key !== "Escape" || openKey.value !== key) return;
+/** Esc closes the open card wherever focus is (a hover card, or a pinned row after focus moved). */
+function onDocumentKeydown(e: KeyboardEvent) {
+	if (e.key !== "Escape" || openKey.value === null) return;
+	const key = openKey.value;
+	const li = root.value?.querySelector(`[data-key="${key}"]`);
+	const focusInside = !!li && li.contains(document.activeElement);
 	e.preventDefault();
-	noFocusOpenKey = key;
 	close();
-	rowEl(key)?.focus({ preventScroll: true });
+	if (focusInside) {
+		noFocusOpenKey = key;
+		rowEl(key)?.focus({ preventScroll: true });
+	}
 }
 
 function onDocumentClick(e: MouseEvent) {
@@ -196,6 +202,7 @@ onMounted(() => {
 	inlineMql.addEventListener("change", onInlineChange);
 	fourColMql.addEventListener("change", close);
 	document.addEventListener("click", onDocumentClick);
+	document.addEventListener("keydown", onDocumentKeydown);
 	mounted.value = true;
 });
 
@@ -204,6 +211,7 @@ onBeforeUnmount(() => {
 	inlineMql?.removeEventListener("change", onInlineChange);
 	fourColMql?.removeEventListener("change", close);
 	document.removeEventListener("click", onDocumentClick);
+	document.removeEventListener("keydown", onDocumentKeydown);
 });
 </script>
 
@@ -224,7 +232,6 @@ onBeforeUnmount(() => {
 							@pointerleave="onPointerLeave($event)"
 							@focusin="onFocusIn($event, keyOf(g, i))"
 							@focusout="onFocusOut($event)"
-							@keydown="onKeydown($event, keyOf(g, i))"
 						>
 							<button
 								type="button"
@@ -408,7 +415,7 @@ onBeforeUnmount(() => {
 }
 .hfl-det.is-open.is-up {
 	top: auto;
-	bottom: -6px;
+	bottom: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

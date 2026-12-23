@@ -164,6 +164,11 @@ html.js .HomeFeatureList .hfl-det:not(.is-open) {
   display: none;
 }
 
+/* Without JavaScript the rows don't toggle, so don't show a toggle chevron. */
+html:not(.js) .HomeFeatureList .hfl-chev {
+  visibility: hidden;
+}
+
 /* Inline code */
 :not(pre) > code {
   background-color: var(--vp-c-bg-soft);

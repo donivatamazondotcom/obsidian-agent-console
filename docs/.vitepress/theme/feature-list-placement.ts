@@ -49,7 +49,7 @@ export function opensUpward(
 	const downBottom = rowTop - 6 + cardHeight;
 	if (downBottom <= viewportHeight) return false;
 	// Only flip when the upward position fits better.
-	return rowBottom + 6 - cardHeight >= 0;
+	return rowBottom - cardHeight >= 0;
 }
 
 export interface Point {

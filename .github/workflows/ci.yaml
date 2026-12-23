@@ -88,6 +88,14 @@ jobs:
       - name: Screenshot consistency
         run: npm run docs:screenshots:check
 
+      # VitePress's dead-link check ignores frontmatter links and anchors, so
+      # the homepage key cards and "More features" list are checked on the
+      # built page. ubuntu-latest ships Google Chrome at this path.
+      - name: Docs homepage links
+        run: npm run docs:build && npm run docs:check-home
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
       # Gate B-v1 (perf) — phase 1: warn-only / observe.
       # Surfaces benchmark numbers so we can learn the noise floor (spec QG4).
       # Does NOT diff against the committed perf-baseline.json: that baseline is
