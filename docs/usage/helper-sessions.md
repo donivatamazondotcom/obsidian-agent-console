@@ -23,6 +23,10 @@ Helpers work in the same folder as the chat that started them and can edit the s
 
 Helpers can also edit the same files at the same time, and nothing keeps their edits apart. Two helpers writing one file can overwrite each other's changes, so give parallel helpers separate files, or tasks that only read.
 
+<p align="center">
+  <img src="/images/helper-open.webp" alt="Agent Console tool call row for a started helper session, collapsed, with an Open helper button" class="inline-shot" width="560" />
+</p>
+
 ## Helpers or separate tabs
 
 **Run several tasks at once on one Kiro process, not one per tab.** Ask one chat to summarize three notes, and it can start three helpers. They run inside that chat's Kiro process and share its MCP servers. Three tabs you're working in would each start their own Kiro process and their own copy of every MCP server.
@@ -54,6 +58,10 @@ While a chat has helpers, a **Helpers** list sits above the message box. Its hea
 - **Review**, when one of its requests is waiting for you.
 
 Hover a row to see the helper's latest activity.
+
+<p align="center">
+  <img src="/images/helper-tray.webp" alt="Agent Console Helpers list: one helper working and one needing approval, each with its state, time, Stop and Review" class="inline-shot" width="560" />
+</p>
 
 While any of its helpers work, the chat's own status icon shows a dot in a slowly turning dashed circle, **Ready – helpers working**, instead of the plain ready dot. You can still send the chat a message. It keeps showing when one helper reports back while others still work, even if that reply arrives while you're on another tab. When the last helper finishes, the icon shows the tick if the chat replied while you were away, or goes back to ready if you've seen it.
 
@@ -101,7 +109,15 @@ A helper can send its results back to the chat that started it, and Kiro may sta
 
 When the agent names a helper by its session ID in a reply, the chat shows the helper's name instead, as a link to its tab. Hover the name to see the ID.
 
+<p align="center">
+  <img src="/images/helper-results-folded.webp" alt="Agent Console chat with two Message from rows, one short, one opened to a muted report, and a reply naming the helpers" class="inline-shot" width="560" />
+</p>
+
 A helper's answer only reaches the chat when the helper sends it. If a helper ends a turn the chat started without sending anything back, for example because it wrote its answer only in its own transcript, the chat says so: "‹helper› ended its turn without messaging you." (or that it stopped, or hit a limit). Use **Open helper** on that row to read what it did. Turns you start in the helper's own tab don't add this row. On your next message, Agent Console also tells the agent which helpers ended without messaging it, once, so it doesn't keep waiting for them. Turns Kiro starts on its own, such as one started by another helper's result, don't carry this.
+
+<p align="center">
+  <img src="/images/helper-no-reply.webp" alt="Agent Console chat row saying a helper ended its turn without messaging you, with an Open helper button" class="inline-shot" width="560" />
+</p>
 
 Set **Session messaging** to **On** in the composer to let a chat message sessions it didn't start, and to let other sessions message it. Both sessions need it on, except when a helper messages the chat that started it. It reaches sessions in the same Kiro process, which today means a chat and its helpers. It also reaches sessions that aren't running, such as a closed chat or one [asleep to save memory](./tabbed-sessions.md#sleeping-tabs). It can't reach another chat that's awake. A session that wasn't running wakes and runs a turn in the sender's Kiro process, and that turn uses credits. A chat that was asleep joins the sender's process and shows the turn in its own tab. A closed chat shows the turn when you reopen it while the chat that messaged it is still running: it joins that chat's Kiro process, as an asleep chat does. After that process ends (you close the sender's tab or restart its agent, it goes to sleep, or you reload the plugin or restart Obsidian), a reopened chat doesn't show the turn, though its agent remembers it. The sender's tab shows a **Session ‹name› is working in this tab's Kiro process** row, with a Stop button while that turn runs and no chat shows it; click the name to open that chat. When the turn ends, the row says how: **Session ‹name› stopped.**, **…finished its turn.**, **…ended its turn.**, **…stopped with an error.**, or **…stopped when this tab's Kiro process ended.** A row in a chat you reopen later, whose end the plugin didn't see, says the session **was working**. A session name in a **Message from** row or in a reply opens that chat the same way.
 
