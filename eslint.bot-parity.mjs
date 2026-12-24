@@ -67,6 +67,9 @@
  *     bot's ruleset is not the plugin's recommended set: calibrate parity
  *     against dashboard scans (I383).
  *
+ * `*.bench.ts` is IN scope: the 12/23 scan of ffc404bd reported findings in
+ * two benchmark files the old `**\/*.bench.ts` ignore hid.
+ *
  * Scope note: `**\/__tests__/**` and `*.test.*` stay ignored because the bot
  * demonstrably does not lint them — established across four v1.1.x submissions
  * (see learned/skill-rules/agent-console.md § Community Plugins lint gate).
@@ -96,10 +99,15 @@ export default defineConfig([
 			"**/__tests__/**",
 			"**/*.test.ts",
 			"**/*.test.tsx",
-			"**/*.bench.ts",
 		],
 	},
 	...obsidianmd.configs.recommended,
+	{
+		// D. The bot doesn't report unused disable directives: the 12/23 scan of
+		// ffc404bd flagged session-update.bench.ts:28 for a missing description
+		// only, though prefer-const (the directive's rule) is off here too.
+		linterOptions: { reportUnusedDisableDirectives: "off" },
+	},
 	{
 		// Type-aware rules in the recommended set need a project. The root
 		// tsconfig already includes both src/**/*.ts(x) and tools/**/*.ts, so
@@ -107,7 +115,10 @@ export default defineConfig([
 		files: ["**/*.ts", "**/*.tsx"],
 		languageOptions: {
 			parser: tsparser,
-			parserOptions: { project: "./tsconfig.json" },
+			// E. tsconfig.bot-parity.json adds strictBindCallApply: the 12/23 scan
+		// flagged an assertion on `fn.apply(...)` (acp-client.ts) that is
+		// unnecessary only when apply() is typed.
+		parserOptions: { project: "./tsconfig.bot-parity.json" },
 		},
 		// Calibration (B) — see the header.
 		rules: {

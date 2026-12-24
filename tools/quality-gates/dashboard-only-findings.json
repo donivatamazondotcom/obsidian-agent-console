@@ -1,0 +1,43 @@
+{
+	"about": "Store preview scan findings (release Step 3.7) that the local bot-parity gate cannot reproduce: CSS lints, and eslint findings outside its reach. Reconciled by hand against each dashboard scan. Entries that the local gate can reproduce belong in bot-findings-exceptions.json instead.",
+	"findings": [
+		{
+			"source": "css",
+			"rule": "multicolumn: partially supported",
+			"file": "styles.css",
+			"selector": ".agent-client-first-run-links",
+			"property": "column-gap",
+			"count": 1,
+			"reason": "false-positive-unreported",
+			"note": "column-gap on a flex container. Obsidian runs on Electron's Chromium, which fully supports column-gap for flexbox; the warning comes from the multi-column part of the compatibility data."
+		},
+		{
+			"source": "css",
+			"rule": "text-decoration: partially supported",
+			"file": "styles.css",
+			"selector": "helper-tab and helper-result links (dotted and solid underline styles)",
+			"property": "text-decoration-style",
+			"count": 4,
+			"reason": "false-positive-unreported",
+			"note": "text-decoration-style: dotted | solid. Fully supported in Chromium, so in every Obsidian desktop build."
+		},
+		{
+			"source": "css",
+			"rule": "avoid !important",
+			"file": "styles.css",
+			"selector": ".modal-container.agent-client-tab-list-anchored .modal-bg",
+			"property": "opacity",
+			"count": 1,
+			"reason": "deferred",
+			"note": "Modal.open() sets the backdrop's opacity as an inline style, and only !important beats an inline style. Tracked to replace with an opacity set from code after open()."
+		},
+		{
+			"source": "eslint",
+			"rule": "obsidianmd/prefer-create-el",
+			"file": "src/__test_stubs__/obsidian.ts",
+			"count": 2,
+			"reason": "deferred",
+			"note": "The jsdom stand-ins for Obsidian's SuggestModal and its match highlighter. They run only under vitest and are never shipped in main.js."
+		}
+	]
+}
