@@ -426,3 +426,47 @@ describe("helper mark on a row ([[Agent-Spawned Sessions]] §2 Marking)", () => 
 		expect(mark?.previousElementSibling?.className).toContain("agent-client-tab-state-icon");
 	});
 });
+
+describe("DOM order of the top row and of a row", () => {
+	const classes = (el: Element) => Array.from(el.children).map((c) => c.className);
+
+	it("the top row is: search icon, search box, hidden label, sort button, close button", () => {
+		const h = harness([tab("a")]);
+		const row = h.modal.inputEl.parentElement!;
+		const order = classes(row);
+		expect(order[0]).toBe("agent-client-tab-list-search-icon");
+		expect(order.indexOf("prompt-input")).toBeGreaterThan(0);
+		expect(order.slice(-3)).toEqual([
+			"agent-client-visually-hidden",
+			"clickable-icon agent-client-tab-list-sort",
+			"clickable-icon agent-client-tab-list-close",
+		]);
+		const buttons = Array.from(row.querySelectorAll("button"));
+		expect(buttons.map((b) => b.getAttribute("type"))).toEqual(["button", "button"]);
+	});
+
+	it("a helper row is: state icon, helper mark, title, side, close; the active row's title is bold", () => {
+		const helper: TabInfo = { ...tab("h", "Lint"), spawnedBy: { tabId: "a", sessionId: "sa", label: "Chat a" } };
+		const h = harness([tab("a"), helper], { active: "a" });
+		const m = h.modal as unknown as { resultContainerEl: HTMLElement };
+		const rows = m.resultContainerEl.querySelectorAll<HTMLElement>(".agent-client-tab-list-row");
+		const helperRow = classes(rows[1]);
+		expect(helperRow[0]).toContain("agent-client-tab-state-icon");
+		expect(helperRow.slice(1)).toEqual([
+			"agent-client-helper-mark",
+			"agent-client-tab-list-row-title",
+			"agent-client-tab-list-row-side",
+			"clickable-icon agent-client-tab-list-row-close",
+		]);
+		const close = rows[1].querySelector("button")!;
+		expect(close.getAttribute("type")).toBe("button");
+		expect(close.tabIndex).toBe(-1);
+		expect(rows[0].querySelector(".agent-client-tab-list-row-title")?.tagName).toBe("STRONG");
+		expect(rows[1].querySelector(".agent-client-tab-list-row-title")?.tagName).toBe("SPAN");
+		expect(classes(rows[0]).slice(1)).toEqual([
+			"agent-client-tab-list-row-title",
+			"agent-client-tab-list-row-side",
+			"clickable-icon agent-client-tab-list-row-close",
+		]);
+	});
+});

@@ -25,7 +25,7 @@ const terminals = () =>
 	({ createTerminal: () => "t", killAllTerminals: () => {}, hasLiveTerminals: () => false }) as unknown as Terminals;
 
 function handler(current: string, v3: boolean): AcpHandler {
-	// eslint-disable-next-line prefer-const
+	// eslint-disable-next-line prefer-const -- perm's callback reads h, so h is declared before the handler that needs perm exists
 	let h: AcpHandler;
 	const perm = new PermissionManager({ onSessionUpdate: (u) => h.emitSessionUpdate(u) }, () => false);
 	h = new AcpHandler(perm, terminals(), () => "/w", () => current, logger, () => "posix", () => v3, () => v3, () => terminals());

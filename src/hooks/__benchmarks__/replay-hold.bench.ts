@@ -50,7 +50,7 @@ function mount() {
 
 const live: SessionUpdate[] = Array.from(
 	{ length: 1000 },
-	(_, i) => ({ type: "agent_message_chunk", sessionId: "S", text: `x${i}` }) as SessionUpdate,
+	(_, i) => ({ type: "agent_message_chunk", sessionId: "S", text: `x${i}` }),
 );
 
 /** The reported helper's replay shape, in a plausible order. */

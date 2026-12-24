@@ -3504,7 +3504,10 @@ export function gateClientCallbacks(
 			if (typeof value !== "function") return value;
 			const fn = value as (...args: unknown[]) => unknown;
 			return (...args: unknown[]) => {
-				if (isLive()) return fn.apply(target, args) as unknown;
+				if (isLive()) {
+					const result: unknown = fn.apply(target, args);
+					return result;
+				}
 				switch (prop) {
 					case "requestPermission":
 						return Promise.resolve({ outcome: { outcome: "cancelled" } });
