@@ -463,5 +463,10 @@ describe("DOM order of the top row and of a row", () => {
 		expect(close.tabIndex).toBe(-1);
 		expect(rows[0].querySelector(".agent-client-tab-list-row-title")?.tagName).toBe("STRONG");
 		expect(rows[1].querySelector(".agent-client-tab-list-row-title")?.tagName).toBe("SPAN");
+		expect(classes(rows[0]).slice(1)).toEqual([
+			"agent-client-tab-list-row-title",
+			"agent-client-tab-list-row-side",
+			"clickable-icon agent-client-tab-list-row-close",
+		]);
 	});
 });
