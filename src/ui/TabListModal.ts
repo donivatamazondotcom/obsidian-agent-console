@@ -308,44 +308,45 @@ export class TabListModal extends SuggestModal<RankedTabSearchResult> {
 		const row = this.inputEl.parentElement;
 		if (!row) return;
 		row.classList.add("agent-client-tab-list-top");
-		const icon = row.ownerDocument.createElement("span");
-		icon.className = "agent-client-tab-list-search-icon";
-		icon.setAttribute("aria-hidden", "true");
+		const icon = row.createSpan({
+			cls: "agent-client-tab-list-search-icon",
+			attr: { "aria-hidden": "true" },
+		});
 		setIcon(icon, "search");
 		row.prepend(icon);
 
 		// Name the search box without aria-label, which Obsidian shows as a
 		// hover tooltip; the placeholder alone is not a label.
 		const labelId = `agent-client-tab-list-label-${++labelSeq}`;
-		const label = row.ownerDocument.createElement("span");
-		label.id = labelId;
-		label.className = "agent-client-visually-hidden";
-		label.textContent = t("chat.tabList.searchPlaceholder");
-		row.appendChild(label);
+		row.createSpan({
+			cls: "agent-client-visually-hidden",
+			text: t("chat.tabList.searchPlaceholder"),
+			attr: { id: labelId },
+		});
 		this.inputEl.setAttribute("aria-labelledby", labelId);
 
-		const sortBtn = row.ownerDocument.createElement("button");
-		sortBtn.type = "button";
-		sortBtn.className = "clickable-icon agent-client-tab-list-sort";
+		const sortBtn = row.createEl("button", {
+			cls: "clickable-icon agent-client-tab-list-sort",
+			attr: { type: "button" },
+		});
 		setIcon(sortBtn, "arrow-up-narrow-wide");
 		sortBtn.addEventListener("click", (e) => {
 			e.preventDefault();
 			this.openSortMenu();
 		});
-		row.appendChild(sortBtn);
 		this.sortBtn = sortBtn;
 		this.updateSortTooltip();
 
-		const closeBtn = row.ownerDocument.createElement("button");
-		closeBtn.type = "button";
-		closeBtn.className = "clickable-icon agent-client-tab-list-close";
+		const closeBtn = row.createEl("button", {
+			cls: "clickable-icon agent-client-tab-list-close",
+			attr: { type: "button" },
+		});
 		setIcon(closeBtn, "x");
 		setTooltip(closeBtn, t("chat.tabList.close"));
 		closeBtn.addEventListener("click", (e) => {
 			e.preventDefault();
 			this.close();
 		});
-		row.appendChild(closeBtn);
 		this.closeBtn = closeBtn;
 	}
 
@@ -540,33 +541,33 @@ export class TabListModal extends SuggestModal<RankedTabSearchResult> {
 
 	renderSuggestion(result: RankedTabSearchResult, el: HTMLElement): void {
 		const { candidate } = result;
-		const doc = el.ownerDocument;
 		el.classList.add("agent-client-tab-list-row");
 		el.dataset.tabId = candidate.tabId;
 
-		const icon = doc.createElement("span");
-		icon.className = stateIconClass(candidate.state);
-		icon.setAttribute("aria-hidden", "true");
+		const icon = el.createSpan({
+			cls: stateIconClass(candidate.state),
+			attr: { "aria-hidden": "true" },
+		});
 		setIcon(icon, stateIcon(candidate.state));
-		el.appendChild(icon);
 
 		// [[Agent-Spawned Sessions]] §2 Marking: a helper tab's mark.
 		if (candidate.helperParentLabel !== null) {
-			const mark = doc.createElement("span");
-			mark.className = "agent-client-helper-mark";
-			mark.setAttribute("role", "img");
-			mark.setAttribute("aria-label", helperMarkLabel(candidate.helperParentLabel));
+			const mark = el.createSpan({
+				cls: "agent-client-helper-mark",
+				attr: {
+					role: "img",
+					"aria-label": helperMarkLabel(candidate.helperParentLabel),
+				},
+			});
 			setIcon(mark, HELPER_MARK_ICON);
-			el.appendChild(mark);
 		}
 
-		const title = doc.createElement(candidate.isActive ? "strong" : "span");
-		title.className = "agent-client-tab-list-row-title";
+		const title = el.createEl(candidate.isActive ? "strong" : "span", {
+			cls: "agent-client-tab-list-row-title",
+		});
 		renderMatches(title, candidate.label, result.hits.label?.matches ?? null);
-		el.appendChild(title);
 
-		const side = doc.createElement("span");
-		side.className = "agent-client-tab-list-row-side";
+		const side = el.createSpan({ cls: "agent-client-tab-list-row-side" });
 		const field = rowSideField(result);
 		const value = field ? candidate.fields[field] : undefined;
 		const hit = field ? result.hits[field] : undefined;
@@ -582,12 +583,11 @@ export class TabListModal extends SuggestModal<RankedTabSearchResult> {
 				),
 			);
 		}
-		el.appendChild(side);
 
-		const x = doc.createElement("button");
-		x.type = "button";
-		x.tabIndex = -1;
-		x.className = "clickable-icon agent-client-tab-list-row-close";
+		const x = el.createEl("button", {
+			cls: "clickable-icon agent-client-tab-list-row-close",
+			attr: { type: "button", tabindex: "-1" },
+		});
 		setIcon(x, "x");
 		setTooltip(x, t("chat.tabList.closeTab"));
 		x.addEventListener("mousedown", (e) => {
@@ -602,7 +602,6 @@ export class TabListModal extends SuggestModal<RankedTabSearchResult> {
 			);
 			this.closeFromPanel(candidate.tabId, Math.max(rowIndex, 0));
 		});
-		el.appendChild(x);
 	}
 
 	/**
