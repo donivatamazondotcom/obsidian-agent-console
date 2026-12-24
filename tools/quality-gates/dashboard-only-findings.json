@@ -15,7 +15,7 @@
 			"source": "css",
 			"rule": "text-decoration: partially supported",
 			"file": "styles.css",
-			"selector": "helper-tab and helper-result links (dotted and solid underline styles)",
+			"selector": "button.agent-client-helper-banner-parent, button.agent-client-notify-row-sender-link, a.agent-client-session-ref (and their :hover)",
 			"property": "text-decoration-style",
 			"count": 4,
 			"reason": "false-positive-unreported",
@@ -29,7 +29,7 @@
 			"property": "opacity",
 			"count": 1,
 			"reason": "deferred",
-			"note": "Modal.open() sets the backdrop's opacity as an inline style, and only !important beats an inline style. Tracked to replace with an opacity set from code after open()."
+			"note": "Modal.open() sets the backdrop's opacity as an inline style, and only !important beats an inline style. I542 replaces it with an opacity set from code after open()."
 		},
 		{
 			"source": "eslint",
@@ -37,7 +37,7 @@
 			"file": "src/__test_stubs__/obsidian.ts",
 			"count": 2,
 			"reason": "deferred",
-			"note": "The jsdom stand-ins for Obsidian's SuggestModal and its match highlighter. They run only under vitest and are never shipped in main.js."
+			"note": "doc.createElement in the jsdom stand-ins for Obsidian's SuggestModal and its match highlighter (lines 153, 297). The local gate misses doc-variable calls (I543). They run only under vitest and are never shipped in main.js; convert with the I543 calibration."
 		}
 	]
 }

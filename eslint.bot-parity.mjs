@@ -116,9 +116,9 @@ export default defineConfig([
 		languageOptions: {
 			parser: tsparser,
 			// E. tsconfig.bot-parity.json adds strictBindCallApply: the 12/23 scan
-		// flagged an assertion on `fn.apply(...)` (acp-client.ts) that is
-		// unnecessary only when apply() is typed.
-		parserOptions: { project: "./tsconfig.bot-parity.json" },
+			// flagged an assertion on `fn.apply(...)` (acp-client.ts) that is
+			// unnecessary only when apply() is typed.
+			parserOptions: { project: "./tsconfig.bot-parity.json" },
 		},
 		// Calibration (B) — see the header.
 		rules: {
