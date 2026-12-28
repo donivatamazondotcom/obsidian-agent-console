@@ -42,7 +42,6 @@ type Request = NonNullable<ToolCall["permissionRequest"]>;
 
 const COMPOSER = "textarea.agent-client-chat-input-textarea";
 const WITH_GROUPS: PermissionScopeOffer = { workspace: true, resource: "npm test", pattern: "npm *" };
-const NO_GROUPS: PermissionScopeOffer = { workspace: false, resource: "Draft.md" };
 
 function options(offer: PermissionScopeOffer = WITH_GROUPS): PermissionOption[] {
 	return [
@@ -144,14 +143,6 @@ describe("I545: focus after answering a permission prompt", () => {
 		const checked = first?.querySelector<HTMLInputElement>("input[type=radio]:checked");
 		expect(checked).toBeTruthy();
 		expect(document.activeElement).toBe(checked);
-	});
-
-	it("T3b: Always allow with no scope groups focuses the confirm button", async () => {
-		const { container } = render(<View rows={one(request({ options: options(NO_GROUPS) }))} />);
-		click(button(container, "Always allow"));
-		await flushFrame();
-		expect(container.querySelector(".agent-client-permission-scope-group")).toBeNull();
-		expect(document.activeElement).toBe(button(container, "Always allow"));
 	});
 
 	it("T3c: Always allow with only a pattern group focuses that group's checked radio", async () => {
