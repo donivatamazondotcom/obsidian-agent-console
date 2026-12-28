@@ -20,6 +20,7 @@ import type {
 	EngineInteractionEvent,
 	EngineTurnEvent,
 } from "../types/session";
+import type { ReviewFile } from "../types/chat";
 
 /** `_kiro/session/notify`: a message from another session arrived. */
 export const KIRO_SESSION_NOTIFY_METHOD = "_kiro/session/notify";
@@ -52,8 +53,6 @@ export interface KiroSessionsChangedParams {
 function isRecord(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
-import type { ReviewFile } from "../types/chat";
-
 function optString(v: unknown): string | undefined {
 	return typeof v === "string" ? v : undefined;
 }
