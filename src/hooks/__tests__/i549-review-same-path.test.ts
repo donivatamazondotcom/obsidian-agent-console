@@ -123,6 +123,65 @@ describe("I549 T7 (writer): same-path edits of the live turn", () => {
 		expect(reviewDiffs(msgs)).toEqual(["c"]);
 	});
 
+	it("(i) Kiro lists the file once per edit: one path line, each diff once", () => {
+		let messages: ChatMessage[] = [prompt("p1")];
+		const index = new Map<string, number>();
+		const apply = (u: SessionUpdate) => {
+			messages = applySingleUpdate(messages, u, index, undefined, undefined, "p1");
+		};
+		for (const u of [...diffUpdate("s1", "e1", "a", "b"), ...diffUpdate("s1", "e2", "b", "c")]) apply(u);
+		const manager = new PermissionManager({ onSessionUpdate: apply }, () => false);
+		void manager.request(reviewRequest([{ path: FILE, toolCallId: "e1" }, { path: FILE, toolCallId: "e2" }]));
+		const row = messages.flatMap((m) => m.content).find(
+			(c): c is ToolCall => c.type === "tool_call" && c.toolCallId === REVIEW_ID,
+		)!;
+		expect(row.reviewFiles?.map((f) => f.path)).toEqual([FILE]);
+		expect(reviewDiffs(messages)).toEqual(["b", "c"]);
+	});
+
+	it("(j) a call that edits two files gives each file only its own diff", () => {
+		const other = "/vault/other.md";
+		const both: ChatMessage = {
+			id: "x",
+			role: "assistant",
+			content: [{
+				type: "tool_call",
+				toolCallId: "e9",
+				status: "pending",
+				content: [
+					{ type: "diff", path: URI, oldText: "a", newText: "mine" },
+					{ type: "diff", path: `file://${other}`, oldText: "a", newText: "theirs" },
+				],
+			} as ToolCall],
+			timestamp: new Date(0),
+		};
+		let messages: ChatMessage[] = [prompt("p1"), both];
+		const index = new Map<string, number>([["e9", 1]]);
+		const apply = (u: SessionUpdate) => {
+			messages = applySingleUpdate(messages, u, index, undefined, undefined, "p1");
+		};
+		const manager = new PermissionManager({ onSessionUpdate: apply }, () => false);
+		void manager.request(reviewRequest([{ path: FILE, toolCallId: "e9" }, { path: other, toolCallId: "e9" }]));
+		const row = messages.flatMap((m) => m.content).find(
+			(c): c is ToolCall => c.type === "tool_call" && c.toolCallId === REVIEW_ID,
+		)!;
+		expect(row.reviewFiles?.map((f) => (f.diffs ?? []).map((d) => d.newText))).toEqual([["mine"], ["theirs"]]);
+	});
+
+	it("(k) a re-sent request with no live turn keeps the diffs the row already shows", () => {
+		const first = writerRun([prompt("p1")], [...diffUpdate("s1", "e1", "a", "b"), ...diffUpdate("s1", "e2", "b", "c")], "p1");
+		expect(reviewDiffs(first)).toEqual(["b", "c"]);
+		let messages = first;
+		const index = new Map<string, number>();
+		messages.forEach((m, i) => m.content.forEach((c) => c.type === "tool_call" && index.set(c.toolCallId, i)));
+		const apply = (u: SessionUpdate) => {
+			messages = applySingleUpdate(messages, u, index);
+		};
+		const manager = new PermissionManager({ onSessionUpdate: apply }, () => false);
+		void manager.request(review("e2"));
+		expect(reviewDiffs(messages)).toEqual(["b", "c"]);
+	});
+
 	it("no live turn: only the named row's diff", () => {
 		const msgs = writerRun([prompt("p1")], [...diffUpdate("s1", "e1", "a", "b"), ...diffUpdate("s1", "e2", "b", "c")]);
 		expect(reviewDiffs(msgs)).toEqual(["c"]);

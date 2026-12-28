@@ -626,10 +626,12 @@ function isOpenAtAsk(call: ToolCallMessageContent): boolean {
 }
 
 /**
- * The diffs each reviewed file has in this transcript (I549 step 3): the
- * named row's real diffs, plus, in the live turn only, every other row still
- * open at the ask with a diff for the same path, in transcript order. Read
- * only; never touches the index.
+ * The diffs each reviewed file has in this transcript (I549 step 3), one
+ * entry per path in Kiro's order: the named rows' diffs for that path, plus,
+ * in the live turn only, every other row still open at the ask with a diff
+ * for the same path, in transcript order and each call once. Entries Kiro
+ * repeats for one path (one per edit) merge into the first. Read only;
+ * never touches the index.
  */
 export function reviewDiffsFor(
 	prev: ChatMessage[],
@@ -646,28 +648,39 @@ export function reviewDiffsFor(
 			}
 		}
 	}
-	return files.map((file) => {
-		const found: Array<{ at: number; diffs: DiffContent[] }> = [];
-		const namedAt = file.toolCallId ? findCallIndex(prev, file.toolCallId, toolCallIndex) : -1;
-		if (namedAt >= 0) {
-			for (const c of prev[namedAt].content) {
-				if (c.type === "tool_call" && c.toolCallId === file.toolCallId) {
-					found.push({ at: namedAt, diffs: realDiffs(c) });
-				}
+	const groups = new Map<string, { file: ReviewFile; named: string[] }>();
+	for (const file of files) {
+		const key = comparablePath(file.path);
+		const group = groups.get(key);
+		if (group) {
+			if (file.toolCallId) group.named.push(file.toolCallId);
+		} else {
+			groups.set(key, { file, named: file.toolCallId ? [file.toolCallId] : [] });
+		}
+	}
+	return [...groups.entries()].map(([target, { file, named }]) => {
+		const found = new Map<string, { at: number; diffs: DiffContent[] }>();
+		for (const id of named) {
+			const at = findCallIndex(prev, id, toolCallIndex);
+			if (at < 0) continue;
+			for (const c of prev[at].content) {
+				if (c.type !== "tool_call" || c.toolCallId !== id) continue;
+				const all = realDiffs(c);
+				// A call that edits several files gives this file its own diffs.
+				const own = all.filter((d) => comparablePath(d.path) === target);
+				found.set(id, { at, diffs: own.length > 0 ? own : all });
 			}
 		}
 		if (start >= 0) {
-			const target = comparablePath(file.path);
 			for (let i = start + 1; i < prev.length; i++) {
 				for (const c of prev[i].content) {
-					if (c.type !== "tool_call" || c.toolCallId === file.toolCallId || !isOpenAtAsk(c)) continue;
+					if (c.type !== "tool_call" || found.has(c.toolCallId) || !isOpenAtAsk(c)) continue;
 					const same = realDiffs(c).filter((d) => comparablePath(d.path) === target);
-					if (same.length > 0) found.push({ at: i, diffs: same });
+					if (same.length > 0) found.set(c.toolCallId, { at: i, diffs: same });
 				}
 			}
 		}
-		found.sort((a, b) => a.at - b.at);
-		const diffs = found.flatMap((f) => f.diffs);
+		const diffs = [...found.values()].sort((x, y) => x.at - y.at).flatMap((f) => f.diffs);
 		const rest: ReviewFile = file.toolCallId ? { path: file.path, toolCallId: file.toolCallId } : { path: file.path };
 		return diffs.length > 0 ? { ...rest, diffs } : rest;
 	});
@@ -690,7 +703,8 @@ function fillReviewFiles(
 			: undefined;
 	if (!existing) return filled;
 	return filled.map((f) => {
-		const had = existing.find((e) => e.path === f.path)?.diffs;
+		const key = comparablePath(f.path);
+		const had = existing.find((e) => comparablePath(e.path) === key)?.diffs;
 		return had && had.length > (f.diffs?.length ?? 0) ? { ...f, diffs: had } : f;
 	});
 }

@@ -74,7 +74,7 @@ Kiro decides when it asks before running a tool, so its section has no Auto-allo
 - **Always allow:** pick it on an approval, where Kiro offers it. On V3 it asks whether to remember the choice for this vault or this chat, unless there's nothing to choose (see [Permission Controls](../usage/editing.md#permission-controls)).
 - **V2 trust flags:** `--trust-all-tools` and `--trust-tools` in **Arguments** still work on V2. V3 ignores them, and a line under **Arguments** says so.
 
-On V3, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn. Custom agents that run Kiro work the same way. See [Permission Controls](../usage/editing.md#permission-controls).
+On V3, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn. The Review changes card lists each changed file, with its diff when the edit is in this chat. Custom agents that run Kiro work the same way. See [Permission Controls](../usage/editing.md#permission-controls).
 
 ## Content collection
 
