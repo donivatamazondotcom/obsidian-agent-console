@@ -39,10 +39,12 @@ const PREVIEW_MAX_CHARS = 120;
  */
 export function hasRenderableContent(content: ToolCallContent): boolean {
 	return (
-		!!content.content &&
-		content.content.some(
-			(block) => block.type === "diff" || block.type === "terminal",
-		)
+		(!!content.content &&
+			content.content.some(
+				(block) => block.type === "diff" || block.type === "terminal",
+			)) ||
+		// I549: a Review changes row renders the diffs of the files it covers.
+		!!content.reviewFiles?.some((f) => (f.diffs?.length ?? 0) > 0)
 	);
 }
 
@@ -302,7 +304,13 @@ export function countLines(content: ToolCallContent): number {
 				total += 1;
 			}
 		}
-	} else {
+	}
+	// I549: a Review changes row shows a path line per file, then its diffs.
+	for (const file of content.reviewFiles ?? []) {
+		total += 1;
+		for (const diff of file.diffs ?? []) total += computeDiffLines(diff).length;
+	}
+	if (!hasRenderableContent(content)) {
 		// Generic tool call (e.g. an MCP tool or a subagent "spawn"): the body
 		// renders the raw input/output payload as pretty-printed JSON. Count the
 		// lines structurally (countJsonLines) rather than serializing here — the

@@ -698,6 +698,13 @@ export function useAgentMessages(
 		// React may run the updater after a turn end or load has replaced
 		// the ref with a new tracker.
 		const continuity = streamContinuityRef.current;
+		// I549: the live turn's prompt row (a user send, else a live engine
+		// turn's anchor), read once here like `now`, so a Review changes fill
+		// scans only this turn's rows.
+		const synthetic = syntheticTurnRef.current;
+		const livePromptId =
+			liveTurnRef.current?.livePromptId ??
+			(synthetic !== null && !synthetic.uiEnded ? synthetic.promptId : null);
 
 		setMessages((prev) => {
 			let result = prev;
@@ -711,6 +718,7 @@ export function useAgentMessages(
 						now: queued.arrivedAt ?? now,
 						lastUpdateBefore: queued.lastUpdateBefore,
 					},
+					livePromptId,
 				);
 			}
 			return result;

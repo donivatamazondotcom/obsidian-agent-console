@@ -429,6 +429,7 @@ import type {
 	ToolCallStatus,
 	PermissionOption,
 	SpawnTask,
+	ReviewFile,
 } from "./chat";
 import type { ErrorInfo, ProcessError } from "./errors";
 import type { KiroSessionToolsSettings } from "./agent";
@@ -539,6 +540,8 @@ export interface ToolCall extends SessionUpdateBase {
 	askedBy?: string;
 	/** b3 §6: on a `create_session` request row, the helper's task. */
 	spawnTask?: SpawnTask;
+	/** I549: on a Kiro V3 "Review changes" request row, the files it covers. */
+	reviewFiles?: ReviewFile[];
 }
 
 /**

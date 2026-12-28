@@ -266,7 +266,7 @@ function normalizeTarget(target: string): string {
 }
 
 /** Strip a `file://` URI down to a filesystem path. */
-function fileUriToPath(uri: string): string {
+export function fileUriToPath(uri: string): string {
 	if (uri.startsWith("file://")) {
 		try {
 			return decodeURIComponent(uri.replace(/^file:\/\//, ""));
