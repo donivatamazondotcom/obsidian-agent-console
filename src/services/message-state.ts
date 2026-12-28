@@ -502,8 +502,14 @@ export function applyUpsertToolCall(
 ): ChatMessage[] {
 	const at = times?.at;
 	const content =
-		upsert.reviewFiles && !upsert.askedBy
-			? { ...upsert, reviewFiles: fillReviewFiles(prev, upsert, toolCallIndex, livePromptId) }
+		upsert.reviewFiles
+			? {
+					...upsert,
+					// A row shown under another session does no lookup, but lists each path once.
+					reviewFiles: upsert.askedBy
+						? reviewDiffsFor([], upsert.reviewFiles, toolCallIndex)
+						: fillReviewFiles(prev, upsert, toolCallIndex, livePromptId),
+				}
 			: upsert;
 	// O(1) lookup via index
 	const messageIdx = toolCallIndex.get(content.toolCallId);
@@ -668,7 +674,9 @@ export function reviewDiffsFor(
 				const all = realDiffs(c);
 				// A call that edits several files gives this file its own diffs.
 				const own = all.filter((d) => comparablePath(d.path) === target);
-				found.set(id, { at, diffs: own.length > 0 ? own : all });
+				// No match (a path format mismatch): keep the diffs no other reviewed file claims.
+				const unclaimed = all.filter((d) => !groups.has(comparablePath(d.path)));
+				found.set(id, { at, diffs: own.length > 0 ? own : unclaimed });
 			}
 		}
 		if (start >= 0) {
