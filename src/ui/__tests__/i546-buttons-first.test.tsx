@@ -78,6 +78,13 @@ describe("I546: buttons first on spawn and raw-payload cards", () => {
 		expect(task?.textContent).toContain("Read the note");
 	});
 
+	it("keeps the raw input's prompt when it differs from the task box's (review L4)", () => {
+		const card = { ...spawnCard(), rawInput: { location: "local", title: "Summarize Dune", prompt: "Other text" } } as ToolCall;
+		const { container } = render(<ToolCallBlock content={card} plugin={plugin} />);
+		const raw = container.querySelector(".agent-client-tool-call-raw-payload");
+		expect(raw?.textContent).toContain("Other text");
+	});
+
 	it("a waiting card whose body is only the raw payload shows its buttons first", () => {
 		const card = {
 			type: "tool_call",
