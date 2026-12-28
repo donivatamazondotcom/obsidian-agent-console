@@ -659,6 +659,9 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 			{/* Permission request section */}
 			{permissionRequest && (
 				<PermissionBanner
+					// I545: a new request on the same row starts fresh (no
+					// scope step, no Back target).
+					key={permissionRequest.requestId}
 					permissionRequest={{
 						...permissionRequest,
 						selectedOptionId: selectedOptionId,

@@ -37,6 +37,8 @@ On the Kiro CLI V3 engine, **Always allow** and **Always deny** usually ask one 
 
 Click the button again to confirm, or **Back** to choose differently. When Kiro sends no vault to remember the rule for and the ask has no command pattern (for example some file reads, or a one-word shell command), the first click sends at once and the rule lasts for this chat and this exact command or file. To allow a command in every workspace, add a rule to Kiro's own permission settings.
 
+Once you answer a permission request, the cursor goes back to the message box, so you can keep typing without clicking it.
+
 ### Auto-Allow Permissions
 
 Agents that have no permission setting of their own (OpenCode and custom agents that don't run Kiro) get an **Auto-allow permissions** toggle in their own section of **Settings → Agent Console**. When it's on, Agent Console answers that agent's permission requests for you, once each, when the agent offers a one-time allow. Otherwise you're asked as usual. It never picks **Always allow** and never answers no. Approvals it answers don't show in the chat.
