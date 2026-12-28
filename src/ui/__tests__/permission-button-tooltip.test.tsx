@@ -135,14 +135,6 @@ describe("PermissionBanner – Kiro V3 scope step", () => {
 		expect(approve).not.toHaveBeenCalled();
 	});
 
-	it("without a workspace root or a pattern, those choices aren't shown", () => {
-		const approve = vi.fn().mockResolvedValue(undefined);
-		const bare = { ...request, options: [{ ...request.options[1], scopeOffer: { workspace: false, resource: "ls" } }] };
-		const { getByText, queryByRole, getByRole } = render(<PermissionBanner permissionRequest={bare} onApprovePermission={approve} />);
-		fireEvent.click(getByText("Always allow"));
-		expect(queryByRole("radio", { name: "This vault" })).toBeNull();
-		expect(queryByRole("radio", { name: /exact command/ })).toBeNull();
-		fireEvent.click(getByRole("button", { name: "Always allow" }));
-		expect(approve).toHaveBeenCalledWith("r2", "b", { scope: "session", match: "exact" });
-	});
+	// I547: an offer with no workspace root and no pattern is no longer produced
+	// (kiroScopeOffer returns undefined); i547-always-allow-one-click covers it.
 });

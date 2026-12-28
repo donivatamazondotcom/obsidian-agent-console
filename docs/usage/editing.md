@@ -26,7 +26,7 @@ Some agents request permission before performing certain actions. When a permiss
 Permission options vary by agent. Some agents may not request permission at all and edit files directly.
 :::
 
-On the Kiro CLI V3 engine, **Always allow** and **Always deny** ask one more question before they're sent:
+On the Kiro CLI V3 engine, **Always allow** and **Always deny** usually ask one more question before they're sent:
 
 - **Remember for:** **This vault** (the default) keeps the rule for new chats in this vault too. **This chat only** forgets it when the chat ends. Kiro saves vault rules in its own settings, not in your vault.
 - **Applies to** (shell commands only): **this exact command** (the default), or every command that starts the same way, such as `npm *`.
@@ -35,7 +35,7 @@ On the Kiro CLI V3 engine, **Always allow** and **Always deny** ask one more que
   <img src="/images/kiro-v3-permission-scope.webp" alt="Permission step with This vault and This chat only, and the exact command or a pattern such as npm *" />
 </p>
 
-Click the button again to confirm, or **Back** to choose differently. To allow a command in every workspace, add a rule to Kiro's own permission settings.
+Click the button again to confirm, or **Back** to choose differently. When Kiro gives neither choice (for example a file read outside the vault, or a one-word shell command, with no vault to remember it for), the first click sends at once and the rule lasts for this chat and this exact command or file. To allow a command in every workspace, add a rule to Kiro's own permission settings.
 
 ### Auto-Allow Permissions
 

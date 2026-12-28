@@ -121,6 +121,17 @@ describe("V3: persistent choices return canonical consent", () => {
 		const res = await answer(v3Request(noRoot), "always-accept");
 		expect(res._meta).toEqual({ kiro: { consent: { scope: "session", resource: "npm run test" } } });
 	});
+
+	// I547: file tools outside the vault carry no workspace root, so the UI
+	// answers on the first click with no scope choice; the reply still pins
+	// this chat and the exact path.
+	it("omits workspaceRoot for a file read when the server sent none", async () => {
+		const res = await answer(
+			v3Request({ capability: "fs_read", resource: "/private/tmp/x", askType: "implicit" }),
+			"always-accept",
+		);
+		expect(res._meta).toEqual({ kiro: { consent: { scope: "session", resource: "/private/tmp/x" } } });
+	});
 });
 
 describe("V2 and auto-allow are unchanged", () => {
@@ -208,6 +219,38 @@ describe("kiroScopeOffer", () => {
 	});
 	it("no vault scope without a workspace root", () => {
 		expect(kiroScopeOffer("allow_always", meta({ workspaceRoot: undefined }))?.workspace).toBe(false);
+	});
+	// I547: an offer with no workspace choice and no pattern would open a
+	// scope step with nothing to choose, so there is no offer at all.
+	it("nothing without a workspace root for a non-shell tool", () => {
+		for (const capability of ["fs_read", "fs_write", "fs_list"]) {
+			expect(
+				kiroScopeOffer("allow_always", meta({ capability, resource: "/private/tmp/x", triggeringResource: undefined, workspaceRoot: undefined })),
+			).toBeUndefined();
+			expect(
+				kiroScopeOffer("reject_always", meta({ capability, resource: "/private/tmp/x", triggeringResource: undefined, workspaceRoot: undefined })),
+			).toBeUndefined();
+		}
+	});
+	it("nothing without a workspace root for a shell command with no pattern", () => {
+		for (const resource of ["ls", "FOO=1 npm test"]) {
+			expect(kiroScopeOffer("allow_always", meta({ resource, triggeringResource: resource, workspaceRoot: undefined }))).toBeUndefined();
+		}
+	});
+	it("still an offer for a shell command with a pattern, or any request with a workspace root", () => {
+		expect(kiroScopeOffer("allow_always", meta({ workspaceRoot: undefined }))).toEqual({
+			workspace: false,
+			resource: "npm run test",
+			pattern: "npm *",
+		});
+		expect(kiroScopeOffer("allow_always", meta({ resource: "ls", triggeringResource: "ls" }))).toEqual({
+			workspace: true,
+			resource: "ls",
+		});
+		expect(kiroScopeOffer("allow_always", meta({ capability: "fs_read", resource: "/vault/a.md", triggeringResource: undefined }))).toEqual({
+			workspace: true,
+			resource: "/vault/a.md",
+		});
 	});
 	it("nothing for one-time kinds, non-persistable consent, or V2", () => {
 		expect(kiroScopeOffer("allow_once", meta({}))).toBeUndefined();
