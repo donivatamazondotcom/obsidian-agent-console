@@ -154,6 +154,16 @@ describe("I545: focus after answering a permission prompt", () => {
 		expect(document.activeElement).toBe(button(container, "Always allow"));
 	});
 
+	it("T3c: Always allow with only a pattern group focuses that group's checked radio", async () => {
+		const PATTERN_ONLY: PermissionScopeOffer = { workspace: false, resource: "npm test", pattern: "npm *" };
+		const { container } = render(<View rows={one(request({ options: options(PATTERN_ONLY) }))} />);
+		click(button(container, "Always allow"));
+		await flushFrame();
+		const groups = container.querySelectorAll(".agent-client-permission-scope-group");
+		expect(groups).toHaveLength(1);
+		expect(document.activeElement).toBe(groups[0].querySelector("input[type=radio]:checked"));
+	});
+
 	it("T4: confirming the scope step moves focus to the composer", async () => {
 		const { container } = render(<View rows={one()} />);
 		click(button(container, "Always allow"));
@@ -178,7 +188,7 @@ describe("I545: focus after answering a permission prompt", () => {
 		const { container, rerender } = render(<View rows={one()} />);
 		const allow = button(container, "Allow");
 		allow.focus();
-		rerender(<View rows={one(request({ selectedOptionId: "allow" }))} hidden />);
+		rerender(<View rows={one(request({ selectedOptionId: "allow", isActive: false }))} hidden />);
 		await flushFrame();
 		expect(document.activeElement).not.toBe(container.querySelector(COMPOSER));
 	});
@@ -187,7 +197,7 @@ describe("I545: focus after answering a permission prompt", () => {
 		const { container, getByTestId, rerender } = render(<View rows={one()} />);
 		const other = getByTestId("other");
 		other.focus();
-		rerender(<View rows={one(request({ selectedOptionId: "allow" }))} />);
+		rerender(<View rows={one(request({ selectedOptionId: "allow", isActive: false }))} />);
 		await flushFrame();
 		expect(document.activeElement).toBe(other);
 		expect(container.querySelector(".agent-client-permission-option")).toBeNull();
@@ -214,7 +224,7 @@ describe("I545: focus after answering a permission prompt", () => {
 	it("T9: an answer through props while Allow has focus moves focus to the composer", async () => {
 		const { container, rerender } = render(<View rows={one()} />);
 		button(container, "Allow").focus();
-		rerender(<View rows={one(request({ selectedOptionId: "allow" }))} />);
+		rerender(<View rows={one(request({ selectedOptionId: "allow", isActive: false }))} />);
 		await flushFrame();
 		expect(document.activeElement).toBe(container.querySelector(COMPOSER));
 	});
