@@ -9,6 +9,8 @@
 import type {
 	ChatMessage,
 	ContentTiming,
+	DiffContent,
+	ReviewFile,
 	MessageContent,
 	ActivePermission,
 	PermissionOption,
@@ -20,6 +22,7 @@ import type { SessionUpdate, WorkingEndKind } from "../types/session";
 import { stripInjectedPromptText } from "./message-sender";
 import { GAP_STAMP_THRESHOLD_MS } from "../utils/time-fields";
 import { isPassThroughRow } from "../resolvers/notify-row";
+import { fileUriToPath } from "../utils/link-extract";
 import { t } from "../i18n";
 
 // ============================================================================
@@ -197,6 +200,8 @@ export function mergeToolCallContent(
 	// b3 §6: the spawn request's task, set by the request row and kept by
 	// every later update of the call.
 	if (update.spawnTask !== undefined) merged.spawnTask = update.spawnTask;
+	// I549: the review row's files, filled by applyUpsertToolCall before this.
+	if (update.reviewFiles !== undefined) merged.reviewFiles = update.reviewFiles;
 	// [[Claude Code Helpers]] §3: an existing asker is kept; a row first made
 	// by the parent's own path takes the update's.
 	if (!existing.askedBy && update.askedBy) merged.askedBy = update.askedBy;
@@ -486,11 +491,20 @@ export function applyUpdateUserMessage(
  */
 export function applyUpsertToolCall(
 	prev: ChatMessage[],
-	content: ToolCallUpsert,
+	upsert: ToolCallUpsert,
 	toolCallIndex: Map<string, number>,
 	times?: ItemTimes,
+	/**
+	 * I549: the live turn's prompt or engine-turn anchor id, read once per
+	 * flush; bounds the same-file scan of a Review changes fill.
+	 */
+	livePromptId?: string | null,
 ): ChatMessage[] {
 	const at = times?.at;
+	const content =
+		upsert.reviewFiles && !upsert.askedBy
+			? { ...upsert, reviewFiles: fillReviewFiles(prev, upsert, toolCallIndex, livePromptId) }
+			: upsert;
 	// O(1) lookup via index
 	const messageIdx = toolCallIndex.get(content.toolCallId);
 	if (messageIdx !== undefined && messageIdx < prev.length) {
@@ -568,6 +582,117 @@ export function applyUpsertToolCall(
 			timestamp: messageDate(times),
 		},
 	];
+}
+
+// ============================================================================
+// Review changes fill (I549)
+// ============================================================================
+
+/** A diff path compared as a plain path: `file://` decoded, `/` slashes, no `/` before a drive letter. */
+function comparablePath(path: string): string {
+	return fileUriToPath(path).replace(/\\/g, "/").replace(/^\/([A-Za-z]:)/, "$1");
+}
+
+/** Kiro's first update on a Replace in File row: a diff with nothing in it. */
+function isPlaceholderDiff(d: DiffContent): boolean {
+	return d.path === "" && !d.oldText && !d.newText;
+}
+
+function realDiffs(call: ToolCallMessageContent): DiffContent[] {
+	return (call.content ?? []).filter(
+		(c): c is DiffContent => c.type === "diff" && !isPlaceholderDiff(c),
+	);
+}
+
+/** Message index of a tool call: the index entry when it still matches, else a scan. */
+function findCallIndex(
+	prev: ChatMessage[],
+	toolCallId: string,
+	toolCallIndex: Map<string, number>,
+): number {
+	const hit = toolCallIndex.get(toolCallId);
+	const has = (i: number) =>
+		prev[i]?.content.some((c) => c.type === "tool_call" && c.toolCallId === toolCallId);
+	if (hit !== undefined && has(hit)) return hit;
+	for (let i = 0; i < prev.length; i++) if (has(i)) return i;
+	return -1;
+}
+
+/** Still waiting on the answer: open, and not closed by a turn end unless a rejoin reopened it. */
+function isOpenAtAsk(call: ToolCallMessageContent): boolean {
+	if (call.status !== "pending" && call.status !== "in_progress") return false;
+	if (call.interrupted && !call.reopened) return false;
+	return !call.askedBy;
+}
+
+/**
+ * The diffs each reviewed file has in this transcript (I549 step 3): the
+ * named row's real diffs, plus, in the live turn only, every other row still
+ * open at the ask with a diff for the same path, in transcript order. Read
+ * only; never touches the index.
+ */
+export function reviewDiffsFor(
+	prev: ChatMessage[],
+	files: readonly ReviewFile[],
+	toolCallIndex: Map<string, number>,
+	livePromptId?: string | null,
+): ReviewFile[] {
+	let start = -1;
+	if (livePromptId) {
+		for (let i = prev.length - 1; i >= 0; i--) {
+			if (prev[i].id === livePromptId) {
+				start = i;
+				break;
+			}
+		}
+	}
+	return files.map((file) => {
+		const found: Array<{ at: number; diffs: DiffContent[] }> = [];
+		const namedAt = file.toolCallId ? findCallIndex(prev, file.toolCallId, toolCallIndex) : -1;
+		if (namedAt >= 0) {
+			for (const c of prev[namedAt].content) {
+				if (c.type === "tool_call" && c.toolCallId === file.toolCallId) {
+					found.push({ at: namedAt, diffs: realDiffs(c) });
+				}
+			}
+		}
+		if (start >= 0) {
+			const target = comparablePath(file.path);
+			for (let i = start + 1; i < prev.length; i++) {
+				for (const c of prev[i].content) {
+					if (c.type !== "tool_call" || c.toolCallId === file.toolCallId || !isOpenAtAsk(c)) continue;
+					const same = realDiffs(c).filter((d) => comparablePath(d.path) === target);
+					if (same.length > 0) found.push({ at: i, diffs: same });
+				}
+			}
+		}
+		found.sort((a, b) => a.at - b.at);
+		const diffs = found.flatMap((f) => f.diffs);
+		const rest: ReviewFile = file.toolCallId ? { path: file.path, toolCallId: file.toolCallId } : { path: file.path };
+		return diffs.length > 0 ? { ...rest, diffs } : rest;
+	});
+}
+
+/** Fill a review upsert's files; on the merge path a file never loses diffs it already shows. */
+function fillReviewFiles(
+	prev: ChatMessage[],
+	upsert: ToolCallUpsert,
+	toolCallIndex: Map<string, number>,
+	livePromptId?: string | null,
+): ReviewFile[] {
+	const filled = reviewDiffsFor(prev, upsert.reviewFiles ?? [], toolCallIndex, livePromptId);
+	const at = findCallIndex(prev, upsert.toolCallId, toolCallIndex);
+	const existing =
+		at >= 0
+			? prev[at].content.find(
+					(c): c is ToolCallMessageContent => c.type === "tool_call" && c.toolCallId === upsert.toolCallId,
+				)?.reviewFiles
+			: undefined;
+	if (!existing) return filled;
+	return filled.map((f) => {
+		const had = existing.find((e) => e.path === f.path)?.diffs;
+		return had && had.length > (f.diffs?.length ?? 0) ? { ...f, diffs: had } : f;
+	});
 }
 
 /**
@@ -681,6 +806,8 @@ export function applySingleUpdate(
 	 * time. Omitted by callers that keep no times; then no time field is set.
 	 */
 	timing?: UpdateTiming,
+	/** I549: the live turn's prompt id (see applyUpsertToolCall). */
+	livePromptId?: string | null,
 ): ChatMessage[] {
 	const times = itemTimes(update, timing);
 	switch (update.type) {
@@ -728,9 +855,13 @@ export function applySingleUpdate(
 					...(update.type === "tool_call" && update.spawnTask
 						? { spawnTask: update.spawnTask }
 						: {}),
+					...(update.type === "tool_call" && update.reviewFiles
+						? { reviewFiles: update.reviewFiles }
+						: {}),
 				},
 				toolCallIndex,
 				times,
+				livePromptId,
 			);
 		case "plan":
 			if (continuity) continuity.lastApplied = "other";

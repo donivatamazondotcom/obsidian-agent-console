@@ -690,3 +690,38 @@ describe("I459 C5: export includes tool-result content", () => {
 		expect(content).toContain("```ts\nconst a = 1;\n```");
 	});
 });
+
+describe("I549 T8: an answered Review changes row in the export and search", () => {
+	const diff = { type: "diff" as const, path: "file:///vault/a.md", oldText: "red\n", newText: "blue-i549\n" };
+	const messages: ChatMessage[] = [
+		{
+			id: "m1",
+			role: "assistant",
+			timestamp: TS,
+			content: [
+				{ type: "tool_call", toolCallId: "e1", title: "Replace in File", status: "completed", content: [diff] },
+				{
+					type: "tool_call",
+					toolCallId: "turn_approval_1",
+					title: "Review changes",
+					status: "completed",
+					content: [],
+					reviewFiles: [{ path: "/vault/a.md", toolCallId: "e1", diffs: [diff] }, { path: "/vault/b.md" }],
+				},
+			],
+		},
+	];
+
+	it("writes each reviewed diff once and lists the reviewed paths on the review row", async () => {
+		const { content } = await exportAndRead(messages);
+		expect(content.split("blue-i549").length - 1).toBe(1);
+		const review = content.slice(content.indexOf("Review changes"));
+		expect(review).toContain("**Files**: `/vault/a.md`, `/vault/b.md`");
+	});
+
+	it("search indexes each reviewed diff once", async () => {
+		const { extractMessageText } = await import("../session-search");
+		const text = extractMessageText(messages[0], { includeToolCalls: true });
+		expect(text.split("blue-i549").length - 1).toBe(1);
+	});
+});

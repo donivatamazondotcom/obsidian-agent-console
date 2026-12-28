@@ -2876,7 +2876,7 @@ a.agent-client-session-ref:hover {
 
 .agent-client-diff-line-content {
 	flex: 1;
-	padding: 2px 12px;
+	padding: 2px 12px 2px 2px;
 	white-space: pre-wrap;
 	word-break: break-all;
 }
@@ -2893,8 +2893,26 @@ a.agent-client-session-ref:hover {
 	background-color: transparent;
 }
 
-.agent-client-diff-line-context .agent-client-diff-line-marker {
-	color: var(--text-faint);
+/* I549: − / + in a fixed gutter, so added and removed lines don't depend on
+   color. Generated from data-marker, so it never enters selected text. */
+.agent-client-diff-line::before {
+	content: attr(data-marker);
+	flex: none;
+	box-sizing: content-box;
+	width: 2ch;
+	padding: 2px 0 2px 6px;
+	text-align: center;
+	user-select: none;
+	color: var(--text-muted);
+}
+
+/* I549: the file a Review changes card covers, above its diffs. */
+.agent-client-tool-call-review-file {
+	margin-top: 8px;
+	font-family: var(--font-monospace);
+	font-size: 0.9em;
+	color: var(--text-muted);
+	overflow-wrap: anywhere;
 }
 
 /* Hunk header styling */

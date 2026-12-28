@@ -401,6 +401,12 @@ session_id: ${sessionId}${chatIdLine}${tagsLine}
 			md += `**Locations**: ${locationStrs.join(", ")}\n\n`;
 		}
 
+		// I549: the files a Review changes row covered (their diffs are
+		// exported once, under their own edit rows).
+		if (content.reviewFiles && content.reviewFiles.length > 0) {
+			md += `**Files**: ${content.reviewFiles.map((f) => `\`${f.path}\``).join(", ")}\n\n`;
+		}
+
 		// Chat Timestamps: a call its turn closed says how the turn ended
 		// (Decision 12), never a status the agent can contradict later.
 		const status =

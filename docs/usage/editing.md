@@ -49,7 +49,7 @@ While it's on, an **Auto-allow** chip shows in that agent's composer. Pick **Sho
 
 Claude Code, Codex, Gemini CLI and Antigravity CLI decide this with their own **Mode** menu in the composer (for example Claude's plan or bypass modes), so they have no Auto-allow toggle. Kiro CLI, and custom agents that run Kiro, decide it with the agent's own config: list trusted tools in `allowedTools`, or pick **Always allow** on an approval where Kiro offers it (see [Kiro CLI › Permission prompts](../agent-setup/kiro-cli.md#permission-prompts)). Each of these agents' sections says so under **Permission prompts**.
 
-On Kiro's V3 engine, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn.
+On Kiro's V3 engine, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn. The Review changes card lists each changed file, with its diff when the edit is in this chat. Changed lines in every diff start with − or +, so they don't depend on color, and the markers aren't copied.
 
 If you had the old global toggle on before 2.6.0, the first time you open the vault on each device after the update it stays on for OpenCode and your custom agents that don't run Kiro, and a notice names them. Kiro no longer uses it, so the notice also says where Kiro's own control is.
 

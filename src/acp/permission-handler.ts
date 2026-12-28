@@ -3,7 +3,7 @@ import type { PermissionOption, PermissionScopeChoice } from "../types/chat";
 import type { SessionUpdate } from "../types/session";
 import { AcpTypeConverter } from "./type-converter";
 import { kiroConsentForChoice, kiroScopeOffer, readSpawnTask } from "./kiro-v3";
-import { isAgentOwnedAsk } from "./kiro-session-parsers";
+import { isAgentOwnedAsk, readTurnApprovalFiles } from "./kiro-session-parsers";
 import { getLogger, Logger } from "../utils/logger";
 
 /**
@@ -448,6 +448,11 @@ export class PermissionManager {
 		}
 
 		const { resolve, toolCallId, options, sessionId, rawKinds, requestMeta } = request;
+		// I549: nothing else ever updates an agent-owned ask's row (Kiro sends
+		// no update for its `turn_approval_…` id), so the answer finishes it;
+		// otherwise the turn end would close it as interrupted.
+		const finishes =
+			(sessionId !== request.askedBy && !request.mirrored) || isAgentOwnedAsk(request.params);
 
 		// Reflect the selection in the UI via session update. A row shown
 		// under another session is never one of that tab's own calls, so its
@@ -456,7 +461,7 @@ export class PermissionManager {
 			type: "tool_call_update",
 			sessionId,
 			toolCallId,
-			...(sessionId !== request.askedBy && !request.mirrored && { status: "completed" as const }),
+			...(finishes && { status: "completed" as const }),
 			permissionRequest: {
 				requestId,
 				options,
@@ -625,6 +630,9 @@ function requestRow(
 		"create_session"
 			? readSpawnTask(params._meta)
 			: null;
+	// I549: a Kiro "Review changes" row names the files it covers; the
+	// transcript writer fills their diffs.
+	const reviewFiles = readTurnApprovalFiles(params);
 	return {
 		type: "tool_call" as const,
 		sessionId,
@@ -637,6 +645,7 @@ function requestRow(
 		// tab never treats it as one of its own calls.
 		...(sessionId !== params.sessionId && { askedBy: params.sessionId }),
 		...(spawnTask && { spawnTask }),
+		...(reviewFiles && reviewFiles.length > 0 && { reviewFiles }),
 	};
 }
 

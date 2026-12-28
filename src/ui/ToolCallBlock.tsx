@@ -639,6 +639,19 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 					return null;
 				})}
 
+			{/* I549: a Kiro "Review changes" row shows each file it covers,
+			    path above that file's diffs (variant B). */}
+			{content.reviewFiles?.map((file, fileIdx) => (
+				<React.Fragment key={`review-${fileIdx}`}>
+					<div className="agent-client-tool-call-review-file">
+						{toRelativePath(file.path, vaultPath)}
+					</div>
+					{file.diffs?.map((diff, diffIdx) => (
+						<DiffRenderer key={diffIdx} diff={diff} plugin={plugin} />
+					))}
+				</React.Fragment>
+			))}
+
 			{/* I459 C3: the tool's result as standard content blocks
 			    (text, image, audio, links, embedded resources). */}
 			{results.length > 0 && (
@@ -795,8 +808,13 @@ function DiffRenderer({ diff }: DiffRendererProps) {
 			lineClass += " agent-client-diff-line-context";
 		}
 
+		// I549: − / + so a changed line doesn't depend on its red or green
+		// background. Drawn by CSS from the attribute, so it is never copied.
+		const marker =
+			line.type === "added" ? "+" : line.type === "removed" ? "\u2212" : "";
+
 		return (
-			<div key={idx} className={lineClass}>
+			<div key={idx} className={lineClass} data-marker={marker}>
 				<span className="agent-client-diff-line-content">
 					{line.wordDiff &&
 					(line.type === "added" || line.type === "removed")

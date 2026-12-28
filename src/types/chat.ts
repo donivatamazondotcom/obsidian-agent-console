@@ -56,6 +56,17 @@ export interface SpawnTask {
 }
 
 /**
+ * I549: one file Kiro V3's end-of-turn "Review changes" asks about
+ * (`_meta.kiro.files`), with the diffs this chat already holds for it.
+ * `diffs` is filled by the transcript writer when the ask arrives.
+ */
+export interface ReviewFile {
+	path: string;
+	toolCallId?: string;
+	diffs?: DiffContent[];
+}
+
+/**
  * Status of a tool call execution.
  */
 export type ToolCallStatus = "pending" | "in_progress" | "completed" | "failed";
@@ -371,6 +382,8 @@ export type MessageContent = (
 			endedBy?: "stopped" | "open";
 			/** b3 §6: on a `create_session` request row, the helper's task. */
 			spawnTask?: SpawnTask;
+			/** I549: on a Kiro "Review changes" row, the files it covers. */
+			reviewFiles?: ReviewFile[];
 	  }
 	| {
 			type: "plan";

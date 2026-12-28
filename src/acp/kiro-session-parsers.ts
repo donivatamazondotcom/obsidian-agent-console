@@ -52,6 +52,7 @@ export interface KiroSessionsChangedParams {
 function isRecord(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
+import type { ReviewFile } from "../types/chat";
 
 function optString(v: unknown): string | undefined {
 	return typeof v === "string" ? v : undefined;
@@ -218,6 +219,25 @@ export function readToolCallClose(
 export function isAgentOwnedAsk(params: unknown): boolean {
 	const kiro = kiroMeta(params);
 	return kiro?.type === "turn_approval" || kiro?.askKind === "turn_approval";
+}
+
+/**
+ * I549: the files a Kiro V3 "Review changes" ask covers. The request's
+ * `toolCall` carries no content; the files come only in `_meta.kiro.files`
+ * as `{ path, toolCallId, snapshotUri? }` (probe 2026-12-28, kiro-cli
+ * 3.14.1-nightly.12). Null for any other request; malformed entries are
+ * dropped; `snapshotUri` is ignored. Pure and total.
+ */
+export function readTurnApprovalFiles(params: unknown): ReviewFile[] | null {
+	if (!isAgentOwnedAsk(params)) return null;
+	const files = kiroMeta(params)?.files;
+	if (!Array.isArray(files)) return [];
+	const out: ReviewFile[] = [];
+	for (const f of files) {
+		if (!isRecord(f) || typeof f.path !== "string") continue;
+		out.push(typeof f.toolCallId === "string" ? { path: f.path, toolCallId: f.toolCallId } : { path: f.path });
+	}
+	return out;
 }
 
 /**
