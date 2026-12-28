@@ -5283,14 +5283,15 @@ a.agent-client-session-ref:hover {
 	font-size: var(--font-ui-smaller);
 }
 
-/* I544 P3: why Kiro asks, under a waiting Kiro card's options. */
+/* I544 P3: why Kiro asks, under a waiting Kiro card's options. Got it is
+   scoped under the line so it beats Obsidian's button:not(.clickable-icon). */
 .agent-client-permission-kiro-hint {
 	text-align: right;
 	margin-top: 2px;
 	line-height: 1.4;
 }
 
-.agent-client-permission-kiro-hint-dismiss {
+.agent-client-permission-kiro-hint .agent-client-permission-kiro-hint-dismiss {
 	display: inline;
 	height: auto;
 	padding: 0;
@@ -5303,11 +5304,11 @@ a.agent-client-session-ref:hover {
 	cursor: pointer;
 }
 
-.agent-client-permission-kiro-hint-dismiss:hover {
+.agent-client-permission-kiro-hint .agent-client-permission-kiro-hint-dismiss:hover {
 	text-decoration: underline;
 }
 
-.agent-client-permission-kiro-hint-dismiss:focus-visible {
+.agent-client-permission-kiro-hint .agent-client-permission-kiro-hint-dismiss:focus-visible {
 	border-radius: var(--radius-s);
 	box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
 }
