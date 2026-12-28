@@ -35,7 +35,7 @@ On the Kiro CLI V3 engine, **Always allow** and **Always deny** usually ask one 
   <img src="/images/kiro-v3-permission-scope.webp" alt="Permission step with This vault and This chat only, and the exact command or a pattern such as npm *" />
 </p>
 
-Click the button again to confirm, or **Back** to choose differently. When Kiro gives neither choice (for example a file read outside the vault, or a one-word shell command, with no vault to remember it for), the first click sends at once and the rule lasts for this chat and this exact command or file. To allow a command in every workspace, add a rule to Kiro's own permission settings.
+Click the button again to confirm, or **Back** to choose differently. When Kiro sends no vault to remember the rule for and the ask has no command pattern (for example some file reads, or a one-word shell command), the first click sends at once and the rule lasts for this chat and this exact command or file. To allow a command in every workspace, add a rule to Kiro's own permission settings.
 
 ### Auto-Allow Permissions
 
