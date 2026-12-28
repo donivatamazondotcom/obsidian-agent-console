@@ -5307,6 +5307,11 @@ a.agent-client-session-ref:hover {
 	text-decoration: underline;
 }
 
+.agent-client-permission-kiro-hint-dismiss:focus-visible {
+	border-radius: var(--radius-s);
+	box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
 .agent-client-permission-scope-actions {
 	display: flex;
 	gap: 8px;
