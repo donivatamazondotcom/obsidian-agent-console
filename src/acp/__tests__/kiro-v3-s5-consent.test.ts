@@ -318,6 +318,7 @@ describe("kiroShellPattern (I544 P2)", () => {
 		expect(shell("npm test")).toBe("npm test *");
 		expect(shell("pnpm run build")).toBe("pnpm run *");
 		expect(shell("yarn why left-pad")).toBe("yarn why *");
+		expect(shell("GIT status x")).toBe("GIT status *");
 		expect(shell("git status -b")).toBe("git status *");
 		expect(shell("/usr/bin/git ls-files x")).toBe("/usr/bin/git ls-files *");
 	});
@@ -329,8 +330,17 @@ describe("kiroShellPattern (I544 P2)", () => {
 			"npm audit fix", "git", "git branch -D x", "git diff --output=f", "git log -1",
 			"git show HEAD", "git range-diff --output=f a b", "git -c a=b fetch", "git myalias x",
 			"git rebase --exec y", "npm --prefix x run t", "npm $X y", "git 'status' x",
+			"yarn run tsx x", "yarn run-script x", "n\\pm exec x", "ba\\sh -c x", "NPM exec x",
+			"BASH -c x", "npm.cmd exec x", "git.exe branch -D x",
 		]) {
 			expect(shell(resource), resource).toBeUndefined();
+		}
+	});
+
+	it("never throws on a first word that names an Object.prototype key", () => {
+		for (const resource of ["constructor x", "__proto__ x", "toString x"]) {
+			expect(() => shell(resource), resource).not.toThrow();
+			expect(shell(resource), resource).toBe(`${resource.split(" ")[0]} *`);
 		}
 	});
 

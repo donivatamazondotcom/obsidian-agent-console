@@ -60,7 +60,6 @@ export function PermissionBanner({
 		kiroHint ? kiroHint.store.subscribe : noSubscribe,
 		kiroHint ? kiroHint.store.isDismissed : notDismissed,
 	);
-	const hintRef = useRef<HTMLDivElement>(null);
 
 	if (!isActive || isSelected || isCancelled) return null;
 
@@ -118,24 +117,38 @@ export function PermissionBanner({
 	return (
 		<>
 			{row}
-			<div ref={hintRef} className="agent-client-permission-scope-note agent-client-permission-kiro-hint">
-				{`${t("chat.permission.kiroHint.reason")} ${t(kiroHintSentenceKey(kiroHint.variant, hasAlways))} `}
-				<a href={docsUrl(KIRO_PERMISSION_DOCS_PATH)} target="_blank" rel="noopener">
-					{t("chat.permission.kiroHint.howToStop")}
-				</a>
-				{" · "}
-				<button
-					type="button"
-					className="agent-client-permission-kiro-hint-dismiss"
-					onClick={() => {
-						kiroHint.store.dismiss();
-						hintRef.current?.previousElementSibling?.querySelector<HTMLElement>("button")?.focus();
-					}}
-				>
-					{t("chat.permission.kiroHint.gotIt")}
-				</button>
-			</div>
+			<KiroAskHintLine hint={kiroHint} hasAlways={hasAlways} />
 		</>
+	);
+}
+
+/**
+ * I544 P3: why Kiro asks, under a waiting Kiro card's options. Owns the I545
+ * focus return, so an answer, cancel or settle while focus is on its link
+ * or Got it puts focus back in the composer. Got it moves focus to the
+ * card's first option before the line unmounts.
+ */
+function KiroAskHintLine({ hint, hasAlways }: { hint: KiroAskHint; hasAlways: boolean }) {
+	const lineRef = useRef<HTMLDivElement>(null);
+	useRefocusComposerOnUnmount(lineRef);
+	return (
+		<div ref={lineRef} className="agent-client-permission-scope-note agent-client-permission-kiro-hint">
+			{`${t("chat.permission.kiroHint.reason")} ${t(kiroHintSentenceKey(hint.variant, hasAlways))} `}
+			<a href={docsUrl(KIRO_PERMISSION_DOCS_PATH)} target="_blank" rel="noopener">
+				{t("chat.permission.kiroHint.howToStop")}
+			</a>
+			{" · "}
+			<button
+				type="button"
+				className="agent-client-permission-kiro-hint-dismiss"
+				onClick={() => {
+					hint.store.dismiss();
+					lineRef.current?.previousElementSibling?.querySelector<HTMLElement>("button")?.focus();
+				}}
+			>
+				{t("chat.permission.kiroHint.gotIt")}
+			</button>
+		</div>
 	);
 }
 
