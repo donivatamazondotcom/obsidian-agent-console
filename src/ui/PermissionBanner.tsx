@@ -170,11 +170,10 @@ function PermissionScopeStep({ option, offer, onConfirm, onBack }: PermissionSco
 	const [match, setMatch] = useState<PermissionScopeChoice["match"]>("exact");
 	const name = useRef(`acp-scope-${Math.random().toString(36).slice(2)}`).current;
 	const stepRef = useRef<HTMLDivElement>(null);
-	const confirmRef = useRef<HTMLButtonElement>(null);
 	useRefocusComposerOnUnmount(stepRef);
 
-	// I545: on open, focus the checked radio of the first group, or the
-	// confirm button when the step has no groups. A layout effect, so it lands
+	// I545: on open, focus the checked radio of the first group (I547: a
+	// scope offer always has a group). A layout effect, so it lands
 	// before the option row's scheduled refocus frame, which then skips. Only
 	// when focus fell to <body>, so it never takes focus from another control.
 	useLayoutEffect(() => {
@@ -182,7 +181,7 @@ function PermissionScopeStep({ option, offer, onConfirm, onBack }: PermissionSco
 		if (!step || !focusIsOnBody(step)) return;
 		const firstGroup = step.querySelector(".agent-client-permission-scope-group");
 		const radio = firstGroup?.querySelector<HTMLInputElement>("input:checked");
-		(radio ?? confirmRef.current)?.focus();
+		radio?.focus();
 	}, []);
 
 	return (
@@ -238,7 +237,6 @@ function PermissionScopeStep({ option, offer, onConfirm, onBack }: PermissionSco
 			)}
 			<div className="agent-client-permission-scope-actions">
 				<button
-					ref={confirmRef}
 					type="button"
 					className={`agent-client-permission-option agent-client-permission-kind-${option.kind}`}
 					onClick={() => onConfirm({ scope, match: offer.pattern !== undefined ? match : "exact" })}
