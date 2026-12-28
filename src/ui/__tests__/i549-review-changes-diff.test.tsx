@@ -187,6 +187,23 @@ describe("I549 T4: files with no diff in this chat", () => {
 		expect(review.reviewFiles?.map((f) => f.path)).toEqual([NOTES, HELLO]);
 		expect(review.reviewFiles?.every((f) => f.diffs === undefined)).toBe(true);
 	});
+
+	it("T4b: a moved row lists a path Kiro repeats once", () => {
+		let messages: ChatMessage[] = [];
+		const index = new Map<string, number>();
+		const apply = (u: SessionUpdate) => {
+			messages = applySingleUpdate(messages, u, index);
+		};
+		const manager = new PermissionManager({ onSessionUpdate: apply }, () => false);
+		void manager.request(
+			reviewRequest([{ path: NOTES, toolCallId: EDIT }, { path: NOTES, toolCallId: WRITE }], "H"),
+			{ sessionId: "P" },
+		);
+		const review = messages.flatMap((m) => m.content).find(
+			(c): c is ToolCall => c.type === "tool_call" && c.toolCallId.endsWith(REVIEW_ID),
+		)!;
+		expect(review.reviewFiles?.map((f) => f.path)).toEqual([NOTES]);
+	});
 });
 
 describe("I549 T5: the answered card survives save and restore", () => {
@@ -279,6 +296,15 @@ describe("I549 T10: variant B, a path line above each file's diffs", () => {
 			view.container.querySelectorAll(".agent-client-tool-call-diff, .agent-client-message-permission-request"),
 		).map((e) => (e.classList.contains("agent-client-tool-call-diff") ? "diff" : "buttons"));
 		expect(order).toEqual(["diff", "diff", "buttons"]);
+	});
+
+	it("a review row with paths but no diffs shows its buttons first (I546 banner placement)", () => {
+		const turn = runTurn({ edits: [] });
+		const view = renderRow(findRow(turn.messages, REVIEW_ID));
+		const order = Array.from(
+			view.container.querySelectorAll(".agent-client-tool-call-review-file, .agent-client-message-permission-request"),
+		).map((e) => (e.classList.contains("agent-client-tool-call-review-file") ? "path" : "buttons"));
+		expect(order[0]).toBe("buttons");
 	});
 });
 
