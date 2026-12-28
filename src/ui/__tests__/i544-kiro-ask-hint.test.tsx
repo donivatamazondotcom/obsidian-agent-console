@@ -51,7 +51,7 @@ const pluginWith = (store: KiroAskHintStore | undefined) =>
 
 const ALWAYS: PermissionOption[] = [
 	{ optionId: "a", name: "Allow", kind: "allow_once" },
-	{ optionId: "b", name: "Always allow", kind: "allow_always", scopeOffer: { workspace: true, resource: "npm test", pattern: "npm *" } },
+	{ optionId: "b", name: "Always allow", kind: "allow_always", scopeOffer: { workspace: true, resource: "npm test", pattern: "npm test *" } },
 	{ optionId: "c", name: "Deny", kind: "reject_once" },
 ];
 const ONCE: PermissionOption[] = [
@@ -233,6 +233,21 @@ describe("I544 P3: Always allow that lasts one chat", () => {
 		expect(text).not.toContain("Always allow");
 	});
 
+	it("a shell ask with a pattern but no workspace root drops it too (the step offers only this chat)", () => {
+		const updates: SessionUpdate[] = [];
+		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
+		const shell = {
+			...ask("d"),
+			_meta: { kiro: { consent: { capability: "shell", resource: "npm run build", askType: "implicit" } } },
+		};
+		void manager.request(shell as never);
+		const req = latest(updates, "d");
+		expect(req.options.find((o) => o.kind === "allow_always")?.scopeOffer?.pattern).toBe("npm run *");
+		const store = createKiroAskHintStore(memoryStorage());
+		const r = render(card(store, call({ toolCallId: "d" }, req.options, { requestId: req.requestId })));
+		expect(hint(r.container)!.textContent).not.toContain("Always allow");
+	});
+
 	it("a card whose ask names a workspace root keeps 'choose Always allow'", () => {
 		const updates: SessionUpdate[] = [];
 		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
@@ -241,6 +256,42 @@ describe("I544 P3: Always allow that lasts one chat", () => {
 		const store = createKiroAskHintStore(memoryStorage());
 		const r = render(card(store, call({ toolCallId: "c" }, req.options, { requestId: req.requestId })));
 		expect(hint(r.container)!.textContent).toContain("choose Always allow");
+	});
+});
+
+// Round 2 M1: the hint line sits beside the option row, so it returns focus
+// to the composer itself when the card goes away while focus is on it (I545).
+describe("I544 P3: focus when the card goes away from the hint line", () => {
+	const COMPOSER = "textarea.agent-client-chat-input-textarea";
+	function View({ store, req }: { store: KiroAskHintStore; req: Record<string, unknown> }) {
+		return (
+			<div className="agent-client-chat-view-container">
+				{card(store, call({ toolCallId: "tc-f" }, ALWAYS, req))}
+				<textarea className="agent-client-chat-input-textarea" />
+			</div>
+		);
+	}
+	const flushFrame = () =>
+		act(async () => {
+			await new Promise<void>((r) => window.requestAnimationFrame(() => r()));
+		});
+
+	it("answered through props while How to stop prompts has focus: the composer gets focus", async () => {
+		const store = createKiroAskHintStore(memoryStorage());
+		const { container, rerender } = render(<View store={store} req={{}} />);
+		hint(container)!.querySelector("a")!.focus();
+		rerender(<View store={store} req={{ selectedOptionId: "a", isActive: false }} />);
+		await flushFrame();
+		expect(document.activeElement).toBe(container.querySelector(COMPOSER));
+	});
+
+	it("cancelled while Got it has focus: the composer gets focus", async () => {
+		const store = createKiroAskHintStore(memoryStorage());
+		const { container, rerender } = render(<View store={store} req={{}} />);
+		hint(container)!.querySelector<HTMLButtonElement>("button")!.focus();
+		rerender(<View store={store} req={{ isCancelled: true }} />);
+		await flushFrame();
+		expect(document.activeElement).toBe(container.querySelector(COMPOSER));
 	});
 });
 

@@ -555,12 +555,15 @@ const NO_PATTERN_KEYWORDS = new Set([
 const PACKAGE_SUBCOMMANDS = new Set([
 	"run", "run-script", "test", "t", "start", "ls", "list", "view", "outdated", "why",
 ]);
-const TWO_WORD_PROGRAMS: Record<string, ReadonlySet<string>> = {
-	npm: PACKAGE_SUBCOMMANDS,
-	pnpm: PACKAGE_SUBCOMMANDS,
-	yarn: PACKAGE_SUBCOMMANDS,
-	git: new Set(["status", "rev-parse", "ls-files", "blame"]),
-};
+// Yarn's `run` falls back to running any dependency's binary
+// (yarnpkg.com/cli/run, classic.yarnpkg.com/en/docs/cli/run), so it isn't listed.
+const YARN_SUBCOMMANDS = new Set(["test", "start", "why"]);
+const TWO_WORD_PROGRAMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+	["npm", PACKAGE_SUBCOMMANDS],
+	["pnpm", PACKAGE_SUBCOMMANDS],
+	["yarn", YARN_SUBCOMMANDS],
+	["git", new Set(["status", "rev-parse", "ls-files", "blame"])],
+]);
 
 /**
  * The first word of a shell command, read quote-aware (quotes, `$(…)` and
@@ -618,9 +621,15 @@ export function kiroShellPattern(command: string): string | undefined {
 	if (first === "" || !more || first === "*" || first.includes("=")) return undefined;
 	if (/^[$\-.({!<>]/.test(first) || /['"`]|\$\(/.test(first)) return undefined;
 	if (NO_PATTERN_KEYWORDS.has(first)) return undefined;
-	const base = first.slice(first.lastIndexOf("/") + 1);
+	// A backslash (other than an escaped space), another case or a Windows
+	// extension would let a known program skip the tables here.
+	if (/\\\S/.test(first)) return undefined;
+	const base = first
+		.slice(first.lastIndexOf("/") + 1)
+		.toLowerCase()
+		.replace(/\.(exe|cmd|bat|com)$/, "");
 	if (NO_PATTERN_PROGRAMS.has(base)) return undefined;
-	const subcommands = TWO_WORD_PROGRAMS[base];
+	const subcommands = TWO_WORD_PROGRAMS.get(base);
 	if (subcommands) {
 		const sub = firstShellWord(rest).first;
 		return subcommands.has(sub) ? `${first} ${sub} *` : undefined;
@@ -675,19 +684,18 @@ export function kiroScopeOffer(
 }
 
 /**
- * I544 P3 delta: whether Always allow on this option can only last this chat
- * for this exact resource: the consent can be persisted, but Kiro sent no
- * workspace root and there is no pattern, so `kiroScopeOffer` offers nothing.
+ * I544 P3 delta: whether Always allow on this option can only last this chat:
+ * the consent can be persisted, but Kiro sent no workspace root. With no
+ * pattern the click answers at once for this exact resource; with one, the
+ * step offers only this chat and starts on the exact command.
  */
 export function kiroAlwaysLastsOneChat(
 	kind: string | null | undefined,
 	requestMeta: unknown,
 ): boolean {
-	return (
-		kind === "allow_always" &&
-		persistableConsent(kind, requestMeta) !== undefined &&
-		kiroScopeOffer(kind, requestMeta) === undefined
-	);
+	if (kind !== "allow_always") return false;
+	const consent = persistableConsent(kind, requestMeta);
+	return consent !== undefined && consent.workspaceRoot === undefined;
 }
 
 /**

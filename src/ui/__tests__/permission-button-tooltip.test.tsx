@@ -86,7 +86,7 @@ describe("permission option button tooltip (I158)", () => {
 // Kiro V3 S5 option (a): a persistent choice opens a scope step (this vault
 // by default, or this chat; exact command or Kiro's pattern) before it's sent.
 describe("PermissionBanner – Kiro V3 scope step", () => {
-	const offer = { workspace: true, resource: "npm run test", pattern: "npm *" };
+	const offer = { workspace: true, resource: "npm run test", pattern: "npm run *" };
 	const request = {
 		requestId: "r2",
 		options: [
@@ -115,7 +115,7 @@ describe("PermissionBanner – Kiro V3 scope step", () => {
 		expect(queryByText("Allow")).toBeNull();
 		expect((getByRole("radio", { name: "This vault" }) as HTMLInputElement).checked).toBe(true);
 		expect((getByRole("radio", { name: /This exact command/ }) as HTMLInputElement).checked).toBe(true);
-		expect((getByRole("radio", { name: /npm \*/ }) as HTMLInputElement).checked).toBe(false);
+		expect((getByRole("radio", { name: /npm run \*/ }) as HTMLInputElement).checked).toBe(false);
 		fireEvent.click(getByRole("button", { name: "Always allow" }));
 		expect(approve).toHaveBeenCalledWith("r2", "b", { scope: "workspace", match: "exact" });
 	});
@@ -124,7 +124,7 @@ describe("PermissionBanner – Kiro V3 scope step", () => {
 		const approve = vi.fn().mockResolvedValue(undefined);
 		const { getByText, getByRole } = render(<PermissionBanner permissionRequest={request} onApprovePermission={approve} />);
 		fireEvent.click(getByText("Always allow"));
-		fireEvent.click(getByRole("radio", { name: /npm \*/ }));
+		fireEvent.click(getByRole("radio", { name: /npm run \*/ }));
 		fireEvent.click(getByRole("radio", { name: /This exact command/ }));
 		fireEvent.click(getByRole("button", { name: "Always allow" }));
 		expect(approve).toHaveBeenCalledWith("r2", "b", { scope: "workspace", match: "exact" });
@@ -135,7 +135,7 @@ describe("PermissionBanner – Kiro V3 scope step", () => {
 			<PermissionBanner permissionRequest={request} onApprovePermission={vi.fn().mockResolvedValue(undefined)} />,
 		);
 		fireEvent.click(getByText("Always allow"));
-		const radio = getByRole("radio", { name: /npm \*/ }) as HTMLInputElement;
+		const radio = getByRole("radio", { name: /npm run \*/ }) as HTMLInputElement;
 		const noteId = radio.getAttribute("aria-describedby");
 		expect(noteId).toBeTruthy();
 		const note = container.querySelector(`[id="${noteId}"]`);
@@ -163,7 +163,7 @@ describe("PermissionBanner – Kiro V3 scope step", () => {
 		const { getByText, getByRole } = render(<PermissionBanner permissionRequest={request} onApprovePermission={approve} />);
 		fireEvent.click(getByText("Always allow"));
 		fireEvent.click(getByRole("radio", { name: "This chat only" }));
-		fireEvent.click(getByRole("radio", { name: /npm \*/ }));
+		fireEvent.click(getByRole("radio", { name: /npm run \*/ }));
 		fireEvent.click(getByRole("button", { name: "Always allow" }));
 		expect(approve).toHaveBeenCalledWith("r2", "b", { scope: "session", match: "pattern" });
 	});

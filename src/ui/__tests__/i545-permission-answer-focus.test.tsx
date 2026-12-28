@@ -41,7 +41,7 @@ type ToolCall = Extract<MessageContent, { type: "tool_call" }>;
 type Request = NonNullable<ToolCall["permissionRequest"]>;
 
 const COMPOSER = "textarea.agent-client-chat-input-textarea";
-const WITH_GROUPS: PermissionScopeOffer = { workspace: true, resource: "npm test", pattern: "npm *" };
+const WITH_GROUPS: PermissionScopeOffer = { workspace: true, resource: "npm test", pattern: "npm test *" };
 
 function options(offer: PermissionScopeOffer = WITH_GROUPS): PermissionOption[] {
 	return [
@@ -146,7 +146,7 @@ describe("I545: focus after answering a permission prompt", () => {
 	});
 
 	it("T3c: Always allow with only a pattern group focuses that group's checked radio", async () => {
-		const PATTERN_ONLY: PermissionScopeOffer = { workspace: false, resource: "npm test", pattern: "npm *" };
+		const PATTERN_ONLY: PermissionScopeOffer = { workspace: false, resource: "npm test", pattern: "npm test *" };
 		const { container } = render(<View rows={one(request({ options: options(PATTERN_ONLY) }))} />);
 		click(button(container, "Always allow"));
 		await flushFrame();
