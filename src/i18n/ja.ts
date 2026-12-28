@@ -1119,6 +1119,7 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.composer.autoAllowAsk": "権限リクエストを表示",
 	"chat.composer.autoAllowSettings": "自動許可の設定…",
 	"chat.composer.autoAllowTooltip": "Agent Console がこのエージェントの権限リクエストに、1 回だけの許可が提示された場合に 1 回ずつ代わりに応答します。",
+	"chat.permission.patternWritesFiles": "これらのコマンドが > で任意のファイルに書き込むことも許可されます。",
 	"chat.permission.kiroHint.reason": "Kiro が確認するのは、自動許可が Kiro に適用されないためです。",
 	"chat.permission.kiroHint.own": "確認を止めるには、「常に許可」を選ぶか、このツールを Kiro エージェントの allowedTools に追加してください。",
 	"chat.permission.kiroHint.ownNoAlways": "確認を止めるには、このツールを Kiro エージェントの allowedTools に追加してください。",

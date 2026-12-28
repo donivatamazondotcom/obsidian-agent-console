@@ -31,10 +31,10 @@ Permission options vary by agent. Some agents may not request permission at all 
 On the Kiro CLI V3 engine, **Always allow** and **Always deny** usually ask one more question before they're sent:
 
 - **Remember for:** **This vault** (the default) keeps the rule for new chats in this vault too. **This chat only** forgets it when the chat ends. Kiro saves vault rules in its own settings, not in your vault.
-- **Applies to** (shell commands only): every command that starts the same way, such as `npm *` (the default when Kiro offers a pattern), or **this exact command**. Commands that run other commands, loops, and commands that start with a variable or an assignment get no pattern.
+- **Applies to** (shell commands only): **this exact command** (the default), or every command that starts the same way, such as `npm run *`. On **Always allow**, a pattern also lets those commands write any file with `>`. Commands that run other commands, subcommands that install or run other code, loops, and commands that start with a variable or an assignment get no pattern.
 
 <p align="center">
-  <img src="/images/kiro-v3-permission-scope.webp" alt="Permission step with This vault and This chat only, and the exact command or a pattern such as npm *" />
+  <img src="/images/kiro-v3-permission-scope.webp" alt="Permission step with This vault and This chat only, and the exact command or a pattern such as npm run *" />
 </p>
 
 Click the button again to confirm, or **Back** to choose differently. When Kiro sends no vault to remember the rule for and the ask has no command pattern (for example some file reads, or a one-word shell command), the first click sends at once and the rule lasts for this chat and this exact command or file. To allow a command in every workspace, add a rule to Kiro's own permission settings.

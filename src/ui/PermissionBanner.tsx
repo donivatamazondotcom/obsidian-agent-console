@@ -110,7 +110,11 @@ export function PermissionBanner({
 	);
 	if (!kiroHint || hintDismissed) return row;
 
-	const hasAlways = permissionRequest.options.some((o) => o.kind === "allow_always");
+	// I544 delta: an Always allow that can only last this chat for this file
+	// doesn't stop the next ask, so the line doesn't offer it.
+	const hasAlways = permissionRequest.options.some(
+		(o) => o.kind === "allow_always" && o.alwaysLastsOneChat !== true,
+	);
 	return (
 		<>
 			{row}
@@ -216,8 +220,7 @@ interface PermissionScopeStepProps {
 
 /**
  * Kiro V3 (S5, option a): how long a persistent choice lasts, and what it
- * covers. Defaults: this vault, and Kiro's pattern when it offers one (else
- * the exact command). "This vault" is saved by
+ * covers. Defaults: this vault, and the exact command. "This vault" is saved by
  * Kiro outside the vault (per-workspace permissions file); "everywhere" is
  * deliberately not offered from a click.
  */
@@ -225,11 +228,11 @@ function PermissionScopeStep({ option, offer, onConfirm, onBack }: PermissionSco
 	const [scope, setScope] = useState<PermissionScopeChoice["scope"]>(
 		offer.workspace ? "workspace" : "session",
 	);
-	// I544 D2: start on matching when Kiro offers a pattern, because exact
-	// rules for one-off commands never repeat and only fill the rules file.
-	const [match, setMatch] = useState<PermissionScopeChoice["match"]>(
-		offer.pattern !== undefined ? "pattern" : "exact",
-	);
+	// I544 D2 (reversed 12/28): start on the exact command, because a saved
+	// shell pattern also lets matching commands write any file with `>`
+	// (Kiro doesn't check redirect targets, K22). The pattern stays one click
+	// away, with that fact on the Always allow step.
+	const [match, setMatch] = useState<PermissionScopeChoice["match"]>("exact");
 	const name = useRef(`acp-scope-${Math.random().toString(36).slice(2)}`).current;
 	const stepRef = useRef<HTMLDivElement>(null);
 	useRefocusComposerOnUnmount(stepRef);
@@ -288,10 +291,16 @@ function PermissionScopeStep({ option, offer, onConfirm, onBack }: PermissionSco
 							type="radio"
 							name={`${name}-match`}
 							checked={match === "pattern"}
+							aria-describedby={option.kind === "allow_always" ? `${name}-pattern-note` : undefined}
 							onChange={() => setMatch("pattern")}
 						/>
 						{t("chat.permission.patternCommands")} <code>{offer.pattern}</code>
 					</label>
+					{option.kind === "allow_always" && (
+						<div id={`${name}-pattern-note`} className="agent-client-permission-scope-note">
+							{t("chat.permission.patternWritesFiles")}
+						</div>
+					)}
 				</fieldset>
 			)}
 			{scope === "workspace" && (

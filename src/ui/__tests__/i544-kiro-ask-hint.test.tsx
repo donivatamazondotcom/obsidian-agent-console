@@ -24,6 +24,8 @@ import {
 	type KiroAskHintStore,
 } from "../../services/kiro-ask-hint-store";
 import type { MessageContent, PermissionOption } from "../../types/chat";
+import { PermissionManager } from "../../acp/permission-handler";
+import type { SessionUpdate } from "../../types/session";
 import type AgentClientPlugin from "../../plugin";
 
 type ToolCall = Extract<MessageContent, { type: "tool_call" }>;
@@ -179,6 +181,66 @@ describe("I544 P3: why Kiro asks", () => {
 		storage.data[KIRO_ASK_HINT_KEY] = true;
 		act(() => store.onStorage(`app-id-${KIRO_ASK_HINT_KEY}`));
 		expect(hint(r.container)).toBeNull();
+	});
+});
+
+// Delta 12/28: where Always allow can only last this chat for this exact
+// file (no vault sent, no pattern), the line doesn't promise it, on the
+// first card and on each queued card after it.
+describe("I544 P3: Always allow that lasts one chat", () => {
+	const ask = (id: string, root?: string) => ({
+		sessionId: "s1",
+		toolCall: { toolCallId: id, title: `Reading /private/tmp/${id}.md`, status: "pending" },
+		options: [
+			{ optionId: "accept", name: "Allow", kind: "allow_once" },
+			{ optionId: "always", name: "Always allow", kind: "allow_always" },
+			{ optionId: "reject", name: "Deny", kind: "reject_once" },
+		],
+		_meta: {
+			kiro: {
+				consent: {
+					capability: "fs_read",
+					resource: `/private/tmp/${id}.md`,
+					askType: "implicit",
+					...(root ? { workspaceRoot: root } : {}),
+				},
+			},
+		},
+	});
+	/** The last permission request the manager emitted for this tool call. */
+	const latest = (updates: SessionUpdate[], id: string) => {
+		const all = updates.filter(
+			(x) =>
+				(x.type === "tool_call" || x.type === "tool_call_update") &&
+				(x as { toolCallId?: string }).toolCallId === id &&
+				(x as { permissionRequest?: unknown }).permissionRequest,
+		) as Extract<SessionUpdate, { type: "tool_call" }>[];
+		return all[all.length - 1].permissionRequest!;
+	};
+
+	it("the second queued card for a /private/tmp read still drops 'choose Always allow'", () => {
+		const updates: SessionUpdate[] = [];
+		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
+		void manager.request(ask("a") as never);
+		void manager.request(ask("b") as never);
+		manager.respond(latest(updates, "a").requestId, "accept");
+		const second = latest(updates, "b");
+		expect(second.isActive).not.toBe(false);
+		const store = createKiroAskHintStore(memoryStorage());
+		const r = render(card(store, call({ toolCallId: "b" }, second.options, { requestId: second.requestId })));
+		const text = hint(r.container)!.textContent!;
+		expect(text).toContain("To stop asking, list this tool in your Kiro agent's allowedTools.");
+		expect(text).not.toContain("Always allow");
+	});
+
+	it("a card whose ask names a workspace root keeps 'choose Always allow'", () => {
+		const updates: SessionUpdate[] = [];
+		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
+		void manager.request(ask("c", "/vault") as never);
+		const req = latest(updates, "c");
+		const store = createKiroAskHintStore(memoryStorage());
+		const r = render(card(store, call({ toolCallId: "c" }, req.options, { requestId: req.requestId })));
+		expect(hint(r.container)!.textContent).toContain("choose Always allow");
 	});
 });
 

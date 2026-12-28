@@ -174,6 +174,12 @@ export interface PermissionOption {
 	 * sent. Absent for one-time choices and agents that send no consent context.
 	 */
 	scopeOffer?: PermissionScopeOffer;
+	/**
+	 * I544: on a Kiro V3 `allow_always` option, Always allow can only last this
+	 * chat for this exact resource (no workspace root, no pattern). Rides on
+	 * the option so it survives every rebuild of the request.
+	 */
+	alwaysLastsOneChat?: true;
 }
 
 /** What the user can pick for a persistent Kiro V3 permission choice. */
@@ -182,7 +188,7 @@ export interface PermissionScopeOffer {
 	workspace: boolean;
 	/** The exact command or file the request is about. */
 	resource: string;
-	/** Kiro's suggested pattern for shell commands, e.g. "npm *". */
+	/** Kiro's suggested pattern for shell commands, e.g. "npm run *". */
 	pattern?: string;
 }
 

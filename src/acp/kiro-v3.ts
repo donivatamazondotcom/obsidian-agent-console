@@ -544,17 +544,40 @@ const NO_PATTERN_KEYWORDS = new Set([
 ]);
 
 /**
+ * Tools whose subcommands do very different things: their pattern is the
+ * program plus an allowlisted subcommand (`npm run *`, `git status *`),
+ * because `npm *` also allows `npm exec <anything>` (probe 12/28) and a
+ * two-word rule covers only its subcommand. Subcommands left out fetch and
+ * run package code (`install`, `ci`, `audit`, `exec`, `dlx`…), delete or
+ * rename (`git branch`), or take options that write a file or run a program
+ * from git config (`git diff`, `log`, `show`, `range-diff`).
+ */
+const PACKAGE_SUBCOMMANDS = new Set([
+	"run", "run-script", "test", "t", "start", "ls", "list", "view", "outdated", "why",
+]);
+const TWO_WORD_PROGRAMS: Record<string, ReadonlySet<string>> = {
+	npm: PACKAGE_SUBCOMMANDS,
+	pnpm: PACKAGE_SUBCOMMANDS,
+	yarn: PACKAGE_SUBCOMMANDS,
+	git: new Set(["status", "rev-parse", "ls-files", "blame"]),
+};
+
+/**
  * The first word of a shell command, read quote-aware (quotes, `$(…)` and
  * backticks stay inside one word), and whether the command has a second word.
  * Never throws: an unclosed quote or substitution runs to the end.
  */
-function firstShellWord(command: string): { first: string; more: boolean } {
+function firstShellWord(command: string): { first: string; rest: string; more: boolean } {
 	const s = command.trim();
 	let i = 0;
 	let quote: string | null = null;
 	let depth = 0;
 	for (; i < s.length; i++) {
 		const c = s[i];
+		if (c === "\\" && quote !== "'") {
+			i++;
+			continue;
+		}
 		if (quote) {
 			if (c === quote) quote = null;
 			continue;
@@ -574,25 +597,34 @@ function firstShellWord(command: string): { first: string; more: boolean } {
 		}
 		if (depth === 0 && /\s/.test(c)) break;
 	}
-	return { first: s.slice(0, i), more: s.slice(i).trim().length > 0 };
+	const rest = s.slice(i).trim();
+	return { first: s.slice(0, i), rest, more: rest.length > 0 };
 }
 
 /**
  * Kiro's suggested pattern for a shell command: its first word plus " *"
- * ("npm run test" → "npm *"). None for a one-word command, a wildcard, an
- * env assignment (until Kiro says its rules match the program after one,
- * K20), a word starting with `$`, `-` or `.`, a word holding a quote or a
- * substitution, a shell keyword or group, or a program that runs another
- * command (I544 P2). Kiro checks each segment of a compound on its own
- * (probe 12/28), so the pattern only ever covers this first segment.
+ * ("echo hi" → "echo *"), or for npm, pnpm, yarn and git the program plus an
+ * allowlisted subcommand ("npm run test" → "npm run *"). None for a one-word
+ * command, a wildcard, an env assignment (until Kiro says its rules match the
+ * program after one, K20), a word starting with `$`, `-`, `.`, `(`, `{`,
+ * `!`, `<` or `>`, a word holding a quote or a substitution, a shell keyword
+ * or group, or a program that runs another command (I544 P2). Kiro checks
+ * each segment of a compound, pipe or substitution on its own (probe 12/28),
+ * but not redirect targets (K22), which is why the scope step starts on the
+ * exact command.
  */
 export function kiroShellPattern(command: string): string | undefined {
-	const { first, more } = firstShellWord(command);
+	const { first, rest, more } = firstShellWord(command);
 	if (first === "" || !more || first === "*" || first.includes("=")) return undefined;
-	if (/^[$\-.]/.test(first) || /['"`]|\$\(/.test(first)) return undefined;
+	if (/^[$\-.({!<>]/.test(first) || /['"`]|\$\(/.test(first)) return undefined;
 	if (NO_PATTERN_KEYWORDS.has(first)) return undefined;
 	const base = first.slice(first.lastIndexOf("/") + 1);
 	if (NO_PATTERN_PROGRAMS.has(base)) return undefined;
+	const subcommands = TWO_WORD_PROGRAMS[base];
+	if (subcommands) {
+		const sub = firstShellWord(rest).first;
+		return subcommands.has(sub) ? `${first} ${sub} *` : undefined;
+	}
 	return `${first} *`;
 }
 
@@ -640,6 +672,22 @@ export function kiroScopeOffer(
 		resource: consent.resource,
 		...(pattern !== undefined && { pattern }),
 	};
+}
+
+/**
+ * I544 P3 delta: whether Always allow on this option can only last this chat
+ * for this exact resource: the consent can be persisted, but Kiro sent no
+ * workspace root and there is no pattern, so `kiroScopeOffer` offers nothing.
+ */
+export function kiroAlwaysLastsOneChat(
+	kind: string | null | undefined,
+	requestMeta: unknown,
+): boolean {
+	return (
+		kind === "allow_always" &&
+		persistableConsent(kind, requestMeta) !== undefined &&
+		kiroScopeOffer(kind, requestMeta) === undefined
+	);
 }
 
 /**

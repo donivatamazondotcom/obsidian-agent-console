@@ -1069,6 +1069,7 @@ export const ko = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.composer.autoAllowAsk": "권한 요청 표시",
 	"chat.composer.autoAllowSettings": "자동 허용 설정…",
 	"chat.composer.autoAllowTooltip": "Agent Console이 1회 허용이 제공될 때 이 에이전트의 권한 요청에 한 번씩 대신 응답합니다.",
+	"chat.permission.patternWritesFiles": "이 명령이 > 로 어떤 파일에든 쓰는 것도 허용됩니다.",
 	"chat.permission.kiroHint.reason": "자동 허용이 Kiro에는 적용되지 않으므로 Kiro가 확인을 요청합니다.",
 	"chat.permission.kiroHint.own": "확인을 멈추려면 '항상 허용'을 선택하거나 이 도구를 Kiro 에이전트의 allowedTools에 추가하세요.",
 	"chat.permission.kiroHint.ownNoAlways": "확인을 멈추려면 이 도구를 Kiro 에이전트의 allowedTools에 추가하세요.",

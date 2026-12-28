@@ -2,7 +2,7 @@ import * as acp from "@agentclientprotocol/sdk";
 import type { PermissionOption, PermissionScopeChoice } from "../types/chat";
 import type { SessionUpdate } from "../types/session";
 import { AcpTypeConverter } from "./type-converter";
-import { kiroConsentForChoice, kiroScopeOffer, readSpawnTask } from "./kiro-v3";
+import { kiroAlwaysLastsOneChat, kiroConsentForChoice, kiroScopeOffer, readSpawnTask } from "./kiro-v3";
 import { isAgentOwnedAsk, readTurnApprovalFiles } from "./kiro-session-parsers";
 import { getLogger, Logger } from "../utils/logger";
 
@@ -662,11 +662,13 @@ function normalizeOptions(
 				: "reject_once";
 
 		const scopeOffer = kiroScopeOffer(option.kind, params._meta);
+		const oneChat = kiroAlwaysLastsOneChat(option.kind, params._meta);
 		return {
 			optionId: option.optionId,
 			name: option.name,
 			kind,
 			...(scopeOffer && { scopeOffer }),
+			...(oneChat && { alwaysLastsOneChat: true as const }),
 		};
 	});
 }
