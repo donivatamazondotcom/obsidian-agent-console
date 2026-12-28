@@ -1146,6 +1146,21 @@ export const en = {
 	"chat.permission.vaultNote":
 		"Kiro saves this rule in its own settings for this vault, so it applies in new chats too.",
 	"chat.permission.back": "Back",
+	"chat.permission.kiroHint.reason": "Kiro asks because Auto-allow doesn't cover Kiro.",
+	"chat.permission.kiroHint.own":
+		"To stop asking, choose Always allow, or list this tool in your Kiro agent's allowedTools.",
+	"chat.permission.kiroHint.ownNoAlways":
+		"To stop asking, list this tool in your Kiro agent's allowedTools.",
+	"chat.permission.kiroHint.helper":
+		"To stop asking, choose Always allow, or list this tool in the Kiro agent this helper runs.",
+	"chat.permission.kiroHint.helperNoAlways":
+		"To stop asking, list this tool in the Kiro agent this helper runs.",
+	"chat.permission.kiroHint.default":
+		"To stop asking, choose Always allow, or create your own Kiro agent and list this tool in its allowedTools.",
+	"chat.permission.kiroHint.defaultNoAlways":
+		"To stop asking, create your own Kiro agent and list this tool in its allowedTools.",
+	"chat.permission.kiroHint.howToStop": "How to stop prompts",
+	"chat.permission.kiroHint.gotIt": "Got it",
 	"chat.kiroUpdateTip.title": "This chat runs on Kiro CLI V2",
 	"chat.kiroUpdateTip.body": "Your Kiro CLI doesn't have the V3 engine, so {agent} runs on V2 here. Run {command} to get V3:",
 	"chat.kiroUpdateTip.benefitAgents": "Agents built for V3 load the way they're set up.",

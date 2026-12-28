@@ -5283,6 +5283,30 @@ a.agent-client-session-ref:hover {
 	font-size: var(--font-ui-smaller);
 }
 
+/* I544 P3: why Kiro asks, under a waiting Kiro card's options. */
+.agent-client-permission-kiro-hint {
+	text-align: right;
+	margin-top: 2px;
+	line-height: 1.4;
+}
+
+.agent-client-permission-kiro-hint-dismiss {
+	display: inline;
+	height: auto;
+	padding: 0;
+	margin: 0;
+	border: none;
+	background: none;
+	box-shadow: none;
+	color: var(--text-accent);
+	font-size: inherit;
+	cursor: pointer;
+}
+
+.agent-client-permission-kiro-hint-dismiss:hover {
+	text-decoration: underline;
+}
+
 .agent-client-permission-scope-actions {
 	display: flex;
 	gap: 8px;

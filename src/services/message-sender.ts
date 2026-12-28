@@ -66,6 +66,7 @@ import {
 	takeLeadingSentence,
 	takeLeadingWrappedBlock,
 } from "../utils/injected-blocks";
+import { KIRO_DEFAULT_MODE_IDS } from "../resolvers/kiro-ask-hint";
 
 // ============================================================================
 // Types
@@ -477,6 +478,23 @@ export function buildHelperStatusBlock(
 }
 
 /**
+ * I544 P1: the per-turn line that tells a chat's agent to start helpers on
+ * this chat's agent. Kiro takes no ACP system prompt, so a Switch agent pick
+ * or a restored chat never gets a new system instruction; this line follows
+ * the mode instead. Null for Kiro's default agent or no mode id.
+ */
+export function buildHelperAgentBlock(modeId: string | null | undefined): string | null {
+	const id = (modeId ?? "").replace(/[<>"`]/g, "").trim();
+	if (id === "" || KIRO_DEFAULT_MODE_IDS.has(id)) return null;
+	return (
+		"<obsidian_helper_agent>\n" +
+		`When you call \`create_session\`, pass \`agent: "${id}"\` unless the user asked for another agent, ` +
+		"and tell helpers that start helpers to do the same, because a helper started without `agent` runs Kiro's default agent, which asks before every tool.\n" +
+		"</obsidian_helper_agent>"
+	);
+}
+
+/**
  * I512 §1: the block that tells the agent the Kiro session ID of each chat
  * the user named by chat ID. Titles lose `<` and `>` so one can't close the
  * block. Null when there are none.
@@ -543,6 +561,7 @@ export function withHelperStatus(
 const SENDER_BLOCK_TAGS = [
 	"obsidian_system_instruction",
 	"obsidian_helper_status",
+	"obsidian_helper_agent",
 	"obsidian_chat_ids",
 	"obsidian_mentioned_note",
 	"obsidian_opened_note",

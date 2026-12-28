@@ -1,10 +1,23 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { MutableRefObject, RefObject } from "react";
 import { setTooltip } from "obsidian";
 import { scheduleViewRefocus } from "./composer-focus";
 import { getLogger } from "../utils/logger";
 import type { PermissionOption, PermissionScopeChoice, PermissionScopeOffer } from "../types/chat";
+import { KIRO_PERMISSION_DOCS_PATH, type KiroAskHintStore } from "../services/kiro-ask-hint-store";
+import { docsUrl } from "../resolvers/whats-new";
 import { t } from "../i18n";
+
+/** I544 P3: which agent the "why Kiro asks" line tells the user to edit. */
+export type KiroAskHintVariant = "own" | "helper" | "default";
+
+export interface KiroAskHint {
+	store: KiroAskHintStore;
+	variant: KiroAskHintVariant;
+}
+
+const noSubscribe = () => () => {};
+const notDismissed = () => true;
 
 interface PermissionBannerProps {
 	permissionRequest: {
@@ -21,12 +34,15 @@ interface PermissionBannerProps {
 	choice?: PermissionScopeChoice,
 ) => Promise<void>;
 	onOptionSelected?: (optionId: string) => void;
+	/** I544 P3: set on a Kiro tab's cards; says why Kiro asks until Got it. */
+	kiroHint?: KiroAskHint;
 }
 
 export function PermissionBanner({
 	permissionRequest,
 	onApprovePermission,
 	onOptionSelected,
+	kiroHint,
 }: PermissionBannerProps) {
 	const logger = getLogger();
 
@@ -39,6 +55,12 @@ export function PermissionBanner({
 	const [scoping, setScoping] = useState<PermissionOption | null>(null);
 	// I545: the option that opened the scope step, so Back can focus it.
 	const backToOptionId = useRef<string | null>(null);
+	// I544 P3: a subscribed snapshot, so Got it hides the line on every card.
+	const hintDismissed = useSyncExternalStore(
+		kiroHint ? kiroHint.store.subscribe : noSubscribe,
+		kiroHint ? kiroHint.store.isDismissed : notDismissed,
+	);
+	const hintRef = useRef<HTMLDivElement>(null);
 
 	if (!isActive || isSelected || isCancelled) return null;
 
@@ -73,7 +95,7 @@ export function PermissionBanner({
 		);
 	}
 
-	return (
+	const row = (
 		<PermissionOptionRow
 			options={permissionRequest.options}
 			backToOptionId={backToOptionId}
@@ -86,6 +108,41 @@ export function PermissionBanner({
 			}}
 		/>
 	);
+	if (!kiroHint || hintDismissed) return row;
+
+	const hasAlways = permissionRequest.options.some((o) => o.kind === "allow_always");
+	return (
+		<>
+			{row}
+			<div ref={hintRef} className="agent-client-permission-scope-note agent-client-permission-kiro-hint">
+				{`${t("chat.permission.kiroHint.reason")} ${t(kiroHintSentenceKey(kiroHint.variant, hasAlways))} `}
+				<a href={docsUrl(KIRO_PERMISSION_DOCS_PATH)} target="_blank" rel="noopener">
+					{t("chat.permission.kiroHint.howToStop")}
+				</a>
+				{" · "}
+				<button
+					type="button"
+					className="agent-client-permission-kiro-hint-dismiss"
+					onClick={() => {
+						kiroHint.store.dismiss();
+						hintRef.current?.previousElementSibling?.querySelector<HTMLElement>("button")?.focus();
+					}}
+				>
+					{t("chat.permission.kiroHint.gotIt")}
+				</button>
+			</div>
+		</>
+	);
+}
+
+function kiroHintSentenceKey(variant: KiroAskHintVariant, hasAlways: boolean) {
+	if (variant === "helper") {
+		return hasAlways ? "chat.permission.kiroHint.helper" : "chat.permission.kiroHint.helperNoAlways";
+	}
+	if (variant === "default") {
+		return hasAlways ? "chat.permission.kiroHint.default" : "chat.permission.kiroHint.defaultNoAlways";
+	}
+	return hasAlways ? "chat.permission.kiroHint.own" : "chat.permission.kiroHint.ownNoAlways";
 }
 
 /** True when nothing in the element's document has focus (it fell to <body>). */
@@ -159,7 +216,8 @@ interface PermissionScopeStepProps {
 
 /**
  * Kiro V3 (S5, option a): how long a persistent choice lasts, and what it
- * covers. Defaults: this vault, this exact command. "This vault" is saved by
+ * covers. Defaults: this vault, and Kiro's pattern when it offers one (else
+ * the exact command). "This vault" is saved by
  * Kiro outside the vault (per-workspace permissions file); "everywhere" is
  * deliberately not offered from a click.
  */
@@ -167,7 +225,11 @@ function PermissionScopeStep({ option, offer, onConfirm, onBack }: PermissionSco
 	const [scope, setScope] = useState<PermissionScopeChoice["scope"]>(
 		offer.workspace ? "workspace" : "session",
 	);
-	const [match, setMatch] = useState<PermissionScopeChoice["match"]>("exact");
+	// I544 D2: start on matching when Kiro offers a pattern, because exact
+	// rules for one-off commands never repeat and only fill the rules file.
+	const [match, setMatch] = useState<PermissionScopeChoice["match"]>(
+		offer.pattern !== undefined ? "pattern" : "exact",
+	);
 	const name = useRef(`acp-scope-${Math.random().toString(36).slice(2)}`).current;
 	const stepRef = useRef<HTMLDivElement>(null);
 	useRefocusComposerOnUnmount(stepRef);

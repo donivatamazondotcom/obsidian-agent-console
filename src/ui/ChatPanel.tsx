@@ -24,6 +24,8 @@ import {
 	liveHelperOpener,
 } from "./helper-link-ports";
 import { HelperLinkContext, type HelperLinkPorts } from "./ToolCallBlock";
+import { KiroAskHintContext } from "./kiro-ask-hint-context";
+import { deriveKiroAskHintTab } from "../resolvers/kiro-ask-hint";
 import {
 	SessionNameContext,
 	WorkingHereContext,
@@ -3284,6 +3286,14 @@ export function ChatPanel({
 	// edit does.
 	const currentModeId = readSessionModes(agent.session)?.current.id ?? "";
 	const lastSavedModeRef = useRef(currentModeId);
+	// I544 P3: the facts a Kiro approval card reads; changes only with the
+	// launch engine or the default-agent state, so rows don't re-render.
+	const kiroAskHintEngine = agent.session.kiroEngine;
+	const kiroAskHintOnDefault = deriveKiroAskHintTab({ modeId: currentModeId }).onDefaultAgent;
+	const kiroAskHintTab = useMemo(
+		() => ({ isKiro: kiroAskHintEngine !== undefined, onDefaultAgent: kiroAskHintOnDefault }),
+		[kiroAskHintEngine, kiroAskHintOnDefault],
+	);
 	useEffect(() => {
 		if (lastSavedModeRef.current === currentModeId) return;
 		lastSavedModeRef.current = currentModeId;
@@ -5304,6 +5314,7 @@ export function ChatPanel({
 
 	return (
 		<HelperLinkContext.Provider value={linkPorts}>
+		<KiroAskHintContext.Provider value={kiroAskHintTab}>
 		<WorkingHereContext.Provider value={workingHerePorts}>
 		<SessionNameContext.Provider value={resolveSessionName}>
 		<TurnActivityStoreContext.Provider value={turnActivityStore}>
@@ -5349,6 +5360,7 @@ export function ChatPanel({
 		</TurnActivityStoreContext.Provider>
 		</SessionNameContext.Provider>
 		</WorkingHereContext.Provider>
+		</KiroAskHintContext.Provider>
 		</HelperLinkContext.Provider>
 	);
 }

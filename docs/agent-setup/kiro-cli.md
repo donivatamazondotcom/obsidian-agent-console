@@ -71,8 +71,28 @@ The model, agent and effort you last picked in the composer are what Agent Conso
 Kiro decides when it asks before running a tool, so its section has no Auto-allow toggle. **Permission prompts** in the Kiro CLI section says where to set it:
 
 - **Your agent config:** list the tools Kiro may run without asking in `allowedTools`, and narrow them with `toolsSettings` (for example which paths a write tool may touch). This works on V2 and V3.
-- **Always allow:** pick it on an approval, where Kiro offers it. On V3 it asks whether to remember the choice for this vault or this chat, unless there's nothing to choose (see [Permission Controls](../usage/editing.md#permission-controls)).
+- **Always allow:** pick it on an approval, where Kiro offers it. On V3 it asks whether to remember the choice for this vault or this chat, and, for a shell command, whether it covers every command that starts the same way (such as `npm *`, the default when Kiro offers one) or only this exact command, unless there's nothing to choose (see [Permission Controls](../usage/editing.md#permission-controls)). No pattern is offered for commands that run other commands (such as `bash`, `xargs` or `find`), loops, or commands that start with a variable or an assignment, because the pattern would allow more than you meant. Kiro checks each part of a command joined with `&&`, `;` or `|` on its own.
 - **V2 trust flags:** `--trust-all-tools` and `--trust-tools` in **Arguments** still work on V2. V3 ignores them, and a line under **Arguments** says so.
+
+A waiting Kiro approval shows a short line under its buttons that says why Kiro asks and links here. **Got it** hides that line on every card on this device.
+
+### Files outside the vault
+
+For a file outside the vault, such as one under `/tmp`, Kiro sends no vault with the request, so **Always allow** lasts only for this chat and only for that one file. To stop these asks, add a path rule to your Kiro agent config:
+
+```json
+"permissions": {
+  "rules": [
+    { "capability": "filesystem", "effect": "allow", "match": ["/tmp/**", "~/.kiro/tmp/**"] }
+  ]
+}
+```
+
+`filesystem` covers reading and writing; use `fs_read` to allow reads only. On macOS `/tmp` is `/private/tmp`, and a rule for `/tmp/**` covers both spellings. A `toolsSettings` allowed-paths entry also stops write asks, but on Kiro CLI 3.14.1 it didn't stop read asks, so prefer `permissions.rules`.
+
+### Helper sessions
+
+A helper started with Kiro's `create_session` runs Kiro's default agent unless the call names an agent. That agent has no `allowedTools` and can't be edited, so it asks before every tool. When helper sessions are on, Agent Console asks the chat's agent to pass the chat's own agent when it starts a helper, and to tell its helpers to do the same. Agent Console can't ask this in a helper's own tab, in chats where Kiro offers its Conductor skill, or when you use **Edit full prompt…** for the Obsidian system prompt, or turn its helper sessions switch off; there, ask the agent yourself to pass `agent` when it starts helpers.
 
 On V3, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn. The Review changes card lists each changed file, with its diff when the edit is in this chat. Custom agents that run Kiro work the same way. See [Permission Controls](../usage/editing.md#permission-controls).
 

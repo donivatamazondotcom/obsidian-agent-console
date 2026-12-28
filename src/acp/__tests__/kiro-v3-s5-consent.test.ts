@@ -259,6 +259,69 @@ describe("kiroScopeOffer", () => {
 	});
 });
 
+// I544 P2: a pattern rule must never approve a command that runs another
+// command, a loop or a group. Probe (kiro-cli 3.14.1-nightly.12, 12/28):
+// Kiro checks every segment of a compound or loop on its own, so `for *` or
+// `cd *` never covers the commands after them; the keyword list is kept anyway.
+describe("kiroShellPattern (I544 P2)", () => {
+	const shell = (resource: string) =>
+		kiroScopeOffer("allow_always", {
+			kiro: { consent: { ...V3_CONSENT, resource, triggeringResource: resource } },
+		})?.pattern;
+
+	it("offers no pattern for assignments, loops, $-words and command runners", () => {
+		for (const resource of [
+			`ST="npx tsx tools/smoke-test/st.ts"`,
+			`f=$(find . -name 'x' | head -1)`,
+			`f=$(find . -name 'x'`,
+			`bash -c 'x'`,
+			`xargs rm`,
+			`/usr/bin/env python3 x`,
+			`js=$(sed -e s/a/b/ x)`,
+			`for f in a; do touch /tmp/zz-$f; done`,
+			`$ST screenshot x`,
+		]) {
+			expect(shell(resource), resource).toBeUndefined();
+		}
+	});
+
+	it("offers no pattern for other runners, keywords, groups and odd first words", () => {
+		for (const resource of [
+			"while true; do x; done",
+			"if [ -f a ]; then b; fi",
+			"{ a; b; }",
+			"( cd x && y )",
+			"python3 script.py",
+			"npx tsx a.ts",
+			"/bin/zsh -c x",
+			"find . -name x",
+			"timeout 5 x",
+			"./run.sh a",
+			"-x y",
+			`"quoted cmd" a`,
+		]) {
+			expect(shell(resource), resource).toBeUndefined();
+		}
+	});
+
+	it("still offers the program's pattern for an ordinary command", () => {
+		expect(shell("npm run test")).toBe("npm *");
+		expect(shell("git status -b")).toBe("git *");
+		expect(shell("cd /tmp")).toBe("cd *");
+	});
+
+	it("keeps no pattern after a leading assignment until Kiro confirms rule matching (K20)", () => {
+		expect(shell("TZ=X date -r 1")).toBeUndefined();
+		expect(shell("FOO=1 npm test")).toBeUndefined();
+	});
+
+	it("never throws on an unclosed quote or substitution", () => {
+		for (const resource of [`a 'b`, `a "b`, "a $(b", "a `b"]) {
+			expect(() => shell(resource)).not.toThrow();
+		}
+	});
+});
+
 describe("kiroConsentForChoice", () => {
 	it("is undefined without consent context or for a non-persistent kind", () => {
 		expect(kiroConsentForChoice("allow_always", undefined)).toBeUndefined();

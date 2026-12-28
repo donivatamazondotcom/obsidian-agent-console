@@ -526,18 +526,73 @@ function persistableConsent(
 	};
 }
 
-const NO_PATTERN_PREFIXES = new Set(["sudo", "doas", "env"]);
+/**
+ * Programs whose pattern would approve another command they run (I544 P2),
+ * matched on the basename so `/usr/bin/env` counts as `env`. Known command
+ * runners; the list is not complete.
+ */
+const NO_PATTERN_PROGRAMS = new Set([
+	"sudo", "doas", "env", "bash", "sh", "zsh", "eval", "exec", "xargs",
+	"nohup", "time", "timeout", "command", "builtin", "source", "perl",
+	"python", "python3", "node", "npx", "tsx", "ruby", "osascript", "awk",
+	"find", "nice", "caffeinate", "watch", "ssh", "uv", "bun", "deno",
+]);
+
+/** Shell keywords and groups: a pattern on them would cover a loop or block. */
+const NO_PATTERN_KEYWORDS = new Set([
+	"for", "while", "until", "if", "case", "select", "function", "{", "(", "((", "[[", "!",
+]);
+
+/**
+ * The first word of a shell command, read quote-aware (quotes, `$(…)` and
+ * backticks stay inside one word), and whether the command has a second word.
+ * Never throws: an unclosed quote or substitution runs to the end.
+ */
+function firstShellWord(command: string): { first: string; more: boolean } {
+	const s = command.trim();
+	let i = 0;
+	let quote: string | null = null;
+	let depth = 0;
+	for (; i < s.length; i++) {
+		const c = s[i];
+		if (quote) {
+			if (c === quote) quote = null;
+			continue;
+		}
+		if (c === "'" || c === '"' || c === "`") {
+			quote = c;
+			continue;
+		}
+		if (c === "$" && s[i + 1] === "(") {
+			depth++;
+			i++;
+			continue;
+		}
+		if (c === ")" && depth > 0) {
+			depth--;
+			continue;
+		}
+		if (depth === 0 && /\s/.test(c)) break;
+	}
+	return { first: s.slice(0, i), more: s.slice(i).trim().length > 0 };
+}
 
 /**
  * Kiro's suggested pattern for a shell command: its first word plus " *"
- * ("npm run test" → "npm *"). Same rule as Kiro's own TUI: none for a
- * one-word command, a wildcard, an env assignment, or sudo/doas/env.
+ * ("npm run test" → "npm *"). None for a one-word command, a wildcard, an
+ * env assignment (until Kiro says its rules match the program after one,
+ * K20), a word starting with `$`, `-` or `.`, a word holding a quote or a
+ * substitution, a shell keyword or group, or a program that runs another
+ * command (I544 P2). Kiro checks each segment of a compound on its own
+ * (probe 12/28), so the pattern only ever covers this first segment.
  */
 export function kiroShellPattern(command: string): string | undefined {
-	const words = command.trim().split(/\s+/);
-	const first = words[0] ?? "";
-	if (first === "" || words.length < 2 || first === "*" || first.includes("=")) return undefined;
-	if (NO_PATTERN_PREFIXES.has(first)) return undefined;
+	const { first, more } = firstShellWord(command);
+	if (first === "" || !more || first === "*" || first.includes("=")) return undefined;
+	if (/^[$\-.]/.test(first) || /['"`]|\$\(/.test(first)) return undefined;
+	if (NO_PATTERN_KEYWORDS.has(first)) return undefined;
+	const base = first.slice(first.lastIndexOf("/") + 1);
+	if (NO_PATTERN_PROGRAMS.has(base)) return undefined;
 	return `${first} *`;
 }
 

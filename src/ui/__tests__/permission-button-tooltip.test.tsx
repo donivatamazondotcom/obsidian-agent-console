@@ -102,7 +102,9 @@ describe("PermissionBanner – Kiro V3 scope step", () => {
 		expect(approve).toHaveBeenCalledWith("r2", "a");
 	});
 
-	it("Always allow opens the step; Confirm sends this vault + exact command by default", () => {
+	// I544 D2: with a pattern on offer the step starts on matching, because
+	// exact rules for one-off commands never repeat.
+	it("Always allow opens the step; Confirm sends this vault + the pattern by default", () => {
 		const approve = vi.fn().mockResolvedValue(undefined);
 		const { getByText, getByRole, queryByText } = render(
 			<PermissionBanner permissionRequest={request} onApprovePermission={approve} />,
@@ -111,7 +113,17 @@ describe("PermissionBanner – Kiro V3 scope step", () => {
 		expect(approve).not.toHaveBeenCalled();
 		expect(queryByText("Allow")).toBeNull();
 		expect((getByRole("radio", { name: "This vault" }) as HTMLInputElement).checked).toBe(true);
-		expect((getByRole("radio", { name: /This exact command/ }) as HTMLInputElement).checked).toBe(true);
+		expect((getByRole("radio", { name: /npm \*/ }) as HTMLInputElement).checked).toBe(true);
+		expect((getByRole("radio", { name: /This exact command/ }) as HTMLInputElement).checked).toBe(false);
+		fireEvent.click(getByRole("button", { name: "Always allow" }));
+		expect(approve).toHaveBeenCalledWith("r2", "b", { scope: "workspace", match: "pattern" });
+	});
+
+	it("the user can still pick the exact command", () => {
+		const approve = vi.fn().mockResolvedValue(undefined);
+		const { getByText, getByRole } = render(<PermissionBanner permissionRequest={request} onApprovePermission={approve} />);
+		fireEvent.click(getByText("Always allow"));
+		fireEvent.click(getByRole("radio", { name: /This exact command/ }));
 		fireEvent.click(getByRole("button", { name: "Always allow" }));
 		expect(approve).toHaveBeenCalledWith("r2", "b", { scope: "workspace", match: "exact" });
 	});

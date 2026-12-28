@@ -84,6 +84,7 @@ src/
 │   ├── system-prompt-store.ts   # The briefing each agent session got as ACP systemPrompt, deduplicated by content; bind, lookup, prune, validate (I459)
 │   ├── helper-link-record.ts    # Agent-Spawned Sessions b3 delta-3: writeHelperLinkRecord, the one record write per `linked` event on either branch (recordHelperLink, or noteHelperLinked for an attach in place)
 │   ├── helper-status-port.ts    # Agent-Spawned Sessions b3 delta-3 §14: createHelperStatusPort, the list/markNoted ports sendMessage uses for the helper status block, plus noReplies/markNoRepliesNoted (I415 a §3)
+│   ├── kiro-ask-hint-store.ts   # I544 P3: createKiroAskHintStore, the plugin-level Got it flag for the "why Kiro asks" card line (vault local storage, useSyncExternalStore subscribers, storage-event sync)
 │   ├── paste-and-send.ts        # Paste and send's clipboard step: runPasteAndSend (read → deliver or a no-text / couldn't-read notice) + createClipboardReader (Electron system clipboard, navigator fallback)
 │   ├── helper-connection-store.ts # Agent-Spawned Sessions §7: per-parent-session store of attached tabs' active, draft and queued state, read by the parent's `helpers` hold
 │   ├── turn-activity-store.ts   # Chat Timestamps PR 3: per-panel store for the live line and running-row texts (no React); ChatPanel's ticker is its only publisher; reset() keeps the header total; the line's title (an open tool call's name) is its own string
@@ -211,6 +212,7 @@ src/
 │   ├── HelperTray.tsx           # Agent-Spawned Sessions b3 §12: the Helpers list above the composer of every chat tab except a helper's own (header counts, collapse, one row per helper with state, ref-written time, Stop and Review)
 │   ├── ChatHelperTray.tsx       # I501: the tray as ChatPanel renders it (useChatHelperTray mount + source, Stop on the process that runs the tab) and runHelperReview (Review, with the joined-tab branch to the owner's tab)
 │   ├── helper-link-ports.ts     # Agent-Spawned Sessions b3 delta-2: createHelperLinkPorts (stable tool-call-row ports), createHelperTitleRule (the title rule over saved records for the sender name and approval line), useHelperTitle (per-row useSyncExternalStore, re-renders only on that helper's title change); useSessionHeld (I433: whether a tab holds a session, re-read on the registry's subscribeHolders signal)
+│   ├── kiro-ask-hint-context.ts # I544 P3: KiroAskHintContext, the memoized tab facts (Kiro launch, default agent) a Kiro approval card reads
 │   ├── helper-open.ts           # b3 §2 and Claude Code sub-agent tabs §6: runLiveHelperOpen, shared by Session History, the Helpers list and message-row links
 │   ├── TabRail.tsx              # Vertical tab rail (Tab display: Vertical): status-icon keys, piano-key flyouts, resize handle; owns the rail width state ([[Agent Console Vertical Tab Rail]])
 │   ├── TabsLayout.tsx           # One-root, fixed-slot layout for strip or rail + useTabDisplay (primitive subscription) so a display switch never remounts a panel; optional `notice` slot above the panels
@@ -317,6 +319,7 @@ src/
 │   ├── send-affordance.ts          # Pure send-enablement resolver (deriveSendAffordance → canSend/buttonDisabled/reason) + isSessionLive; single source for ChatPanel/InputArea/InputToolbar/MessageList/broadcast
 │   ├── session-engine.ts           # D2: parseSessionEngine (the one validator for a stored Kiro engine, on write/read/harness), resolveStoredSessionEngine (session record > tab > unknown), decideEngineRestore (V3 chat on V2 → start fresh without sending its id; else load). Read by reconnectExistingSession and soft reload
 │   ├── session-modes.ts            # readSessionModes (config option or legacy modes; shared by header + prompt targeting), lookupByIdOrName, resolveModeRequest (one-shot first-session mode)
+│   ├── kiro-ask-hint.ts            # I544: KIRO_DEFAULT_MODE_IDS, deriveKiroAskHintTab (Kiro launch engine, bundled default agent)
 │   ├── history-launch-key.ts       # historyLaunchKey({ liveLaunchKey, sessionState, nextLaunchKey }) → live | unkeyed | next | none — which launch Session history reads capabilities and server rows for (I270)
 │   ├── history-capabilities.ts     # resolveHistoryCapabilities(live, cached) → { kind: live | cached | unknown, capabilities } — what the history view gates on before a tab connects (I260)
 │   ├── unsent-discard.ts           # decideUnsentDiscard — pure resolver: does retiring this tab delete its agent session (created here with session/new, never sent to, nothing on screen, no record, agent advertises delete; I259)

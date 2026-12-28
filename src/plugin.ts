@@ -72,6 +72,7 @@ import {
 import { AgentClientSettingTab } from "./ui/SettingsTab";
 import { AcpClient } from "./acp/acp-client";
 import { McpAuthManager } from "./services/mcp-auth-manager";
+import { createKiroAskHintStore, type KiroAskHintStore } from "./services/kiro-ask-hint-store";
 import {
 	McpAuthSuggestModal,
 	McpAuthReconnectModal,
@@ -476,6 +477,12 @@ export default class AgentClientPlugin extends Plugin {
 	 * See MCP OAuth Prompt Surfacing spec.
 	 */
 	mcpAuthManager = new McpAuthManager();
+
+	/**
+	 * I544 P3: whether the "why Kiro asks" line on Kiro approval cards was
+	 * dismissed on this device. Assigned in onload, before any view mounts.
+	 */
+	kiroAskHint!: KiroAskHintStore;
 	private mcpAuthUnsubscribers: Map<string, () => void> = new Map();
 
 	/**
@@ -763,6 +770,17 @@ export default class AgentClientPlugin extends Plugin {
 
 	async onload() {
 		await this.loadSettings();
+
+		// I544 P3: one store for every card's "why Kiro asks" line, read once
+		// from this vault's local storage; a storage event keeps another
+		// document of the same origin in step.
+		this.kiroAskHint = createKiroAskHintStore({
+			loadLocalStorage: (key): unknown => this.app.loadLocalStorage(key) as unknown,
+			saveLocalStorage: (key, value) => this.app.saveLocalStorage(key, value),
+		});
+		this.registerDomEvent(window, "storage", (event: StorageEvent) =>
+			this.kiroAskHint.onStorage(event.key),
+		);
 
 		// I52 round 9: allow posting (a previous unload disposed the registry)
 		// and remove notifications by id — close() alone leaves delivered

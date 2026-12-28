@@ -190,6 +190,19 @@ export const DEFAULT_OBSIDIAN_SYSTEM_PROMPT_BLOCKS: ObsidianSystemPromptBlocks =
 	helperSessions: true,
 };
 
+/**
+ * Whether these settings let the helper sessions block go out at all: not in
+ * "full" custom-prompt mode, and the block isn't turned off (I544 P1 sends
+ * its per-turn line only when they do).
+ */
+export function helperBlockEnabled(
+	settings: ObsidianSystemPromptSettings | undefined,
+): boolean {
+	if (!settings) return DEFAULT_OBSIDIAN_SYSTEM_PROMPT_BLOCKS.helperSessions;
+	if ((settings.mode ?? "options") === "full") return false;
+	return settings.blocks?.helperSessions !== false;
+}
+
 // ── Gating ────────────────────────────────────────────────────────────────────
 
 /**
