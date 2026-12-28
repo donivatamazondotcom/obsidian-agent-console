@@ -332,6 +332,8 @@ describe("kiroShellPattern (I544 P2)", () => {
 			"git rebase --exec y", "npm --prefix x run t", "npm $X y", "git 'status' x",
 			"yarn run tsx x", "yarn run-script x", "n\\pm exec x", "ba\\sh -c x", "NPM exec x",
 			"BASH -c x", "npm.cmd exec x", "git.exe branch -D x",
+			"cmd /c x", "powershell -Command x", "pwsh -c x", "wsl rm x", "python3.12 -c x",
+			"node20 -e x", "pipx run x", "uvx x",
 		]) {
 			expect(shell(resource), resource).toBeUndefined();
 		}
