@@ -176,8 +176,8 @@ export interface PermissionOption {
 	scopeOffer?: PermissionScopeOffer;
 	/**
 	 * I544: on a Kiro V3 `allow_always` option, Always allow can only last this
-	 * chat for this exact resource (no workspace root, no pattern). Rides on
-	 * the option so it survives every rebuild of the request.
+	 * chat, because Kiro sent no workspace root (with or without a pattern).
+	 * Rides on the option so it survives every rebuild of the request.
 	 */
 	alwaysLastsOneChat?: true;
 }

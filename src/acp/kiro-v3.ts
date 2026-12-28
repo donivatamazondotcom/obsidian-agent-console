@@ -535,8 +535,11 @@ const NO_PATTERN_PROGRAMS = new Set([
 	"sudo", "doas", "env", "bash", "sh", "zsh", "eval", "exec", "xargs",
 	"nohup", "time", "timeout", "command", "builtin", "source", "perl",
 	"python", "python3", "node", "npx", "tsx", "ruby", "osascript", "awk",
-	"find", "nice", "caffeinate", "watch", "ssh", "uv", "bun", "deno",
+	"find", "nice", "caffeinate", "watch", "ssh", "uv", "uvx", "pipx", "bun", "deno",
+	"php", "lua", "cmd", "powershell", "pwsh", "wsl",
 ]);
+/** Versioned interpreter names (`python3.12`, `node20`, `ruby3.3`). */
+const VERSIONED_RUNNER = /^(python|node|ruby|perl|php|lua)\d[\d.]*$/;
 
 /** Shell keywords and groups: a pattern on them would cover a loop or block. */
 const NO_PATTERN_KEYWORDS = new Set([
@@ -628,7 +631,7 @@ export function kiroShellPattern(command: string): string | undefined {
 		.slice(first.lastIndexOf("/") + 1)
 		.toLowerCase()
 		.replace(/\.(exe|cmd|bat|com)$/, "");
-	if (NO_PATTERN_PROGRAMS.has(base)) return undefined;
+	if (NO_PATTERN_PROGRAMS.has(base) || VERSIONED_RUNNER.test(base)) return undefined;
 	const subcommands = TWO_WORD_PROGRAMS.get(base);
 	if (subcommands) {
 		const sub = firstShellWord(rest).first;

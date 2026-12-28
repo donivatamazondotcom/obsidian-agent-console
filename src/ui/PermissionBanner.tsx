@@ -109,8 +109,8 @@ export function PermissionBanner({
 	);
 	if (!kiroHint || hintDismissed) return row;
 
-	// I544 delta: an Always allow that can only last this chat for this file
-	// doesn't stop the next ask, so the line doesn't offer it.
+	// I544 delta: an Always allow that can only last this chat doesn't stop
+	// the asks in the next chat, so the line doesn't offer it.
 	const hasAlways = permissionRequest.options.some(
 		(o) => o.kind === "allow_always" && o.alwaysLastsOneChat !== true,
 	);
