@@ -71,7 +71,7 @@ The list also shows the chat's helpers that its current Kiro process doesn't run
 
 On your next message, Agent Console tells the agent which helpers it started aren't running in its process, so it doesn't wait for results that won't come. A message that starts with `/` doesn't carry it; the next one does.
 
-While a helper has no tab open, its approval requests appear in the chat that started it, as **Helper ‹title› wants to: ‹action›**. Answer them there. **Review** scrolls to the request. Once you open its tab, new requests appear there.
+While a helper has no tab open, its approval requests appear in the chat that started it, as **Helper ‹title› wants to: ‹action›**. Answer them there, in any order: every waiting request has its own buttons, including after you press Stop in the chat. **Review** scrolls to that helper's request. Once you open its tab, new requests appear there.
 
 A chat can run on another chat's Kiro process: a message from that chat woke it, or you reopened it while that chat's process was still running the turn (see [Messages between sessions](#messages-between-sessions)). Its Helpers list still shows only its own helpers, and their approval requests appear in it, as they would in any chat. If you close the chat, start a new chat in it or reload it while a request waits, the request moves to the chat whose process runs the helper, which lists the helper until you answer; the row left behind says the request moved to another chat's tab. A request that arrives while the chat isn't on that process (for example while it's asleep) also waits in that other chat, and **Review** takes you there. If you close the chat, the chat whose process runs its helpers lists them, so you can still stop them.
 

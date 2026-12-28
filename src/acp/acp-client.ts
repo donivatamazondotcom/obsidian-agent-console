@@ -1927,6 +1927,14 @@ export class AcpClient {
 		return this.permissionManager.hasPendingFor(sessionId);
 	}
 
+	/**
+	 * I546 D2: the request in this client's manager that has waited
+	 * longest, by arrival time; null when none waits.
+	 */
+	oldestPendingRequestId(): string | null {
+		return this.permissionManager.oldestPendingRequestId();
+	}
+
 	/** This client's manager's pending changes, per asking session. */
 	onPendingChange(listener: (sessionId: string) => void): () => void {
 		return this.permissionManager.onPendingChange(listener);

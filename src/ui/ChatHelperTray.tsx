@@ -142,13 +142,6 @@ export function runHelperReview(helperId: string, ports: HelperReviewPorts): voi
 	}
 	if (action.kind === "scroll") {
 		ports.scrollTo(action.toolCallId);
-		if (action.ahead !== null) {
-			ports.notify(
-				action.ahead === 1
-					? t("notices.helperApprovalsAhead_one")
-					: t("notices.helperApprovalsAhead_other", { count: action.ahead }),
-			);
-		}
 	} else if (action.kind === "open_tab") {
 		ports.openTab(helperId);
 	}

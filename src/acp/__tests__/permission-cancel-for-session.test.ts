@@ -79,28 +79,20 @@ describe("PermissionManager.cancelForSession", () => {
 		expect(manager.hasPendingFor("parent")).toBe(true);
 	});
 
-	it("activates the next request when it removes the active one", async () => {
+	it("leaves the other session's request answerable when it removes the first one (I546)", async () => {
 		const { manager, updates } = makeManager();
-		void manager.request(req("helper", "h1")); // active
-		const parent = manager.request(req("parent", "p1")); // queued behind it
+		void manager.request(req("helper", "h1"));
+		const parent = manager.request(req("parent", "p1"));
+		expect(rows(updates).find((u) => u.toolCallId === "p1")?.permissionRequest?.isActive).toBe(true);
+		const parentRequestId = requestIdOf(updates, "p1");
 		updates.length = 0;
 
 		manager.cancelForSession("helper");
 
-		const activated = rows(updates).filter(
-			(u) => u.permissionRequest?.isActive === true,
-		);
-		expect(activated).toHaveLength(1);
-		expect(activated[0]).toMatchObject({
-			type: "tool_call_update",
-			sessionId: "parent",
-			toolCallId: "p1",
-		});
-		// The activated request is answerable.
-		manager.respond(activated[0].permissionRequest!.requestId, "accept");
-		expect(await settled(parent)).toEqual({
-			outcome: { outcome: "selected", optionId: "accept" },
-		});
+		// Only the cancelled row changes; the parent's needs no activation.
+		expect(rows(updates).map((u) => u.toolCallId)).toEqual(["h1"]);
+		manager.respond(parentRequestId, "accept");
+		expect(await settled(parent)).toEqual({ outcome: { outcome: "selected", optionId: "accept" } });
 	});
 
 	it("leaves the active request alone when it removes a queued one", async () => {

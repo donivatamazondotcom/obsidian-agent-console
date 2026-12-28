@@ -22,6 +22,8 @@ Some agents request permission before performing certain actions. When a permiss
 1. Review the proposed action
 2. Select one of the available options provided by the agent
 
+When several requests wait at once, for example from several helpers, each one shows its own buttons, and you can answer them in any order. Answering one leaves the others waiting. For a request to start a helper, or one with no file change to show, the buttons sit right under the request's title; for a file edit or a command's output, they sit under the change, so you read it first.
+
 ::: tip
 Permission options vary by agent. Some agents may not request permission at all and edit files directly.
 :::

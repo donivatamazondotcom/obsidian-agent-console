@@ -453,6 +453,9 @@ export const en = {
 	"notices.newChatStartedIn": "Agent Console: new chat started in {dir}",
 	"notices.contextNoteDeleted":
 		'[Agent Console] Context note "{name}" was deleted and removed from chat context.',
+	// I546 D2: the approve/reject commands with several approvals waiting.
+	"notices.approvalsWaitingChooseOne_one": "[Agent Console] 1 approval is waiting – choose one.",
+	"notices.approvalsWaitingChooseOne_other": "[Agent Console] {count} approvals are waiting – choose one.",
 	"notices.noActivePermissionRequest":
 		"[Agent Console] No active permission request",
 	"notices.noReplyToJumpTo": "[Agent Console] No reply to jump to yet",
@@ -1348,8 +1351,6 @@ export const en = {
 	"chat.helperTray.stopNamed": "Stop {title}",
 	"chat.helperTray.review": "Review",
 	"chat.helperTray.reviewNamed": "Review {title}",
-	"notices.helperApprovalsAhead_one": "1 approval is ahead of this one.",
-	"notices.helperApprovalsAhead_other": "{count} approvals are ahead of this one.",
 	"chat.helperSessions.defaultLabel": "Helper of {parent}",
 	"chat.helperSessions.startedBy": "Started by {parent}",
 	"chat.helperSessions.sameFolder":

@@ -1,3 +1,4 @@
+import type { PermissionCommandResult } from "../resolvers/permission-command";
 import { autoAllowPatch, deriveAutoAllowChipState } from "../resolvers/auto-allow";
 import { findChatIdMentions, type ChatIdMentionPort } from "../resolvers/chat-id-mentions";
 import { findSessionRecord } from "../utils/session-record-key";
@@ -4247,6 +4248,20 @@ export function ChatPanel({
 
 	// Refs for workspace event handlers (avoids re-registering on every render)
 	const handleNewChatWithPersistRef = useRef(handleNewChatWithPersist);
+	// I546 D2: with several approvals waiting the commands answer nothing;
+	// scroll to the one that has waited longest and ask the user to choose.
+	const showPermissionCommandResult = useCallback((result: PermissionCommandResult) => {
+		if (result.kind === "none") {
+			new Notice(t("notices.noActivePermissionRequest"));
+		} else if (result.kind === "choose") {
+			setReviewTarget({ toolCallId: result.toolCallId, nonce: Date.now() });
+			new Notice(
+				result.count === 1
+					? t("notices.approvalsWaitingChooseOne_one")
+					: t("notices.approvalsWaitingChooseOne_other", { count: result.count }),
+			);
+		}
+	}, []);
 	const approveActivePermissionRef = useRef(agent.approveActivePermission);
 	const rejectActivePermissionRef = useRef(agent.rejectActivePermission);
 	const handleStopGenerationRef = useRef(handleStopGeneration);
@@ -4330,13 +4345,9 @@ export function ChatPanel({
 					if (targetViewId && targetViewId !== viewId) return;
 					void (async () => {
 						try {
-							const success =
-								await approveActivePermissionRef.current();
-							if (!success) {
-								new Notice(
-									t("notices.noActivePermissionRequest"),
-								);
-							}
+							showPermissionCommandResult(
+								await approveActivePermissionRef.current(),
+							);
 						} catch (error) {
 							console.error(
 								"[Agent Console] Approve permission error:",
@@ -4354,13 +4365,9 @@ export function ChatPanel({
 					if (targetViewId && targetViewId !== viewId) return;
 					void (async () => {
 						try {
-							const success =
-								await rejectActivePermissionRef.current();
-							if (!success) {
-								new Notice(
-									t("notices.noActivePermissionRequest"),
-								);
-							}
+							showPermissionCommandResult(
+								await rejectActivePermissionRef.current(),
+							);
 						} catch (error) {
 							console.error(
 								"[Agent Console] Reject permission error:",

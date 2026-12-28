@@ -265,22 +265,18 @@ export function visibleTrayRows(
 }
 
 export type HelperReviewAction =
-	| {
-			kind: "scroll";
-			toolCallId: string;
-			/** Show "‹n› approvals are ahead of this one." when non-null. */
-			ahead: number | null;
-	  }
+	| { kind: "scroll"; toolCallId: string }
 	| { kind: "open_tab" }
 	| { kind: "none" };
 
-/** b3 §12 Review (T30b): scroll to the request, or to the one ahead of it. */
+/**
+ * b3 §12 Review (T30b): scroll to the helper's own request. I546: every
+ * waiting request has its own buttons, so none is "ahead" of it.
+ */
 export function decideHelperReview(location: HelperRequestLocation): HelperReviewAction {
 	switch (location.kind) {
 		case "parent":
-			return location.ahead > 0
-				? { kind: "scroll", toolCallId: location.activeToolCallId, ahead: location.ahead }
-				: { kind: "scroll", toolCallId: location.toolCallId, ahead: null };
+			return { kind: "scroll", toolCallId: location.toolCallId };
 		case "tab":
 			return { kind: "open_tab" };
 		case "chat":
@@ -504,8 +500,8 @@ export type ChatHelperReview =
 
 /**
  * I504: a request held in a joined chat's area renders in that chat's
- * message list: scroll there when it is this tab's chat (with the ahead
- * notice, as `parent` does), else reveal that chat's tab. Pure.
+ * message list: scroll there when it is this tab's chat (as `parent`
+ * does), else reveal that chat's tab. Pure.
  */
 export function decideChatHelperReview(
 	location: Extract<HelperRequestLocation, { kind: "chat" }>,
@@ -514,12 +510,7 @@ export function decideChatHelperReview(
 	if (!isOwnChat) return { kind: "in_chat_tab", chatSessionId: location.chatSessionId };
 	return {
 		kind: "here",
-		action: decideHelperReview({
-			kind: "parent",
-			toolCallId: location.toolCallId,
-			activeToolCallId: location.activeToolCallId,
-			ahead: location.ahead,
-		}),
+		action: decideHelperReview({ kind: "parent", toolCallId: location.toolCallId }),
 	};
 }
 

@@ -389,7 +389,7 @@ describe("I504 T5: Helpers lists and Review", () => {
 		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
 		void a.c.handler.requestPermission(ask("H", "h1"));
 		await flush();
-		expect(a.client.locateHelperRequest("H")).toMatchObject({ kind: "chat", chatSessionId: "B", toolCallId: "H:h1", ahead: 0 });
+		expect(a.client.locateHelperRequest("H")).toEqual({ kind: "chat", chatSessionId: "B", toolCallId: "H:h1" });
 		const holder = { reveal: vi.fn(), reviewHelperRequest: vi.fn() };
 		const ports: HelperReviewPorts = {
 			locate: (id) => a.client.locateProcessHelperRequest(id),
@@ -574,6 +574,32 @@ describe("I504 T6: a helper tab that closes with a request moves it to the chat 
 		expect(rowsB.length).toBeGreaterThan(0);
 		expect(rowsB.every((u) => u.sessionId === "B")).toBe(true);
 		expect(JSON.stringify(rowsB[0])).toContain("Helper H wants to: Run ls");
+	});
+});
+
+describe("I546: Review in a joined chat points at the helper's own card", () => {
+	it("with an earlier request waiting in B, H2's Review scrolls to H2's card with no notice", async () => {
+		const { a, b } = await joinedPair();
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H")));
+		await a.c.handler.sessionUpdate(upd("B", linkOutput("H2")));
+		void a.c.handler.requestPermission(ask("H", "h1"));
+		void a.c.handler.requestPermission(ask("H2", "h2"));
+		await flush();
+		const scrollTo = vi.fn();
+		const notify = vi.fn();
+		const ports: HelperReviewPorts = {
+			locate: (id) => b.locateProcessHelperRequest(id),
+			joined: () => b.isAttached() && !b.isAttachedAsHelper(),
+			isOwnChat: (id) => id === "B",
+			findChatTab: () => null,
+			findOwnerTab: () => null,
+			notify,
+			scrollTo,
+			openTab: vi.fn(),
+		};
+		runHelperReview("H2", ports);
+		expect(scrollTo).toHaveBeenCalledWith("H2:h2");
+		expect(notify).not.toHaveBeenCalled();
 	});
 });
 

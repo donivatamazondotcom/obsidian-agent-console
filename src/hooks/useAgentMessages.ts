@@ -1,4 +1,8 @@
 import {
+	decidePermissionCommand,
+	type PermissionCommandResult,
+} from "../resolvers/permission-command";
+import {
 	deriveSenderLabel,
 	shortSessionId,
 	type SenderLabelLookups,
@@ -66,6 +70,7 @@ import {
 	applySingleUpdate,
 	createStreamContinuity,
 	findActivePermission,
+	findWaitingPermissions,
 	selectOption,
 	cancelActivePermissions,
 	applyTurnEnd,
@@ -408,8 +413,9 @@ export interface UseAgentMessagesReturn {
 		optionId: string,
 		choice?: PermissionScopeChoice,
 	) => Promise<void>;
-	approveActivePermission: () => Promise<boolean>;
-	rejectActivePermission: () => Promise<boolean>;
+	/** I546 D2: answers the one waiting request, or asks to choose when several wait. */
+	approveActivePermission: () => Promise<PermissionCommandResult>;
+	rejectActivePermission: () => Promise<PermissionCommandResult>;
 
 	/** Enqueue a message-level update (used by useAgent for unified handler) */
 	enqueueUpdate: (update: SessionUpdate) => void;
@@ -2100,32 +2106,44 @@ export function useAgentMessages(
 		[agentClient, setErrorInfo],
 	);
 
-	const approveActivePermission = useCallback(async (): Promise<boolean> => {
-		if (!activePermission || activePermission.options.length === 0)
-			return false;
-		const option = selectOption(activePermission.options, [
+	// I546 D2: with one waiting request a command answers it; with several,
+	// it answers nothing and points at the one that has waited longest.
+	const decideCommand = useCallback(
+		() =>
+			decidePermissionCommand(
+				findWaitingPermissions(messages),
+				(agentClient as Partial<Pick<AcpClient, "oldestPendingRequestId">>).oldestPendingRequestId?.() ??
+					null,
+			),
+		[messages, agentClient],
+	);
+
+	const approveActivePermission = useCallback(async (): Promise<PermissionCommandResult> => {
+		const decision = decideCommand();
+		if (decision.kind !== "answer") return decision;
+		const option = selectOption(decision.permission.options, [
 			"allow_once",
 			"allow_always",
 		]);
-		if (!option) return false;
-		await approvePermission(activePermission.requestId, option.optionId);
-		return true;
-	}, [activePermission, approvePermission]);
+		if (!option) return { kind: "none" };
+		await approvePermission(decision.permission.requestId, option.optionId);
+		return { kind: "answered" };
+	}, [decideCommand, approvePermission]);
 
-	const rejectActivePermission = useCallback(async (): Promise<boolean> => {
-		if (!activePermission || activePermission.options.length === 0)
-			return false;
+	const rejectActivePermission = useCallback(async (): Promise<PermissionCommandResult> => {
+		const decision = decideCommand();
+		if (decision.kind !== "answer") return decision;
 		const option = selectOption(
-			activePermission.options,
+			decision.permission.options,
 			["reject_once", "reject_always"],
 			(opt) =>
 				opt.name.toLowerCase().includes("reject") ||
 				opt.name.toLowerCase().includes("deny"),
 		);
-		if (!option) return false;
-		await approvePermission(activePermission.requestId, option.optionId);
-		return true;
-	}, [activePermission, approvePermission]);
+		if (!option) return { kind: "none" };
+		await approvePermission(decision.permission.requestId, option.optionId);
+		return { kind: "answered" };
+	}, [decideCommand, approvePermission]);
 
 	/**
 	 * The live turn's clocks for the per-second ticker (Chat Timestamps

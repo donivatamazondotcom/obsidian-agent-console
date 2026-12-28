@@ -233,11 +233,9 @@ describe("takePendingFor / adoptPending (T27, T35 manager halves)", () => {
 		expect(
 			rows(helperTab.updates).some((u) => u.permissionRequest?.isCancelled),
 		).toBe(false);
-		// The next request in the old tab became active.
+		// I546: the old tab's other request was answerable from arrival.
 		expect(
-			rows(helperTab.updates).some(
-				(u) => u.toolCallId === "x" && u.permissionRequest?.isActive === true,
-			),
+			rows(helperTab.updates).find((u) => u.toolCallId === "x")?.permissionRequest?.isActive,
 		).toBe(true);
 
 		parent.pm.adoptPending(taken, { sessionId: "p", title: "Helper h wants to: go" });
@@ -246,8 +244,8 @@ describe("takePendingFor / adoptPending (T27, T35 manager halves)", () => {
 		expect(shown.map((u) => u.toolCallId)).toEqual(["h1:one", "h1:two"]);
 		expect(shown.map((u) => (u as ToolCall).askedBy)).toEqual(["h1", "h1"]);
 		expect(shown.map((u) => u.sessionId)).toEqual(["p", "p"]);
-		expect(shown[0].permissionRequest?.isActive).toBe(true);
-		expect(shown[1].permissionRequest?.isActive).toBe(false);
+		// I546: every adopted request is answerable.
+		expect(shown.map((u) => u.permissionRequest?.isActive)).toEqual([true, true]);
 
 		parent.pm.respond(requestIdOf(parent.updates, "h1:one"), "accept");
 		parent.pm.respond(requestIdOf(parent.updates, "h1:two"), "reject");
