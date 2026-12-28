@@ -1482,12 +1482,8 @@ export type HelperRequestLocation =
 	| {
 			/** In the parent's approval area (its own manager). */
 			kind: "parent";
-			/** The helper's first held request's row. */
+			/** The helper's first held request's row (I546: it has its own buttons). */
 			toolCallId: string;
-			/** The parent's active request's row (one shows at a time). */
-			activeToolCallId: string;
-			/** Requests queued ahead of the helper's. */
-			ahead: number;
 	  }
 	| { kind: "tab" }
 	| {
@@ -1495,7 +1491,5 @@ export type HelperRequestLocation =
 			kind: "chat";
 			chatSessionId: string;
 			toolCallId: string;
-			activeToolCallId: string;
-			ahead: number;
 	  }
 	| { kind: "none" };

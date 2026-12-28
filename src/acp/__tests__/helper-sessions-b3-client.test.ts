@@ -31,6 +31,7 @@ import type AgentClientPlugin from "../../plugin";
 import type { SessionUpdate } from "../../types/session";
 import type { ProcessOps } from "../process-teardown";
 import type { PermissionManager } from "../permission-handler";
+import { runHelperReview, type HelperReviewPorts } from "../../ui/ChatHelperTray";
 
 type Internals = {
 	agentProcess: ChildProcess | null;
@@ -481,34 +482,48 @@ const locate = (p: ReturnType<typeof running>, id: string) =>
 
 describe("Review's request lookup (§12 Review, T30, T30b)", () => {
 	// A helper's row in the parent is keyed `H:h1` (rowKey), the key the DOM carries.
-	it("a helper request queued behind the parent's own: the active row and how many are ahead", async () => {
+	// I546: every waiting request has its own buttons, so Review points at
+	// the helper's own row and nothing is "ahead" of it.
+	it("a helper request that arrived after the parent's own: the helper's own row", async () => {
 		const { parent } = await tablessPair();
 		void parent.c.handler.requestPermission(ask("P", "p1"));
 		void parent.c.handler.requestPermission(ask("H", "h1"));
 		await flush();
-		expect(locate(parent, "H")).toEqual({
-			toolCallId: "H:h1",
-			activeToolCallId: "p1",
-			ahead: 1,
-		});
-		expect(parent.client.locateHelperRequest("H")).toEqual({
-			kind: "parent",
-			toolCallId: "H:h1",
-			activeToolCallId: "p1",
-			ahead: 1,
-		});
+		expect(locate(parent, "H")).toEqual({ toolCallId: "H:h1" });
+		expect(parent.client.locateHelperRequest("H")).toEqual({ kind: "parent", toolCallId: "H:h1" });
 	});
 
-	it("the helper's request is the active one: nothing ahead", async () => {
+	it("the helper's request is the only one: its own row", async () => {
 		const { parent } = await tablessPair();
 		void parent.c.handler.requestPermission(ask("H", "h1"));
 		await flush();
-		expect(parent.client.locateHelperRequest("H")).toEqual({
-			kind: "parent",
-			toolCallId: "H:h1",
-			activeToolCallId: "H:h1",
-			ahead: 0,
-		});
+		expect(parent.client.locateHelperRequest("H")).toEqual({ kind: "parent", toolCallId: "H:h1" });
+	});
+
+	it("I546: two helpers' requests waiting: each helper's Review scrolls to its own card, with no notice", async () => {
+		const { parent } = await tablessPair();
+		await parent.c.handler.sessionUpdate(upd("P", linkOutput("H2")));
+		void parent.c.handler.requestPermission(ask("H", "h1"));
+		void parent.c.handler.requestPermission(ask("H2", "h2"));
+		await flush();
+		const rows = parent.client.getHelperRows();
+		expect(rows.filter((r) => r.pending).map((r) => r.sessionId).sort()).toEqual(["H", "H2"]);
+		const scrollTo = vi.fn();
+		const notify = vi.fn();
+		const ports: HelperReviewPorts = {
+			locate: (id) => parent.client.locateHelperRequest(id),
+			joined: () => false,
+			isOwnChat: () => false,
+			findChatTab: () => null,
+			findOwnerTab: () => null,
+			notify,
+			scrollTo,
+			openTab: vi.fn(),
+		};
+		runHelperReview("H2", ports);
+		runHelperReview("H", ports);
+		expect(scrollTo.mock.calls).toEqual([["H2:h2"], ["H:h1"]]);
+		expect(notify).not.toHaveBeenCalled();
 	});
 
 	it("a request held in the helper's open tab: the tab; none held: none", async () => {

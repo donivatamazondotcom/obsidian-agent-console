@@ -208,16 +208,13 @@ describe("header and collapsed rule (T30)", () => {
 });
 
 describe("decideHelperReview (T30, T30b)", () => {
-	it("the helper's request is the active one: scroll to it, no notice", () => {
-		expect(
-			decideHelperReview({ kind: "parent", toolCallId: "h1", activeToolCallId: "h1", ahead: 0 }),
-		).toEqual({ kind: "scroll", toolCallId: "h1", ahead: null });
-	});
-
-	it("queued behind others: scroll to the active request and say how many are ahead", () => {
-		expect(
-			decideHelperReview({ kind: "parent", toolCallId: "h1", activeToolCallId: "x1", ahead: 2 }),
-		).toEqual({ kind: "scroll", toolCallId: "x1", ahead: 2 });
+	// I546: every waiting request has its own buttons; Review always goes to
+	// the helper's own row and never says another is ahead.
+	it("scrolls to the helper's own request", () => {
+		expect(decideHelperReview({ kind: "parent", toolCallId: "h1" })).toEqual({
+			kind: "scroll",
+			toolCallId: "h1",
+		});
 	});
 
 	it("the request is in the helper's open tab: switch to that tab", () => {

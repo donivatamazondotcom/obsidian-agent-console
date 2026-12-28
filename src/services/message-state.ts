@@ -1415,6 +1415,28 @@ export function findActivePermission(
 }
 
 /**
+ * I546: every unanswered permission request with buttons, in transcript
+ * order (each waiting request is active, so several can show at once).
+ */
+export function findWaitingPermissions(messages: ChatMessage[]): ActivePermission[] {
+	const out: ActivePermission[] = [];
+	for (const message of messages) {
+		for (const content of message.content) {
+			if (content.type !== "tool_call") continue;
+			const permission = content.permissionRequest;
+			if (permission?.isActive && !permission.selectedOptionId && !permission.isCancelled) {
+				out.push({
+					requestId: permission.requestId,
+					toolCallId: content.toolCallId,
+					options: permission.options,
+				});
+			}
+		}
+	}
+	return out;
+}
+
+/**
  * Select an option from the available options based on preferred kinds.
  */
 export function selectOption(

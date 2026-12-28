@@ -40,8 +40,8 @@ These appear only when a chat view is open.
 | **Quick prompts: Search** | Focus the composer and start a `!` search of your [quick prompts](/usage/quick-prompts) — type to filter, Enter to fire (⌘↵ new tab, ⌘⇧↵ switch, ⌥↵ insert — Ctrl/Alt/Shift on Windows/Linux). Also reachable by typing `!` directly in the message box. |
 | **Quick prompts: Save composer as a prompt** | Save the current message-box draft as a new quick prompt note and open it — your draft stays in the box |
 | **Toggle active note in context** | Pin or unpin the active note in the context strip |
-| **Approve active permission** | Approve the current permission request |
-| **Reject active permission** | Reject the current permission request |
+| **Approve active permission** | Approve the waiting permission request. When more than one waits, it answers none, scrolls to the one that has waited longest and asks you to choose |
+| **Reject active permission** | Reject the waiting permission request. When more than one waits, it answers none, scrolls to the one that has waited longest and asks you to choose |
 
 ## Navigate
 

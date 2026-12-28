@@ -1100,8 +1100,6 @@ export const ja = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.helperTray.stopNamed": "{title} を停止",
 	"chat.helperTray.review": "確認",
 	"chat.helperTray.reviewNamed": "{title} を確認",
-	"notices.helperApprovalsAhead_one": "この前に 1 件の承認があります。",
-	"notices.helperApprovalsAhead_other": "この前に {count} 件の承認があります。",
 	"chat.whatsNew.helpers.title": "ヘルパーセッション",
 	"chat.whatsNew.helpers.body": "1 つのチャットをまとめ役にできます。作業を分けてヘルパーに任せ、結果を受け取れます（Kiro CLI、Claude Code、Codex）。",
 	"chat.whatsNew.tabList.title": "タブ一覧",

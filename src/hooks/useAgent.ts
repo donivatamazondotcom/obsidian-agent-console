@@ -1,3 +1,4 @@
+import type { PermissionCommandResult } from "../resolvers/permission-command";
 import type { SenderLabelLookups } from "../resolvers/helper-tab";
 import type { PermissionScopeChoice, SystemNoteKind } from "../types/chat";
 import type { LiveTurnClock } from "../types/chat-time";
@@ -158,8 +159,8 @@ export interface UseAgentReturn {
 		optionId: string,
 		choice?: PermissionScopeChoice,
 	) => Promise<void>;
-	approveActivePermission: () => Promise<boolean>;
-	rejectActivePermission: () => Promise<boolean>;
+	approveActivePermission: () => Promise<PermissionCommandResult>;
+	rejectActivePermission: () => Promise<PermissionCommandResult>;
 	/** The live turn's clocks for the ticker; null outside a live turn (Chat Timestamps). */
 	getLiveTurnClock: () => LiveTurnClock | null;
 }

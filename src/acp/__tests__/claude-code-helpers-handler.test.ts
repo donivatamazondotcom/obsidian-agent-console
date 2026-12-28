@@ -183,7 +183,7 @@ describe("U8 requests when the child's work ends", () => {
 		expect(perm.hasPendingFor(C)).toBe(true);
 	});
 
-	it("an aborted mirrored request settles cancelled with no status, the next becomes active, a later unknown settles nothing more", async () => {
+	it("an aborted mirrored request settles cancelled with no status, the other stays answerable untouched (I546), a later unknown settles nothing more", async () => {
 		const { handler, perm, received } = setup();
 		await handler.sessionUpdate(announce());
 		const ac = new AbortController();
@@ -197,7 +197,9 @@ describe("U8 requests when the child's work ends", () => {
 		const settled = updates.find((u) => u.toolCallId === "toolu_6");
 		expect(settled?.permissionRequest?.isCancelled).toBe(true);
 		expect(settled?.status).toBeUndefined();
-		expect(updates.find((u) => u.toolCallId === "toolu_7")?.permissionRequest?.isActive).toBe(true);
+		// I546: the other request was answerable from arrival; nothing re-activates it.
+		expect(updates.find((u) => u.toolCallId === "toolu_7")).toBeUndefined();
+		expect(perm.hasPendingFor(C)).toBe(true);
 		received.length = 0;
 		await handler.sessionUpdate(state({ state: "unknown" }));
 		expect(received.filter((u) => u.type === "tool_call_update")).toEqual([]);

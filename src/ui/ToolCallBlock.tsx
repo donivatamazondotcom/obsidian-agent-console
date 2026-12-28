@@ -420,6 +420,27 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	// I459 C3: standard content blocks of the tool's result.
 	const results = useMemo(() => resultBlocks(content), [content]);
 
+	// I546 step 3: a waiting spawn approval, or a waiting card whose body is
+	// only the raw payload, shows its buttons right under the header, so the
+	// user doesn't scroll past the payload to answer. Diff and terminal cards
+	// keep them under the content: the user reads an edit to the end first.
+	// The place is fixed when the request arrives (design review r3 L4): a
+	// body that later gains content must not move, and so remount, the
+	// banner and lose a half-done scope step.
+	const bannerPlaceRef = React.useRef<{ requestId: string; first: boolean } | null>(null);
+	if (permissionRequest && bannerPlaceRef.current?.requestId !== permissionRequest.requestId) {
+		bannerPlaceRef.current = {
+			requestId: permissionRequest.requestId,
+			first: !!content.spawnTask || (!hasRenderableContent(content) && results.length === 0),
+		};
+	}
+	const bannerFirst = !!permissionRequest && bannerPlaceRef.current?.first === true;
+	// The spawn task box shows the prompt; don't print it again in the raw input.
+	const shownRawInput = useMemo(() => {
+		if (!content.spawnTask || !rawInput || !("prompt" in rawInput)) return rawInput;
+		return Object.fromEntries(Object.entries(rawInput).filter(([key]) => key !== "prompt"));
+	}, [content.spawnTask, rawInput]);
+
 	// Chat Timestamps PR 3: the row's own time (Decision 12). The day store is
 	// read through this row's date-form key, so a day or zone change
 	// re-renders only rows whose label changes.
@@ -443,6 +464,20 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	const ariaLabel = `${t("chat.toolCall.title")}${kind ? `: ${kind}` : ""}. ${title || ""}. ${
 		isExpanded ? t("chat.toolCall.expanded") : t("chat.toolCall.collapsed")
 	}${timeAria ? ` ${timeAria}` : ""}`;
+
+	const bannerEl = permissionRequest ? (
+		<PermissionBanner
+			// I545: a new request on the same row starts fresh (no scope step,
+			// no Back target).
+			key={permissionRequest.requestId}
+			permissionRequest={{
+				...permissionRequest,
+				selectedOptionId: selectedOptionId,
+			}}
+			onApprovePermission={onApprovePermission}
+			onOptionSelected={setSelectedOptionId}
+		/>
+	) : null;
 
 	if (!isExpanded) {
 		const summary = (
@@ -576,6 +611,7 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 			{helperLinkEl}
 			{askedByEl}
 			{targetHintEl}
+			{bannerFirst && bannerEl}
 
 			{/* Expanded body — aria-controls target */}
 			<div id={contentId} role="region" aria-label={t("chat.toolCall.contentRegion", { title: title || t("chat.toolCall.title") })}>
@@ -621,7 +657,7 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 			    rawOutput is left out when it only repeats that text. */}
 			{!hasRenderableContent(content) && (
 				<RawPayloadBlock
-					rawInput={rawInput}
+					rawInput={shownRawInput}
 					rawOutput={
 						rawOutputRepeatsContent(content)
 							? undefined
@@ -656,20 +692,8 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 				</div>
 			)}
 
-			{/* Permission request section */}
-			{permissionRequest && (
-				<PermissionBanner
-					// I545: a new request on the same row starts fresh (no
-					// scope step, no Back target).
-					key={permissionRequest.requestId}
-					permissionRequest={{
-						...permissionRequest,
-						selectedOptionId: selectedOptionId,
-					}}
-					onApprovePermission={onApprovePermission}
-					onOptionSelected={setSelectedOptionId}
-				/>
-			)}
+			{/* Permission request section (after the body unless I546 placed it first) */}
+			{!bannerFirst && bannerEl}
 			</div>
 			<McpAuthBanner content={content} plugin={plugin} />
 		</div>
