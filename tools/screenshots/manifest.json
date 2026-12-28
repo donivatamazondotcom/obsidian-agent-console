@@ -1820,7 +1820,7 @@
 			"differentiator": "Choose how long Always allow lasts (Kiro V3)",
 			"mustShow": ".agent-client-permission-scope-group",
 			"caption": "Decide how long Always allow lasts",
-			"altText": "Permission step with This vault and This chat only, and the exact command or a pattern such as npm *",
+			"altText": "Permission step with This vault and This chat only, and the exact command or a pattern such as npm run *",
 			"agentId": "kiro-cli",
 			"collapseLeftSidebar": true,
 			"rightSplitWidth": 680,
@@ -1861,8 +1861,8 @@
 				],
 				"scrollIntoViewSelector": ".agent-client-tab-panel:not([style*=\"none\"]) .agent-client-permission-scope"
 			},
-			"captureNote": "Live Kiro CLI V3 turn. clickSequence waits for the session, switches Autopilot to Supervised (so Kiro asks), sends the drafted npm install request (a write, so Kiro asks; the shot never confirms, so it never runs), then clicks Always allow to open the scope step (This vault is the default).",
-			"draftMessage": "Run the shell command `npm install left-pad` in this folder.",
+			"captureNote": "Live Kiro CLI V3 turn. clickSequence waits for the session, switches Autopilot to Supervised (so Kiro asks), sends the drafted npm run build request (Kiro asks; the shot never confirms, so it never runs), then clicks Always allow to open the scope step (This vault and the exact command are the defaults).",
+			"draftMessage": "Run the shell command `npm run build` in this folder.",
 			"docPage": "docs/usage/editing.md",
 			"pending": true
 		},
@@ -1913,8 +1913,8 @@
 				],
 				"scrollIntoViewSelector": ".agent-client-tab-panel:not([style*=\"none\"]) .agent-client-permission-kiro-hint"
 			},
-			"captureNote": "Live Kiro CLI V3 turn. Same setup as kiro-v3-permission-scope, stopping at the waiting card (never confirms). Needs the Got it flag unset in the fixture's local storage.",
-			"draftMessage": "Run the shell command `npm install left-pad` in this folder.",
+			"captureNote": "Live Kiro CLI V3 turn. Same Autopilot-to-Supervised setup as kiro-v3-permission-scope, sending this entry's own draft and stopping at the waiting card (never confirms). Needs the Got it flag unset in the fixture's local storage.",
+			"draftMessage": "Run the shell command `npm run build` in this folder.",
 			"docPage": "docs/usage/editing.md",
 			"pending": true
 		},

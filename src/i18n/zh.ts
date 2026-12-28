@@ -1054,6 +1054,7 @@ export const zh = (): Partial<Record<keyof typeof en, string>> => ({
 	"chat.composer.autoAllowAsk": "显示权限请求",
 	"chat.composer.autoAllowSettings": "自动允许设置…",
 	"chat.composer.autoAllowTooltip": "当提供单次允许时，Agent Console 会代你逐次回答此代理的权限请求。",
+	"chat.permission.patternWritesFiles": "也会允许这些命令用 > 写入任何文件。",
 	"chat.permission.kiroHint.reason": "Kiro 会询问，因为自动允许不适用于 Kiro。",
 	"chat.permission.kiroHint.own": "要停止询问，请选择“始终允许”，或将此工具加入你的 Kiro 代理的 allowedTools。",
 	"chat.permission.kiroHint.ownNoAlways": "要停止询问，请将此工具加入你的 Kiro 代理的 allowedTools。",

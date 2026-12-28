@@ -1146,6 +1146,7 @@ export const en = {
 	"chat.permission.vaultNote":
 		"Kiro saves this rule in its own settings for this vault, so it applies in new chats too.",
 	"chat.permission.back": "Back",
+	"chat.permission.patternWritesFiles": "Also lets these commands write any file with >.",
 	"chat.permission.kiroHint.reason": "Kiro asks because Auto-allow doesn't cover Kiro.",
 	"chat.permission.kiroHint.own":
 		"To stop asking, choose Always allow, or list this tool in your Kiro agent's allowedTools.",

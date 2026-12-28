@@ -151,7 +151,7 @@ describe("V2 and auto-allow are unchanged", () => {
 
 // S5 option (a), 2026-11-01: the user picks how long a persistent choice
 // lasts (this vault by default, or this chat) and, for shell commands, the
-// exact command or Kiro's own suggested pattern (e.g. "npm *").
+// exact command or Kiro's own suggested pattern (e.g. "npm run *").
 describe("V3: the user's scope choice shapes the consent", () => {
 	it("this vault + exact command → workspace scope, exact resource", async () => {
 		const res = await answer(v3Request(), "always-accept", VAULT_EXACT);
@@ -163,14 +163,14 @@ describe("V3: the user's scope choice shapes the consent", () => {
 	it("this vault + pattern → workspace scope, the pattern", async () => {
 		const res = await answer(v3Request(), "always-accept", { scope: "workspace", match: "pattern" });
 		expect(res._meta).toEqual({
-			kiro: { consent: { scope: "workspace", resource: "npm *", workspaceRoot: "/vault" } },
+			kiro: { consent: { scope: "workspace", resource: "npm run *", workspaceRoot: "/vault" } },
 		});
 	});
 
 	it("this chat only + pattern → session scope, the pattern", async () => {
 		const res = await answer(v3Request(), "always-reject", { scope: "session", match: "pattern" });
 		expect(res._meta).toEqual({
-			kiro: { consent: { scope: "session", resource: "npm *", workspaceRoot: "/vault" } },
+			kiro: { consent: { scope: "session", resource: "npm run *", workspaceRoot: "/vault" } },
 		});
 	});
 
@@ -192,7 +192,7 @@ describe("the UI is told which scope choices to offer", () => {
 		void manager.request(v3Request());
 		const shown = updates.find((u) => u.type === "tool_call") as Extract<SessionUpdate, { type: "tool_call" }>;
 		const offers = Object.fromEntries(shown.permissionRequest!.options.map((o) => [o.optionId, o.scopeOffer]));
-		const offer = { workspace: true, resource: "npm run test", pattern: "npm *" };
+		const offer = { workspace: true, resource: "npm run test", pattern: "npm run *" };
 		expect(offers).toEqual({ accept: undefined, "always-accept": offer, reject: undefined, "always-reject": offer });
 	});
 
@@ -241,7 +241,7 @@ describe("kiroScopeOffer", () => {
 		expect(kiroScopeOffer("allow_always", meta({ workspaceRoot: undefined }))).toEqual({
 			workspace: false,
 			resource: "npm run test",
-			pattern: "npm *",
+			pattern: "npm run *",
 		});
 		expect(kiroScopeOffer("allow_always", meta({ resource: "ls", triggeringResource: "ls" }))).toEqual({
 			workspace: true,
@@ -305,9 +305,39 @@ describe("kiroShellPattern (I544 P2)", () => {
 	});
 
 	it("still offers the program's pattern for an ordinary command", () => {
-		expect(shell("npm run test")).toBe("npm *");
-		expect(shell("git status -b")).toBe("git *");
 		expect(shell("cd /tmp")).toBe("cd *");
+		expect(shell("echo hi")).toBe("echo *");
+		expect(shell("a\\ b c")).toBe("a\\ b *");
+	});
+
+	// Delta 12/28: `npm *` allowed `npm exec …` (probe), and two-word rules
+	// cover only their subcommand, so tools with subcommands get two words
+	// from an allowlist.
+	it("offers a two-word pattern for allowlisted npm, pnpm, yarn and git subcommands", () => {
+		expect(shell("npm run test")).toBe("npm run *");
+		expect(shell("npm test")).toBe("npm test *");
+		expect(shell("pnpm run build")).toBe("pnpm run *");
+		expect(shell("yarn why left-pad")).toBe("yarn why *");
+		expect(shell("git status -b")).toBe("git status *");
+		expect(shell("/usr/bin/git ls-files x")).toBe("/usr/bin/git ls-files *");
+	});
+
+	it("offers no pattern for subcommands that fetch or run code, write, or aren't listed", () => {
+		for (const resource of [
+			"npm", "npm exec x", "npm x y", "npm explore p -- y", "pnpm dlx y", "yarn dlx y",
+			"npm init y", "yarn create y", "npm install x", "pnpm add x", "yarn add x", "npm ci",
+			"npm audit fix", "git", "git branch -D x", "git diff --output=f", "git log -1",
+			"git show HEAD", "git range-diff --output=f a b", "git -c a=b fetch", "git myalias x",
+			"git rebase --exec y", "npm --prefix x run t", "npm $X y", "git 'status' x",
+		]) {
+			expect(shell(resource), resource).toBeUndefined();
+		}
+	});
+
+	it("offers no pattern for first words that open a group or redirect", () => {
+		for (const resource of ["(cd x && y)", "{a; b; }", "!x y", ">f echo x", "<in sort x"]) {
+			expect(shell(resource), resource).toBeUndefined();
+		}
 	});
 
 	it("keeps no pattern after a leading assignment until Kiro confirms rule matching (K20)", () => {
