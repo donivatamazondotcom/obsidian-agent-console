@@ -27,7 +27,9 @@ function setup(held: Set<string>) {
 		sendPrompt: vi.fn(() => new Promise(() => {})),
 		isAttached: () => false,
 		hasPendingFor: (id: string) => held.has(id),
-		holdsRequest: () => false,
+		// I546 L1: Stop keeps a helper row per held request, so the fake holds
+		// the child's request while its asker is held.
+		holdsRequest: (id: string) => id === "r-child" && held.has(C),
 		beginRetire: vi.fn(),
 	} as unknown as AcpClient;
 	const settingsAccess = {

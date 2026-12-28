@@ -36,3 +36,30 @@ export function decidePermissionCommand(
 	const target = waiting.find((p) => p.requestId === oldestRequestId) ?? waiting[0];
 	return { kind: "choose", toolCallId: target.toolCallId, count: waiting.length };
 }
+
+/**
+ * I546 D2: what the chat shows for a command's result. `notice` is an i18n
+ * key plus its count; `scrollTo` is the card to bring into view. Pure.
+ */
+export function permissionCommandFeedback(result: PermissionCommandResult): {
+	notice: { key: "notices.noActivePermissionRequest" } | { key: "notices.approvalsWaitingChooseOne_one" | "notices.approvalsWaitingChooseOne_other"; count: number } | null;
+	scrollTo: string | null;
+} {
+	switch (result.kind) {
+		case "answered":
+			return { notice: null, scrollTo: null };
+		case "none":
+			return { notice: { key: "notices.noActivePermissionRequest" }, scrollTo: null };
+		case "choose":
+			return {
+				notice: {
+					key:
+						result.count === 1
+							? "notices.approvalsWaitingChooseOne_one"
+							: "notices.approvalsWaitingChooseOne_other",
+					count: result.count,
+				},
+				scrollTo: result.toolCallId,
+			};
+	}
+}

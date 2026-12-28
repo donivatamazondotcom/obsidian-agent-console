@@ -1385,6 +1385,18 @@ export function useAgentMessages(
 		if (ignore) streamContinuityRef.current = createStreamContinuity();
 	}, []);
 
+	// I546 review L1: on Stop, keep a helper's row only while the manager
+	// still holds that very request (every waiting row is active now).
+	const keepHeldHelperRow = useCallback(
+		(askedBy: string, requestId: string): boolean => {
+			const client = agentClient as Partial<Pick<AcpClient, "holdsRequest">>;
+			return typeof client.holdsRequest === "function"
+				? client.holdsRequest(requestId)
+				: agentClient.hasPendingFor(askedBy);
+		},
+		[agentClient],
+	);
+
 	/** Discard any pending batched updates and reset the streaming flag. */
 	const clearPendingUpdates = useCallback((): void => {
 		// I526: replayed history stays; only live items still queued drop.
@@ -1396,7 +1408,7 @@ export function useAgentMessages(
 		// source of truth so hasActivePermission deterministically resets.
 		setMessages((prev) =>
 			cancelActivePermissions(prev, undefined, {
-				keepAskedBy: (id) => agentClient.hasPendingFor(id),
+				keepAskedBy: keepHeldHelperRow,
 			}),
 		);
 		// A prompted turn still live here wasn't reported (§3).
@@ -1406,7 +1418,7 @@ export function useAgentMessages(
 		// head buffer too (held head text belongs to the cancelled turn).
 		titleBufferRef.current = null;
 		heldChunkRef.current = null;
-	}, [closeTurn, dropQueuedLive, agentClient]);
+	}, [closeTurn, dropQueuedLive, keepHeldHelperRow]);
 
 	/**
 	 * Discard the in-flight turn's outcome on a user-initiated interrupt
@@ -1463,7 +1475,7 @@ export function useAgentMessages(
 		// §6: a helper's request the manager still holds stays answerable.
 		setMessages((prev) =>
 			cancelActivePermissions(prev, undefined, {
-				keepAskedBy: (id) => agentClient.hasPendingFor(id),
+				keepAskedBy: keepHeldHelperRow,
 			}),
 		);
 		// Chat Timestamps: record the stop before liveTurnRef is reset. Live
@@ -1490,7 +1502,7 @@ export function useAgentMessages(
 		// gate instead).
 		sendPromiseRef.current = null;
 		},
-		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn, dropQueuedLive, agentClient],
+		[session.sessionId, writeTurnEnd, endSyntheticTurn, closeTurn, dropQueuedLive, keepHeldHelperRow],
 	);
 
 	const endTurnForDetach = useCallback(

@@ -145,7 +145,7 @@ const approve = (id: string, requestId: string): SessionUpdate =>
 		permissionRequest: { requestId, options, selectedOptionId: "ok", isActive: false },
 	}) as SessionUpdate;
 
-/** What PermissionManager.activateNext emits for the next queued request. */
+/** A row update that turns a waiting request's buttons on (PermissionManager no longer sends it since I546; kept as a timing fixture). */
 const activate = (id: string, requestId: string): SessionUpdate =>
 	({
 		type: "tool_call_update",
