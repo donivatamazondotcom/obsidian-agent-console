@@ -50,6 +50,12 @@
  *    tab's composer through `scheduleViewRefocus` (I358). A local handler,
  *    like the up chevron, because the pill lives in MessageList, outside the
  *    `focusAfter` seam.
+ *  - Permission prompt answers (I545): when the option row or the scope step
+ *    of a permission card unmounts while focus is inside it (Allow, Deny, the
+ *    scope step's confirm, the approve or reject command, a cancel), focus
+ *    returns to this tab's composer through `scheduleViewRefocus`. Always
+ *    allow moves focus into the scope step, and Back to the option that
+ *    opened it. A local handler in PermissionBanner, outside `focusAfter`.
  *
  * Pure — no React, no Obsidian. Unit-tested exhaustively.
  *
