@@ -271,5 +271,14 @@ describe("I549 T10: variant B, a path line above each file's diffs", () => {
 		).map((e) => (e.classList.contains("agent-client-tool-call-review-file") ? `path:${e.textContent}` : "diff"));
 		expect(body).toEqual([`path:${NOTES}`, "diff", `path:${HELLO}`, "diff"]);
 	});
+
+	it("the Accept and Reject buttons sit below the diffs (I546 banner placement)", () => {
+		const turn = runTurn();
+		const view = renderRow(findRow(turn.messages, REVIEW_ID));
+		const order = Array.from(
+			view.container.querySelectorAll(".agent-client-tool-call-diff, .agent-client-message-permission-request"),
+		).map((e) => (e.classList.contains("agent-client-tool-call-diff") ? "diff" : "buttons"));
+		expect(order).toEqual(["diff", "diff", "buttons"]);
+	});
 });
 
