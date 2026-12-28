@@ -46,6 +46,7 @@ import type { ErrorInfo } from "../types/errors";
 import type { IMentionService } from "../utils/mention-parser";
 import {
 	buildChatIdBlock,
+	buildHelperAgentBlock,
 	buildHelperStatusBlock,
 	preparePrompt,
 	sendPreparedPrompt,
@@ -54,6 +55,8 @@ import {
 } from "../services/message-sender";
 import type { HelperStatusPort } from "../services/helper-status-port";
 import { sendsHelperBlock, sessionToolOn } from "../services/session-helpers";
+import { readSessionModes } from "../resolvers/session-modes";
+import { helperBlockEnabled } from "../utils/obsidian-system-prompt";
 import type { ChatIdMentionPort } from "../resolvers/chat-id-mentions";
 import {
 	NO_REPLAY_FACTS,
@@ -542,6 +545,9 @@ export function useAgentMessages(
 	// increments this; completion handlers only update state if the
 	// generation hasn't changed (fixes Issue #200).
 	const generationRef = useRef(0);
+	// I544 P1: the mode id last sent in the helper-agent line, per Kiro
+	// session. In memory only, so a restored or reopened chat sends it again.
+	const helperAgentSentRef = useRef(new Map<string, string>());
 
 	// Track the current send promise so a new sendMessage() can wait for
 	// the previous one to settle before starting (avoids interleaved sends).
@@ -1878,13 +1884,28 @@ export function useAgentMessages(
 			const withChatIds = mentionPort
 				? withHelperStatus(prepared, buildChatIdBlock(mentionPort.find(content)))
 				: prepared;
-			const toSend =
+			const withStatus =
 				helperStatusList.length > 0 || noReplyList.length > 0
 					? withHelperStatus(
 							withChatIds,
 							buildHelperStatusBlock(helperStatusList, noReplyList),
 						)
 					: withChatIds;
+			// I544 P1: on a chat with helper sessions on, name this chat's
+			// agent for create_session whenever the mode differs from the one
+			// last sent in this Kiro session. Not on a slash command.
+			const helperModeId = readSessionModes(session)?.current.id ?? null;
+			const helperAgentBlock =
+				!content.startsWith("/") &&
+				helperModeId !== null &&
+				helperAgentSentRef.current.get(currentSessionId) !== helperModeId &&
+				sendsHelperBlock(session, options.isHelperTab === true) &&
+				helperBlockEnabled(settingsAccess.getSnapshot().obsidianSystemPrompt)
+					? buildHelperAgentBlock(helperModeId)
+					: null;
+			const toSend = helperAgentBlock
+				? withHelperStatus(withStatus, helperAgentBlock)
+				: withStatus;
 
 			// Chat Timestamps: stamped when it is actually sent, so a prompt
 			// queued while the agent connected gets its real send time.
@@ -1943,6 +1964,9 @@ export function useAgentMessages(
 					// ended (a user stop counts). Before the discard below, so
 					// a newer send doesn't repeat it.
 					if (result.success && !chatWasReset()) {
+						if (helperAgentBlock !== null && helperModeId !== null) {
+							helperAgentSentRef.current.set(currentSessionId, helperModeId);
+						}
 						if (helperStatusList.length > 0) {
 							options.helperStatus?.markNoted(helperStatusList);
 						}

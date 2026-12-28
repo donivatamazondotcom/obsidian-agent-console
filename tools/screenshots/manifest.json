@@ -1863,7 +1863,60 @@
 			},
 			"captureNote": "Live Kiro CLI V3 turn. clickSequence waits for the session, switches Autopilot to Supervised (so Kiro asks), sends the drafted npm install request (a write, so Kiro asks; the shot never confirms, so it never runs), then clicks Always allow to open the scope step (This vault is the default).",
 			"draftMessage": "Run the shell command `npm install left-pad` in this folder.",
-			"docPage": "docs/usage/editing.md"
+			"docPage": "docs/usage/editing.md",
+			"pending": true
+		},
+		{
+			"name": "kiro-ask-hint",
+			"width": 680,
+			"height": 200,
+			"cropSelector": ".agent-client-tab-panel:not([style*=\"none\"]) .agent-client-message-tool-call:has(.agent-client-permission-kiro-hint)",
+			"placement": "feature",
+			"purpose": "Shows a waiting Kiro approval card with the line that says why Kiro asks, the How to stop prompts link and Got it.",
+			"differentiator": "Kiro approvals say why they ask and how to stop them",
+			"mustShow": ".agent-client-permission-kiro-hint",
+			"caption": "See why Kiro asks, and how to stop it",
+			"altText": "Kiro approval card with Allow, Always allow and Deny, and a line saying why Kiro asks and how to stop it",
+			"agentId": "kiro-cli",
+			"collapseLeftSidebar": true,
+			"rightSplitWidth": 680,
+			"cropPadding": 8,
+			"minDistinctColors": 40,
+			"initialState": {
+				"openNote": "Welcome.md",
+				"clickRibbon": true,
+				"disableNativeMenus": true,
+				"agentOverride": {
+					"id": "kiro-cli",
+					"engine": "v3",
+					"args": [
+						"acp"
+					]
+				},
+				"clickSequence": [
+					{
+						"selector": ".agent-client-tab-panel:not([style*=\"none\"]) textarea",
+						"waitFor": ".agent-client-tab-panel:not([style*=\"none\"]) [aria-label=\"Autopilot\"]"
+					},
+					{
+						"selector": ".agent-client-tab-panel:not([style*=\"none\"]) [aria-label=\"Autopilot\"]",
+						"waitFor": ".menu"
+					},
+					{
+						"selector": ".menu .menu-item.tappable:nth-child(3)",
+						"waitFor": ".agent-client-tab-panel:not([style*=\"none\"]) [aria-label=\"Supervised \u2014 Autopilot\"]"
+					},
+					{
+						"selector": ".agent-client-tab-panel:not([style*=\"none\"]) .agent-client-chat-send-button",
+						"waitFor": ".agent-client-tab-panel:not([style*=\"none\"]) .agent-client-permission-kind-allow_always"
+					}
+				],
+				"scrollIntoViewSelector": ".agent-client-tab-panel:not([style*=\"none\"]) .agent-client-permission-kiro-hint"
+			},
+			"captureNote": "Live Kiro CLI V3 turn. Same setup as kiro-v3-permission-scope, stopping at the waiting card (never confirms). Needs the Got it flag unset in the fixture's local storage.",
+			"draftMessage": "Run the shell command `npm install left-pad` in this folder.",
+			"docPage": "docs/usage/editing.md",
+			"pending": true
 		},
 		{
 			"name": "quick-prompt-uri-banner",

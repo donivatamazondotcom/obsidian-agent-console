@@ -6,7 +6,8 @@ import type { MessageContent } from "../types/chat";
 import type { AcpClient } from "../acp/acp-client";
 import type AgentClientPlugin from "../plugin";
 import { TerminalBlock } from "./TerminalBlock";
-import { PermissionBanner } from "./PermissionBanner";
+import { PermissionBanner, type KiroAskHint } from "./PermissionBanner";
+import { KiroAskHintContext } from "./kiro-ask-hint-context";
 import { LucideIcon } from "./shared/IconButton";
 import { toRelativePath } from "../utils/paths";
 import {
@@ -309,6 +310,16 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	// b3 §13 "Open helper" and §1 "Runs in helper ‹title›". Read before the
 	// collapsed early return, like every hook here.
 	const helperPorts = React.useContext(HelperLinkContext);
+	// I544 P3: a Kiro tab's cards say why Kiro asks. A helper's ask shown
+	// here (askedBy) is Kiro's when this tab is; a Claude Code sub-agent's
+	// ask sits in a Claude Code tab and gets none.
+	const kiroTab = React.useContext(KiroAskHintContext);
+	const kiroHintStore = plugin.kiroAskHint;
+	const kiroHint = React.useMemo<KiroAskHint | undefined>(() => {
+		if (!kiroTab?.isKiro || !kiroHintStore) return undefined;
+		const variant = content.askedBy ? "helper" : kiroTab.onDefaultAgent ? "default" : "own";
+		return { store: kiroHintStore, variant };
+	}, [kiroTab, kiroHintStore, content.askedBy]);
 	const helperLinkId = helperPorts ? readHelperLink(content.rawOutput) : null;
 	const askedByAnswer =
 		helperPorts && content.askedBy ? deriveAskedByAnswer(permissionRequest) : null;
@@ -476,6 +487,7 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 			}}
 			onApprovePermission={onApprovePermission}
 			onOptionSelected={setSelectedOptionId}
+			kiroHint={kiroHint}
 		/>
 	) : null;
 
