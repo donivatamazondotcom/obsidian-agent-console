@@ -1355,10 +1355,11 @@ export function cancelActivePermissions(
 		markCancelled?: boolean;
 		/**
 		 * [[Claude Code Helpers]] §6: keep a helper's request block while the
-		 * manager still holds a request from its asker (parent Stop leaves it
-		 * answerable).
+		 * manager still holds it (parent Stop leaves it answerable). I546:
+		 * every waiting row is active, so the check is per request, not per
+		 * asker; a parent's own row is never kept this way.
 		 */
-		keepAskedBy?: (askedBy: string) => boolean;
+		keepAskedBy?: (askedBy: string, requestId: string) => boolean;
 	} = {},
 ): ChatMessage[] {
 	const markCancelled = options.markCancelled ?? true;
@@ -1370,7 +1371,7 @@ export function cancelActivePermissions(
 				block.type === "tool_call" &&
 				block.permissionRequest?.isActive &&
 				!keep?.(block.permissionRequest.requestId) &&
-				!(block.askedBy && options.keepAskedBy?.(block.askedBy))
+				!(block.askedBy && options.keepAskedBy?.(block.askedBy, block.permissionRequest.requestId))
 			) {
 				msgChanged = true;
 				return {

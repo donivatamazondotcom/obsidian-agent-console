@@ -63,6 +63,7 @@ function setup() {
 			return Promise.resolve();
 		},
 		hasPendingFor: (id: string) => manager.hasPendingFor(id),
+		holdsRequest: (id: string) => manager.holdsRequest(id),
 		oldestPendingRequestId: () => manager.oldestPendingRequestId(),
 	} as unknown as AcpClient;
 	const settingsAccess = {
@@ -129,6 +130,23 @@ describe("I546 Stop with a helper's request waiting (step 1 state (e))", () => {
 				workingHelpers: 1,
 			} as TabStateInput),
 		).toBe("permission");
+	});
+});
+
+describe("I546 review L1: Stop keeps only the helper rows the manager still holds", () => {
+	it("a withdrawn helper row whose settle update the Stop dropped loses its buttons; the held one keeps them", async () => {
+		const { manager, result } = setup();
+		const ac = new AbortController();
+		void manager.request(req("H1", "read-1"), { ...helper("one"), settlesOnWithdraw: true }, ac.signal);
+		void manager.request(req("H1", "read-2"), helper("one"));
+		await flushBatch();
+		act(() => {
+			ac.abort();
+			result.current.discardPendingTurn();
+			result.current.clearPendingUpdates();
+		});
+		await flushBatch();
+		expect(waitingRows(result.current.messages).map((r) => r.toolCallId)).toEqual(["H1:read-2"]);
 	});
 });
 

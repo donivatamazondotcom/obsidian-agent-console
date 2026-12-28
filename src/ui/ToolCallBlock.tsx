@@ -437,7 +437,7 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	const bannerFirst = !!permissionRequest && bannerPlaceRef.current?.first === true;
 	// The spawn task box shows the prompt; don't print it again in the raw input.
 	const shownRawInput = useMemo(() => {
-		if (!content.spawnTask || !rawInput || !("prompt" in rawInput)) return rawInput;
+		if (!content.spawnTask || !rawInput || rawInput.prompt !== content.spawnTask.prompt) return rawInput;
 		return Object.fromEntries(Object.entries(rawInput).filter(([key]) => key !== "prompt"));
 	}, [content.spawnTask, rawInput]);
 

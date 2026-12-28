@@ -4,7 +4,7 @@
  * waiting icon on the tab]] § Fix plan 2 (Commands).
  */
 import { describe, expect, it } from "vitest";
-import { decidePermissionCommand } from "../permission-command";
+import { decidePermissionCommand, permissionCommandFeedback } from "../permission-command";
 import type { ActivePermission } from "../../types/chat";
 
 const p = (id: string): ActivePermission => ({
@@ -33,5 +33,23 @@ describe("decidePermissionCommand", () => {
 			toolCallId: "tc-a",
 			count: 2,
 		});
+	});
+});
+
+describe("permissionCommandFeedback (what ChatPanel shows)", () => {
+	it("choose: scroll to the oldest card and say how many wait; never 'no active request'", () => {
+		expect(permissionCommandFeedback({ kind: "choose", toolCallId: "tc-b", count: 3 })).toEqual({
+			notice: { key: "notices.approvalsWaitingChooseOne_other", count: 3 },
+			scrollTo: "tc-b",
+		});
+	});
+	it("none: the 'no active request' notice, no scroll", () => {
+		expect(permissionCommandFeedback({ kind: "none" })).toEqual({
+			notice: { key: "notices.noActivePermissionRequest" },
+			scrollTo: null,
+		});
+	});
+	it("answered: nothing to show", () => {
+		expect(permissionCommandFeedback({ kind: "answered" })).toEqual({ notice: null, scrollTo: null });
 	});
 });

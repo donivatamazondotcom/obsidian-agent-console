@@ -1,4 +1,7 @@
-import type { PermissionCommandResult } from "../resolvers/permission-command";
+import {
+	permissionCommandFeedback,
+	type PermissionCommandResult,
+} from "../resolvers/permission-command";
 import { autoAllowPatch, deriveAutoAllowChipState } from "../resolvers/auto-allow";
 import { findChatIdMentions, type ChatIdMentionPort } from "../resolvers/chat-id-mentions";
 import { findSessionRecord } from "../utils/session-record-key";
@@ -4251,15 +4254,11 @@ export function ChatPanel({
 	// I546 D2: with several approvals waiting the commands answer nothing;
 	// scroll to the one that has waited longest and ask the user to choose.
 	const showPermissionCommandResult = useCallback((result: PermissionCommandResult) => {
-		if (result.kind === "none") {
-			new Notice(t("notices.noActivePermissionRequest"));
-		} else if (result.kind === "choose") {
-			setReviewTarget({ toolCallId: result.toolCallId, nonce: Date.now() });
-			new Notice(
-				result.count === 1
-					? t("notices.approvalsWaitingChooseOne_one")
-					: t("notices.approvalsWaitingChooseOne_other", { count: result.count }),
-			);
+		const { notice, scrollTo } = permissionCommandFeedback(result);
+		if (scrollTo !== null) setReviewTarget({ toolCallId: scrollTo, nonce: Date.now() });
+		if (notice !== null) {
+			const text = "count" in notice ? t(notice.key, { count: notice.count }) : t(notice.key);
+			new Notice(text);
 		}
 	}, []);
 	const approveActivePermissionRef = useRef(agent.approveActivePermission);
