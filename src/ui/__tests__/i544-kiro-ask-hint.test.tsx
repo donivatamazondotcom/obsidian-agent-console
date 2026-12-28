@@ -185,8 +185,8 @@ describe("I544 P3: why Kiro asks", () => {
 });
 
 // Delta 12/28: where Always allow can only last this chat for this exact
-// file (no vault sent, no pattern), the line doesn't promise it, on the
-// first card and on each queued card after it.
+// file (no vault sent, no pattern), the line doesn't promise it, on every
+// waiting card (I546: each one shows its buttons).
 describe("I544 P3: Always allow that lasts one chat", () => {
 	const ask = (id: string, root?: string) => ({
 		sessionId: "s1",
@@ -218,7 +218,7 @@ describe("I544 P3: Always allow that lasts one chat", () => {
 		return all[all.length - 1].permissionRequest!;
 	};
 
-	it("the second queued card for a /private/tmp read still drops 'choose Always allow'", () => {
+	it("the second waiting card for a /private/tmp read still drops 'choose Always allow'", () => {
 		const updates: SessionUpdate[] = [];
 		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
 		void manager.request(ask("a") as never);
