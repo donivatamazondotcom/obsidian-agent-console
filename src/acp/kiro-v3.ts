@@ -567,7 +567,10 @@ export function readSpawnTask(requestMeta: unknown): SpawnTask | null {
  * V3 (S5): the scope choices to offer for a persistent option, or undefined
  * when the option is one-time or the request carries no usable consent
  * context (V2). "This vault" needs the server's workspace root; the pattern
- * is for shell commands only.
+ * is for shell commands only. Undefined too when neither applies (I547),
+ * because the scope step would have nothing to choose: the click answers at
+ * once and `kiroConsentForChoice` still sends this chat and the exact
+ * resource.
  */
 export function kiroScopeOffer(
 	kind: string | null | undefined,
@@ -576,6 +579,7 @@ export function kiroScopeOffer(
 	const consent = persistableConsent(kind, requestMeta);
 	if (!consent) return undefined;
 	const pattern = consent.capability === "shell" ? kiroShellPattern(consent.resource) : undefined;
+	if (consent.workspaceRoot === undefined && pattern === undefined) return undefined;
 	return {
 		workspace: consent.workspaceRoot !== undefined,
 		resource: consent.resource,
