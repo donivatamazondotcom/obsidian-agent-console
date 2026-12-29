@@ -340,7 +340,7 @@ function renderPane(
 
 
 
-const AUTO = t("settings.agentAutoAllow.name");
+const AUTO = t("settings.globalAutoAllow.name");
 const PROMPTS = t("settings.permissionPrompts.name");
 const all = (reg: MockSetting[], name: string) => reg.filter((s) => s.name === name);
 const hasNotice = (s: MockSetting) =>
@@ -420,16 +420,21 @@ describe("I531: Kiro Arguments notices", () => {
 });
 
 const KIRO_PROMPTS =
-	"Set in this Kiro agent's config (allowedTools), or choose Always allow on an approval where Kiro offers it. On V3, Review changes follows the Autopilot chip.";
+	"Set in this Kiro agent's config (allowedTools), or choose Always allow on an approval where Kiro offers it. On V3, Review changes follows the Autopilot chip. Or turn on Auto-allow permissions under Permissions.";
 const hidden = (row: MockSetting) => row.settingEl.classList.contains("agent-client-setting-hidden");
 const shown = (reg: MockSetting[], name: string) => all(reg, name).filter((r) => !hidden(r));
 const nonKiroCustom = (over: Record<string, unknown> = {}) =>
 	kiroCustom({ id: "other", displayName: "Other", command: "claude-agent-acp", ...over });
 
-describe("I536 T10 + K-T4: per-agent Auto-allow rows (Kiro uses its own control)", () => {
-	it("OpenCode and a non-Kiro custom agent get a toggle; Claude Code, Codex, Gemini CLI, Kiro, Antigravity and a kiro-cli custom agent get Permission prompts", () => {
+describe("I544 P5 (D8): one global Auto-allow row; Kiro and the four own-mode agents keep Permission prompts", () => {
+	it("one Auto-allow row under Permissions, no per-agent toggles; Permission prompts rows as before", () => {
 		const ctx = renderPane({ customAgents: [kiroCustom(), nonKiroCustom()] });
-		expect(shown(ctx.settings, AUTO)).toHaveLength(2);
+		const rows = shown(ctx.settings, AUTO);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].desc).toBe(t("settings.globalAutoAllow.desc"));
+		expect(rows[0].desc).toContain("for Kiro CLI, OpenCode and your custom agents");
+		expect(rows[0].desc).toContain("The built-in Claude Code, Codex, Gemini CLI and Antigravity CLI agents use their own Mode menu instead.");
+		expect(rows[0].comps.toggle).toBeTruthy();
 		expect(shown(ctx.settings, PROMPTS).map((s) => s.desc)).toEqual([
 			"Set in Claude Code's Mode menu in the composer.",
 			"Set in Codex's Mode menu in the composer.",
@@ -438,52 +443,56 @@ describe("I536 T10 + K-T4: per-agent Auto-allow rows (Kiro uses its own control)
 			"Set in Antigravity CLI's Mode menu in the composer.",
 			KIRO_PROMPTS,
 		]);
-		expect(shown(ctx.settings, AUTO).every((s) => s.comps.toggle)).toBe(true);
 	});
 
-	it("the toggles write each agent's own field", async () => {
+	it("the toggle writes the switch and mirrors it into every per-agent flag", async () => {
 		const ctx = renderPane({ customAgents: [nonKiroCustom()] }, { live: true });
-		const [opencode, custom] = shown(ctx.settings, AUTO);
-		await opencode.comps.toggle.onChangeCb?.(true);
-		await custom.comps.toggle.onChangeCb?.(true);
+		const [row] = shown(ctx.settings, AUTO);
+		await row.comps.toggle.onChangeCb?.(true);
 		const s = ctx.plugin.settings as unknown as {
+			globalAutoAllow: boolean;
+			kiro: { autoAllowPermissions?: boolean };
 			opencode: { autoAllowPermissions?: boolean };
 			customAgents: { autoAllowPermissions?: boolean }[];
 		};
+		expect(s.globalAutoAllow).toBe(true);
+		expect(s.kiro.autoAllowPermissions).toBe(true);
 		expect(s.opencode.autoAllowPermissions).toBe(true);
 		expect(s.customAgents[0].autoAllowPermissions).toBe(true);
+		await row.comps.toggle.onChangeCb?.(false);
+		expect(s.globalAutoAllow).toBe(false);
+		expect(s.opencode.autoAllowPermissions).toBe(false);
 	});
 });
 
 describe("K-T5: a custom agent's rows follow whether it launches Kiro", () => {
 	const customRows = (reg: MockSetting[]) => ({
-		toggle: all(reg, AUTO).at(-1)!,
 		kiro: all(reg, PROMPTS).at(-1)!,
 		engine: all(reg, t("settings.kiroEngine.name")).at(-1)!,
 		path: all(reg, t("settings.path.name6")).at(-1)!,
 	});
 
-	it("engine Default: kiro-cli shows the Kiro row; another command shows the toggle; and back", async () => {
+	it("engine Default: kiro-cli shows the Kiro row; another command hides it; and back", async () => {
 		const ctx = renderPane({ customAgents: [kiroCustom()] }, { live: true });
 		const r = customRows(ctx.settings);
-		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([false, true]);
+		expect(hidden(r.kiro)).toBe(false);
 		await r.path.comps.text.onChangeCb?.("claude-agent-acp");
-		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([true, false]);
+		expect(hidden(r.kiro)).toBe(true);
 		await r.path.comps.text.onChangeCb?.("/opt/bin/kiro-cli");
-		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([false, true]);
+		expect(hidden(r.kiro)).toBe(false);
 	});
 
-	it("a V3 pin keeps the agent a Kiro launch on another command, with the engine row visible; Default then shows the toggle", async () => {
+	it("a V3 pin keeps the agent a Kiro launch on another command, with the engine row visible; Default then hides the Kiro row", async () => {
 		const ctx = renderPane({ customAgents: [kiroCustom({ engine: "v3" })] }, { live: true });
 		const r = customRows(ctx.settings);
 		await r.path.comps.text.onChangeCb?.("claude-agent-acp");
 		const entry = (ctx.plugin.settings as unknown as { customAgents: { engine?: string }[] }).customAgents[0];
 		expect(entry.engine).toBe("v3");
 		expect(hidden(r.engine)).toBe(false);
-		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([false, true]);
+		expect(hidden(r.kiro)).toBe(false);
 		await r.engine.comps.dropdown.onChangeCb?.("default");
 		expect(entry.engine).toBeUndefined();
-		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([true, false]);
+		expect(hidden(r.kiro)).toBe(true);
 		// The row stays until the next render, so the control isn't pulled away.
 		expect(hidden(r.engine)).toBe(false);
 	});
@@ -492,7 +501,7 @@ describe("K-T5: a custom agent's rows follow whether it launches Kiro", () => {
 		const ctx = renderPane({ customAgents: [nonKiroCustom({ engine: "v3" })] });
 		const r = customRows(ctx.settings);
 		expect(hidden(r.engine)).toBe(false);
-		expect([hidden(r.kiro), hidden(r.toggle)]).toEqual([false, true]);
+		expect(hidden(r.kiro)).toBe(false);
 	});
 
 	it("typing through kiro-cl keeps a V2 pin shown and stored", async () => {

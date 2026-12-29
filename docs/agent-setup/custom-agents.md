@@ -48,9 +48,9 @@ Refer to your agent's documentation for specific authentication instructions.
 
 ## Auto-allow
 
-Each custom agent that doesn't run Kiro has an **Auto-allow permissions** toggle in its section: Agent Console then answers each permission request once, when the agent offers a one-time allow, and asks you otherwise. While it's on, an **Auto-allow** chip shows in the composer. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+Every custom agent follows **Auto-allow permissions** under **Permissions** in Settings, the one switch for Kiro CLI, OpenCode and custom agents, whatever the custom agent runs (a custom agent that runs Claude Code's adapter too): Agent Console then answers each permission request with a one-time allow, and asks you when the agent offers none. While it's on, an **Auto-allow** chip shows in the composer. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
 
-A custom agent that runs Kiro (its path is `kiro-cli`, or you picked **V3** as its Kiro CLI engine) has no toggle. Its **Permission prompts** row points to its Kiro agent config instead (see [Kiro CLI › Permission prompts](./kiro-cli.md#permission-prompts)).
+A custom agent that runs Kiro (its path is `kiro-cli`, or you picked **V3** as its Kiro CLI engine) also has a **Permission prompts** row that points to its Kiro agent config (see [Kiro CLI › Permission prompts](./kiro-cli.md#permission-prompts)).
 
 ## Verify Setup
 

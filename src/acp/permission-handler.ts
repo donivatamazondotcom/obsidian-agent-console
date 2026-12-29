@@ -3,7 +3,7 @@ import type { PermissionOption, PermissionScopeChoice } from "../types/chat";
 import type { SessionUpdate } from "../types/session";
 import { AcpTypeConverter } from "./type-converter";
 import { kiroAlwaysLastsOneChat, kiroConsentForChoice, kiroScopeOffer, readSpawnTask } from "./kiro-v3";
-import { isAgentOwnedAsk, readTurnApprovalFiles } from "./kiro-session-parsers";
+import { isAgentOwnedAsk, isHeldKiroAsk, readKiroAsk, readTurnApprovalFiles } from "./kiro-session-parsers";
 import { getLogger, Logger } from "../utils/logger";
 
 /**
@@ -98,6 +98,22 @@ export function deriveAutoAllowOption(
 }
 
 /**
+ * I544 P5 (D8): what Auto-allow answers a request with, for both the
+ * permission manager and the handler's spawn reservation, so a helper start
+ * is reserved exactly when it is answered. Null while off, for an
+ * agent-owned ask (Kiro V3's Review changes), for a held Kiro ask (the agent
+ * config's own `ask`, Kiro's own tools writing its config) and when no
+ * one-time allow is offered; else the `allow_once` option. Pure and total.
+ */
+export function autoAllowAnswer(
+	params: acp.RequestPermissionRequest,
+	on: boolean,
+): string | null {
+	if (!on || isAgentOwnedAsk(params) || isHeldKiroAsk(readKiroAsk(params))) return null;
+	return deriveAutoAllowOption(params.options);
+}
+
+/**
  * Manages permission request lifecycle for ACP agent operations.
  *
  * Handles:
@@ -182,20 +198,16 @@ export class PermissionManager {
 			return { outcome: { outcome: "cancelled" } };
 		}
 
-		// I536 D4: an ask the agent's own control owns (Kiro V3's end-of-turn
-		// review, Autopilot) is always shown.
-		if (!isAgentOwnedAsk(params) && this.autoAllow()) {
-			const optionId = deriveAutoAllowOption(params.options);
-			if (optionId !== null) {
-				this.logger.log(
-					"[PermissionManager] Auto-allowing permission request:",
-					params.options.find((o) => o.optionId === optionId),
-				);
-				return { outcome: { outcome: "selected", optionId } };
-			}
+		// I536 D4, I544 P5: an ask the agent's own control owns (Kiro V3's
+		// end-of-turn review) and an ask Kiro holds (the agent config's own
+		// `ask`, its own config files) are always shown.
+		const optionId = autoAllowAnswer(params, this.autoAllow());
+		if (optionId !== null) {
 			this.logger.log(
-				"[PermissionManager] Auto-allow found no one-time allow; asking",
+				"[PermissionManager] Auto-allowing permission request:",
+				params.options.find((o) => o.optionId === optionId),
 			);
+			return { outcome: { outcome: "selected", optionId } };
 		}
 
 		return new Promise((resolve) => {
@@ -636,6 +648,7 @@ function requestRow(
 	// I544 P3: Kiro's end-of-turn review (Autopilot decides it) gets no
 	// "why Kiro asks" line. Set on every Kiro row so a re-ask replaces it.
 	const isKiroRow = (params._meta as { kiro?: unknown } | undefined)?.kiro !== undefined;
+	const kiroAsk = readKiroAsk(params);
 	return {
 		type: "tool_call" as const,
 		sessionId,
@@ -650,6 +663,8 @@ function requestRow(
 		...(spawnTask && { spawnTask }),
 		...(reviewFiles && reviewFiles.length > 0 && { reviewFiles }),
 		...(isKiroRow && { kiroTurnApproval: isAgentOwnedAsk(params) }),
+		// I544 P5: why Kiro asks, for the card line; a re-ask replaces it.
+		...(kiroAsk !== undefined && { kiroAsk }),
 	};
 }
 

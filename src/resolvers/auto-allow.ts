@@ -1,21 +1,22 @@
 /**
- * Auto-allow per agent (I536): which agents Agent Console answers
- * permission requests for, and the one-time carry-over of the old global
- * toggle (D4 delta). Pure and total; no Obsidian or SDK imports.
+ * Auto-allow (I544 P5 option (a), D8): one global switch, `globalAutoAllow`,
+ * for every agent without a Mode menu of its own. Pure and total; no
+ * Obsidian or SDK imports.
  *
  * Rules:
- * - Claude Code, Codex, Gemini CLI and Antigravity have a permission control
- *   of their own (their Mode menu), so Auto-allow is never on for them.
- * - So has every Kiro launch (a launch config with `kiroEngine` set: built-in
- *   Kiro, and custom agents that launch kiro-cli): its agent config
- *   (`allowedTools`, `toolsSettings`) skips the asks on V2 and V3, and Always
- *   allow remembers a choice (probe 2026-12-23).
- * - OpenCode and other custom agents have none Agent Console can see:
- *   Auto-allow is on when that agent's own `autoAllowPermissions` is strictly
- *   `true`.
+ * - The built-in Claude Code, Codex, Gemini CLI and Antigravity agents have a
+ *   permission control of their own (their Mode menu), so Auto-allow is
+ *   never on for them (I536).
+ * - Kiro CLI (V2 and V3, built-in and custom kiro-cli launches), OpenCode and
+ *   every custom agent follow the switch while it is strictly `true`.
+ * - The switch is mirrored into each agent's `autoAllowPermissions`, which
+ *   2.6.0 reads, so a 2.6.0 device on the same synced file (which drops
+ *   unknown keys on save) keeps the choice and this build can recompute it
+ *   (`globalAutoAllowFromAgentFlags`).
  * - The composer chip and the permission manager read the same function.
  *
- * Specs: [[I536 fix plan – Auto-allow per agent]],
+ * What it answers is decided per request in `acp/permission-handler.ts`
+ * (`autoAllowAnswer`). Specs: [[I544 fix plan]] § P5,
  * [[I536 fix plan – D4 carry-over delta]].
  */
 import type { BaseAgentSettings } from "../types/agent";
@@ -25,6 +26,7 @@ type Offering = Named & { autoAllowPermissions?: boolean };
 
 /** The settings fields this resolver reads. */
 export interface AutoAllowSettings {
+	globalAutoAllow: boolean;
 	claude: Named;
 	codex: Named;
 	gemini: Named;
@@ -44,15 +46,17 @@ export function agentHasOwnPermissionMode(
 	settings: AutoAllowSettings,
 	config: AutoAllowLaunch,
 ): boolean {
-	if (config.kiroEngine !== undefined) return true;
 	const own = [settings.claude, settings.codex, settings.gemini, settings.antigravity];
 	return own.some((agent) => agent.id === config.id);
 }
 
-/** The settings object that holds this agent's Auto-allow flag, if any. */
-function offeringFor(settings: AutoAllowSettings, id: string): Offering | undefined {
-	if (settings.opencode.id === id) return settings.opencode;
-	return settings.customAgents.find((agent) => agent.id === id);
+/** Whether the id is one Auto-allow covers (Kiro, OpenCode or a custom agent). */
+function isCovered(settings: AutoAllowSettings, id: string): boolean {
+	return (
+		settings.kiro.id === id ||
+		settings.opencode.id === id ||
+		settings.customAgents.some((agent) => agent.id === id)
+	);
 }
 
 export function isAutoAllowOn(
@@ -60,32 +64,39 @@ export function isAutoAllowOn(
 	config: AutoAllowLaunch | null,
 ): boolean {
 	if (config === null || agentHasOwnPermissionMode(settings, config)) return false;
-	return offeringFor(settings, config.id)?.autoAllowPermissions === true;
+	return isCovered(settings, config.id) && settings.globalAutoAllow === true;
 }
 
 /**
- * The composer chip's state for one tab (I536): shown while Auto-allow
- * answers this tab's requests, and the agent its menu turns off. It reads
- * the launch the tab's client runs (a joined chat runs its keeper's), the
- * same input the permission manager reads. Until initialize has said what
- * the tab runs (`launchKnown` false: startup, agent switch) it is hidden.
+ * The composer chip's state for one tab: shown while Auto-allow answers this
+ * tab's requests. It reads the launch the tab's client runs (a joined chat
+ * runs its keeper's), the same input the permission manager reads. Until
+ * initialize has said what the tab runs (`launchKnown` false: startup, agent
+ * switch) it is hidden.
  */
 export function deriveAutoAllowChipState(
 	settings: AutoAllowSettings,
 	input: { launchKnown: boolean; launch: AutoAllowLaunch | null },
-): { show: boolean; agentId: string | null } {
+): { show: boolean } {
 	const launch = input.launchKnown ? input.launch : null;
-	return deriveAutoAllowChip(settings, launch)
-		? { show: true, agentId: launch?.id ?? null }
-		: { show: false, agentId: null };
+	return { show: isAutoAllowOn(settings, launch) };
 }
 
-/** Whether the composer shows the Auto-allow chip (show while on). */
-export function deriveAutoAllowChip(
+/**
+ * Item 7: the switch recomputed from the per-agent flags when the file has
+ * no `globalAutoAllow` (an upgrade from 2.6.0, or a 2.6.0 device saved last):
+ * on when a flag 2.6.0 applied is on (OpenCode, or a custom agent that isn't
+ * a Kiro launch). Kiro's own flag and a hidden flag on a Kiro-launch custom
+ * agent did nothing in 2.6.0, so they don't count.
+ */
+export function globalAutoAllowFromAgentFlags(
 	settings: AutoAllowSettings,
-	config: AutoAllowLaunch | null,
+	isKiroAgent: (id: string) => boolean,
 ): boolean {
-	return isAutoAllowOn(settings, config);
+	if (settings.opencode.autoAllowPermissions === true) return true;
+	return settings.customAgents.some(
+		(agent) => !isKiroAgent(agent.id) && agent.autoAllowPermissions === true,
+	);
 }
 
 function record(v: unknown): Record<string, unknown> | null {
@@ -137,46 +148,20 @@ export function carryOverLegacyAutoAllow<S extends AutoAllowSettings>(
 	};
 }
 
-/** Custom agents the carry-over Notice names before "and N more". */
-const NAMED_CUSTOM_AGENTS = 3;
-
-/** The agents a carry-over turned on, as the Notice lists them. */
-export function carriedOverAgents(
-	settings: AutoAllowSettings,
-	isKiroAgent: (id: string) => boolean,
-): {
-	names: string[];
-	more: number;
-} {
-	const custom = settings.customAgents
-		.filter((agent) => !isKiroAgent(agent.id))
-		.map((agent) => agent.displayName);
-	return {
-		names: [
-			settings.opencode.displayName,
-			...custom.slice(0, NAMED_CUSTOM_AGENTS),
-		],
-		more: Math.max(0, custom.length - NAMED_CUSTOM_AGENTS),
-	};
-}
-
 /**
- * The settings patch that sets one agent's Auto-allow (the composer chip's
- * "Show permission requests" writes `false`). Null for an agent that has no
- * Auto-allow (own permission mode, or an unknown id).
+ * The settings patch that sets the switch and mirrors it into every
+ * per-agent flag (the chip's "Show permission requests" and the settings
+ * row write through it).
  */
 export function autoAllowPatch<S extends AutoAllowSettings>(
 	settings: S,
-	agentId: string,
 	value: boolean,
-): Partial<Pick<S, "opencode" | "customAgents">> | null {
-	if (settings.opencode.id === agentId) {
-		const opencode: S["opencode"] = { ...settings.opencode, autoAllowPermissions: value };
-		return { opencode };
-	}
-	if (!settings.customAgents.some((agent) => agent.id === agentId)) return null;
-	const customAgents = settings.customAgents.map((agent) =>
-		agent.id === agentId ? { ...agent, autoAllowPermissions: value } : agent,
-	) as S["customAgents"];
-	return { customAgents };
+): Pick<S, "globalAutoAllow" | "kiro" | "opencode" | "customAgents"> {
+	const kiro: S["kiro"] = { ...settings.kiro, autoAllowPermissions: value };
+	const opencode: S["opencode"] = { ...settings.opencode, autoAllowPermissions: value };
+	const customAgents = settings.customAgents.map((agent) => ({
+		...agent,
+		autoAllowPermissions: value,
+	})) as S["customAgents"];
+	return { globalAutoAllow: value, kiro, opencode, customAgents };
 }

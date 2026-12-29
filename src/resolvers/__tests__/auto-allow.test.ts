@@ -1,18 +1,17 @@
 /**
- * I536: Auto-allow is set per agent, and offered only where the agent has no
- * permission control of its own. One function decides it for the permission
- * manager and the composer chip.
+ * I544 P5 option (a) (D8): one global Auto-allow (`globalAutoAllow`) for every
+ * agent without its own Mode menu: Kiro CLI (V2 and V3, built-in and custom
+ * kiro-cli launches), OpenCode and every custom agent. The built-in Claude
+ * Code, Codex, Gemini CLI and Antigravity CLI agents keep their Mode menu
+ * (I536). One function decides it for the permission manager and the chip.
  *
- * Kiro delta: Kiro's own control is its agent config (allowedTools,
- * toolsSettings) plus Always allow, on V2 and V3 (probe 2026-12-23), so every
- * Kiro launch (a launch config with `kiroEngine` set) has its own mode.
+ * The switch is mirrored into the per-agent `autoAllowPermissions` flags, so
+ * a 2.6.0 device on the same synced file (which drops unknown keys) keeps the
+ * user's choice and this build can recompute it (item 7).
  *
- * D4 delta: the old global toggle is carried over once per device to OpenCode
- * and non-Kiro custom agents.
+ * The I536 D4 carry-over of the 2.5.x global toggle is unchanged.
  *
- * Specs: [[I536 fix plan – Auto-allow per agent]] (T3, T9, T11),
- * [[I536 fix plan – D4 carry-over delta]] (D4-T1, T2, T3, T5, T6),
- * [[I536 fix plan – Kiro own control]] (K-T1, K-T2, K-T3).
+ * Specs: [[I544 fix plan]] § P5, [[I536 fix plan – D4 carry-over delta]].
  */
 import { describe, expect, it } from "vitest";
 
@@ -20,18 +19,18 @@ import { relaunchConfig } from "../../acp/kiro-v3";
 import {
 	agentHasOwnPermissionMode,
 	autoAllowPatch,
-	carriedOverAgents,
 	carryOverLegacyAutoAllow,
-	deriveAutoAllowChip,
 	deriveAutoAllowChipState,
+	globalAutoAllowFromAgentFlags,
 	isAutoAllowOn,
 	type AutoAllowSettings,
 } from "../auto-allow";
 
 function settings(
-	flags: { kiro?: boolean; opencode?: boolean; custom?: (boolean | undefined)[] } = {},
+	flags: { global?: boolean; kiro?: boolean; opencode?: boolean; custom?: (boolean | undefined)[] } = {},
 ): AutoAllowSettings {
 	return {
+		globalAutoAllow: flags.global === true,
 		claude: { id: "claude-code-acp", displayName: "Claude Code" },
 		codex: { id: "codex-acp", displayName: "Codex" },
 		gemini: { id: "gemini-cli", displayName: "Gemini CLI" },
@@ -49,76 +48,98 @@ function settings(
 const OWN_MODE = ["claude-code-acp", "codex-acp", "gemini-cli", "antigravity-cli"];
 const noKiro = () => false;
 
-describe("agentHasOwnPermissionMode", () => {
-	it("is true for Claude Code, Codex, Gemini CLI and Antigravity", () => {
+describe("agentHasOwnPermissionMode (D8)", () => {
+	it("is true for the built-in Claude Code, Codex, Gemini CLI and Antigravity", () => {
 		for (const id of OWN_MODE) expect(agentHasOwnPermissionMode(settings(), { id })).toBe(true);
 	});
 
-	it("K-T1: every Kiro launch has its own mode – built-in V2/V3, custom kiro-cli, a non-kiro-cli V3 pin, the old-CLI V2 fallback", () => {
-		const s = settings({ kiro: true, custom: [true] });
-		const v3 = {
-			id: "kiro-cli",
-			displayName: "Kiro CLI",
-			command: "kiro-cli",
-			args: ["acp"],
-			workingDirectory: "/v",
-			kiroEngine: "v3" as const,
-			kiroEngineFollowsDefault: true as const,
-		};
-		const fallback = relaunchConfig(v3);
-		expect(fallback.kiroEngine).toBe("v2");
-		for (const config of [
-			{ id: "kiro-cli", kiroEngine: "v2" as const },
-			{ id: "kiro-cli", kiroEngine: "v3" as const },
-			{ id: "custom-agent", kiroEngine: "v3" as const },
-			{ id: "custom-agent", kiroEngine: "v2" as const },
-			fallback,
-		]) {
-			expect(agentHasOwnPermissionMode(s, config)).toBe(true);
-			expect(isAutoAllowOn(s, config)).toBe(false);
-		}
-	});
-
-	it("is false for OpenCode and custom agents that aren't a Kiro launch", () => {
-		const s = settings({ custom: [false] });
+	it("is false for every Kiro launch, OpenCode and custom agents", () => {
+		const s = settings({ custom: [undefined] });
+		const v3 = { id: "kiro-cli", kiroEngine: "v3" as const };
+		expect(agentHasOwnPermissionMode(s, v3)).toBe(false);
+		expect(agentHasOwnPermissionMode(s, { id: "kiro-cli", kiroEngine: "v2" })).toBe(false);
+		expect(agentHasOwnPermissionMode(s, relaunchConfig({ id: "kiro-cli", kiroEngine: "v3" } as never))).toBe(false);
+		expect(agentHasOwnPermissionMode(s, { id: "custom-agent", kiroEngine: "v3" })).toBe(false);
 		expect(agentHasOwnPermissionMode(s, { id: "opencode-acp" })).toBe(false);
 		expect(agentHasOwnPermissionMode(s, { id: "custom-agent" })).toBe(false);
 	});
 });
 
-describe("isAutoAllowOn / deriveAutoAllowChip", () => {
-	it("T3: false for own-mode agents even with a hand-edited true", () => {
-		const s = settings({ kiro: true }) as AutoAllowSettings & Record<string, { autoAllowPermissions?: boolean }>;
-		for (const key of ["claude", "codex", "gemini", "antigravity"]) {
-			(s[key] as { autoAllowPermissions?: boolean }).autoAllowPermissions = true;
+describe("isAutoAllowOn (D8: one global switch)", () => {
+	it("on for Kiro V2, Kiro V3, a custom kiro-cli agent, OpenCode and a plain custom agent when the switch is on", () => {
+		const s = settings({ global: true, custom: [undefined, undefined] });
+		for (const launch of [
+			{ id: "kiro-cli", kiroEngine: "v2" as const },
+			{ id: "kiro-cli", kiroEngine: "v3" as const },
+			{ id: "custom-agent", kiroEngine: "v3" as const },
+			{ id: "opencode-acp" },
+			{ id: "custom-agent-2" },
+		]) {
+			expect(isAutoAllowOn(s, launch)).toBe(true);
 		}
+	});
+
+	it("off for the same launches when the switch is off, even with per-agent flags true", () => {
+		const s = settings({ kiro: true, opencode: true, custom: [true] });
+		for (const launch of [
+			{ id: "kiro-cli", kiroEngine: "v3" as const },
+			{ id: "opencode-acp" },
+			{ id: "custom-agent" },
+		]) {
+			expect(isAutoAllowOn(s, launch)).toBe(false);
+		}
+	});
+
+	it("off for the built-in own-mode agents with the switch on", () => {
+		const s = settings({ global: true });
 		for (const id of OWN_MODE) expect(isAutoAllowOn(s, { id })).toBe(false);
 	});
 
-	it("T9: OpenCode on → true; off or absent → false; Kiro and Claude always false; null config → false", () => {
-		expect(deriveAutoAllowChip(settings({ opencode: true }), { id: "opencode-acp" })).toBe(true);
-		expect(deriveAutoAllowChip(settings({ opencode: false }), { id: "opencode-acp" })).toBe(false);
-		expect(deriveAutoAllowChip(settings(), { id: "opencode-acp" })).toBe(false);
-		expect(deriveAutoAllowChip(settings({ kiro: true }), { id: "kiro-cli", kiroEngine: "v3" })).toBe(false);
-		expect(deriveAutoAllowChip(settings({ opencode: true }), { id: "claude-code-acp" })).toBe(false);
-		expect(deriveAutoAllowChip(settings({ opencode: true }), null)).toBe(false);
+	it("a custom agent that runs Claude Code's adapter is covered (it is a custom agent)", () => {
+		const s = settings({ global: true, custom: [undefined] });
+		const withClaude = { ...s, customAgents: [{ ...s.customAgents[0], displayName: "Claude via adapter" }] };
+		expect(isAutoAllowOn(withClaude, { id: "custom-agent" })).toBe(true);
 	});
 
-	it("reads each agent's own flag: OpenCode and a custom agent independently", () => {
-		const s = settings({ opencode: true, custom: [false, true] });
-		expect(isAutoAllowOn(s, { id: "opencode-acp" })).toBe(true);
-		expect(isAutoAllowOn(s, { id: "custom-agent" })).toBe(false);
-		expect(isAutoAllowOn(s, { id: "custom-agent-2" })).toBe(true);
-	});
-
-	it("an unknown id (a deleted custom agent) is off", () => {
-		expect(isAutoAllowOn(settings({ custom: [true] }), { id: "gone" })).toBe(false);
+	it("an unknown id (a deleted custom agent) and a null launch are off", () => {
+		const s = settings({ global: true });
+		expect(isAutoAllowOn(s, { id: "gone" })).toBe(false);
+		expect(isAutoAllowOn(s, null)).toBe(false);
 	});
 
 	it("only a strict true turns it on", () => {
 		const s = settings();
-		(s.opencode as { autoAllowPermissions?: unknown }).autoAllowPermissions = "true";
+		(s as { globalAutoAllow: unknown }).globalAutoAllow = "true";
 		expect(isAutoAllowOn(s, { id: "opencode-acp" })).toBe(false);
+	});
+});
+
+describe("autoAllowPatch (D8: the switch and its mirror)", () => {
+	it("writes the switch and every per-agent flag", () => {
+		const s = settings({ global: true, kiro: true, opencode: true, custom: [true, undefined] });
+		const off = autoAllowPatch(s, false);
+		expect(off.globalAutoAllow).toBe(false);
+		expect(off.kiro.autoAllowPermissions).toBe(false);
+		expect(off.opencode.autoAllowPermissions).toBe(false);
+		expect(off.customAgents.map((a) => a.autoAllowPermissions)).toEqual([false, false]);
+		const on = autoAllowPatch(settings({ custom: [undefined] }), true);
+		expect(on.globalAutoAllow).toBe(true);
+		expect(on.opencode.autoAllowPermissions).toBe(true);
+		expect(on.customAgents[0].autoAllowPermissions).toBe(true);
+		// Pure.
+		expect(s.opencode.autoAllowPermissions).toBe(true);
+	});
+});
+
+describe("globalAutoAllowFromAgentFlags (item 7: the flags 2.6.0 applied)", () => {
+	it("on when OpenCode or a non-Kiro custom agent is on", () => {
+		expect(globalAutoAllowFromAgentFlags(settings({ opencode: true }), noKiro)).toBe(true);
+		expect(globalAutoAllowFromAgentFlags(settings({ custom: [false, true] }), noKiro)).toBe(true);
+	});
+	it("off when only Kiro's flag or a Kiro-launch custom agent's flag is on, or none", () => {
+		expect(globalAutoAllowFromAgentFlags(settings({ kiro: true }), noKiro)).toBe(false);
+		expect(globalAutoAllowFromAgentFlags(settings({ custom: [true] }), (id) => id === "custom-agent")).toBe(false);
+		expect(globalAutoAllowFromAgentFlags(settings(), noKiro)).toBe(false);
 	});
 });
 
@@ -180,65 +201,21 @@ describe("carryOverLegacyAutoAllow (D4 delta, Kiro delta)", () => {
 	});
 });
 
-describe("carriedOverAgents (the Notice's list; Kiro never named)", () => {
-	it("with no custom agents: OpenCode", () => {
-		expect(carriedOverAgents(settings(), noKiro)).toEqual({ names: ["OpenCode"], more: 0 });
-	});
-	it("with two custom agents, all named", () => {
-		expect(carriedOverAgents(settings({ custom: [true, true] }), noKiro)).toEqual({
-			names: ["OpenCode", "Custom 1", "Custom 2"],
-			more: 0,
-		});
-	});
-	it("K-T3: a Kiro custom agent is left out", () => {
-		expect(carriedOverAgents(settings({ custom: [true, true] }), (id) => id === "custom-agent")).toEqual({
-			names: ["OpenCode", "Custom 2"],
-			more: 0,
-		});
-	});
-	it("with five custom agents, three named and the rest counted", () => {
-		expect(carriedOverAgents(settings({ custom: [true, true, true, true, true] }), noKiro)).toEqual({
-			names: ["OpenCode", "Custom 1", "Custom 2", "Custom 3"],
-			more: 2,
-		});
-	});
-});
-
-describe("autoAllowPatch (T5: the chip's Show permission requests)", () => {
-	it("writes only the named agent's flag", () => {
-		const s = settings({ opencode: true, custom: [true, true] });
-		expect(autoAllowPatch(s, "opencode-acp", false)).toEqual({ opencode: { ...s.opencode, autoAllowPermissions: false } });
-		const p = autoAllowPatch(s, "custom-agent-2", false);
-		expect(p?.customAgents?.map((a) => a.autoAllowPermissions)).toEqual([true, false]);
-	});
-	it("is null for Kiro, an own-mode or an unknown agent", () => {
-		expect(autoAllowPatch(settings(), "kiro-cli", false)).toBeNull();
-		expect(autoAllowPatch(settings(), "claude-code-acp", false)).toBeNull();
-		expect(autoAllowPatch(settings(), "gone", false)).toBeNull();
-	});
-});
-
 describe("deriveAutoAllowChipState (what ChatPanel passes to the composer)", () => {
 	it("hidden until initialize says what the tab runs, whatever the launch", () => {
 		expect(
-			deriveAutoAllowChipState(settings({ opencode: true }), { launchKnown: false, launch: { id: "opencode-acp" } }),
-		).toEqual({ show: false, agentId: null });
+			deriveAutoAllowChipState(settings({ global: true }), { launchKnown: false, launch: { id: "opencode-acp" } }),
+		).toEqual({ show: false });
 	});
-	it("shown with the launch's own agent, so a chat joined to another agent's process turns off the agent that answers", () => {
-		const s = settings({ opencode: true, custom: [false] });
-		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "opencode-acp" } })).toEqual({
-			show: true,
-			agentId: "opencode-acp",
-		});
-		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "custom-agent" } })).toEqual({
-			show: false,
-			agentId: null,
-		});
+	it("D8: shown for a Kiro V3 and V2 tab and OpenCode with the switch on; hidden for built-in Claude Code and no launch", () => {
+		const s = settings({ global: true });
+		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "kiro-cli", kiroEngine: "v3" } })).toEqual({ show: true });
+		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "kiro-cli", kiroEngine: "v2" } })).toEqual({ show: true });
+		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "opencode-acp" } })).toEqual({ show: true });
+		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "claude-code-acp" } })).toEqual({ show: false });
+		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: null })).toEqual({ show: false });
 	});
-	it("K-T2: a Kiro V3 launch with Kiro's flag set shows no chip; no launch or an own-mode agent: hidden", () => {
-		const s = settings({ kiro: true, opencode: true });
-		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "kiro-cli", kiroEngine: "v3" } }).show).toBe(false);
-		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: null }).show).toBe(false);
-		expect(deriveAutoAllowChipState(s, { launchKnown: true, launch: { id: "claude-code-acp" } }).show).toBe(false);
+	it("hidden with the switch off", () => {
+		expect(deriveAutoAllowChipState(settings({ opencode: true }), { launchKnown: true, launch: { id: "opencode-acp" } })).toEqual({ show: false });
 	});
 });

@@ -11,14 +11,18 @@ export interface KiroAskHintTab {
 	isKiro: boolean;
 	/** The tab runs Kiro's bundled default agent, which can't be edited. */
 	onDefaultAgent: boolean;
+	/** I544 P5: Auto-allow answers this tab's requests (the chip's state). */
+	autoAllowOn: boolean;
 }
 
 export function deriveKiroAskHintTab(input: {
 	kiroEngine?: "v2" | "v3";
 	modeId?: string | null;
+	autoAllowOn?: boolean;
 }): KiroAskHintTab {
 	return {
 		isKiro: input.kiroEngine !== undefined,
 		onDefaultAgent: input.modeId != null && KIRO_DEFAULT_MODE_IDS.has(input.modeId),
+		autoAllowOn: input.autoAllowOn === true,
 	};
 }

@@ -54,7 +54,7 @@ describe("b2: the plugin's helper tab clients", () => {
 		expect(plugin.getOrCreateAcpClient("tab-H")).toBe(helper);
 	});
 
-	it("I536 T6: a helper tab's client follows a settings change on its next request, with no push; unload reaches it", () => {
+	it("I536 T6 (I544 P5 D8): a helper tab's client follows a settings change on its next request, with no push; unload reaches it", () => {
 		const { plugin } = makePlugin();
 		const helper = plugin.getOrCreateAcpClient("tab-H", { trackMcpAuth: false });
 		const internals = helper as unknown as {
@@ -62,16 +62,17 @@ describe("b2: the plugin's helper tab clients", () => {
 			currentConfig: unknown;
 		};
 		// No launch yet (mid-startup): off whatever the setting.
-		plugin.settings.opencode.autoAllowPermissions = true;
+		plugin.settings.globalAutoAllow = true;
 		expect(internals.permissionManager.getAutoAllow()).toBe(false);
 		internals.currentConfig = { id: DEFAULT_SETTINGS.opencode.id };
 		expect(internals.permissionManager.getAutoAllow()).toBe(true);
-		plugin.settings.opencode.autoAllowPermissions = false;
+		plugin.settings.globalAutoAllow = false;
 		expect(internals.permissionManager.getAutoAllow()).toBe(false);
-		// Kiro uses its own agent config (I536 option a): never on, even with a stale flag.
+		// D8: Kiro follows the global switch.
 		internals.currentConfig = { id: "kiro-cli", kiroEngine: "v3" };
-		plugin.settings.kiro.autoAllowPermissions = true;
 		expect(internals.permissionManager.getAutoAllow()).toBe(false);
+		plugin.settings.globalAutoAllow = true;
+		expect(internals.permissionManager.getAutoAllow()).toBe(true);
 		// Claude Code has its own Mode menu: never on.
 		internals.currentConfig = { id: DEFAULT_SETTINGS.claude.id };
 		expect(internals.permissionManager.getAutoAllow()).toBe(false);
@@ -79,10 +80,9 @@ describe("b2: the plugin's helper tab clients", () => {
 		expect(helper.isRetired()).toBe(true);
 	});
 
-	it("I536 T4: Claude and Kiro V2 clients' requests are shown even with every Auto-allow field set; an OpenCode client's is answered", async () => {
+	it("I536 T4 (I544 P5 D8): with the switch on, a Claude client's requests are shown; Kiro V2 and OpenCode clients' are answered", async () => {
 		const { plugin } = makePlugin();
-		for (const key of ["kiro", "opencode"] as const) plugin.settings[key].autoAllowPermissions = true;
-		(plugin.settings.claude as { autoAllowPermissions?: boolean }).autoAllowPermissions = true;
+		plugin.settings.globalAutoAllow = true;
 		const ask = {
 			sessionId: "s",
 			toolCall: { toolCallId: "t", title: "run", status: "pending" },
@@ -103,16 +103,13 @@ describe("b2: the plugin's helper tab clients", () => {
 		void claude.permissionManager.request(ask);
 		await Promise.resolve();
 		expect(claude.permissionManager.hasPendingFor("s")).toBe(true);
+		const answered = { outcome: { outcome: "selected", optionId: "y" } };
 		const kiro = plugin.getOrCreateAcpClient("tab-K") as unknown as Internals;
 		kiro.currentConfig = { id: "kiro-cli", kiroEngine: "v2" };
-		void kiro.permissionManager.request(ask);
-		await Promise.resolve();
-		expect(kiro.permissionManager.hasPendingFor("s")).toBe(true);
+		expect(await kiro.permissionManager.request(ask)).toEqual(answered);
 		const opencode = plugin.getOrCreateAcpClient("tab-O") as unknown as Internals;
 		opencode.currentConfig = { id: DEFAULT_SETTINGS.opencode.id };
-		expect(await opencode.permissionManager.request(ask)).toEqual({
-			outcome: { outcome: "selected", optionId: "y" },
-		});
+		expect(await opencode.permissionManager.request(ask)).toEqual(answered);
 	});
 
 	it("unload retires every client before any disconnect, so a helper's detach sees itself retired (§2 Detaching)", async () => {

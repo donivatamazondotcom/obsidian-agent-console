@@ -697,6 +697,7 @@ export const DEFAULT_SETTINGS: AgentClientPluginSettings = {
 	tabListSort: DEFAULT_TAB_LIST_SORT,
 	confirmCloseWithMultipleTabs: true,
 	helperTabLimit: DEFAULT_HELPER_TAB_LIMIT,
+	globalAutoAllow: false,
 	quickPromptsFolder: "Quick Prompts",
 };
 
@@ -1028,6 +1029,7 @@ export function normalizeRawSettings(
 				? raw.confirmCloseWithMultipleTabs
 				: D.confirmCloseWithMultipleTabs,
 		helperTabLimit: readHelperTabLimit(raw.helperTabLimit, D.helperTabLimit),
+		globalAutoAllow: raw.globalAutoAllow === true,
 		quickPromptsFolder: str(
 			raw.quickPromptsFolder,
 			D.quickPromptsFolder,

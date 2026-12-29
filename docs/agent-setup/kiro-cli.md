@@ -68,13 +68,14 @@ The model, agent and effort you last picked in the composer are what Agent Conso
 
 ## Permission prompts
 
-Kiro decides when it asks before running a tool, so its section has no Auto-allow toggle. **Permission prompts** in the Kiro CLI section says where to set it:
+Kiro decides when it asks before running a tool. **Permission prompts** in the Kiro CLI section says where to set it:
 
 - **Your agent config:** list the tools Kiro may run without asking in `allowedTools`, and narrow them with `toolsSettings` (for example which paths a write tool may touch). This works on V2 and V3.
 - **Always allow:** pick it on an approval, where Kiro offers it. On V3 it asks whether to remember the choice for this vault or this chat, and, for a shell command, whether it covers only this exact command (the default) or every command that starts the same way, such as `echo *` or `npm run *`, unless there's nothing to choose (see [Permission Controls](../usage/editing.md#permission-controls)). Kiro doesn't check where a command writes with `>`, so a pattern also lets those commands write any file; pick it only for commands you trust. No pattern is offered for commands that run other commands (such as `bash`, `xargs` or `find`), subcommands that install or run other code (such as `npm install` or `npm exec`), loops, or commands that start with a variable or an assignment, because the pattern would allow more than you meant. Kiro checks each part of a command joined with `&&`, `;` or `|` on its own.
 - **V2 trust flags:** `--trust-all-tools` and `--trust-tools` in **Arguments** still work on V2. V3 ignores them, and a line under **Arguments** says so.
+- **Auto-allow:** turn on **Auto-allow permissions** under **Permissions** to have Agent Console answer Kiro's requests with a one-time allow, on V2 and V3. On V3, asks your agent config marks `ask`, Kiro's own file tools changing its config files, and Review changes still wait for you; everything else is answered, helper starts and shell commands that write files included. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
 
-A waiting Kiro approval (other than Review changes) shows a short line under its buttons that says why Kiro asks and links here. **Got it** hides that line on every card on this device.
+A waiting Kiro approval (other than Review changes) shows a short line under its buttons that says why Kiro asks, from the reason Kiro sends: your agent config's `ask` rule, its own config files, a helper start, a command it can't save a rule for, or no rule allowing the tool. It links here. **Got it** hides that line on every card on this device; while Auto-allow is on, the lines for asks it doesn't answer stay.
 
 ### Files outside the vault
 

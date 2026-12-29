@@ -113,16 +113,16 @@ describe("I536: the Auto-allow chip through InputArea", () => {
 		expect(container.querySelector(".agent-client-auto-allow-chip")).not.toBeNull();
 	});
 
-	it("T5: after the chip's turn-off patch, the next custom agent request asks while OpenCode's is still answered", async () => {
+	it("T5 (I544 P5 D8): after the chip's turn-off patch, the next request of every covered agent asks", async () => {
 		let settings = {
 			...DEFAULT_SETTINGS,
+			globalAutoAllow: true,
 			customAgents: [
 				{ id: "custom-agent", displayName: "Custom", command: "custom", args: [], env: [], autoAllowPermissions: true },
 			],
-			opencode: { ...DEFAULT_SETTINGS.opencode, autoAllowPermissions: true },
 		};
 		const custom = new PermissionManager({ onSessionUpdate: () => {} }, () => isAutoAllowOn(settings, { id: "custom-agent" }));
-		const opencode = new PermissionManager({ onSessionUpdate: () => {} }, () => isAutoAllowOn(settings, { id: DEFAULT_SETTINGS.opencode.id }));
+		const kiro = new PermissionManager({ onSessionUpdate: () => {} }, () => isAutoAllowOn(settings, { id: DEFAULT_SETTINGS.kiro.id, kiroEngine: "v3" }));
 		const ask = {
 			sessionId: "s",
 			toolCall: { toolCallId: "t", title: "run", status: "pending" },
@@ -131,13 +131,15 @@ describe("I536: the Auto-allow chip through InputArea", () => {
 				{ optionId: "n", name: "No", kind: "reject_once" },
 			],
 		} as never;
-		settings = { ...settings, ...autoAllowPatch(settings, "custom-agent", false) };
+		expect(await kiro.request(ask)).toEqual({ outcome: { outcome: "selected", optionId: "y" } });
+		settings = { ...settings, ...autoAllowPatch(settings, false) };
 		let answered = false;
 		void custom.request(ask).then(() => (answered = true));
+		void kiro.request(ask);
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(answered).toBe(false);
 		expect(custom.hasPendingFor("s")).toBe(true);
-		expect(await opencode.request(ask)).toEqual({ outcome: { outcome: "selected", optionId: "y" } });
+		expect(kiro.hasPendingFor("s")).toBe(true);
 	});
 });

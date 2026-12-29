@@ -319,8 +319,8 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	const kiroHint = React.useMemo<KiroAskHint | undefined>(() => {
 		if (!kiroTab?.isKiro || !kiroHintStore || turnApproval) return undefined;
 		const variant = content.askedBy ? "helper" : kiroTab.onDefaultAgent ? "default" : "own";
-		return { store: kiroHintStore, variant };
-	}, [kiroTab, kiroHintStore, content.askedBy, turnApproval]);
+		return { store: kiroHintStore, variant, ask: content.kiroAsk, autoAllowOn: kiroTab.autoAllowOn };
+	}, [kiroTab, kiroHintStore, content.askedBy, content.kiroAsk, turnApproval]);
 	const helperLinkId = helperPorts ? readHelperLink(content.rawOutput) : null;
 	const askedByAnswer =
 		helperPorts && content.askedBy ? deriveAskedByAnswer(permissionRequest) : null;

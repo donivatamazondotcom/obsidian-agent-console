@@ -380,7 +380,7 @@ export function InputToolbar({
 			{autoAllow && (
 				<ToolbarDropdown
 					label={t("chat.composer.autoAllowLabel")}
-					tooltip={t("chat.composer.autoAllowTooltip")}
+					tooltip={t("chat.composer.autoAllowTooltipGlobal")}
 					heading={t("chat.composer.autoAllowHeading")}
 					items={[
 						{ value: "ask", label: t("chat.composer.autoAllowAsk"), groupName: "mode" },

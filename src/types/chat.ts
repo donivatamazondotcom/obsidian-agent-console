@@ -60,6 +60,20 @@ export interface SpawnTask {
  * (`_meta.kiro.files`), with the diffs this chat already holds for it.
  * `diffs` is filled by the transcript writer when the ask arrives.
  */
+/**
+ * I544 P5 (D8): Kiro V3's measured reason for an ask, read from
+ * `_meta.kiro.consent` (`acp/kiro-session-parsers.ts` `readKiroAsk`).
+ * `askRule` and `protectedPath` are never answered by Auto-allow.
+ */
+export type KiroAsk =
+	| "askRule"
+	| "protectedPath"
+	| "spawn"
+	| "notSaveable"
+	| "kiroOwn"
+	| "noRule"
+	| "other";
+
 export interface ReviewFile {
 	path: string;
 	toolCallId?: string;
@@ -392,6 +406,8 @@ export type MessageContent = (
 			reviewFiles?: ReviewFile[];
 			/** I544 P3: Kiro V3's end-of-turn review (Autopilot decides it). */
 			kiroTurnApproval?: boolean;
+			/** I544 P5: why Kiro V3 asks (`readKiroAsk`); the card line reads it. */
+			kiroAsk?: KiroAsk;
 	  }
 	| {
 			type: "plan";

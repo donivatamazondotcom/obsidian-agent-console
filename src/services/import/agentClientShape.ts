@@ -257,7 +257,7 @@ export const NESTED_CONTAINERS = ["exportSettings", "displaySettings"] as const;
 export const IGNORED_PATHS: Readonly<Record<string, string>> = {
 	expandWikilinkContext: "no Agent Console counterpart",
 	autoAllowPermissions:
-		"Agent Console sets Auto-allow per agent, in each agent's section",
+		"Agent Console's Auto-allow is its own setting under Permissions, and an import never turns it on",
 	promptInjection:
 		"Agent Console has its own Obsidian system prompt settings",
 	"exportSettings.includeAudios": "Agent Console exports no audio",
