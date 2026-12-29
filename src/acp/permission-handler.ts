@@ -663,8 +663,9 @@ function requestRow(
 		...(spawnTask && { spawnTask }),
 		...(reviewFiles && reviewFiles.length > 0 && { reviewFiles }),
 		...(isKiroRow && { kiroTurnApproval: isAgentOwnedAsk(params) }),
-		// I544 P5: why Kiro asks, for the card line; a re-ask replaces it.
-		...(kiroAsk !== undefined && { kiroAsk }),
+		// I544 P5: why Kiro asks, for the card line; set on every Kiro row
+		// ("none" without a consent record) so a re-ask always replaces it.
+		...(isKiroRow && { kiroAsk: kiroAsk ?? "none" }),
 	};
 }
 

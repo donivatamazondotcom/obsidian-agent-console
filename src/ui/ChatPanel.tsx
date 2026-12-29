@@ -3291,11 +3291,13 @@ export function ChatPanel({
 	// "turn on Auto-allow" clause follows a flip; changes only on a flip.
 	const kiroAskHintAutoAllowOn = autoAllowChip.show;
 	const kiroAskHintTab = useMemo(
-		() => ({
-			isKiro: kiroAskHintEngine !== undefined,
-			onDefaultAgent: kiroAskHintOnDefault,
-			autoAllowOn: kiroAskHintAutoAllowOn,
-		}),
+		() =>
+			deriveKiroAskHintTab({
+				kiroEngine: kiroAskHintEngine,
+				modeId: currentModeId,
+				autoAllowOn: kiroAskHintAutoAllowOn,
+			}),
+		// The default-agent fact, not the mode id, decides the value.
 		[kiroAskHintEngine, kiroAskHintOnDefault, kiroAskHintAutoAllowOn],
 	);
 	useEffect(() => {

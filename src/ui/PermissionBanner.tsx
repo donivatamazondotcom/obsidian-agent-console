@@ -121,7 +121,7 @@ export function PermissionBanner({
 	return (
 		<>
 			{row}
-			<KiroAskHintLine hint={kiroHint} text={text} />
+			<KiroAskHintLine hint={kiroHint} text={text} showGotIt={!ignoresDismissal} />
 		</>
 	);
 }
@@ -177,7 +177,7 @@ export function kiroHintText(hint: KiroAskHint, options: readonly PermissionOpti
  * or Got it puts focus back in the composer. Got it moves focus to the
  * card's first option before the line unmounts.
  */
-function KiroAskHintLine({ hint, text }: { hint: KiroAskHint; text: string }) {
+function KiroAskHintLine({ hint, text, showGotIt }: { hint: KiroAskHint; text: string; showGotIt: boolean }) {
 	const lineRef = useRef<HTMLDivElement>(null);
 	useRefocusComposerOnUnmount(lineRef);
 	return (
@@ -186,17 +186,21 @@ function KiroAskHintLine({ hint, text }: { hint: KiroAskHint; text: string }) {
 			<a href={docsUrl(KIRO_PERMISSION_DOCS_PATH)} target="_blank" rel="noopener">
 				{t("chat.permission.kiroHint.howToStop")}
 			</a>
-			{" · "}
-			<button
-				type="button"
-				className="agent-client-permission-kiro-hint-dismiss"
-				onClick={() => {
-					hint.store.dismiss();
-					lineRef.current?.previousElementSibling?.querySelector<HTMLElement>("button")?.focus();
-				}}
-			>
-				{t("chat.permission.kiroHint.gotIt")}
-			</button>
+			{showGotIt && (
+				<>
+					{" · "}
+					<button
+						type="button"
+						className="agent-client-permission-kiro-hint-dismiss"
+						onClick={() => {
+							hint.store.dismiss();
+							lineRef.current?.previousElementSibling?.querySelector<HTMLElement>("button")?.focus();
+						}}
+					>
+						{t("chat.permission.kiroHint.gotIt")}
+					</button>
+				</>
+			)}
 		</div>
 	);
 }
