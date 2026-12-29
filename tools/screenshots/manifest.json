@@ -1825,6 +1825,9 @@
 			"collapseLeftSidebar": true,
 			"rightSplitWidth": 680,
 			"cropPadding": 8,
+			"hideSelectors": [
+				".agent-client-whats-new"
+			],
 			"minDistinctColors": 40,
 			"initialState": {
 				"openNote": "Welcome.md",
@@ -1863,8 +1866,7 @@
 			},
 			"captureNote": "Live Kiro CLI V3 turn. clickSequence waits for the session, switches Autopilot to Supervised (so Kiro asks), sends the drafted npm run build request (Kiro asks; the shot never confirms, so it never runs), then clicks Always allow to open the scope step (This vault and the exact command are the defaults).",
 			"draftMessage": "Run the shell command `npm run build` in this folder.",
-			"docPage": "docs/usage/editing.md",
-			"pending": true
+			"docPage": "docs/usage/editing.md"
 		},
 		{
 			"name": "kiro-ask-hint",
@@ -1880,7 +1882,10 @@
 			"agentId": "kiro-cli",
 			"collapseLeftSidebar": true,
 			"rightSplitWidth": 680,
-			"cropPadding": 8,
+			"cropPadding": 0,
+			"hideSelectors": [
+				".agent-client-whats-new"
+			],
 			"minDistinctColors": 40,
 			"initialState": {
 				"openNote": "Welcome.md",
@@ -1915,8 +1920,7 @@
 			},
 			"captureNote": "Live Kiro CLI V3 turn. Same Autopilot-to-Supervised setup as kiro-v3-permission-scope, sending this entry's own draft and stopping at the waiting card (never confirms). Needs the Got it flag unset in the fixture's local storage.",
 			"draftMessage": "Run the shell command `npm run build` in this folder.",
-			"docPage": "docs/usage/editing.md",
-			"pending": true
+			"docPage": "docs/usage/editing.md"
 		},
 		{
 			"name": "quick-prompt-uri-banner",
