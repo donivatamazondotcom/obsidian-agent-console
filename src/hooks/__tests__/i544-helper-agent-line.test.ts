@@ -35,7 +35,7 @@ const modeOption = (current: string): SessionConfigOption => ({
 	type: "select",
 	currentValue: current,
 	options: [
-		{ value: "auto-sa", name: "Auto SA" },
+		{ value: "my-agent", name: "My Agent" },
 		{ value: "reviewer", name: "Reviewer" },
 		{ value: "kiro_default", name: "Default" },
 	],
@@ -68,7 +68,7 @@ function mount(opts: Opts = {}) {
 			authMethods: [],
 			configOptions: [
 				...(opts.helpers === false ? [] : [localOn]),
-				...(opts.mode === null ? [] : [modeOption(opts.mode ?? "auto-sa")]),
+				...(opts.mode === null ? [] : [modeOption(opts.mode ?? "my-agent")]),
 			],
 		} as unknown as AMParams[3],
 	};
@@ -110,7 +110,7 @@ describe("I544 P1: helpers start on this chat's agent", () => {
 		const m = mount();
 		await m.send("plan the work");
 		const line = lineOf(m.sent[0]);
-		expect(line).toContain('pass `agent: "auto-sa"`');
+		expect(line).toContain('pass `agent: "my-agent"`');
 		expect(line).toContain("unless the user asked for another agent");
 		expect(line).toContain("tell helpers that start helpers to do the same");
 		await m.send("next");
@@ -130,7 +130,7 @@ describe("I544 P1: helpers start on this chat's agent", () => {
 		await first.send("before restart");
 		const restored = mount();
 		await restored.send("after restart");
-		expect(lineOf(restored.sent[0])).toContain('agent: "auto-sa"');
+		expect(lineOf(restored.sent[0])).toContain('agent: "my-agent"');
 	});
 
 	it("leaves the line out on Kiro's default agent, an unknown mode, or with helpers off", async () => {
@@ -156,7 +156,7 @@ describe("I544 P1: helpers start on this chat's agent", () => {
 		await m.send("/compact");
 		expect(lineOf(m.sent[0])).toBeNull();
 		await m.send("hello");
-		expect(lineOf(m.sent[1])).toContain('agent: "auto-sa"');
+		expect(lineOf(m.sent[1])).toContain('agent: "my-agent"');
 	});
 
 	it("a failed send doesn't count as sent", async () => {
@@ -166,7 +166,7 @@ describe("I544 P1: helpers start on this chat's agent", () => {
 		expect(lineOf(m.sent[0])).not.toBeNull();
 		fail = false;
 		await m.send("second");
-		expect(lineOf(m.sent[1])).toContain('agent: "auto-sa"');
+		expect(lineOf(m.sent[1])).toContain('agent: "my-agent"');
 	});
 
 	it("sits after the system instruction, and a replayed user chunk strips to the user's words", async () => {

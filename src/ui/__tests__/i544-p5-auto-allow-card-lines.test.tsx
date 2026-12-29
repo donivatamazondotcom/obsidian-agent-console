@@ -71,7 +71,7 @@ function call(kiroAsk: KiroAsk | undefined, options = ONCE): ToolCall {
 }
 
 function card(store: KiroAskHintStore, content: ToolCall, autoAllowOn: boolean) {
-	const value = deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "auto-sa", autoAllowOn });
+	const value = deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "my-agent", autoAllowOn });
 	return (
 		<KiroAskHintContext.Provider value={value}>
 			<ToolCallBlock content={content} plugin={pluginWith(store)} onApprovePermission={vi.fn().mockResolvedValue(undefined)} />
@@ -192,8 +192,8 @@ describe("I544 P5 code review L2 and L6", () => {
 	});
 
 	it("the tab facts carry Auto-allow from the chip state (ChatPanel passes autoAllowChip.show)", () => {
-		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "auto-sa", autoAllowOn: true }).autoAllowOn).toBe(true);
-		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "auto-sa" }).autoAllowOn).toBe(false);
+		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "my-agent", autoAllowOn: true }).autoAllowOn).toBe(true);
+		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "my-agent" }).autoAllowOn).toBe(false);
 	});
 
 	it("a Kiro row with no consent record carries kiroAsk none, so it replaces an earlier reason", async () => {

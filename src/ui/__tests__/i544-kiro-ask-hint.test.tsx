@@ -75,7 +75,7 @@ function call(over: Partial<ToolCall> = {}, options = ALWAYS, req: Record<string
 
 type Tab = { kiroEngine?: "v2" | "v3"; modeId?: string };
 
-function card(store: KiroAskHintStore | undefined, content: ToolCall, tab: Tab = { kiroEngine: "v3", modeId: "auto-sa" }) {
+function card(store: KiroAskHintStore | undefined, content: ToolCall, tab: Tab = { kiroEngine: "v3", modeId: "my-agent" }) {
 	const value = deriveKiroAskHintTab(tab);
 	return (
 		<KiroAskHintContext.Provider value={value}>
@@ -103,7 +103,7 @@ describe("I544 P3: why Kiro asks", () => {
 		);
 		expect(line.textContent).toContain("Got it");
 		cleanup();
-		const v2 = render(card(store, call(), { kiroEngine: "v2", modeId: "auto-sa" }));
+		const v2 = render(card(store, call(), { kiroEngine: "v2", modeId: "my-agent" }));
 		expect(hint(v2.container)).not.toBeNull();
 	});
 
@@ -300,7 +300,7 @@ describe("I544 P3: focus when the card goes away from the hint line", () => {
 describe("deriveKiroAskHintTab", () => {
 	it("is Kiro only when the tab launched kiro-cli, and flags the bundled default agent", () => {
 		expect(deriveKiroAskHintTab({}).isKiro).toBe(false);
-		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "auto-sa" })).toEqual({ isKiro: true, onDefaultAgent: false, autoAllowOn: false });
+		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "my-agent" })).toEqual({ isKiro: true, onDefaultAgent: false, autoAllowOn: false });
 		expect(deriveKiroAskHintTab({ kiroEngine: "v2", modeId: "vibe" }).onDefaultAgent).toBe(true);
 		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "kiro_default" }).onDefaultAgent).toBe(true);
 	});
