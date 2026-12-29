@@ -430,6 +430,7 @@ import type {
 	PermissionOption,
 	SpawnTask,
 	ReviewFile,
+	KiroAsk,
 } from "./chat";
 import type { ErrorInfo, ProcessError } from "./errors";
 import type { KiroSessionToolsSettings } from "./agent";
@@ -544,6 +545,8 @@ export interface ToolCall extends SessionUpdateBase {
 	reviewFiles?: ReviewFile[];
 	/** I544 P3: Kiro's end-of-turn review; set on every Kiro request row. */
 	kiroTurnApproval?: boolean;
+	/** I544 P5: why Kiro V3 asks; set on every Kiro request row with consent. */
+	kiroAsk?: KiroAsk;
 }
 
 /**

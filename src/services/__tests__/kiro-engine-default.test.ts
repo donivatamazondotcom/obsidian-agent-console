@@ -184,6 +184,8 @@ describe("D1 loadSettings persists the migration once", () => {
 			kiro: { engine: "v2" },
 			kiroEngineDefaultMigrated: true,
 			migrationNoticeShown: true,
+			// I544 P5: a file this build wrote has the Auto-allow switch.
+			globalAutoAllow: false,
 		});
 		expect(saveData).not.toHaveBeenCalled();
 		expect(plugin.settings.kiro.engine).toBe("v2");

@@ -3,7 +3,7 @@ import type { MutableRefObject, RefObject } from "react";
 import { setTooltip } from "obsidian";
 import { scheduleViewRefocus } from "./composer-focus";
 import { getLogger } from "../utils/logger";
-import type { PermissionOption, PermissionScopeChoice, PermissionScopeOffer } from "../types/chat";
+import type { KiroAsk, PermissionOption, PermissionScopeChoice, PermissionScopeOffer } from "../types/chat";
 import { KIRO_PERMISSION_DOCS_PATH, type KiroAskHintStore } from "../services/kiro-ask-hint-store";
 import { docsUrl } from "../resolvers/whats-new";
 import { t } from "../i18n";
@@ -14,6 +14,10 @@ export type KiroAskHintVariant = "own" | "helper" | "default";
 export interface KiroAskHint {
 	store: KiroAskHintStore;
 	variant: KiroAskHintVariant;
+	/** I544 P5: why Kiro asks (measured), undefined on V2. */
+	ask?: KiroAsk;
+	/** I544 P5: Auto-allow answers this tab's requests. */
+	autoAllowOn?: boolean;
 }
 
 const noSubscribe = () => () => {};
@@ -107,19 +111,64 @@ export function PermissionBanner({
 			}}
 		/>
 	);
-	if (!kiroHint || hintDismissed) return row;
-
-	// I544 delta: an Always allow that can only last this chat doesn't stop
-	// the asks in the next chat, so the line doesn't offer it.
-	const hasAlways = permissionRequest.options.some(
-		(o) => o.kind === "allow_always" && o.alwaysLastsOneChat !== true,
-	);
+	if (!kiroHint) return row;
+	const text = kiroHintText(kiroHint, permissionRequest.options);
+	// I544 P5: while Auto-allow is on, a held line explains a card the user
+	// didn't expect, so Got it doesn't hide it.
+	const held = kiroHint.ask === "askRule" || kiroHint.ask === "protectedPath";
+	const ignoresDismissal = held && kiroHint.autoAllowOn === true;
+	if (text === "" || (hintDismissed && !ignoresDismissal)) return row;
 	return (
 		<>
 			{row}
-			<KiroAskHintLine hint={kiroHint} hasAlways={hasAlways} />
+			<KiroAskHintLine hint={kiroHint} text={text} />
 		</>
 	);
+}
+
+/**
+ * I544 P5: the line's text, picked from Kiro's measured reason. The "turn on
+ * Auto-allow" clause shows only while it is off and the card offers a
+ * one-time allow (what Auto-allow answers with); while it is on, a card with
+ * no one-time allow says why Auto-allow left it. Pure.
+ */
+export function kiroHintText(hint: KiroAskHint, options: readonly PermissionOption[]): string {
+	const on = hint.autoAllowOn === true;
+	const hasOnce = options.some((o) => o.kind === "allow_once");
+	const clause = !on && hasOnce;
+	const parts: string[] = [];
+	switch (hint.ask) {
+		case "askRule":
+			return t("chat.permission.kiroHint.askRule");
+		case "protectedPath":
+			return t("chat.permission.kiroHint.protectedPath");
+		case "spawn":
+			parts.push(t("chat.permission.kiroHint.spawn"));
+			if (clause) parts.push(t("chat.permission.kiroHint.turnOnAutoAllow"));
+			break;
+		case "notSaveable":
+			parts.push(t("chat.permission.kiroHint.notSaveable"));
+			if (clause) parts.push(t("chat.permission.kiroHint.turnOnAutoAllow"));
+			break;
+		case "kiroOwn":
+			parts.push(t("chat.permission.kiroHint.kiroOwn"));
+			if (clause) parts.push(t("chat.permission.kiroHint.turnOnAutoAllow"));
+			break;
+		case "other":
+			if (clause) parts.push(t("chat.permission.kiroHint.turnOnAutoAllow"));
+			break;
+		default: {
+			// I544 delta: an Always allow that can only last this chat doesn't
+			// stop the asks in the next chat, so the line doesn't offer it.
+			const hasAlways = options.some(
+				(o) => o.kind === "allow_always" && o.alwaysLastsOneChat !== true,
+			);
+			parts.push(t("chat.permission.kiroHint.noRule"), t(kiroHintSentenceKey(hint.variant, hasAlways)));
+			if (clause) parts.push(t("chat.permission.kiroHint.orTurnOnAutoAllow"));
+		}
+	}
+	if (on && !hasOnce) parts.push(t("chat.permission.kiroHint.noAllowOnce"));
+	return parts.join(" ");
 }
 
 /**
@@ -128,12 +177,12 @@ export function PermissionBanner({
  * or Got it puts focus back in the composer. Got it moves focus to the
  * card's first option before the line unmounts.
  */
-function KiroAskHintLine({ hint, hasAlways }: { hint: KiroAskHint; hasAlways: boolean }) {
+function KiroAskHintLine({ hint, text }: { hint: KiroAskHint; text: string }) {
 	const lineRef = useRef<HTMLDivElement>(null);
 	useRefocusComposerOnUnmount(lineRef);
 	return (
 		<div ref={lineRef} className="agent-client-permission-scope-note agent-client-permission-kiro-hint">
-			{`${t("chat.permission.kiroHint.reason")} ${t(kiroHintSentenceKey(hint.variant, hasAlways))} `}
+			{`${text} `}
 			<a href={docsUrl(KIRO_PERMISSION_DOCS_PATH)} target="_blank" rel="noopener">
 				{t("chat.permission.kiroHint.howToStop")}
 			</a>

@@ -1,3 +1,4 @@
+import { autoAllowPatch } from "../resolvers/auto-allow";
 import {
 	App,
 	PluginSettingTab,
@@ -1009,12 +1010,32 @@ export class AgentClientSettingTab extends PluginSettingTab {
 			heading: t("settings.heading.permissions"),
 			items: [
 				{
+					name: t("settings.globalAutoAllow.name"),
+					desc: t("settings.globalAutoAllow.desc"),
+					render: (setting) => this.configureGlobalAutoAllow(setting),
+				},
+				{
 					name: t("settings.helperTabLimit.name"),
 					desc: t("settings.helperTabLimit.desc"),
 					render: (setting) => this.configureHelperLimit(setting),
 				},
 			],
 		};
+	}
+
+	/**
+	 * I544 P5 (D8): the global "Auto-allow permissions" switch, for every
+	 * agent without its own Mode menu. Written through `autoAllowPatch`, so
+	 * the per-agent flags 2.6.0 reads stay mirrored.
+	 */
+	private configureGlobalAutoAllow(setting: Setting): void {
+		setting.addToggle((toggle) =>
+			toggle.setValue(this.plugin.settings.globalAutoAllow === true).onChange(async (value) => {
+				await this.plugin.settingsService.updateSettings(
+					autoAllowPatch(this.plugin.settings, value),
+				);
+			}),
+		);
 	}
 
 	/**
@@ -1783,6 +1804,12 @@ export class AgentClientSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl).setName(t("settings.heading.permissions")).setHeading();
 
+		this.configureGlobalAutoAllow(
+			new Setting(containerEl)
+				.setName(t("settings.globalAutoAllow.name"))
+				.setDesc(t("settings.globalAutoAllow.desc")),
+		);
+
 		this.configureHelperLimit(
 			new Setting(containerEl)
 				.setName(t("settings.helperTabLimit.name"))
@@ -2470,31 +2497,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 	}
 
 	/**
-	 * I536: the per-agent Auto-allow toggle, for an agent with no permission
-	 * control of its own that Agent Console can see (OpenCode).
-	 */
-	private autoAllowRow(key: "opencode"): AgentRow {
-		return {
-			name: t("settings.agentAutoAllow.name"),
-			desc: t("settings.agentAutoAllow.desc"),
-			render: (setting) => {
-				setting.addToggle((toggle) =>
-					toggle
-						.setValue(this.plugin.settings[key].autoAllowPermissions === true)
-						.onChange(async (value) => {
-							await this.plugin.settingsService.updateSettings({
-								[key]: {
-									...this.plugin.settings[key],
-									autoAllowPermissions: value,
-								},
-							});
-						}),
-				);
-			},
-		};
-	}
-
-	/**
 	 * I536: agents with a permission mode of their own get no Auto-allow;
 	 * this row says where their prompts are set.
 	 */
@@ -2511,13 +2513,13 @@ export class AgentClientSettingTab extends PluginSettingTab {
 	}
 
 	/**
-	 * I536 (Kiro delta): Kiro's own control is its agent config and Always
-	 * allow, so Kiro gets no Auto-allow; this row says where to trust tools.
+	 * I536 (Kiro delta), I544 P5: where to trust Kiro's tools (its agent
+	 * config, Always allow), and the global Auto-allow under Permissions.
 	 */
 	private kiroPermissionPromptsRow(): AgentRow {
 		return {
 			name: t("settings.permissionPrompts.name"),
-			desc: t("settings.permissionPrompts.kiroDesc"),
+			desc: t("settings.permissionPrompts.kiroDescAutoAllow"),
 			render: () => {},
 		};
 	}
@@ -2580,7 +2582,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 					});
 				},
 			},
-			this.autoAllowRow("opencode"),
 			{
 				name: t("settings.environmentVariables.name3"),
 				desc: t("settings.setup.desc"),
@@ -3153,7 +3154,6 @@ export class AgentClientSettingTab extends PluginSettingTab {
 		// engine is pinned (a V3 pin keeps any command a Kiro launch, so its
 		// cause stays visible and can be set back to Default).
 		let kiroEngineRow: Setting | null = null;
-		let autoAllowSetting: Setting | null = null;
 		let kiroPromptsSetting: Setting | null = null;
 		let argNoticeEl: HTMLElement | null = null;
 		const showsEngineRow = (entry: CustomAgentSettings) =>
@@ -3167,10 +3167,8 @@ export class AgentClientSettingTab extends PluginSettingTab {
 				isKiroCliCommand(entry.command) ||
 				resolveAgentKiroEngine(this.plugin.settings, entry.id) === "v3";
 			this.renderKiroArgNotice(argNoticeEl, entry.id, entry.args, launchesKiro);
-			// I536: a Kiro launch uses Kiro's own control, so it gets the
-			// Permission prompts row instead of the Auto-allow toggle.
+			// I536: a Kiro launch gets the Permission prompts row.
 			const kiro = isKiroLaunchAgent(this.plugin.settings, entry.id);
-			autoAllowSetting?.settingEl.classList.toggle("agent-client-setting-hidden", kiro);
 			kiroPromptsSetting?.settingEl.classList.toggle("agent-client-setting-hidden", !kiro);
 		};
 		new Setting(blockEl)
@@ -3235,23 +3233,11 @@ export class AgentClientSettingTab extends PluginSettingTab {
 		});
 		refreshArgNotice();
 
-		// I536: a custom agent that isn't a Kiro launch is offered Auto-allow;
-		// a Kiro launch shows Kiro's Permission prompts row instead. Both rows
-		// exist and refreshArgNotice switches them in place.
-		autoAllowSetting = new Setting(blockEl)
-			.setName(t("settings.agentAutoAllow.name"))
-			.setDesc(t("settings.agentAutoAllow.desc"))
-			.addToggle((toggle) =>
-				toggle
-					.setValue(agent.autoAllowPermissions === true)
-					.onChange(async (value) => {
-						this.plugin.settings.customAgents[index].autoAllowPermissions = value;
-						await this.flushSettings();
-					}),
-			);
+		// I536, I544 P5: a Kiro launch shows Kiro's Permission prompts row;
+		// Auto-allow is the global switch under Permissions.
 		kiroPromptsSetting = new Setting(blockEl)
 			.setName(t("settings.permissionPrompts.name"))
-			.setDesc(t("settings.permissionPrompts.kiroDesc"));
+			.setDesc(t("settings.permissionPrompts.kiroDescAutoAllow"));
 		refreshArgNotice();
 
 		new Setting(blockEl)

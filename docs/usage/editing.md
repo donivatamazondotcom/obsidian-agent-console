@@ -45,15 +45,23 @@ A waiting Kiro approval also says why Kiro asks and how to stop it, with a **How
 
 ### Auto-Allow Permissions
 
-Agents that have no permission setting of their own (OpenCode and custom agents that don't run Kiro) get an **Auto-allow permissions** toggle in their own section of **Settings → Agent Console**. When it's on, Agent Console answers that agent's permission requests for you, once each, when the agent offers a one-time allow. Otherwise you're asked as usual. It never picks **Always allow** and never answers no. Approvals it answers don't show in the chat.
+**Auto-allow permissions**, under **Permissions** in **Settings → Agent Console**, is one switch for Kiro CLI (V2 and V3), OpenCode and every custom agent, whatever it runs. It's off by default. When it's on, Agent Console answers their permission requests for you with a one-time allow. It never picks **Always allow**, so nothing is saved to the agent's own rules, and it never answers no. When a request offers no one-time allow, you're asked as usual. Approvals it answers don't show in the chat.
 
-While it's on, an **Auto-allow** chip shows in that agent's composer. Pick **Show permission requests** there to turn it off, or **Auto-allow settings…** to open Settings.
+Some requests always wait for you, even with Auto-allow on:
 
-Claude Code, Codex, Gemini CLI and Antigravity CLI decide this with their own **Mode** menu in the composer (for example Claude's plan or bypass modes), so they have no Auto-allow toggle. Kiro CLI, and custom agents that run Kiro, decide it with the agent's own config: list trusted tools in `allowedTools`, or pick **Always allow** on an approval where Kiro offers it (see [Kiro CLI › Permission prompts](../agent-setup/kiro-cli.md#permission-prompts)). Each of these agents' sections says so under **Permission prompts**.
+- Kiro's end-of-turn **Review changes** (see below).
+- On Kiro V3, asks your Kiro agent's config marks `ask` (for example an `ask` rule on sending a message), and Kiro's own file tools changing its config files. Their card says Auto-allow doesn't answer them.
+- A request moved to this tab from another one, and a helper's request waiting for its tab to open.
+
+Everything else is answered, including Kiro's helper starts and shell commands Kiro can't save a rule for, such as a command that writes a file with `>` or a heredoc, even into Kiro's own config. Kiro reports a `sessions` ask rule in your agent config, and an `ask` rule on the file such a command writes, as its own asks, so Auto-allow answers those too. Kiro V2 sends no reason with its requests, so on V2 every request with a one-time allow is answered.
+
+While it's on, an **Auto-allow** chip shows in the composer of each agent it covers. Pick **Show permission requests** there to turn it off for all of them, or **Auto-allow settings…** to open Settings.
+
+The built-in Claude Code, Codex, Gemini CLI and Antigravity CLI agents decide this with their own **Mode** menu in the composer (for example Claude's plan or bypass modes), so Auto-allow never answers for them, and their sections say so under **Permission prompts**. Kiro can also skip asks through its own config: list trusted tools in `allowedTools`, or pick **Always allow** on an approval where Kiro offers it (see [Kiro CLI › Permission prompts](../agent-setup/kiro-cli.md#permission-prompts)).
 
 On Kiro's V3 engine, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn. The Review changes card lists each changed file, with its diff when the edit is in this chat. Changed lines in every diff start with − or +, so they don't depend on color, and the markers aren't copied.
 
-If you had the old global toggle on before 2.6.0, the first time you open the vault on each device after the update it stays on for OpenCode and your custom agents that don't run Kiro, and a notice names them. Kiro no longer uses it, so the notice also says where Kiro's own control is.
+If you turned on Auto-allow for OpenCode or a custom agent in 2.6.0, it's on after the update for every agent it covers, Kiro CLI included, and a notice says so. If you had the 2.5.x global toggle on, it stays on for Kiro CLI, OpenCode and your custom agents, and a notice says so. The setting is shared through Sync like other plugin settings; a device still on 2.6.0 follows the same choice for OpenCode and custom agents.
 
 ::: warning
 Use with caution – the agent can run any tool without asking you.

@@ -94,7 +94,7 @@ describe("I544 P3: why Kiro asks", () => {
 		const v3 = render(card(store, call()));
 		const line = hint(v3.container)!;
 		expect(line.textContent).toContain(
-			"Kiro asks because Auto-allow doesn't cover Kiro. To stop asking, choose Always allow, or list this tool in your Kiro agent's allowedTools.",
+			"Kiro asks because no rule in your Kiro agent allows this tool. To stop asking, choose Always allow, or list this tool in your Kiro agent's allowedTools. Or turn on Auto-allow permissions in Settings.",
 		);
 		const link = line.querySelector("a")!;
 		expect(link.textContent).toBe("How to stop prompts");
@@ -300,7 +300,7 @@ describe("I544 P3: focus when the card goes away from the hint line", () => {
 describe("deriveKiroAskHintTab", () => {
 	it("is Kiro only when the tab launched kiro-cli, and flags the bundled default agent", () => {
 		expect(deriveKiroAskHintTab({}).isKiro).toBe(false);
-		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "auto-sa" })).toEqual({ isKiro: true, onDefaultAgent: false });
+		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "auto-sa" })).toEqual({ isKiro: true, onDefaultAgent: false, autoAllowOn: false });
 		expect(deriveKiroAskHintTab({ kiroEngine: "v2", modeId: "vibe" }).onDefaultAgent).toBe(true);
 		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "kiro_default" }).onDefaultAgent).toBe(true);
 	});

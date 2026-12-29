@@ -2200,20 +2200,17 @@ export function ChatPanel({
 		appWithSettings.setting.openTabById(plugin.manifest.id);
 	}, [plugin]);
 
-	// I536: the Auto-allow chip's menu. "Show permission requests" turns this
-	// agent's Auto-allow off (every tab of that agent follows on the next
-	// request); "Auto-allow settings…" opens the settings tab.
-	const autoAllowChipAgentId = autoAllowChip.agentId;
+	// I544 P5: the Auto-allow chip's menu. "Show permission requests" turns
+	// the global switch off (every covered tab follows on the next request);
+	// "Auto-allow settings…" opens the settings tab.
 	const autoAllowChipHandlers = useMemo(
 		() => ({
 			onTurnOff: () => {
-				if (autoAllowChipAgentId === null) return;
-				const patch = autoAllowPatch(plugin.settings, autoAllowChipAgentId, false);
-				if (patch) void plugin.settingsService.updateSettings(patch);
+				void plugin.settingsService.updateSettings(autoAllowPatch(plugin.settings, false));
 			},
 			onOpenSettings: handleOpenSettings,
 		}),
-		[plugin, autoAllowChipAgentId, handleOpenSettings],
+		[plugin, handleOpenSettings],
 	);
 
 	// Deep-link into Obsidian's own updater (Settings → Community plugins) when
@@ -3290,9 +3287,16 @@ export function ChatPanel({
 	// launch engine or the default-agent state, so rows don't re-render.
 	const kiroAskHintEngine = agent.session.kiroEngine;
 	const kiroAskHintOnDefault = deriveKiroAskHintTab({ modeId: currentModeId }).onDefaultAgent;
+	// I544 P5: Auto-allow's state for this tab (the chip's), so a card's
+	// "turn on Auto-allow" clause follows a flip; changes only on a flip.
+	const kiroAskHintAutoAllowOn = autoAllowChip.show;
 	const kiroAskHintTab = useMemo(
-		() => ({ isKiro: kiroAskHintEngine !== undefined, onDefaultAgent: kiroAskHintOnDefault }),
-		[kiroAskHintEngine, kiroAskHintOnDefault],
+		() => ({
+			isKiro: kiroAskHintEngine !== undefined,
+			onDefaultAgent: kiroAskHintOnDefault,
+			autoAllowOn: kiroAskHintAutoAllowOn,
+		}),
+		[kiroAskHintEngine, kiroAskHintOnDefault, kiroAskHintAutoAllowOn],
 	);
 	useEffect(() => {
 		if (lastSavedModeRef.current === currentModeId) return;

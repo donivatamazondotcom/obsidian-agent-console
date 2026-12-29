@@ -18,7 +18,7 @@ import type {
 } from "./mcp-auth-parsers";
 import { AcpTypeConverter } from "./type-converter";
 import {
-	deriveAutoAllowOption,
+	autoAllowAnswer,
 	type MovedPermission,
 	type PermissionManager,
 } from "./permission-handler";
@@ -2517,8 +2517,7 @@ export class AcpHandler {
 		// I537: Auto-allow answers only a one-time allow; without one the user
 		// is asked, so nothing is reserved yet.
 		const reserveNow =
-			this.answersAutomaticallyFor(owner) &&
-			deriveAutoAllowOption(params.options) !== null &&
+			autoAllowAnswer(params, this.answersAutomaticallyFor(owner)) !== null &&
 			this.isOwned(owner);
 		if (reserveNow) {
 			this.setRegistry(openSpawn(this.helperRegistry, owner, spawnToolCallId));

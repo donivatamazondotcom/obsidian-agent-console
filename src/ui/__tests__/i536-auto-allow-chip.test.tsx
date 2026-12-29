@@ -1,6 +1,6 @@
 /**
  * I536: the composer's Auto-allow chip. It shows only while Agent Console
- * answers this agent's permission requests (`deriveAutoAllowChip`, the same
+ * answers this agent's permission requests (`deriveAutoAllowChipState`, the same
  * function the permission manager calls), sits left of the agent's own
  * chips, and its menu turns Auto-allow off or opens Settings.
  *
@@ -59,7 +59,7 @@ vi.mock("obsidian", () => ({
 }));
 
 import { InputToolbar } from "../InputToolbar";
-import { deriveAutoAllowChip } from "../../resolvers/auto-allow";
+import { deriveAutoAllowChipState } from "../../resolvers/auto-allow";
 import { DEFAULT_SETTINGS } from "../../services/settings-normalizer";
 
 const MODES = {
@@ -102,7 +102,7 @@ describe("Auto-allow chip (I536)", () => {
 		const { container } = renderToolbar({ onTurnOff, onOpenSettings });
 		const chip = screen.getByRole("button", { name: /^Auto-allow/ });
 		expect(chip.getAttribute("aria-label")).toContain(
-			"Agent Console answers this agent's permission requests for you, once each, when it offers a one-time allow.",
+			"Agent Console answers permission requests for you with a one-time allow, for Kiro CLI, OpenCode and your custom agents. Show permission requests turns it off for all of them.",
 		);
 		const buttons: HTMLElement[] = Array.from(container.querySelectorAll("button"));
 		const mode = screen.getByRole("button", { name: /Default/ });
@@ -126,18 +126,20 @@ describe("Auto-allow chip (I536)", () => {
 	});
 });
 
-describe("T14: when ChatPanel shows the chip", () => {
-	const on = {
-		...DEFAULT_SETTINGS,
-		kiro: { ...DEFAULT_SETTINGS.kiro, autoAllowPermissions: true },
-		opencode: { ...DEFAULT_SETTINGS.opencode, autoAllowPermissions: true },
-	};
-	it("an OpenCode tab shows it with the flag on; Kiro V2 and V3 tabs never (stale flag), a tab whose launch isn't known yet shows none; Claude never", () => {
-		expect(deriveAutoAllowChip(on, { id: DEFAULT_SETTINGS.opencode.id })).toBe(true);
-		expect(deriveAutoAllowChip(on, { id: "kiro-cli", kiroEngine: "v3" })).toBe(false);
-		expect(deriveAutoAllowChip(on, { id: "kiro-cli", kiroEngine: "v2" })).toBe(false);
-		// ChatPanel passes null while session.kiroCli is undefined (startup, agent switch).
-		expect(deriveAutoAllowChip(on, null)).toBe(false);
-		expect(deriveAutoAllowChip(on, { id: DEFAULT_SETTINGS.claude.id })).toBe(false);
+describe("T14 (I544 P5 D8): when ChatPanel shows the chip", () => {
+	const on = { ...DEFAULT_SETTINGS, globalAutoAllow: true };
+	const show = (launch: { id: string; kiroEngine?: "v2" | "v3" } | null) =>
+		deriveAutoAllowChipState(on, { launchKnown: true, launch }).show;
+	it("OpenCode, Kiro V2 and Kiro V3 tabs show it with the switch on; a tab whose launch isn't known yet, and Claude Code, never", () => {
+		expect(show({ id: DEFAULT_SETTINGS.opencode.id })).toBe(true);
+		expect(show({ id: "kiro-cli", kiroEngine: "v3" })).toBe(true);
+		expect(show({ id: "kiro-cli", kiroEngine: "v2" })).toBe(true);
+		expect(deriveAutoAllowChipState(on, { launchKnown: false, launch: { id: "kiro-cli", kiroEngine: "v3" } }).show).toBe(false);
+		expect(show(null)).toBe(false);
+		expect(show({ id: DEFAULT_SETTINGS.claude.id })).toBe(false);
+	});
+	it("hidden in every tab with the switch off, even with per-agent flags left true", () => {
+		const off = { ...DEFAULT_SETTINGS, opencode: { ...DEFAULT_SETTINGS.opencode, autoAllowPermissions: true } };
+		expect(deriveAutoAllowChipState(off, { launchKnown: true, launch: { id: DEFAULT_SETTINGS.opencode.id } }).show).toBe(false);
 	});
 });

@@ -98,7 +98,7 @@ Agent Console spawns `opencode acp` and speaks the protocol; the model backend l
 
 ## Auto-allow
 
-OpenCode has an **Auto-allow permissions** toggle in its section: Agent Console then answers each permission request once, when the agent offers a one-time allow, and asks you otherwise. While it's on, an **Auto-allow** chip shows in the composer. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
+OpenCode follows **Auto-allow permissions** under **Permissions** in Settings, the one switch for Kiro CLI, OpenCode and custom agents: Agent Console then answers each permission request with a one-time allow, and asks you when the agent offers none. While it's on, an **Auto-allow** chip shows in the composer. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions).
 
 ## Verify Setup
 

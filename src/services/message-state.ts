@@ -205,6 +205,8 @@ export function mergeToolCallContent(
 	// I544 P3: every Kiro request row sets it, so a re-ask replaces it; an
 	// update without one keeps it.
 	if (update.kiroTurnApproval !== undefined) merged.kiroTurnApproval = update.kiroTurnApproval;
+	// I544 P5: the same for why Kiro asks.
+	if (update.kiroAsk !== undefined) merged.kiroAsk = update.kiroAsk;
 	// [[Claude Code Helpers]] §3: an existing asker is kept; a row first made
 	// by the parent's own path takes the update's.
 	if (!existing.askedBy && update.askedBy) merged.askedBy = update.askedBy;
@@ -885,6 +887,9 @@ export function applySingleUpdate(
 						: {}),
 					...(update.type === "tool_call" && update.kiroTurnApproval !== undefined
 						? { kiroTurnApproval: update.kiroTurnApproval }
+						: {}),
+					...(update.type === "tool_call" && update.kiroAsk !== undefined
+						? { kiroAsk: update.kiroAsk }
 						: {}),
 				},
 				toolCallIndex,

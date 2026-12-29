@@ -19,8 +19,8 @@ import { ConfirmTrashChatsModal } from "./ui/ConfirmTrashChatsModal";
 import { formatSize, tabSessionIds } from "./resolvers/session-retention";
 import { mayOfferSettingsImport } from "./resolvers/settings-import-offer";
 import {
-	carriedOverAgents,
 	carryOverLegacyAutoAllow,
+	globalAutoAllowFromAgentFlags,
 	isAutoAllowOn,
 	type AutoAllowLaunch,
 } from "./resolvers/auto-allow";
@@ -349,6 +349,16 @@ export interface AgentClientPluginSettings {
 	helperTabLimit: number | null;
 
 	/**
+	 * I544 P5 option (a) (D8): Auto-allow for every agent without a Mode menu
+	 * of its own (Kiro CLI, OpenCode, custom agents), off by default. Not
+	 * named `autoAllowPermissions`: that legacy top-level key is always saved
+	 * `false`, so a 2.5.x device never auto-allows (it would cover Claude).
+	 * Mirrored into each agent's `autoAllowPermissions` for 2.6.0 devices
+	 * (`resolvers/auto-allow.ts`).
+	 */
+	globalAutoAllow: boolean;
+
+	/**
 	 * Vault folder scanned for Quick Prompts (one markdown note per prompt).
 	 * Default `Quick Prompts`. See [[Agent Console Quick Prompts and Workflows]].
 	 */
@@ -409,18 +419,13 @@ export interface AgentClientPluginSettings {
 /** I536 D4: this device's one-time Auto-allow carry-over marker. */
 const AUTO_ALLOW_CARRIED_OVER_KEY = "agent-console-auto-allow-carried-over";
 
-/** "A and B", "A, B and C", "A, B, C and 2 more" for the carry-over Notice. */
-function formatAgentList(list: { names: string[]; more: number }): string {
-	const items =
-		list.more > 0
-			? [...list.names, t("notices.autoAllowCarriedOverMore", { count: String(list.more) })]
-			: list.names;
-	if (items.length <= 1) return items.join("");
-	return t("notices.autoAllowCarriedOverList", {
-		first: items.slice(0, -1).join(", "),
-		last: items[items.length - 1],
-	});
-}
+/**
+ * I544 P5 item 7: the last `globalAutoAllow` this device loaded or wrote
+ * (vault localStorage, never synced). The migration Notice shows when a
+ * recompute turns the switch on and this isn't `true`, so a per-agent toggle
+ * on a 2.6.0 device can't turn Kiro on here silently.
+ */
+const GLOBAL_AUTO_ALLOW_SEEN_KEY = "agent-console-global-auto-allow-seen";
 
 export default class AgentClientPlugin extends Plugin {
 	settings: AgentClientPluginSettings;
@@ -2242,13 +2247,25 @@ export default class AgentClientPlugin extends Plugin {
 			this.app.saveLocalStorage(AUTO_ALLOW_CARRIED_OVER_KEY, true);
 		}
 		if (carry.changed) {
-			new Notice(
-				t("notices.autoAllowCarriedOver", {
-					agents: formatAgentList(carriedOverAgents(this.settings, isKiroAgent)),
-				}),
-				10000,
-			);
+			new Notice(t("notices.autoAllowCarriedOverGlobal"), 10000);
 		}
+
+		// I544 P5 item 7: a file with no boolean `globalAutoAllow` (an upgrade
+		// from 2.6.0, or a 2.6.0 device saved last, which drops the key)
+		// recomputes it from the mirrored per-agent flags, read after the
+		// carry-over. The Notice shows only when that turns it on and this
+		// device hadn't seen it on.
+		let globalAutoAllowRecomputed = false;
+		if (typeof raw.globalAutoAllow !== "boolean") {
+			const on = globalAutoAllowFromAgentFlags(this.settings, isKiroAgent);
+			const seen = this.app.loadLocalStorage(GLOBAL_AUTO_ALLOW_SEEN_KEY) === true;
+			this.settings = { ...this.settings, globalAutoAllow: on };
+			globalAutoAllowRecomputed = true;
+			if (on && !seen && !carry.changed) {
+				new Notice(t("notices.globalAutoAllowMigrated"), 10000);
+			}
+		}
+		this.app.saveLocalStorage(GLOBAL_AUTO_ALLOW_SEEN_KEY, this.settings.globalAutoAllow);
 
 		// One-shot context-note migration notice (Decision #20). Recomputed
 		// here (pure, deterministic on raw) because the notice is a load-time
@@ -2266,7 +2283,7 @@ export default class AgentClientPlugin extends Plugin {
 		// D1: persist the one-time Kiro engine reset so it never runs again.
 		const kiroEngineMigrated = raw.kiroEngineDefaultMigrated !== true;
 
-		if (migratedSecrets || kiroEngineMigrated || carry.changed) {
+		if (migratedSecrets || kiroEngineMigrated || carry.changed || globalAutoAllowRecomputed) {
 			await this.saveSettings();
 		}
 	}
@@ -2277,6 +2294,9 @@ export default class AgentClientPlugin extends Plugin {
 		// finds nothing to carry over. 2.6.0 never reads it except in the
 		// one-time carry-over.
 		await this.saveData({ ...this.settings, autoAllowPermissions: false });
+		// I544 P5 item 7: the one owner of the seen value; every settings write
+		// reaches disk here.
+		this.app.saveLocalStorage(GLOBAL_AUTO_ALLOW_SEEN_KEY, this.settings.globalAutoAllow);
 	}
 
 	async saveSettingsAndNotify(nextSettings: AgentClientPluginSettings) {

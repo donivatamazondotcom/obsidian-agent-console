@@ -20,7 +20,7 @@ import type {
 	EngineInteractionEvent,
 	EngineTurnEvent,
 } from "../types/session";
-import type { ReviewFile } from "../types/chat";
+import type { KiroAsk, ReviewFile } from "../types/chat";
 
 /** `_kiro/session/notify`: a message from another session arrived. */
 export const KIRO_SESSION_NOTIFY_METHOD = "_kiro/session/notify";
@@ -218,6 +218,44 @@ export function readToolCallClose(
 export function isAgentOwnedAsk(params: unknown): boolean {
 	const kiro = kiroMeta(params);
 	return kiro?.type === "turn_approval" || kiro?.askKind === "turn_approval";
+}
+
+/**
+ * I544 P5 (D8): Kiro V3's reason for an ask, from `_meta.kiro.consent`
+ * (probed 12/28, kiro-cli 3.14.1-nightly.12). No command-text matching.
+ * - `askRule`: the agent config's own `ask` (`alwaysAllowUnavailableReason`
+ *   `ask_rule`, whatever `askType` says). Held.
+ * - `protectedPath`: Kiro's own tools writing its config files (`source`
+ *   `kiro-scope:protected-path`, D9 (a)). Held.
+ * - `spawn`: a `create_session` ask (Kiro's own per-spawn rule).
+ * - `notSaveable`: a command Kiro can't save a rule for
+ *   (`command_not_saveable`).
+ * - `noRule`: no rule covers it (not `explicit`, no reason, a source that
+ *   isn't `kiro-scope`).
+ * - `kiroOwn`: another of Kiro's own rules (`kiro-scope*` or `kiro_rule`).
+ * - `other`: any other consent record.
+ * Undefined when the request has no consent record (Kiro V2, other agents).
+ * Pure and total.
+ */
+export function readKiroAsk(params: unknown): KiroAsk | undefined {
+	const kiro = kiroMeta(params);
+	const consent = kiro?.consent;
+	if (!isRecord(consent)) return undefined;
+	const reason = consent.alwaysAllowUnavailableReason;
+	const source = typeof consent.source === "string" ? consent.source : undefined;
+	if (reason === "ask_rule") return "askRule";
+	if (source === "kiro-scope:protected-path") return "protectedPath";
+	if (kiro?.toolId === "create_session") return "spawn";
+	if (reason === "command_not_saveable") return "notSaveable";
+	const kiroScope = source !== undefined && source.startsWith("kiro-scope");
+	if (kiroScope || reason === "kiro_rule") return "kiroOwn";
+	if (consent.askType !== "explicit" && reason === undefined) return "noRule";
+	return "other";
+}
+
+/** I544 P5: whether Auto-allow must leave this ask for the user. */
+export function isHeldKiroAsk(ask: KiroAsk | undefined): boolean {
+	return ask === "askRule" || ask === "protectedPath";
 }
 
 /**

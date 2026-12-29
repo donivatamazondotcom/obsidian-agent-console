@@ -28,6 +28,7 @@ vi.mock("obsidian", async (importOriginal) => {
 
 import { Notice } from "obsidian";
 import AgentClientPlugin from "../../plugin";
+import { autoAllowPatch } from "../../resolvers/auto-allow";
 
 type Raw = Record<string, unknown>;
 
@@ -77,6 +78,10 @@ function twoFiveSave(file: SyncedFile, legacy: boolean) {
 	file.data = d;
 }
 
+/** Writes of the carry-over marker (the device also writes I544 P5's seen value). */
+const carriedWrites = (fn: { mock: { calls: unknown[][] } }) =>
+	fn.mock.calls.filter((c) => c[0] === "agent-console-auto-allow-carried-over").length;
+
 const noticeTexts = () =>
 	(Notice as unknown as { instances: { message: unknown }[] }).instances.map((n) => String(n.message));
 
@@ -107,18 +112,17 @@ describe("D4-T4: one carry-over per device", () => {
 		expect(first.settings.customAgents[1].autoAllowPermissions).toBe(false);
 		expect(first.settings.opencode.autoAllowPermissions).toBe(true);
 		expect(first.settings.customAgents[0].autoAllowPermissions).toBe(true);
-		expect(a.saveLocalStorage).toHaveBeenCalledTimes(1);
+		expect(carriedWrites(a.saveLocalStorage)).toBe(1);
 		// Persisted, so the next start of this device reads the same values.
 		expect((file.data?.opencode as Raw).autoAllowPermissions).toBe(true);
 
 		// A 2.5.x device with the global toggle on saves.
 		twoFiveSave(file, true);
 		const second = await a.load();
-		expect(a.saveLocalStorage).toHaveBeenCalledTimes(1);
-		expect(second.settings.opencode.autoAllowPermissions).toBe(false);
-		expect(second.settings.customAgents[0].autoAllowPermissions).toBe(false);
-		// And an OpenCode request now asks: the plugin's predicate is off.
-		expect(second.isAutoAllowOn({ id: second.settings.opencode.id })).toBe(false);
+		expect(carriedWrites(a.saveLocalStorage)).toBe(1);
+		// D8: the switch was kept in the file, so it stays on.
+		expect(second.settings.globalAutoAllow).toBe(true);
+		expect(second.isAutoAllowOn({ id: second.settings.opencode.id })).toBe(true);
 	});
 
 	it("a fresh install sets the marker and carries nothing", async () => {
@@ -131,36 +135,17 @@ describe("D4-T4: one carry-over per device", () => {
 	});
 });
 
-describe("D4-T7: the user is told which agents were turned on", () => {
-	it("K-T3: built-in Kiro only: names OpenCode, and says Kiro no longer uses Auto-allow", async () => {
-		await device(new SyncedFile(twoFiveFile())).load();
+describe("D4-T7 (D8): the carry-over Notice", () => {
+	it("says Auto-allow stays on for Kiro CLI, OpenCode and custom agents, and that the four use their Mode menu", async () => {
+		const file = new SyncedFile(twoFiveFile());
+		const p = await device(file).load();
 		const texts = noticeTexts().filter((t) => t.includes("Auto-allow"));
 		expect(texts).toEqual([
-			"[Agent Console] Auto-allow was on before this update, so it stays on for OpenCode. Kiro no longer uses Auto-allow: trust tools in its agent config (allowedTools), or choose Always allow on an approval where Kiro offers it. Turn Auto-allow off in each agent's settings or from the Auto-allow chip.",
+			"[Agent Console] Auto-allow was on before this update, so it stays on for Kiro CLI, OpenCode and your custom agents. Claude Code, Codex, Gemini CLI and Antigravity CLI use their own Mode menu instead. Turn it off in Settings › Permissions, or from the Auto-allow chip.",
 		]);
-	});
-
-	it("K-T3: a Kiro and a non-Kiro custom agent: only the non-Kiro one is named", async () => {
-		await device(
-			new SyncedFile(
-				twoFiveFile([
-					{ id: "team-kiro", displayName: "Team Kiro", command: "kiro-cli" },
-					{ id: "team", displayName: "Team", command: "claude-agent-acp" },
-				]),
-			),
-		).load();
-		const texts = noticeTexts().filter((t) => t.includes("Auto-allow"));
-		expect(texts).toHaveLength(1);
-		expect(texts[0]).toContain("stays on for OpenCode and Team. Kiro no longer uses Auto-allow:");
-		expect(texts[0]).not.toContain("Team Kiro");
-	});
-
-	it("five custom agents: three named, the rest counted", async () => {
-		const custom = [1, 2, 3, 4, 5].map((n) => ({ id: `c${n}`, displayName: `Agent ${n}`, command: "claude-agent-acp" }));
-		await device(new SyncedFile(twoFiveFile(custom))).load();
-		const texts = noticeTexts().filter((t) => t.includes("Auto-allow"));
-		expect(texts).toHaveLength(1);
-		expect(texts[0]).toContain("stays on for OpenCode, Agent 1, Agent 2, Agent 3 and 2 more.");
+		// The migration then turns the switch on, with no second Notice.
+		expect(p.settings.globalAutoAllow).toBe(true);
+		expect(file.data?.globalAutoAllow).toBe(true);
 	});
 
 	it("a load with no carry-over shows none", async () => {
@@ -179,21 +164,17 @@ describe("D4-T8: 2.6.0 writes the legacy key as false", () => {
 	});
 });
 
-describe("D4-T9: a device that upgrades later re-carries for everyone (documented limitation)", () => {
-	it("A carries over and turns OpenCode off; B (2.5.x, toggle on) saves; B upgrades: OpenCode is on again", async () => {
+describe("D4-T9 (D8): a device that upgrades later re-carries for everyone (documented limitation)", () => {
+	it("A turns the switch off; B (2.5.x, toggle on) saves; B upgrades: on again", async () => {
 		const file = new SyncedFile(twoFiveFile());
 		const a = device(file);
 		const pa = await a.load();
-		pa.settings.opencode = { ...pa.settings.opencode, autoAllowPermissions: false };
+		Object.assign(pa.settings, autoAllowPatch(pa.settings, false));
 		await pa.saveSettings();
 		twoFiveSave(file, true);
+		delete (file.data as Raw).globalAutoAllow;
 		const b = device(file);
 		const pb = await b.load();
-		expect(pb.settings.opencode.autoAllowPermissions).toBe(true);
-		// A's next start reads B's file: on, with no Notice on A.
-		(Notice as unknown as { instances: unknown[] }).instances = [];
-		const pa2 = await a.load();
-		expect(pa2.settings.opencode.autoAllowPermissions).toBe(true);
-		expect(noticeTexts().some((t) => t.includes("Auto-allow"))).toBe(false);
+		expect(pb.settings.globalAutoAllow).toBe(true);
 	});
 });

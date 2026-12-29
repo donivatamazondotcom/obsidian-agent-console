@@ -4,7 +4,7 @@ Let one chat hand parts of a job to helpers that work at the same time, and keep
 
 ## Turn it on or off
 
-**Local sessions** is on by default for Kiro CLI on the V3 engine, so a new Kiro chat can start helpers without any setup. Kiro asks before each helper starts.
+**Local sessions** is on by default for Kiro CLI on the V3 engine, so a new Kiro chat can start helpers without any setup. Kiro asks before each helper starts, unless [Auto-allow permissions](./editing.md#auto-allow-permissions) is on.
 
 To turn it off:
 

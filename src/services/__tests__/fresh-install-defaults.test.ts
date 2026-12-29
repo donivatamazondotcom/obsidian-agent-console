@@ -438,6 +438,9 @@ describe("I498 the import waits for first-run detection", () => {
 				adapter: { exists: async () => true, read: async () => agentClient },
 			},
 			secretStorage: { getSecret: () => null, setSecret: () => {}, listSecrets: () => [] },
+			// I544 P5: saveSettings records this device's last Auto-allow value.
+			loadLocalStorage: () => null,
+			saveLocalStorage: () => {},
 		};
 	}
 

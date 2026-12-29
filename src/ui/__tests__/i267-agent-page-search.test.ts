@@ -145,7 +145,7 @@ const EXPECTED: Record<string, string[]> = {
 	Codex: ["API key", "Path", "Arguments", "Permission prompts", "Environment variables", "Working directory"],
 	"Gemini CLI": ["API key", "Path", "Arguments", "Permission prompts", "Environment variables", "Working directory"],
 	"Kiro CLI": ["Authentication", "Path", "Kiro CLI engine", "Arguments", "Permission prompts", "Environment variables", "Working directory"],
-	OpenCode: ["Setup", "Path", "Arguments", "Auto-allow permissions", "Environment variables", "Working directory"],
+	OpenCode: ["Setup", "Path", "Arguments", "Environment variables", "Working directory"],
 };
 
 describe("I267: built-in agent page rows are searchable", () => {
