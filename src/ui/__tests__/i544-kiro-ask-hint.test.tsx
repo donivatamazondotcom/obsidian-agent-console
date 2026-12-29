@@ -346,4 +346,22 @@ describe("I544 P3: no line on Kiro's Review changes card", () => {
 		expect(rows).toHaveLength(1);
 		expect(rows[0].kiroTurnApproval).toBe(false);
 	});
+
+	it("a later update without the flag keeps it", () => {
+		const updates: SessionUpdate[] = [];
+		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
+		void manager.request(reviewRequest() as never);
+		const index = new Map<string, number>();
+		let messages: ChatMessage[] = [];
+		for (const u of updates) messages = applySingleUpdate(messages, u, index);
+		messages = applySingleUpdate(
+			messages,
+			{ type: "tool_call_update", sessionId: "s", toolCallId: REVIEW_ID, status: "in_progress" } as SessionUpdate,
+			index,
+		);
+		const row = messages
+			.flatMap((m) => m.content)
+			.find((c): c is ToolCall => c.type === "tool_call" && c.toolCallId === REVIEW_ID)!;
+		expect(row.kiroTurnApproval).toBe(true);
+	});
 });
