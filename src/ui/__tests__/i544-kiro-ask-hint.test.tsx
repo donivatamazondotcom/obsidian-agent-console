@@ -25,6 +25,7 @@ import {
 } from "../../services/kiro-ask-hint-store";
 import type { MessageContent, PermissionOption } from "../../types/chat";
 import { PermissionManager } from "../../acp/permission-handler";
+import { REVIEW_ID, reviewRequest } from "../../acp/__tests__/i549-fixtures";
 import type { SessionUpdate } from "../../types/session";
 import type AgentClientPlugin from "../../plugin";
 
@@ -301,5 +302,36 @@ describe("deriveKiroAskHintTab", () => {
 		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "auto-sa" })).toEqual({ isKiro: true, onDefaultAgent: false });
 		expect(deriveKiroAskHintTab({ kiroEngine: "v2", modeId: "vibe" }).onDefaultAgent).toBe(true);
 		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "kiro_default" }).onDefaultAgent).toBe(true);
+	});
+});
+
+// Rebase review (onto I549) M1: Kiro's end-of-turn Review changes card is
+// decided by the Autopilot chip, so nothing the line says would stop it.
+describe("I544 P3: no line on Kiro's Review changes card", () => {
+	it("the row the manager emits for a turn_approval ask renders without the hint line", () => {
+		const updates: SessionUpdate[] = [];
+		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
+		void manager.request(reviewRequest() as never);
+		const row = updates.find(
+			(u): u is Extract<SessionUpdate, { type: "tool_call" }> => u.type === "tool_call" && u.toolCallId === REVIEW_ID,
+		)!;
+		expect(row.permissionRequest?.options.map((o) => o.name)).toEqual(["Accept changes", "Reject changes"]);
+		const store = createKiroAskHintStore(memoryStorage());
+		const r = render(card(store, { ...row, status: "pending" } as unknown as ToolCall));
+		expect(r.container.textContent).toContain("Accept changes");
+		expect(hint(r.container)).toBeNull();
+	});
+
+	it("an ordinary Kiro ask on the same tab still shows it", () => {
+		const updates: SessionUpdate[] = [];
+		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
+		const req = reviewRequest();
+		void manager.request({ ...req, toolCall: { ...req.toolCall, toolCallId: "plain" }, _meta: { kiro: {} } } as never);
+		const row = updates.find(
+			(u): u is Extract<SessionUpdate, { type: "tool_call" }> => u.type === "tool_call" && u.toolCallId === "plain",
+		)!;
+		const store = createKiroAskHintStore(memoryStorage());
+		const r = render(card(store, { ...row, status: "pending" } as unknown as ToolCall));
+		expect(hint(r.container)).not.toBeNull();
 	});
 });

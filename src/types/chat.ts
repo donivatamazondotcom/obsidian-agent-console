@@ -390,6 +390,8 @@ export type MessageContent = (
 			spawnTask?: SpawnTask;
 			/** I549: on a Kiro "Review changes" row, the files it covers. */
 			reviewFiles?: ReviewFile[];
+			/** I544 P3: Kiro V3's end-of-turn review (Autopilot decides it). */
+			kiroTurnApproval?: boolean;
 	  }
 	| {
 			type: "plan";
