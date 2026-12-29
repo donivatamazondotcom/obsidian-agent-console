@@ -633,6 +633,9 @@ function requestRow(
 	// I549: a Kiro "Review changes" row names the files it covers; the
 	// transcript writer fills their diffs.
 	const reviewFiles = readTurnApprovalFiles(params);
+	// I544 P3: Kiro's end-of-turn review (Autopilot decides it) gets no
+	// "why Kiro asks" line. Set on every Kiro row so a re-ask replaces it.
+	const isKiroRow = (params._meta as { kiro?: unknown } | undefined)?.kiro !== undefined;
 	return {
 		type: "tool_call" as const,
 		sessionId,
@@ -646,6 +649,7 @@ function requestRow(
 		...(sessionId !== params.sessionId && { askedBy: params.sessionId }),
 		...(spawnTask && { spawnTask }),
 		...(reviewFiles && reviewFiles.length > 0 && { reviewFiles }),
+		...(isKiroRow && { kiroTurnApproval: isAgentOwnedAsk(params) }),
 	};
 }
 

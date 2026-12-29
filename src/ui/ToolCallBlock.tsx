@@ -315,11 +315,12 @@ export const ToolCallBlock = React.memo(function ToolCallBlock({
 	// ask sits in a Claude Code tab and gets none.
 	const kiroTab = React.useContext(KiroAskHintContext);
 	const kiroHintStore = plugin.kiroAskHint;
+	const turnApproval = content.kiroTurnApproval === true;
 	const kiroHint = React.useMemo<KiroAskHint | undefined>(() => {
-		if (!kiroTab?.isKiro || !kiroHintStore) return undefined;
+		if (!kiroTab?.isKiro || !kiroHintStore || turnApproval) return undefined;
 		const variant = content.askedBy ? "helper" : kiroTab.onDefaultAgent ? "default" : "own";
 		return { store: kiroHintStore, variant };
-	}, [kiroTab, kiroHintStore, content.askedBy]);
+	}, [kiroTab, kiroHintStore, content.askedBy, turnApproval]);
 	const helperLinkId = helperPorts ? readHelperLink(content.rawOutput) : null;
 	const askedByAnswer =
 		helperPorts && content.askedBy ? deriveAskedByAnswer(permissionRequest) : null;

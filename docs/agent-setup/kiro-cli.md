@@ -74,7 +74,7 @@ Kiro decides when it asks before running a tool, so its section has no Auto-allo
 - **Always allow:** pick it on an approval, where Kiro offers it. On V3 it asks whether to remember the choice for this vault or this chat, and, for a shell command, whether it covers only this exact command (the default) or every command that starts the same way, such as `echo *` or `npm run *`, unless there's nothing to choose (see [Permission Controls](../usage/editing.md#permission-controls)). Kiro doesn't check where a command writes with `>`, so a pattern also lets those commands write any file; pick it only for commands you trust. No pattern is offered for commands that run other commands (such as `bash`, `xargs` or `find`), subcommands that install or run other code (such as `npm install` or `npm exec`), loops, or commands that start with a variable or an assignment, because the pattern would allow more than you meant. Kiro checks each part of a command joined with `&&`, `;` or `|` on its own.
 - **V2 trust flags:** `--trust-all-tools` and `--trust-tools` in **Arguments** still work on V2. V3 ignores them, and a line under **Arguments** says so.
 
-A waiting Kiro approval shows a short line under its buttons that says why Kiro asks and links here. **Got it** hides that line on every card on this device.
+A waiting Kiro approval (other than Review changes) shows a short line under its buttons that says why Kiro asks and links here. **Got it** hides that line on every card on this device.
 
 ### Files outside the vault
 
@@ -93,6 +93,8 @@ For a file outside the vault, such as one under `/tmp`, Kiro sends no vault with
 ### Helper sessions
 
 A helper started with Kiro's `create_session` runs Kiro's default agent unless the call names an agent. That agent has no `allowedTools` and can't be edited, so it asks before every tool. When helper sessions are on, Agent Console asks the chat's agent to pass the chat's own agent when it starts a helper, and to tell its helpers to do the same. Agent Console can't ask this in a helper's own tab, in chats where Kiro offers its Conductor skill, or when you use **Edit full prompt…** for the Obsidian system prompt, or when its **Guide helper sessions** block is off; there, ask the agent yourself to pass `agent` when it starts helpers.
+
+### Review changes
 
 On V3, the end-of-turn **Review changes** follows Kiro's **Autopilot** chip: with that chip set to **Supervised**, you're asked to accept the changes at the end of each editing turn. The Review changes card lists each changed file, with its diff when the edit is in this chat. Custom agents that run Kiro work the same way. See [Permission Controls](../usage/editing.md#permission-controls).
 
