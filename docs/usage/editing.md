@@ -43,6 +43,10 @@ Once you answer a permission request, the cursor goes back to the message box, s
 
 A waiting Kiro approval also says why Kiro asks and how to stop it, with a **How to stop prompts** link to [Kiro CLI › Permission prompts](../agent-setup/kiro-cli.md#permission-prompts). **Got it** hides that line on this device.
 
+<p align="center">
+  <img src="/images/kiro-ask-hint.webp" alt="Kiro approval card with Allow, Always allow and Deny, and a line saying why Kiro asks and how to stop it" />
+</p>
+
 ### Auto-Allow Permissions
 
 **Auto-allow permissions**, under **Permissions** in **Settings → Agent Console**, is one switch for Kiro CLI (V2 and V3), OpenCode and every custom agent, whatever it runs. It's off by default. When it's on, Agent Console answers their permission requests for you with a one-time allow. It never picks **Always allow**, so nothing is saved to the agent's own rules, and it never answers no. When a request offers no one-time allow, you're asked as usual. Approvals it answers don't show in the chat.
