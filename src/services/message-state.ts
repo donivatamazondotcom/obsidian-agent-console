@@ -202,6 +202,9 @@ export function mergeToolCallContent(
 	if (update.spawnTask !== undefined) merged.spawnTask = update.spawnTask;
 	// I549: the review row's files, filled by applyUpsertToolCall before this.
 	if (update.reviewFiles !== undefined) merged.reviewFiles = update.reviewFiles;
+	// I544 P3: every Kiro request row sets it, so a re-ask replaces it; an
+	// update without one keeps it.
+	if (update.kiroTurnApproval !== undefined) merged.kiroTurnApproval = update.kiroTurnApproval;
 	// [[Claude Code Helpers]] §3: an existing asker is kept; a row first made
 	// by the parent's own path takes the update's.
 	if (!existing.askedBy && update.askedBy) merged.askedBy = update.askedBy;
@@ -879,6 +882,9 @@ export function applySingleUpdate(
 						: {}),
 					...(update.type === "tool_call" && update.reviewFiles
 						? { reviewFiles: update.reviewFiles }
+						: {}),
+					...(update.type === "tool_call" && update.kiroTurnApproval !== undefined
+						? { kiroTurnApproval: update.kiroTurnApproval }
 						: {}),
 				},
 				toolCallIndex,

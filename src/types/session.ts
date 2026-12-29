@@ -542,6 +542,8 @@ export interface ToolCall extends SessionUpdateBase {
 	spawnTask?: SpawnTask;
 	/** I549: on a Kiro V3 "Review changes" request row, the files it covers. */
 	reviewFiles?: ReviewFile[];
+	/** I544 P3: Kiro's end-of-turn review; set on every Kiro request row. */
+	kiroTurnApproval?: boolean;
 }
 
 /**
