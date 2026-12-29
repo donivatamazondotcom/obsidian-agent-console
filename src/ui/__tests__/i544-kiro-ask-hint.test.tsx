@@ -23,7 +23,8 @@ import {
 	createKiroAskHintStore,
 	type KiroAskHintStore,
 } from "../../services/kiro-ask-hint-store";
-import type { MessageContent, PermissionOption } from "../../types/chat";
+import type { ChatMessage, MessageContent, PermissionOption } from "../../types/chat";
+import { applySingleUpdate } from "../../services/message-state";
 import { PermissionManager } from "../../acp/permission-handler";
 import { REVIEW_ID, reviewRequest } from "../../acp/__tests__/i549-fixtures";
 import type { SessionUpdate } from "../../types/session";
@@ -307,31 +308,42 @@ describe("deriveKiroAskHintTab", () => {
 
 // Rebase review (onto I549) M1: Kiro's end-of-turn Review changes card is
 // decided by the Autopilot chip, so nothing the line says would stop it.
+// Rows go through applySingleUpdate, the path the chat uses.
 describe("I544 P3: no line on Kiro's Review changes card", () => {
-	it("the row the manager emits for a turn_approval ask renders without the hint line", () => {
+	function rowsFor(requests: unknown[]) {
 		const updates: SessionUpdate[] = [];
 		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
-		void manager.request(reviewRequest() as never);
-		const row = updates.find(
-			(u): u is Extract<SessionUpdate, { type: "tool_call" }> => u.type === "tool_call" && u.toolCallId === REVIEW_ID,
-		)!;
-		expect(row.permissionRequest?.options.map((o) => o.name)).toEqual(["Accept changes", "Reject changes"]);
-		const store = createKiroAskHintStore(memoryStorage());
-		const r = render(card(store, { ...row, status: "pending" } as unknown as ToolCall));
+		for (const r of requests) void manager.request(r as never);
+		const index = new Map<string, number>();
+		let messages: ChatMessage[] = [];
+		for (const u of updates) messages = applySingleUpdate(messages, u, index);
+		return messages.flatMap((m) => m.content).filter((c): c is ToolCall => c.type === "tool_call");
+	}
+	const plain = (id: string) => {
+		const req = reviewRequest();
+		return { ...req, toolCall: { ...req.toolCall, toolCallId: id }, _meta: { kiro: {} } };
+	};
+
+	it("the Review changes row renders without the hint line", () => {
+		const [row] = rowsFor([reviewRequest()]);
+		expect(row.kiroTurnApproval).toBe(true);
+		const r = render(card(createKiroAskHintStore(memoryStorage()), row));
 		expect(r.container.textContent).toContain("Accept changes");
 		expect(hint(r.container)).toBeNull();
 	});
 
-	it("an ordinary Kiro ask on the same tab still shows it", () => {
-		const updates: SessionUpdate[] = [];
-		const manager = new PermissionManager({ onSessionUpdate: (x) => updates.push(x) }, () => false);
-		const req = reviewRequest();
-		void manager.request({ ...req, toolCall: { ...req.toolCall, toolCallId: "plain" }, _meta: { kiro: {} } } as never);
-		const row = updates.find(
-			(u): u is Extract<SessionUpdate, { type: "tool_call" }> => u.type === "tool_call" && u.toolCallId === "plain",
-		)!;
-		const store = createKiroAskHintStore(memoryStorage());
-		const r = render(card(store, { ...row, status: "pending" } as unknown as ToolCall));
+	it("an ordinary Kiro ask keeps the line and stores false, not undefined", () => {
+		const [row] = rowsFor([plain("plain")]);
+		expect(row.kiroTurnApproval).toBe(false);
+		const r = render(card(createKiroAskHintStore(memoryStorage()), row));
 		expect(hint(r.container)).not.toBeNull();
+	});
+
+	it("a later ordinary ask on the same call replaces the flag", () => {
+		const first = reviewRequest();
+		const again = { ...plain(REVIEW_ID) };
+		const rows = rowsFor([first, again]).filter((c) => c.toolCallId === REVIEW_ID);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].kiroTurnApproval).toBe(false);
 	});
 });
