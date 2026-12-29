@@ -180,3 +180,32 @@ describe("I544 P5: kiroAsk travels from the request row through message-state", 
 		expect(find().kiroAsk).toBe("noRule");
 	});
 });
+
+describe("I544 P5 code review L2 and L6", () => {
+	it("while Auto-allow is on, a held line has no Got it button (it wouldn't hide the line)", () => {
+		const r = render(card(createKiroAskHintStore(memoryStorage()), call("askRule"), true));
+		expect(r.container.querySelector(".agent-client-permission-kiro-hint-dismiss")).toBeNull();
+		expect(line(r.container)).toContain("How to stop prompts");
+		cleanup();
+		const off = render(card(createKiroAskHintStore(memoryStorage()), call("askRule"), false));
+		expect(off.container.querySelector(".agent-client-permission-kiro-hint-dismiss")).not.toBeNull();
+	});
+
+	it("the tab facts carry Auto-allow from the chip state (ChatPanel passes autoAllowChip.show)", () => {
+		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "auto-sa", autoAllowOn: true }).autoAllowOn).toBe(true);
+		expect(deriveKiroAskHintTab({ kiroEngine: "v3", modeId: "auto-sa" }).autoAllowOn).toBe(false);
+	});
+
+	it("a Kiro row with no consent record carries kiroAsk none, so it replaces an earlier reason", async () => {
+		const updates: SessionUpdate[] = [];
+		const m = new PermissionManager({ onSessionUpdate: (u) => updates.push(u) }, () => false);
+		void m.request({
+			sessionId: "S",
+			toolCall: { toolCallId: "t9", title: "x", status: "pending" },
+			options: [{ optionId: "a", name: "Allow", kind: "allow_once" }],
+			_meta: { kiro: { toolId: "run_command" } },
+		} as unknown as acp.RequestPermissionRequest);
+		const row = updates.find((u) => u.type === "tool_call") as SessionUpdate & { kiroAsk?: string };
+		expect(row.kiroAsk).toBe("none");
+	});
+});

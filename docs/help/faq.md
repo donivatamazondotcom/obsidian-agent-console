@@ -95,7 +95,7 @@ Some agents request permission before performing certain actions (like editing f
 
 ### Can I auto-approve all permissions?
 
-For OpenCode and custom agents that don't run Kiro, turn on **Auto-allow permissions** in that agent's section of **Settings → Agent Console**. Agent Console then answers each request once, when the agent offers a one-time allow, and asks you otherwise. Claude Code, Codex, Gemini CLI and Antigravity CLI use their own **Mode** menu in the composer instead. For Kiro CLI, list trusted tools in your agent config's `allowedTools`, or pick **Always allow** on an approval where Kiro offers it. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions). Use with caution – the agent can run any tool without asking.
+Turn on **Auto-allow permissions** under **Permissions** in **Settings → Agent Console**. It's one switch for Kiro CLI, OpenCode and every custom agent: Agent Console answers their permission requests with a one-time allow, and asks you when a request offers none. Kiro's Review changes, and on Kiro V3 asks your Kiro agent's config marks `ask` and Kiro's own file tools changing its config files, still wait for you. Claude Code, Codex, Gemini CLI and Antigravity CLI use their own **Mode** menu in the composer instead. See [Auto-Allow Permissions](../usage/editing.md#auto-allow-permissions). Use with caution – the agent can run any tool without asking.
 
 ### Some agents don't ask for permission at all?
 

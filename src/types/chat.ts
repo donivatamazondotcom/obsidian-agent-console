@@ -56,11 +56,6 @@ export interface SpawnTask {
 }
 
 /**
- * I549: one file Kiro V3's end-of-turn "Review changes" asks about
- * (`_meta.kiro.files`), with the diffs this chat already holds for it.
- * `diffs` is filled by the transcript writer when the ask arrives.
- */
-/**
  * I544 P5 (D8): Kiro V3's measured reason for an ask, read from
  * `_meta.kiro.consent` (`acp/kiro-session-parsers.ts` `readKiroAsk`).
  * `askRule` and `protectedPath` are never answered by Auto-allow.
@@ -72,8 +67,15 @@ export type KiroAsk =
 	| "notSaveable"
 	| "kiroOwn"
 	| "noRule"
-	| "other";
+	| "other"
+	/** A Kiro request with no consent record, so a re-ask still replaces the reason. */
+	| "none";
 
+/**
+ * I549: one file Kiro V3's end-of-turn "Review changes" asks about
+ * (`_meta.kiro.files`), with the diffs this chat already holds for it.
+ * `diffs` is filled by the transcript writer when the ask arrives.
+ */
 export interface ReviewFile {
 	path: string;
 	toolCallId?: string;
